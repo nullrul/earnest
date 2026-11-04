@@ -884,6 +884,19 @@ def test_an_unreadable_stryker_report_or_an_unknown_status_exits_2(tmp_path, tex
         impact.stryker_mutants(tmp_path / "mutation.json")
 
 
+def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed(files_repo, tmp_path):
+    errored = (
+        '{"id": "2", "mutatorName": "BlockStatement", "status": "RuntimeError", "location": {"start": {"line": 3}}}'
+    )
+    killed = errored.replace('"2"', '"1"').replace("RuntimeError", "Killed")
+    (tmp_path / "mutation.json").write_text(f'{{"files": {{"src/x.ts": {{"mutants": [{killed}, {errored}]}}}}}}')
+    repo = files_repo(TYPESCRIPT)
+    proof = impact.Evidence("", (), tuple(impact.stryker_mutants(tmp_path / "mutation.json")), "StrykerJS 10.1.1")
+    message = r"^evidence: the mutation run left BlockStatement#2 at src/x\.ts:3 errored \(RuntimeError\), so it is"
+    with pytest.raises(impact.EvidenceError, match=message):
+        impact.evidence_failed(repo, scanned(repo), proof)
+
+
 # StrykerJS on the TypeScript files: its preconditions, and the tool of each requirement's key.
 
 TYPESCRIPT = {
@@ -965,6 +978,24 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     ]
     assert seen["linked"]
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
+
+
+def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied(files_repo, monkeypatch):
+    repo = files_repo({k: v for k, v in TYPESCRIPT.items() if k != ".gitignore"})
+    installed(repo)  # untracked and not ignored, so git lists its files for the copy
+    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+    seen = {}
+
+    def run(command, root, env):
+        seen["linked"] = (root / "node_modules").is_symlink()
+        (root / "reports" / "mutation").mkdir(parents=True)
+        (root / "reports" / "mutation" / "mutation.json").write_text(report.replace("src/limits.ts", "src/x.ts"))
+        return 0
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert seen["linked"]
 
 
 def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(files_repo, monkeypatch):

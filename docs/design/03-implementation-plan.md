@@ -329,7 +329,8 @@ gains the `done` class, and the graph doubles as the loop's progress board.
 - Deliverable: the StrykerJS run in `impact.py`, beside the report reader M5
   writes; a TypeScript fixture with Jest and StrykerJS;
   `typescript_evidence.feature` and its step module.
-- Spec coverage: SC3 for TypeScript; the Evidence capability.
+- Spec coverage: SC3 for TypeScript; the Evidence capability, its
+  surviving-mutant half (a failing Jest test exits 2 in v1).
 - Context to load: `01`: Evidence rule, D4. `02`: `impact.py`; L1, L4, L5.
 - Gating open questions: none left. The fixture's Node, Jest and StrykerJS
   come from its committed `package.json` and `package-lock.json`, installed

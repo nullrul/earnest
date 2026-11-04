@@ -45,18 +45,22 @@ _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
 _KILLED = frozenset({1, 3, 36, 24, -24, 152, 255, 37})  # killed, timeout, caught by type check
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
+_ERRORED = -1  # StrykerJS's RuntimeError, which mutmut has no code for: no test gave the mutant a verdict
 _INCOMPLETE = {-9: "segfault", -11: "segfault", 35: "suspicious", 2: "interrupted", None: "not checked"}
+_INCOMPLETE[_ERRORED] = "errored (RuntimeError)"
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
-# each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both
+# each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
+# a RuntimeError mutant was never tested, so it refuses the run like Pending, while a CompileError (a type-invalid
+# mutant, routine in TypeScript) and an Ignored one are skipped, as neither says anything about the tests
 _STRYKER_CODES = {
     "Survived": 0,
     "NoCoverage": 33,
     "Killed": 1,
     "Timeout": 36,
     "CompileError": 34,
-    "RuntimeError": 34,
+    "RuntimeError": _ERRORED,
     "Ignored": 34,
     "Pending": None,
 }
@@ -572,7 +576,9 @@ def _tool(python: str) -> str:
 def _copy(root: Path, copy: Path) -> Path:
     copy.mkdir()
     for path in git.work_tree_files(root):
-        if path.split("/", 1)[0] == "mutants":  # a hand-run's results, whose mtimes would let mutmut reuse them
+        # a hand-run's mutants, whose mtimes would let mutmut reuse them, and a node_modules Git does not ignore,
+        # which the StrykerJS run links to root's instead
+        if path.split("/", 1)[0] in {"mutants", "node_modules"}:
             continue
         if (root / path).is_file():  # a tracked file deleted from the work tree is listed, but is not there
             (copy / path).parent.mkdir(parents=True, exist_ok=True)
