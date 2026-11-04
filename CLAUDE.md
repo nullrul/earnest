@@ -19,6 +19,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `package`, `clean`. `LINT_FILE=<path> make lint-file` lints one file. The only sub-project is
 `packages/earnest` (Python 3.12+, `uv`); its settings live in its `pyproject.toml`.
 
+`make test` runs `npm ci` in `packages/earnest/tests/fixtures/ts-evidence` first, so it needs Node 22+ and npm; the TypeScript evidence feature fails, not skips, without them.
+
 Single test or scenario, from `packages/earnest`:
 
 ```bash

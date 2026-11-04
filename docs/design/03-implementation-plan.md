@@ -331,11 +331,13 @@ gains the `done` class, and the graph doubles as the loop's progress board.
   `typescript_evidence.feature` and its step module.
 - Spec coverage: SC3 for TypeScript; the Evidence capability.
 - Context to load: `01`: Evidence rule, D4. `02`: `impact.py`; L1, L4, L5.
-- Gating open questions: where the fixture's Node, Jest and StrykerJS come
-  from in `make test` and CI, which L5 of `02` kept out of the package's
-  tests; to be added to `01` or `02` when M8 is next.
-- Task plan: `docs/superpowers/plans/<date>-typescript-evidence.md`, written
-  when M8 is next.
+- Gating open questions: none left. The fixture's Node, Jest and StrykerJS
+  come from its committed `package.json` and `package-lock.json`, installed
+  with `npm ci` by `make test` and by CI after `actions/setup-node`, and the
+  feature fails rather than skips without them, settled in L5 of `02` by the
+  maintainer's decision of 2026-11-04 (N1 of the task plan).
+- Task plan:
+  [2026-11-04-typescript-evidence.md](../superpowers/plans/2026-11-04-typescript-evidence.md).
 
 ## Future directions
 

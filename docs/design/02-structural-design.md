@@ -590,6 +590,13 @@ Each decision refers to the tree in the File and directory tree section.
   the cookiecutter's Cucumber scaffold, which it emits under
   `tests/integration/` for TypeScript packages and which needs Node to test a
   Python package; pytest without Gherkin.
+- Node for M8: the one exception is the TypeScript evidence fixture,
+  `tests/fixtures/ts-evidence/`, whose Jest and StrykerJS come from its
+  committed `package.json` and `package-lock.json` at exact versions.
+  `make test` runs `npm ci` there before pytest, CI adds `actions/setup-node`, and
+  its feature fails rather than skips without Node (maintainer's decision of
+  2026-11-04). Its `node_modules/`, `.stryker-tmp/` and `reports/` are
+  ignored by Git.
 - Rationale: behavior features are the primary milestone gate, one per
   milestone, over integration and unit tiers
   ([[three-tier-testing-behavior-integration-unit-with-behavior-as-primary-gate]]),

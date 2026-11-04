@@ -46,9 +46,9 @@ milestone in `03`.
 | M5 `evidence_check` | `evidence_check.feature` | `test_evidence_check.py` | `seeded-change`, and its units variant | SC3 (in full), SC8 (done) |
 | M6 `calibration_gate` | `calibration_gate.feature` | `test_calibration_gate.py` | `calibration` | SC4 |
 | M7 `aidlc_fork` | `aidlc_fork.feature` | `test_aidlc_fork.py` | `seeded-change`, with a fork checkout | SC9 |
-| M8 `typescript_evidence` | `typescript_evidence.feature` | `test_typescript_evidence.py` | a TypeScript fixture, named when M8 is next | SC3 for TypeScript |
+| M8 `typescript_evidence` | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence` | SC3 for TypeScript |
 
-The scenarios of M7 and M8 are added here when each milestone's plan is written; M6's section is below.
+The scenarios of M7 are added here when its plan is written; the sections of M6 and M8 are below.
 
 ## How scenarios are written
 
@@ -1830,6 +1830,54 @@ Feature: Calibration gate
   share one record. The guard example "EARNEST_JUDGE is unset" fails today on
   argparse's two-line usage error, so the CLI must exit 2 with one line.
 
+## M8 `typescript_evidence`
+
+- Feature: `packages/earnest/tests/features/typescript_evidence.feature`, bound by
+  `tests/steps/test_typescript_evidence.py`.
+- Fixture: `tests/fixtures/ts-evidence/`, a TypeScript repository tested with
+  Jest, whose Node packages `npm ci` installs. The plan is
+  [the TypeScript evidence plan](../superpowers/plans/2026-11-04-typescript-evidence.md).
+- Success criteria asserted: SC3 for TypeScript.
+
+### TypeScript evidence feature
+
+```gherkin
+Feature: TypeScript evidence
+  Against the stub model, on a TypeScript repository tested with Jest, the
+  coding agent learns from the check which tagged regions hold a surviving
+  StrykerJS mutant and which level each requirement reaches (SC3 for
+  TypeScript).
+
+  Scenario: Against the stub model the evidence check reports a surviving StrykerJS mutant in a tagged region (SC3)
+    Given the repo maintainer's "ts-evidence" repository, with its npm packages installed
+    And the judge is the stub model with the canned verdicts of "ts-evidence"
+    When the coding agent runs earnest check --evidence
+    Then the SARIF log holds exactly these findings:
+      | rule                       | file                     | line | level   |
+      | earnest/judge-uncalibrated | .earnest/assessment.json | 1    | warning |
+      | earnest/evidence-failed    | src/cart.ts              | 14   | error   |
+    And the SARIF log holds no finding at "src/cart.ts" line 4
+    And the check exits non-zero
+
+  Scenario: Each TypeScript requirement lands at exactly one trace level (SC3)
+    Given the repo maintainer's "ts-evidence" repository, with its npm packages installed
+    And the judge is the stub model with the canned verdicts of "ts-evidence"
+    When the coding agent runs earnest check --evidence
+    Then the SARIF log gives each requirement one trace level:
+      | requirement         | level     |
+      | req~cart-total~1    | evidenced |
+      | req~free-shipping~1 | judged    |
+    And the summary leads with "traced 100%, judged 100%, evidenced 50%; requirements: 2"
+
+  Scenario: Without Node on the PATH the evidence check cannot run
+    Given the repo maintainer's "ts-evidence" repository, with its npm packages installed
+    And the judge is the stub model with the canned verdicts of "ts-evidence"
+    And Node is not on the PATH
+    When the coding agent runs earnest check --evidence
+    Then the check exits with code 2, with empty stdout
+    And the check says "node is not on the PATH"
+```
+
 ## Scope (v1)
 
 - One behavior feature per milestone of `03`, nine in all, with the scenarios
@@ -1837,12 +1885,11 @@ Feature: Calibration gate
 - Three test tiers under one runner, pytest, with pytest-bdd for the features.
 - Four fixture repositories, `broken-links`, `seeded-change`, `calibration`
   and `calibration-dev` (synthetic), each plain files with its history built
-  at test time, and a TypeScript fixture at M8.
+  at test time, and `ts-evidence`, the TypeScript fixture of M8 (five fixture repositories).
 
 ## Future directions
 
-- The scenarios of M7 and M8, each written here when its milestone's
-  plan is written.
+- The scenarios of M7, written here when its milestone's plan is written.
 - A coverage threshold for the package, when the maintainer sets one.
 
 ## Open questions

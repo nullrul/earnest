@@ -115,7 +115,9 @@ def _main(argv: Sequence[str] | None) -> int:
     )
     check.add_argument("--judge", action="store_true", help="ask the model EARNEST_JUDGE names each judge question")
     check.add_argument(
-        "--evidence", action="store_true", help="run the tests and mutmut on the tagged code; implies --judge"
+        "--evidence",
+        action="store_true",
+        help="run the tests, mutmut and StrykerJS on the tagged code; implies --judge",
     )
     commands.add_parser("plan", help="print the route, each stage's status and approval, and the frontier")
     calibrate = commands.add_parser("calibrate", help="compare the judge's verdicts on a fixture with the maintainer's")
