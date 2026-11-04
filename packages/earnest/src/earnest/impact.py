@@ -46,14 +46,17 @@ _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
 _KILLED = frozenset({1, 3, 36, 24, -24, 152, 255, 37})  # killed, timeout, caught by type check
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _ERRORED = -1  # StrykerJS's RuntimeError, which mutmut has no code for: no test gave the mutant a verdict
+_IGNORED = -2  # StrykerJS's Ignored, which mutmut has no code for: a disable comment kept it from the tests
 _INCOMPLETE = {-9: "segfault", -11: "segfault", 35: "suspicious", 2: "interrupted", None: "not checked"}
 _INCOMPLETE[_ERRORED] = "errored (RuntimeError)"
+_INCOMPLETE[_IGNORED] = "ignored (a Stryker disable comment)"
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
-# a RuntimeError mutant was never tested, so it refuses the run like Pending, while a CompileError (a type-invalid
-# mutant, routine in TypeScript) and an Ignored one are skipped, as neither says anything about the tests
+# a RuntimeError mutant was never tested, so it refuses the run like Pending, and so does an Ignored one, which with
+# ignorers and ignoreStatic refused only a disable comment in the source gives; a CompileError (a type-invalid mutant,
+# routine in TypeScript) is skipped, as it says nothing about the tests
 _STRYKER_CODES = {
     "Survived": 0,
     "NoCoverage": 33,
@@ -61,7 +64,7 @@ _STRYKER_CODES = {
     "Timeout": 36,
     "CompileError": 34,
     "RuntimeError": _ERRORED,
-    "Ignored": 34,
+    "Ignored": _IGNORED,
     "Pending": None,
 }
 
