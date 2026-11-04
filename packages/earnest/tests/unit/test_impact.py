@@ -934,7 +934,10 @@ def test_typescript_files_need_strykerjs_10_installed_in_the_repository(files_re
     assert calls == []
 
 
-def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(files_repo, monkeypatch):
+@pytest.mark.parametrize("code", [0, 1])  # 1: the score is under the configuration's thresholds.break
+def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
+    files_repo, monkeypatch, code
+):
     repo = files_repo(TYPESCRIPT)
     installed(repo)
     report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
@@ -944,7 +947,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
         seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
         (root / "reports" / "mutation").mkdir(parents=True)
         (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
-        return 0
+        return code
 
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
@@ -963,9 +966,12 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 9)
 
 
-@pytest.mark.parametrize(("code", "message"), [(None, "StrykerJS run timed out"), (2, "StrykerJS exited 2")])
+@pytest.mark.parametrize(
+    ("code", "message"), [(None, "StrykerJS run timed out"), (2, "StrykerJS exited 2 without a report")]
+)
 def test_a_strykerjs_run_that_times_out_or_fails_exits_2(files_repo, monkeypatch, code, message):
-    repo = files_repo(TYPESCRIPT)
+    stale = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+    repo = files_repo({**TYPESCRIPT, "reports/mutation/mutation.json": stale})  # a committed report is no verdict
     installed(repo)
     monkeypatch.setattr(impact, "_run", lambda *_: code)
     with_node(monkeypatch)

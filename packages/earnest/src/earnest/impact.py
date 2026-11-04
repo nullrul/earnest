@@ -471,7 +471,7 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
-            non-zero; or a run times out or gives no result.
+            non-zero without a report; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -529,18 +529,21 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
 def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
     """Run StrykerJS on files in the copy, its node_modules linked to root's, and read its report."""
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
+    # shortcut: the report is read at its default path, so a configuration that moves jsonReporter.fileName exits 2;
+    # read the option when a repository sets it
+    report = copy / "reports" / "mutation" / "mutation.json"
+    report.unlink(missing_ok=True)  # a committed report, which would pass for this run's
     code = _run([*command, "run", "--mutate", ",".join(files), "--reporters", "json"], copy, _environment())
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
-    # shortcut: a failing Jest test fails StrykerJS's initial test run, so it exits non-zero here rather than raising
-    # evidence-failed at its tag; add a Jest JUnit read when a repository needs it
-    if code != 0:
-        msg = f"evidence: StrykerJS exited {code}, so its initial test run may have failed"
+    # a run under the configuration's thresholds.break exits 1 after writing its report, so the report is the verdict
+    # shortcut: a failing Jest test fails StrykerJS's initial test run, which writes no report, so it exits 2 here
+    # rather than raising evidence-failed at its tag; add a Jest JUnit read when a repository needs it
+    if code != 0 and not report.is_file():
+        msg = f"evidence: StrykerJS exited {code} without a report, so its initial test run may have failed"
         raise EvidenceError(msg)
-    # shortcut: the report is read at its default path, so a configuration that moves jsonReporter.fileName exits 2;
-    # read the option when a repository sets it
-    return stryker_mutants(copy / "reports" / "mutation" / "mutation.json")
+    return stryker_mutants(report)
 
 
 def _tool(python: str) -> str:
