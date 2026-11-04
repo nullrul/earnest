@@ -87,3 +87,17 @@ def test_a_configuration_that_excludes_the_surviving_mutator_exits_2(fixture_rep
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
     with pytest.raises(impact.EvidenceError, match=r"sets mutator\.excludedMutations,"):
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
+def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixture_repo):
+    """A disable comment turns the surviving mutant Ignored, which no test then has to kill, so the run is refused."""
+    repo = fixture_repo("ts-evidence")
+    cart = repo / "src" / "cart.ts"
+    disabled = "  // Stryker disable next-line EqualityOperator\n  return amount >= 50;"
+    cart.write_text(cart.read_text(encoding="utf-8").replace("  return amount >= 50;", disabled), encoding="utf-8")
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    with pytest.raises(impact.EvidenceError, match=r"at src/cart\.ts:15 ignored \(a Stryker disable comment\)"):
+        impact.evidence_failed(repo, index, proof)

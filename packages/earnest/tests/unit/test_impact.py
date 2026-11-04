@@ -884,15 +884,20 @@ def test_an_unreadable_stryker_report_or_an_unknown_status_exits_2(tmp_path, tex
         impact.stryker_mutants(tmp_path / "mutation.json")
 
 
-def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed(files_repo, tmp_path):
-    errored = (
-        '{"id": "2", "mutatorName": "BlockStatement", "status": "RuntimeError", "location": {"start": {"line": 3}}}'
-    )
-    killed = errored.replace('"2"', '"1"').replace("RuntimeError", "Killed")
+@pytest.mark.parametrize(
+    ("status", "reading"),
+    [("RuntimeError", r"errored \(RuntimeError\)"), ("Ignored", r"ignored \(a Stryker disable comment\)")],
+)
+def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed(
+    files_repo, tmp_path, status, reading
+):
+    errored = '{"id": "2", "mutatorName": "BlockStatement", "status": "S", "location": {"start": {"line": 3}}}'
+    killed = errored.replace('"2"', '"1"').replace('"S"', '"Killed"')
+    errored = errored.replace('"S"', f'"{status}"')
     (tmp_path / "mutation.json").write_text(f'{{"files": {{"src/x.ts": {{"mutants": [{killed}, {errored}]}}}}}}')
     repo = files_repo(TYPESCRIPT)
     proof = impact.Evidence("", (), tuple(impact.stryker_mutants(tmp_path / "mutation.json")), "StrykerJS 10.1.1")
-    message = r"^evidence: the mutation run left BlockStatement#2 at src/x\.ts:3 errored \(RuntimeError\), so it is"
+    message = rf"^evidence: the mutation run left BlockStatement#2 at src/x\.ts:3 {reading}, so it is"
     with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence_failed(repo, scanned(repo), proof)
 

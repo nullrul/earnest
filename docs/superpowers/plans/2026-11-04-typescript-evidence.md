@@ -52,7 +52,8 @@ CI pins `node-version: '24'`, an LTS line that every engine range above accepts.
 | `NoCoverage` | no tests | `33` |
 | `Killed` | killed | `1` |
 | `Timeout` | timeout, a kill | `36` |
-| `CompileError`, `Ignored` | invalid or ignored, neither a survivor nor a kill (StrykerJS leaves them out of its score); a type-invalid mutant is routine in TypeScript | `34` |
+| `CompileError` | invalid, neither a survivor nor a kill (StrykerJS leaves it out of its score); a type-invalid mutant is routine in TypeScript | `34` |
+| `Ignored` | kept from the tests by a `// Stryker disable` comment (the configuration routes are refused), so the run is incomplete and exits 2 naming the mutant and its `file:line` | `-2` |
 | `RuntimeError` | errored: no test gave a verdict, so the run is incomplete and exits 2 naming the mutant and its `file:line` | `-1` |
 | `Pending` | not checked: the run is incomplete | `None` |
 | any other | the reader raises `EvidenceError` | none |

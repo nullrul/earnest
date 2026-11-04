@@ -973,6 +973,8 @@ run), as StrykerJS then writes no report, a `shortcut:` in `impact.py`.
 StrykerJS runs every mutant (`--force`), so no incremental file's statuses are
 reused, and a configuration that sets `mutator.excludedMutations`, `ignorers`
 or `ignoreStatic` refuses the run, as it leaves mutants that no test must kill.
+So does an `Ignored` mutant, which a `// Stryker disable` comment in the source
+gives.
 
 ### Invariants
 
