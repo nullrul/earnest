@@ -941,6 +941,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     repo = files_repo(TYPESCRIPT)
     installed(repo)
     report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+    report = report.replace("src/limits.ts", "src/x.ts")  # src/notice.ts, not asked for, is left out
     seen = {}
 
     def run(command, root, env):
@@ -963,7 +964,27 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
         "json",
     ]
     assert seen["linked"]
-    assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 9)
+    assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
+
+
+def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(files_repo, monkeypatch):
+    name = "src/[x]{a,b}*!.ts"  # StrykerJS reads --mutate as comma-separated globs, which the raw name never matches
+    repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+    installed(repo)
+    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", name)
+    seen = {}
+
+    def run(command, root, env):
+        seen["mutate"] = command[command.index("--mutate") + 1]
+        (root / "reports" / "mutation").mkdir(parents=True)
+        (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert seen["mutate"] == "src/?x??a?b???.ts"
+    assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
 
 
 @pytest.mark.parametrize(

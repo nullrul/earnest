@@ -533,7 +533,9 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     # read the option when a repository sets it
     report = copy / "reports" / "mutation" / "mutation.json"
     report.unlink(missing_ok=True)  # a committed report, which would pass for this run's
-    code = _run([*command, "run", "--mutate", ",".join(files), "--reporters", "json"], copy, _environment())
+    # --mutate takes comma-separated globs, so each glob character of a path, and a comma, matches as any one character
+    mutate = ",".join(re.sub(r"[][*?{}()!@+,]", "?", path) for path in files)
+    code = _run([*command, "run", "--mutate", mutate, "--reporters", "json"], copy, _environment())
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
@@ -543,7 +545,7 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     if code != 0 and not report.is_file():
         msg = f"evidence: StrykerJS exited {code} without a report, so its initial test run may have failed"
         raise EvidenceError(msg)
-    return stryker_mutants(report)
+    return [mutant for mutant in stryker_mutants(report) if mutant.path in files]  # not a file a `?` also matched
 
 
 def _tool(python: str) -> str:
