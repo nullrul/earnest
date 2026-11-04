@@ -19,6 +19,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Any
 
 from earnest import git, judge
 from earnest.git import Hunk
@@ -45,6 +46,20 @@ _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
 _KILLED = frozenset({1, 3, 36, 24, -24, 152, 255, 37})  # killed, timeout, caught by type check
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _INCOMPLETE = {-9: "segfault", -11: "segfault", 35: "suspicious", 2: "interrupted", None: "not checked"}
+STRYKER_MAJOR = "10"  # the major whose report the reader parses
+_TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
+_CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
+# each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both
+_STRYKER_CODES = {
+    "Survived": 0,
+    "NoCoverage": 33,
+    "Killed": 1,
+    "Timeout": 36,
+    "CompileError": 34,
+    "RuntimeError": 34,
+    "Ignored": 34,
+    "Pending": None,
+}
 
 
 def map_file(root: Path, commit: str) -> Path:
@@ -360,12 +375,15 @@ def _current(index: Index, keys: Iterable[tuple[str, str]], kind: str) -> tuple[
 
 
 class EvidenceError(Exception):
-    """The evidence layer cannot run: mutmut is missing or of another version, or a run gives no result."""
+    """The evidence layer cannot run: mutmut or StrykerJS is missing or of another version, or a run gives no result."""
 
 
 @dataclass(frozen=True)
 class Mutant:
-    """One mutant mutmut ran: the file and line it changes, its key, and mutmut's exit code for it, None if unchecked."""
+    """One mutant a mutation run ran: the file and line it changes, its key, and mutmut's code for it, None if unchecked.
+
+    A StrykerJS mutant's code is the mutmut code of the same reading, as `_STRYKER_CODES` gives it.
+    """
 
     path: str
     line: int
@@ -375,14 +393,16 @@ class Mutant:
 
 @dataclass(frozen=True)
 class Evidence:
-    """What `--evidence` found: the tool that ran, the failing tagged tests, and every mutant mutmut ran.
+    """What `--evidence` found: the tools that ran, the failing tagged tests, and every mutant mutmut and StrykerJS ran.
 
-    With a failing tagged test mutmut does not run, so `mutants` is empty.
+    `tool` is the mutmut tool, "" when mutmut had nothing to run, and `stryker` the StrykerJS one when StrykerJS ran.
+    With a failing tagged test neither runs, so `mutants` is empty.
     """
 
     tool: str
     failing: tuple[str, ...]
     mutants: tuple[Mutant, ...]
+    stryker: str | None = None
 
 
 def tool() -> str | None:
@@ -394,9 +414,36 @@ def tool() -> str | None:
 
 
 def mutation_files(index: Index, levels: Mapping[str, str]) -> list[str]:
-    """Return the files mutmut mutates: the Python files holding an `impl` region of a traced requirement."""
+    """Return the files the run mutates: the Python and TypeScript files holding an `impl` region of a traced requirement."""
     paths = {region.path for item, region in _impl_regions(index) if levels.get(str(item.id), "untraced") != "untraced"}
-    return sorted(path for path in paths if path.endswith(".py"))
+    return sorted(path for path in paths if path.endswith((".py", *_TYPESCRIPT)))
+
+
+def _split(files: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Return files as the Python ones mutmut mutates and the TypeScript ones StrykerJS does."""
+    typescript = [path for path in files if path.endswith(_TYPESCRIPT)]
+    return [path for path in files if path not in typescript], typescript
+
+
+def stryker_tool(root: Path) -> str | None:
+    """Return the `tool` of a TypeScript evidence key: `StrykerJS <version>` installed in root, or None without one."""
+    try:
+        return f"StrykerJS {_package(root)['version']}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _package(root: Path) -> Any:  # noqa: ANN401 - a package.json, read as JSON
+    return json.loads(root.joinpath(*_CORE, "package.json").read_text(encoding="utf-8"))
+
+
+def _tool_name(code: Sequence[Region], mutmut: str | None, stryker: str | None) -> str | None:
+    """Return the tool of a key over the `impl` regions code: that of each language they are in, None if one is missing.
+
+    StrykerJS's for a TypeScript file, mutmut's for any other; both, joined by ` + ` in sorted order.
+    """
+    found = {stryker if region.path.endswith(_TYPESCRIPT) else mutmut for region in code}
+    return " + ".join(sorted(name for name in found if name)) if all(found) else None
 
 
 def _impl_regions(index: Index) -> Iterator[tuple[Item, Region]]:
@@ -412,32 +459,88 @@ def _req_keys(index: Index) -> list[tuple[str, str]]:
 
 
 def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = sys.executable) -> Evidence:
-    """Run the evidence layer on a temporary copy of the work tree: the whole suite, then mutmut on `mutation_files`.
+    """Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
 
-    mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
-    mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut.
+    The Python side runs when `mutation_files` holds a Python file or no TypeScript one: the whole suite, then mutmut
+    on the Python files. mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the
+    unmutated copy, since mutmut's own stats run aborts on any failing test. A failing tagged test gives the result
+    without mutmut or StrykerJS. StrykerJS runs on the TypeScript files, with the repository's own configuration and
+    test runner, under the node on the PATH.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
-            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails; or a run times out or gives no result.
+            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
+            node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
+            non-zero; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
-    name = _tool(python)
-    files = mutation_files(index, levels)
+    files, typescript = _split(mutation_files(index, levels))
+    mutmut = bool(files or not typescript)
+    name = _tool(python) if mutmut else ""
+    stryker = _stryker(root) if typescript else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
-        _configure(copy, files)
-        failing = _suite(copy, Path(temporary) / "junit.xml", python)  # the report sits beside the copy, not in it
-        untagged = sorted(set(failing) - set(tagged_tests(root, index, _req_keys(index))))
-        if untagged:
-            msg = f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so mutmut cannot run"
-            raise EvidenceError(msg)
-        if failing or not files:
-            return Evidence(name, tuple(failing), ())
-        if _run([python, "-m", "mutmut", "run"], copy, _environment()) is None:  # its exit code is no verdict
-            msg = f"evidence: the mutmut run timed out after {MAP_TIMEOUT} s"
-            raise EvidenceError(msg)
-        return Evidence(name, (), tuple(mutant for path in files for mutant in _mutants(copy, path)))
+        failing, mutants = _mutmut(root, index, copy, files, python) if mutmut else ([], [])
+        if failing or stryker is None:
+            return Evidence(name, tuple(failing), tuple(mutants))
+        mutants += _stryker_run(root, copy, typescript, stryker[1])
+        return Evidence(name, (), tuple(mutants), stryker=stryker[0])
+
+
+def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: str) -> tuple[list[str], list[Mutant]]:
+    """Run the suite on the copy, then mutmut on files: the failing tagged tests, else every mutant mutmut ran."""
+    _configure(copy, files)
+    failing = _suite(copy, copy.parent / "junit.xml", python)  # the report sits beside the copy, not in it
+    untagged = sorted(set(failing) - set(tagged_tests(root, index, _req_keys(index))))
+    if untagged:
+        msg = f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so mutmut cannot run"
+        raise EvidenceError(msg)
+    if failing or not files:
+        return failing, []
+    if _run([python, "-m", "mutmut", "run"], copy, _environment()) is None:  # its exit code is no verdict
+        msg = f"evidence: the mutmut run timed out after {MAP_TIMEOUT} s"
+        raise EvidenceError(msg)
+    return [], [mutant for path in files for mutant in _mutants(copy, path)]
+
+
+def _stryker(root: Path) -> tuple[str, list[str]]:
+    """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+    node = shutil.which("node")
+    if node is None:
+        msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+        raise EvidenceError(msg)
+    # shortcut: only root's own node_modules is looked in, so a workspace that installs StrykerJS elsewhere is not
+    # supported; look up the package as node does when a repository needs it
+    name = stryker_tool(root)
+    if name is None:
+        msg = f"evidence: StrykerJS is not installed in {root}: run npm ci"
+        raise EvidenceError(msg)
+    if name.removeprefix("StrykerJS ").split(".")[0] != STRYKER_MAJOR:
+        msg = f"evidence: {name} is not StrykerJS {STRYKER_MAJOR}, whose report Earnest reads"
+        raise EvidenceError(msg)
+    try:
+        script = root.joinpath(*_CORE, _package(root)["bin"]["stryker"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        msg = f"evidence: {name} names no stryker command in its package.json"
+        raise EvidenceError(msg) from error
+    return name, [node, str(script)]
+
+
+def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
+    """Run StrykerJS on files in the copy, its node_modules linked to root's, and read its report."""
+    (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
+    code = _run([*command, "run", "--mutate", ",".join(files), "--reporters", "json"], copy, _environment())
+    if code is None:
+        msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+        raise EvidenceError(msg)
+    # shortcut: a failing Jest test fails StrykerJS's initial test run, so it exits non-zero here rather than raising
+    # evidence-failed at its tag; add a Jest JUnit read when a repository needs it
+    if code != 0:
+        msg = f"evidence: StrykerJS exited {code}, so its initial test run may have failed"
+        raise EvidenceError(msg)
+    # shortcut: the report is read at its default path, so a configuration that moves jsonReporter.fileName exits 2;
+    # read the option when a repository sets it
+    return stryker_mutants(copy / "reports" / "mutation" / "mutation.json")
 
 
 def _tool(python: str) -> str:
@@ -611,7 +714,7 @@ def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
     requirement the tag names.
 
     Raises:
-        EvidenceError: a mutant's status says the mutmut run is incomplete, or mutmut gave a code it does not list.
+        EvidenceError: a mutant's status says the mutation run is incomplete, or mutmut gave a code it does not list.
     """
     return [*_mutant_findings(index, _surviving(found.mutants)), *_test_findings(root, index, found.failing)]
 
@@ -622,7 +725,7 @@ def entries(
     """Return the evidence entry of each requirement with an `impl` region in a mutated file, keyed as E1 gives.
 
     An entry's key hashes the requirement's `impl` regions and its test regions as the judge cache does, and names
-    the tool. Its result is `failed` when failed, the run's `evidence_failed` findings, hold one against it, and `passed` when the run judged it
+    the tool of each language its `impl` regions are in. Its result is `failed` when failed, the run's `evidence_failed` findings, hold one against it, and `passed` when the run judged it
     and mutmut killed a mutant on a line of its `impl` regions; a requirement the run reached no verdict on, such as one not judged, gets no entry.
 
     Raises:
@@ -638,7 +741,9 @@ def entries(
             result = "passed"
         else:
             continue
-        kept[req] = {"key": key(root, index, item, found.tool), "result": result}
+        name = _tool_name(code, found.tool or None, found.stryker)
+        if name is not None:  # a tool that did not run reached no verdict
+            kept[req] = {"key": key(root, index, item, name), "result": result}
     return kept
 
 
@@ -654,17 +759,24 @@ def key(root: Path, index: Index, item: Item, name: str) -> dict[str, object]:
 
 
 def keys(root: Path, index: Index, held: Collection[str]) -> dict[str, dict[str, object]]:
-    """Return the current key of each held requirement the index defines, under the installed mutmut; none without one.
+    """Return the current key of each held requirement the index defines, under the installed mutmut and StrykerJS.
+
+    A requirement whose `impl` regions are in a language whose tool is not installed has none, so its entry is stale.
 
     Raises:
         OSError: a tagged file cannot be read.
     """
     if not held:
         return {}
-    name = tool()
-    if name is None:
-        return {}
-    return {str(item.id): key(root, index, item, name) for item in index.defined.values() if str(item.id) in held}
+    mutmut, stryker = tool(), stryker_tool(root)
+    current: dict[str, dict[str, object]] = {}
+    for item in index.defined.values():
+        if str(item.id) not in held:
+            continue
+        name = _tool_name(judge.regions(index, item, judge.KINDS["implemented"]), mutmut, stryker)
+        if name is not None:
+            current[str(item.id)] = key(root, index, item, name)
+    return current
 
 
 def merged(
@@ -728,9 +840,7 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
             kept.append(mutant)
         elif mutant.code not in _KILLED | _SKIPPED:
             status = _INCOMPLETE.get(mutant.code, f"the exit code {mutant.code}, which mutmut does not list")
-            msg = (
-                f"evidence: mutmut left {mutant.key} at {mutant.path}:{mutant.line} {status}, so its run is incomplete"
-            )
+            msg = f"evidence: the mutation run left {mutant.key} at {mutant.path}:{mutant.line} {status}, so it is incomplete"
             raise EvidenceError(msg)
     return kept
 
@@ -773,22 +883,28 @@ def _failed(path: str, line: int, req: str, cause: str) -> Finding:
     return Finding(path, line, "earnest/evidence-failed", req, evidence_message(req, path, line, cause))
 
 
-def stryker_survivors(report: Path) -> list[tuple[str, int]]:
-    """Return the file and line of each `Survived` or `NoCoverage` mutant of a StrykerJS report, sorted, once each.
+def stryker_mutants(report: Path) -> list[Mutant]:
+    """Return each mutant of a StrykerJS report, its status as the mutmut code of the same reading, sorted.
+
+    A mutant's key is `<mutatorName>#<id>`, such as `EqualityOperator#9`.
 
     Raises:
-        EvidenceError: the report cannot be read or is not of the mutation-testing-report schema.
+        EvidenceError: the report cannot be read, is not of the mutation-testing-report schema, or gives a status
+            StrykerJS does not list.
     """
     try:
         files = json.loads(report.read_text(encoding="utf-8"))["files"]
-        return sorted(
-            {
-                (path, int(mutant["location"]["start"]["line"]))
-                for path, entry in files.items()
-                for mutant in entry["mutants"]
-                if mutant["status"] in {"Survived", "NoCoverage"}  # no test kills it, as mutmut's no tests
-            }
-        )
+        found = [
+            Mutant(
+                path,
+                int(mutant["location"]["start"]["line"]),
+                f"{mutant['mutatorName']}#{mutant['id']}",
+                _STRYKER_CODES[mutant["status"]],
+            )
+            for path, entry in files.items()
+            for mutant in entry["mutants"]
+        ]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         msg = f"evidence: the StrykerJS report {report} cannot be read"
         raise EvidenceError(msg) from error
+    return sorted(found, key=lambda mutant: (mutant.path, mutant.line, mutant.key))

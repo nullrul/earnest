@@ -13,6 +13,7 @@ lint: install
 	uv run vulture
 
 test: install
+	cd tests/fixtures/ts-evidence && npm ci --no-audit --no-fund
 	uv run pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
 
 package: build

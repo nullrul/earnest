@@ -27,6 +27,8 @@ are linted by `LINT_FILE=<path> make lint-file`, one file at a time, and in CI b
 direct tool call. The root `package.json` only pins prettier 3.10.1 for `.prettierrc`; no make
 target or CI step runs it.
 
+`make test` runs `npm ci` in `packages/earnest/tests/fixtures/ts-evidence` first, so it needs Node 22+ and npm; the TypeScript evidence feature fails, not skips, without them.
+
 Single test or scenario, from `packages/earnest`:
 
 ```bash

@@ -26,6 +26,8 @@ docs/         # documentation
 | `make -C packages/<name> <target>` | Run target for single sub-project |
 | `make package` | Package all distributable artifacts |
 
+`make test` also requires Node 22 or later and npm, as it runs `npm ci` in `packages/earnest/tests/fixtures/ts-evidence` for the TypeScript evidence feature.
+
 ## Pre-commit Hooks
 
 ```bash

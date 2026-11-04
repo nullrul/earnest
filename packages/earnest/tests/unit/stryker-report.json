@@ -15,7 +15,11 @@
         {"id": "4", "mutatorName": "EqualityOperator", "replacement": "a <= b", "status": "Survived",
          "location": {"start": {"line": 9, "column": 7}, "end": {"line": 9, "column": 13}}},
         {"id": "5", "mutatorName": "StringLiteral", "replacement": "\"\"", "status": "Timeout",
-         "location": {"start": {"line": 12, "column": 3}, "end": {"line": 12, "column": 9}}}
+         "location": {"start": {"line": 12, "column": 3}, "end": {"line": 12, "column": 9}}},
+        {"id": "8", "mutatorName": "ObjectLiteral", "replacement": "{}", "status": "CompileError",
+         "location": {"start": {"line": 13, "column": 3}, "end": {"line": 13, "column": 9}}},
+        {"id": "9", "mutatorName": "BooleanLiteral", "replacement": "false", "status": "Pending",
+         "location": {"start": {"line": 14, "column": 3}, "end": {"line": 14, "column": 9}}}
       ]
     },
     "src/notice.ts": {
