@@ -975,6 +975,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
         "src/x.ts",
         "--reporters",
         "json",
+        "--force",
     ]
     assert seen["linked"]
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
@@ -1016,6 +1017,35 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     assert seen["mutate"] == "src/?x??a?b???.ts"
     assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
+
+
+KEPT = {"mutator": {"excludedMutations": []}, "ignorers": [], "ignoreStatic": False}  # every mutant tested
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({**KEPT, "mutator": {"excludedMutations": ["EqualityOperator"]}}, r"sets mutator\.excludedMutations,"),
+        ({**KEPT, "ignorers": ["console"]}, "sets ignorers,"),
+        ({**KEPT, "ignoreStatic": True}, "sets ignoreStatic,"),
+        (None, "gives no configuration"),
+    ],
+)
+def test_a_strykerjs_configuration_that_leaves_mutants_untested_exits_2(files_repo, monkeypatch, config, message):
+    report = json.loads(Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8"))
+    report = {**report, "config": config} if config else {k: v for k, v in report.items() if k != "config"}
+    repo = files_repo(TYPESCRIPT)
+    installed(repo)
+
+    def run(command, root, env):
+        (root / "reports" / "mutation").mkdir(parents=True)
+        (root / "reports" / "mutation" / "mutation.json").write_text(json.dumps(report), encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=message):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
 
 
 @pytest.mark.parametrize(

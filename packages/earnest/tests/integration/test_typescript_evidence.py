@@ -1,6 +1,7 @@
 """Integration: `check --evidence` runs StrykerJS for real on the ts-evidence fixture."""
 
 import json
+import subprocess
 
 import pytest
 
@@ -53,3 +54,36 @@ def test_a_score_under_the_break_threshold_still_gives_evidence_failed(fixture_r
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
     proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+
+
+def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo):
+    """--force runs every mutant, so statuses forged in a committed incremental file never pass for this run's."""
+    repo = fixture_repo("ts-evidence")
+    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
+    incremental = {**config, "incremental": True, "incrementalFile": "stryker-incremental.json"}
+    (repo / "stryker.config.json").write_text(json.dumps(incremental), encoding="utf-8")
+    (repo / "node_modules").symlink_to(INSTALLED)
+    subprocess.run([*impact._stryker(repo)[1], "run"], cwd=repo, check=False, capture_output=True, timeout=600)
+    forged = json.loads((repo / "stryker-incremental.json").read_text(encoding="utf-8"))
+    survivors = [m for f in forged["files"].values() for m in f["mutants"] if m["status"] in {"Survived", "NoCoverage"}]
+    assert survivors
+    for mutant in survivors:  # a kill StrykerJS reuses names the tests that made it
+        mutant.update(status="Killed", killedBy=mutant["coveredBy"])
+    (repo / "stryker-incremental.json").write_text(json.dumps(forged), encoding="utf-8")
+    _commit(repo)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+
+
+def test_a_configuration_that_excludes_the_surviving_mutator_exits_2(fixture_repo):
+    """StrykerJS's report carries its resolved configuration, so an excluded mutator is seen, not read as a pass."""
+    repo = fixture_repo("ts-evidence")
+    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
+    excluded = {**config, "mutator": {"excludedMutations": ["EqualityOperator"]}}
+    (repo / "stryker.config.json").write_text(json.dumps(excluded), encoding="utf-8")
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"sets mutator\.excludedMutations,"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
