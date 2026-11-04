@@ -1,4 +1,5 @@
 {
   "testRunner": "jest",
-  "coverageAnalysis": "perTest"
+  "coverageAnalysis": "perTest",
+  "timeoutMS": 60000
 }
