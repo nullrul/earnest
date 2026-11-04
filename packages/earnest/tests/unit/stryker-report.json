@@ -1,6 +1,7 @@
 {
   "schemaVersion": "2",
   "thresholds": {"high": 80, "low": 60},
+  "config": {"mutator": {"excludedMutations": []}, "ignorers": [], "ignoreStatic": false},
   "files": {
     "src/limits.ts": {
       "language": "typescript",

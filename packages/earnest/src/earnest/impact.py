@@ -475,7 +475,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
-            non-zero without a report; or a run times out or gives no result.
+            non-zero without a report, or its configuration sets `mutator.excludedMutations`, `ignorers` or
+            `ignoreStatic`; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -539,7 +540,8 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     report.unlink(missing_ok=True)  # a committed report, which would pass for this run's
     # --mutate takes comma-separated globs, so each glob character of a path, and a comma, matches as any one character
     mutate = ",".join(re.sub(r"[][*?{}()!@+,]", "?", path) for path in files)
-    code = _run([*command, "run", "--mutate", mutate, "--reporters", "json"], copy, _environment())
+    # --force runs every mutant, so a committed incremental file's statuses are never reused
+    code = _run([*command, "run", "--mutate", mutate, "--reporters", "json", "--force"], copy, _environment())
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
@@ -549,7 +551,26 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     if code != 0 and not report.is_file():
         msg = f"evidence: StrykerJS exited {code} without a report, so its initial test run may have failed"
         raise EvidenceError(msg)
+    _stryker_options(report)
     return [mutant for mutant in stryker_mutants(report) if mutant.path in files]  # not a file a `?` also matched
+
+
+def _stryker_options(report: Path) -> None:
+    """Refuse a run whose configuration left mutants out or marked them Ignored, which no test then has to kill."""
+    try:
+        config = json.loads(report.read_text(encoding="utf-8"))["config"]
+        dropped = {
+            "mutator.excludedMutations": config["mutator"]["excludedMutations"],
+            "ignorers": config["ignorers"],
+            "ignoreStatic": config["ignoreStatic"],
+        }
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        msg = f"evidence: the StrykerJS report {report} gives no configuration, so its mutants cannot be trusted"
+        raise EvidenceError(msg) from error
+    named = [name for name, value in dropped.items() if value]
+    if named:
+        msg = f"evidence: the StrykerJS configuration sets {', '.join(named)}, which would leave mutants untested"
+        raise EvidenceError(msg)
 
 
 def _tool(python: str) -> str:

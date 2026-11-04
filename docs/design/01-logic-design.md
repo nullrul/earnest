@@ -970,6 +970,9 @@ failing tagged test, or a surviving mutant inside a tagged region, raises
 `evidence-failed` against every requirement that region's tags cover. For
 TypeScript in v1 a failing Jest test instead refuses the run (exit 2, cannot
 run), as StrykerJS then writes no report, a `shortcut:` in `impact.py`.
+StrykerJS runs every mutant (`--force`), so no incremental file's statuses are
+reused, and a configuration that sets `mutator.excludedMutations`, `ignorers`
+or `ignoreStatic` refuses the run, as it leaves mutants that no test must kill.
 
 ### Invariants
 
