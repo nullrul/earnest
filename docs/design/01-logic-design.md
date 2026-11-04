@@ -967,7 +967,9 @@ running.
 The evidence layer runs mutmut for Python and StrykerJS for TypeScript on the
 files that hold tagged regions, and leaves test selection to those tools. A
 failing tagged test, or a surviving mutant inside a tagged region, raises
-`evidence-failed` against every requirement that region's tags cover.
+`evidence-failed` against every requirement that region's tags cover. For
+TypeScript in v1 a failing Jest test instead refuses the run (exit 2, cannot
+run), as StrykerJS then writes no report, a `shortcut:` in `impact.py`.
 
 ### Invariants
 

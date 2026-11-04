@@ -359,7 +359,8 @@ gains the `done` class, and the graph doubles as the loop's progress board.
   toolchain under `packages/earnest/` with `tests/node.py` and `tests/tools.py`;
   a TypeScript fixture with Jest, jest-cucumber and StrykerJS;
   `typescript_evidence.feature` and its step module in `packages/ai-dlc`.
-- Spec coverage: SC3 for TypeScript; the Evidence capability.
+- Spec coverage: SC3 for TypeScript; the Evidence capability, its
+  surviving-mutant half (a failing Jest test exits 2 in v1).
 - Context to load: `01`: Evidence rule, D4, Region rule. `02`: `impact.py`;
   L1, L4, L5. The M9 plan's decisions 13, 15 to 18, 23 and 24.
 - Gating open questions: where the fixture's Node, Jest and StrykerJS come
