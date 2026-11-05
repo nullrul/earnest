@@ -1,7 +1,14 @@
 {
   "schemaVersion": "2",
   "thresholds": {"high": 80, "low": 60},
-  "config": {"mutator": {"excludedMutations": []}, "ignorers": [], "ignoreStatic": false},
+  "config": {
+    "mutator": {"excludedMutations": []},
+    "ignorers": [],
+    "ignoreStatic": false,
+    "testRunner": "jest",
+    "timeoutMS": 5000,
+    "timeoutFactor": 1.5
+  },
   "files": {
     "src/limits.ts": {
       "language": "typescript",
