@@ -1091,11 +1091,27 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
     assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
 
 
+@pytest.mark.parametrize("directory", ["web/.Next", "app/.nuxt", ".svelte-kit", "lib/.stryker-tmp"])
+def test_a_typescript_file_under_a_directory_strykerjs_always_ignores_exits_2_unrun(files_repo, monkeypatch, directory):
+    name = f"{directory}/x.ts"  # StrykerJS skips the directory by name at any depth, ignoring case, so no mutant
+    repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+    installed(repo)
+    calls = stub_run(monkeypatch)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=rf"StrykerJS never mutates {re.escape(name)}, under a directory"):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert calls == []
+
+
 KEPT = {  # every mutant tested, by Jest, under StrykerJS's default timeouts
     "mutator": {"excludedMutations": []},
     "ignorers": [],
     "ignoreStatic": False,
     "ignorePatterns": [],
+    "tempDirName": ".stryker-tmp",
+    "incrementalFile": "reports/stryker-incremental.json",
+    "htmlReporter": {"fileName": "reports/mutation/mutation.html"},
+    "jsonReporter": {"fileName": "reports/mutation/mutation.json"},
     "testRunner": "jest",
     "timeoutMS": 5000,
     "timeoutFactor": 1.5,
@@ -1114,6 +1130,11 @@ LOADED = "which would load a plugin other than StrykerJS's own jest runner and t
         ({**KEPT, "ignorers": ["console"]}, "sets ignorers,"),
         ({**KEPT, "ignoreStatic": True}, "sets ignoreStatic,"),
         ({**KEPT, "ignorePatterns": ["src/legacy"]}, "sets ignorePatterns,"),  # its files drop out of the report
+        # each of these four is also an ignore pattern, which without a slash drops every file of its name
+        ({**KEPT, "tempDirName": "x.ts"}, "sets tempDirName,"),
+        ({**KEPT, "incrementalFile": "x.ts"}, "sets incrementalFile,"),
+        ({**KEPT, "htmlReporter": {"fileName": "x.ts"}}, r"sets htmlReporter\.fileName,"),
+        ({**KEPT, "jsonReporter": {"fileName": "x.ts"}}, r"sets jsonReporter\.fileName,"),
         ({**KEPT, "testRunner": "command"}, f"sets testRunner {FORCED}"),
         ({**KEPT, "timeoutMS": 1}, f"sets timeoutMS {FORCED}"),
         ({**KEPT, "timeoutFactor": 1}, f"sets timeoutFactor {FORCED}"),

@@ -978,7 +978,13 @@ mutated. For TypeScript in v1 a failing Jest test instead refuses the run
 `impact.py`. StrykerJS runs every mutant (`--force`), so no incremental file's
 statuses are reused. A configuration that sets `mutator.excludedMutations`,
 `ignorers`, `ignoreStatic` or `ignorePatterns` refuses the run, as it leaves
-mutants that no test must kill. So does an `Ignored` mutant, which a
+mutants that no test must kill. So does a `tempDirName`, `incrementalFile`,
+`htmlReporter.fileName` or `jsonReporter.fileName` other than StrykerJS's
+default, as StrykerJS also ignores each as a pattern, and one without a slash
+drops every file of that name. So does a tagged TypeScript file under a
+directory StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
+`.svelte-kit` or `.stryker-tmp`, at any depth, ignoring case), checked before
+the run. So does an `Ignored` mutant, which a
 `// Stryker disable` comment in the source gives, and a `RuntimeError` mutant
 that changes a line of a tagged region, on which no test gave a verdict. A
 `RuntimeError` mutant outside every tagged region, such as an untagged
@@ -992,7 +998,12 @@ than none or `["typescript"]`: a local plugin can register itself as `jest` and
 kill every mutant, or check a survivor into a `CompileError`, which is skipped.
 The run trusts the packages installed under `@stryker-mutator/` to be
 StrykerJS's own, and code that `testRunnerNodeArgs` or the Jest configuration
-loads as part of the tests.
+loads as part of the tests. It trusts the StrykerJS configuration too: a
+JavaScript one (`stryker.config` or `stryker.conf`, with or without a leading
+dot, ending `.js`, `.mjs` or `.cjs`) runs in StrykerJS's own process and could
+rewrite the report, and a `buildCommand` runs as a shell command before the
+tests. Neither is checked, as the Jest configuration is already code the run
+trusts.
 
 ### Invariants
 

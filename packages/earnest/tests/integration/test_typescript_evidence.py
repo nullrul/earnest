@@ -7,7 +7,7 @@ import pytest
 
 from earnest import adapters, git, impact
 from earnest.index import build_index
-from tests.conftest import FIXTURES, _commit
+from tests.conftest import FIXTURES, _commit, _git
 
 
 INSTALLED = FIXTURES / "ts-evidence" / "node_modules"
@@ -60,32 +60,41 @@ def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo
     """--force runs every mutant, so statuses forged in a committed incremental file never pass for this run's."""
     repo = fixture_repo("ts-evidence")
     config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
-    incremental = {**config, "incremental": True, "incrementalFile": "stryker-incremental.json"}
-    (repo / "stryker.config.json").write_text(json.dumps(incremental), encoding="utf-8")
+    (repo / "stryker.config.json").write_text(json.dumps({**config, "incremental": True}), encoding="utf-8")
     (repo / "node_modules").symlink_to(INSTALLED)
     subprocess.run([*impact._stryker(repo)[1], "run"], cwd=repo, check=False, capture_output=True, timeout=600)
-    forged = json.loads((repo / "stryker-incremental.json").read_text(encoding="utf-8"))
+    incremental = repo / "reports" / "stryker-incremental.json"  # at its default path, as any other is refused
+    forged = json.loads(incremental.read_text(encoding="utf-8"))
     survivors = [m for f in forged["files"].values() for m in f["mutants"] if m["status"] in {"Survived", "NoCoverage"}]
     assert survivors
     for mutant in survivors:  # a kill StrykerJS reuses names the tests that made it
         mutant.update(status="Killed", killedBy=mutant["coveredBy"])
-    (repo / "stryker-incremental.json").write_text(json.dumps(forged), encoding="utf-8")
+    incremental.write_text(json.dumps(forged), encoding="utf-8")
+    _git(repo, "add", "-f", "reports/stryker-incremental.json")  # committed though the fixture ignores reports/
     _commit(repo)
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
     proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
-def test_a_configuration_that_excludes_the_surviving_mutator_exits_2(fixture_repo):
+@pytest.mark.parametrize(
+    ("excluding", "message"),
+    [
+        ({"mutator": {"excludedMutations": ["EqualityOperator"]}}, r"sets mutator\.excludedMutations,"),
+        # an ignore pattern without a slash drops src/cart.ts from the run; in place, so its tests still find it
+        ({"inPlace": True, "htmlReporter": {"fileName": "cart.ts"}}, r"sets htmlReporter\.fileName,"),
+    ],
+    ids=["excluded mutator", "file named as the html report"],
+)
+def test_a_configuration_that_excludes_the_surviving_mutator_exits_2(fixture_repo, excluding, message):
     """StrykerJS's report carries its resolved configuration, so an excluded mutator is seen, not read as a pass."""
     repo = fixture_repo("ts-evidence")
     config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
-    excluded = {**config, "mutator": {"excludedMutations": ["EqualityOperator"]}}
-    (repo / "stryker.config.json").write_text(json.dumps(excluded), encoding="utf-8")
+    (repo / "stryker.config.json").write_text(json.dumps({**config, **excluding}), encoding="utf-8")
     _commit(repo)
     (repo / "node_modules").symlink_to(INSTALLED)
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"sets mutator\.excludedMutations,"):
+    with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
