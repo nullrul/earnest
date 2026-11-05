@@ -43,7 +43,8 @@ _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 # mutmut 3.8's `status_by_exit_code`, read once: no test killed the mutant, or a test or the type check stopped it
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
-_KILLED = frozenset({1, 3, 36, 24, -24, 152, 255, 37})  # killed, timeout, caught by type check
+_KILLED = frozenset({1, 3, 37})  # killed, caught by type check
+_TIMEOUTS = frozenset({36, 24, -24, 152, 255})  # timeout, on the wall clock: read as StrykerJS's Timeout, no kill
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _ERRORED = -1  # StrykerJS's RuntimeError, which mutmut has no code for: no test gave the mutant a verdict
 _IGNORED = -2  # StrykerJS's Ignored, which mutmut has no code for: a disable comment kept it from the tests
@@ -79,8 +80,11 @@ _STRYKER_CONFIG = {
     "timeoutMS": 60000,
 }
 # appended to each file StrykerJS mutates: its one mutant, of a string that `void` discards, changes nothing, so a test
-# that kills it fails whatever the mutant, and a report without it on its line counts lines as Earnest does not
-_NO_OP = b'\nvoid "earnest";\n'
+# that kills it fails whatever the mutant, and a report without it on its line counts lines as Earnest does not;
+# `export {}` continues no unfinished statement or expression, so a file cut off mid-statement still fails to parse
+# shortcut: `export {}` makes a script without imports or exports a module, so a test that reads its declarations as
+# globals fails to compile and the run is refused; parse the unmodified file instead when a repository needs that
+_NO_OP = b'\nexport {}; void "earnest";\n'
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
 # a RuntimeError or Timeout mutant got no verdict from the tests, so one on a line of an `impl` region refuses the run
 # like Pending (one outside every region hides no survivor that counts), and so does an Ignored one, which under
@@ -596,8 +600,9 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
     report = copy.parent / "mutation.json"
     report.unlink(missing_ok=True)  # so only this run's report is read, not a file the suite's run left there
-    # mutate takes globs, so each glob character of a path matches as any one character
-    mutate = [re.sub(r"[][*?{}()!@+]", "?", path) for path in files]
+    # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+    # path, the temporary directory's among them, matches as any one character
+    mutate = [re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve() / path)) for path in files]
     config = copy.parent / "stryker.config.json"
     # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
     temporary = f".stryker-tmp-{os.urandom(8).hex()}"
@@ -769,7 +774,7 @@ def _mutants(copy: Path, path: str) -> list[Mutant]:
 def _code(code: object) -> int | None:
     if code is not None and (not isinstance(code, int) or isinstance(code, bool)):
         raise TypeError(code)
-    return code
+    return _TIMED_OUT if code in _TIMEOUTS else code  # a stalled or loaded machine times out a survivor too
 
 
 def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:

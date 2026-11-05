@@ -843,11 +843,31 @@ def test_a_surviving_mutant_outside_every_region_or_in_a_design_region_raises_no
 
 @pytest.mark.parametrize(
     ("code", "count"),
-    [(0, 1), (5, 1), (33, 1), (1, 0), (3, 0), (36, 0), (24, 0), (-24, 0), (152, 0), (255, 0), (37, 0), (34, 0)],
+    [(0, 1), (5, 1), (33, 1), (1, 0), (3, 0), (37, 0), (34, 0)],
 )
 def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing(files_repo, code, count):
     repo = files_repo(REGIONS)
     assert len(raised(repo, mutant("src/pkg/core.py", 3, code))) == count
+
+
+TIMED_OUT = "def x_one__mutmut_orig():\n    return 1\n\n\ndef x_one__mutmut_1():\n    return 2\n"  # mutants/<path>
+
+
+@pytest.mark.parametrize("code", [36, 24, -24, 152, 255])
+def test_a_mutmut_timeout_on_a_tagged_line_exits_2_not_passed(files_repo, monkeypatch, code):
+    """Mutmut times a mutant out on the wall clock, so a stalled or loaded machine gives a survivor one too."""
+    repo = files_repo(EVIDENCE)
+
+    def mutmut(copy):
+        meta(json.dumps({"exit_code_by_key": {"pkg.core.x_one__mutmut_1": code}}))(copy)
+        (copy / "mutants" / "src" / "pkg" / "core.py").write_text(TIMED_OUT, encoding="utf-8")
+        return 0
+
+    stub_run(monkeypatch, mutmut=mutmut)
+    found = impact.evidence(repo, scanned(repo), LEVELS)
+    assert impact.entries(repo, scanned(repo), LEVELS, found, []) == {}  # no kill, so no `passed`
+    with pytest.raises(impact.EvidenceError, match=r"left pkg\.core\.x_one__mutmut_1 at src/pkg/core\.py:3 timed out"):
+        impact.evidence_failed(repo, scanned(repo), found)
 
 
 @pytest.mark.parametrize(
@@ -1097,9 +1117,10 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     assert paths["jsonReporter"] == {"fileName": str(seen["copy"].parent / "mutation.json")}  # beside the copy too
     assert re.fullmatch(r"\.stryker-tmp-[0-9a-f]{16}", paths["tempDirName"])  # a name no repository file holds
     owned = {key: value for key, value in seen["config"].items() if key not in paths}
-    assert owned == {**OWNED, "mutate": ["src/x.ts"]}  # the repository's own configuration is never read
+    mutate = [str(seen["copy"].resolve() / "src" / "x.ts")]  # absolute, at the real path StrykerJS's cwd has
+    assert owned == {**OWNED, "mutate": mutate}  # the repository's own configuration is never read
     assert seen["linked"]
-    assert seen["x"] == TYPESCRIPT["src/x.ts"].encode() + b'\nvoid "earnest";\n'  # in the copy alone
+    assert seen["x"] == TYPESCRIPT["src/x.ts"].encode() + b'\nexport {}; void "earnest";\n'  # in the copy alone
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
 
 
@@ -1120,22 +1141,29 @@ def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied
     assert seen["linked"]
 
 
-def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(files_repo, monkeypatch):
+def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(
+    files_repo, monkeypatch, tmp_path
+):
     name = "src/[x]{a,b}*!.ts"  # StrykerJS reads mutate as globs, which the raw name never matches
     repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
     installed(repo)
     report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", name)
+    temporary = tmp_path / "t[p]{a,b}"  # a TMPDIR whose name StrykerJS would read as a glob too
+    temporary.mkdir()
+    monkeypatch.setattr(impact.tempfile, "tempdir", str(temporary))
     seen = {}
 
     def run(command, root, env):
         seen["mutate"] = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["mutate"]
+        seen["copy"] = root
         write_report(command, root, report)
         return 0
 
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
-    assert seen["mutate"] == ["src/?x??a,b???.ts"]
+    base = re.sub(r"[][*?{}()!@+]", "?", str(tmp_path.resolve()))  # pytest's own, with no glob character as a rule
+    assert seen["mutate"] == [f"{base}/t?p??a,b?/{seen['copy'].parent.name}/tree/src/?x??a,b???.ts"]
     assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
 
 

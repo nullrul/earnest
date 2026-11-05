@@ -988,7 +988,9 @@ order too rather than only the tests that covered it (StrykerJS's default
 killing the mutant whatever it changes),
 StrykerJS's default `plugins`, no `appendPlugins` and no `checkers`,
 `incremental` off, the `json` reporter and the tagged TypeScript files as
-`mutate`, and a `timeoutMS` of 60000, so a loaded machine seldom times a mutant
+`mutate`, by their absolute real paths in the copy with each glob character
+matched as any one character, so a `[` or `{` in a file name or in `TMPDIR`
+matches as written, and a `timeoutMS` of 60000, so a loaded machine seldom times a mutant
 out; `timeoutFactor` and ignore patterns stay at StrykerJS's defaults. The JSON
 report is written beside the copy, outside it, and StrykerJS's temporary
 directory in the copy gets a random name per run (`.stryker-tmp-<hex>`), so no
@@ -998,8 +1000,13 @@ report path is cleared before the run, and the report counts only when
 StrykerJS exits 0: Earnest's configuration sets no `thresholds.break`, so a run
 that finishes exits 0, and any other exit refuses the run whatever sits at the
 report path. No repository setting passes through, so Jest finds its own
-configuration. Earnest appends `void "earnest";` to each tagged TypeScript file
-in the copy, after its last line. Its one mutant changes nothing, and the run
+configuration. Earnest appends `export {}; void "earnest";` to each tagged
+TypeScript file in the copy, after its last line. `export {}` continues no
+unfinished statement or expression, so a file cut off mid-statement, such as
+one ending in `export const discount =`, still fails to parse and StrykerJS's
+initial test run fails, where the no-op alone would complete it; it makes a
+file without imports or exports a module, a `shortcut:` in `impact.py`. Its
+one mutant changes nothing, and the run
 is refused unless StrykerJS reports it on that line as `Survived` or
 `NoCoverage`. A test that fails whatever the mutant, such as one that passes
 only on its first run, kills it, where it would otherwise show every mutant it
@@ -1019,7 +1026,8 @@ comment in the source gives, and a `RuntimeError` or `Timeout` mutant that
 changes a line of a tagged region, on which no test gave a verdict. A file whose
 only mutant is Earnest's no-op, such as a file of constants, was mutated, so it
 does not refuse the run; with no kill on its lines, it evidences nothing. A `Timeout`
-is no kill, since a slow machine gives one to a mutant the tests let survive; so
+is no kill, since a slow machine gives one to a mutant the tests let survive,
+and neither is mutmut's `timeout`, which reads the same; so
 a mutant that loops forever in a tagged region refuses the run too, a
 `shortcut:` in `impact.py`. A `RuntimeError` or `Timeout` mutant outside every
 tagged region, such as an untagged `new URL(...)` that throws when its module
