@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -229,6 +230,32 @@ def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_r
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
     proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+
+
+@pytest.mark.parametrize("tail", ["export const discount =", "export default", "if (freeShipping(0))"])
+def test_a_tagged_file_cut_off_mid_statement_exits_2_not_evidenced(fixture_repo, tail):
+    """It does not parse, so the Jest suite cannot run; Earnest's appended no-op must not complete it."""
+    repo = fixture_repo("ts-evidence")
+    with (repo / "src" / "cart.ts").open("a", encoding="utf-8") as cart:
+        cart.write(f"{tail}\n")  # as a write cut off at the token limit leaves it
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"StrykerJS exited \d+, so its run did not finish"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
+def test_a_tmpdir_named_with_glob_characters_still_mutates_the_tagged_file(fixture_repo, monkeypatch, tmp_path):
+    """StrykerJS reads `mutate` as an absolute glob, so the copy's path under TMPDIR must match as written."""
+    repo = fixture_repo("ts-evidence")
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    temporary = tmp_path / "t[p]{a,b}"
+    temporary.mkdir()
+    monkeypatch.setenv("TMPDIR", str(temporary))
+    monkeypatch.setattr(tempfile, "tempdir", None)  # so tempfile reads TMPDIR again
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
