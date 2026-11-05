@@ -609,7 +609,7 @@ def recording(monkeypatch):
 
     def killed(copy, path):
         lines = (copy / path).read_text(encoding="utf-8").count("\n") + 1
-        return [impact.Mutant(path, line, f"m.x_f__mutmut_{line}", 1) for line in range(1, lines + 1)]
+        return [impact.Mutant(path, line, f"m.x_f__mutmut_{line}", 1, line) for line in range(1, lines + 1)]
 
     monkeypatch.setattr(impact, "_run", fake)
     monkeypatch.setattr(impact, "_mutants", killed)

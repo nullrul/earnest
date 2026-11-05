@@ -5,6 +5,7 @@
     "mutator": {"excludedMutations": []},
     "ignorers": [],
     "ignoreStatic": false,
+    "ignorePatterns": [],
     "testRunner": "jest",
     "timeoutMS": 5000,
     "timeoutFactor": 1.5

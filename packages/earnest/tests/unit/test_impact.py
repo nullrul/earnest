@@ -789,7 +789,7 @@ REGIONS = {
 
 
 def mutant(path, line, code, name="x_f__mutmut_1"):
-    return impact.Mutant(path, line, f"pkg.mod.{name}", code)
+    return impact.Mutant(path, line, f"pkg.mod.{name}", code, line)
 
 
 def raised(repo, *mutants, failing=()):
@@ -891,7 +891,8 @@ def test_an_unreadable_stryker_report_or_an_unknown_status_exits_2(tmp_path, tex
 def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed(
     files_repo, tmp_path, status, reading
 ):
-    errored = '{"id": "2", "mutatorName": "BlockStatement", "status": "S", "location": {"start": {"line": 3}}}'
+    location = '"location": {"start": {"line": 3}, "end": {"line": 3}}'
+    errored = f'{{"id": "2", "mutatorName": "BlockStatement", "status": "S", {location}}}'
     killed = errored.replace('"2"', '"1"').replace('"S"', '"Killed"')
     errored = errored.replace('"S"', f'"{status}"')
     (tmp_path / "mutation.json").write_text(f'{{"files": {{"src/x.ts": {{"mutants": [{killed}, {errored}]}}}}}}')
@@ -900,6 +901,58 @@ def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not
     message = rf"^evidence: the mutation run left BlockStatement#2 at src/x\.ts:3 {reading}, so it is"
     with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence_failed(repo, scanned(repo), proof)
+
+
+SHIPPING = {  # the tag sits in the body, so the block StrykerJS empties starts on line 3, above the region
+    ".gitignore": "node_modules\n",
+    "docs/spec.md": "`req~s~1`\n\nS.\n",
+    "src/cart.ts": (
+        "// Checkout.\n"  # 1
+        'export const ORIGIN = new URL("https://shop.example");\n'  # 2, in no region
+        "export function shipping(amount: number): number {\n"  # 3
+        "  // [impl->req~s~1]\n"  # 4
+        "  if (amount >= 50) { return 1; }\n"  # 5
+        "  return 0;\n"  # 6
+        "}\n"  # 7
+    ),
+    "tests/cart.test.ts": "// [utest->req~s~1]\ntest('s', () => expect(shipping(100)).not.toBe(0));\n",
+}
+INNER_KILLED = ("ConditionalExpression#1", "Killed", 5, 5)
+
+
+def stryker_proof(tmp_path, *mutants):
+    """Return the evidence of a StrykerJS report of src/cart.ts's mutants, each (key, status, first line, last line)."""
+    found = [
+        {
+            "id": key.partition("#")[2],
+            "mutatorName": key.partition("#")[0],
+            "status": status,
+            "location": {"start": {"line": first}, "end": {"line": last}},
+        }
+        for key, status, first, last in mutants
+    ]
+    (tmp_path / "mutation.json").write_text(json.dumps({"files": {"src/cart.ts": {"mutants": found}}}))
+    return impact.Evidence("", (), tuple(impact.stryker_mutants(tmp_path / "mutation.json")), "StrykerJS 10.1.1")
+
+
+def test_a_surviving_strykerjs_block_that_empties_a_tagged_region_fails_it_though_it_starts_above(files_repo, tmp_path):
+    repo = files_repo(SHIPPING)
+    proof = stryker_proof(tmp_path, ("BlockStatement#0", "Survived", 3, 7), INNER_KILLED)
+    found = [(f.path, f.line, f.subject) for f in impact.evidence_failed(repo, scanned(repo), proof)]
+    assert found == [("src/cart.ts", 3, "req~s~1")]
+    assert entries(repo, {"req~s~1": "judged"}, proof)["req~s~1"]["result"] == "failed"
+    enclosing = stryker_proof(tmp_path, ("BlockStatement#0", "Killed", 3, 7))  # a kill counts at its first line only
+    assert entries(repo, {"req~s~1": "judged"}, enclosing) == {}
+
+
+def test_a_strykerjs_runtime_error_refuses_the_run_only_when_it_changes_a_line_of_a_tagged_region(files_repo, tmp_path):
+    repo = files_repo(SHIPPING)
+    outside = stryker_proof(tmp_path, ("StringLiteral#0", "RuntimeError", 2, 2), INNER_KILLED)  # the `new URL`
+    assert impact.evidence_failed(repo, scanned(repo), outside) == []
+    assert entries(repo, {"req~s~1": "judged"}, outside)["req~s~1"]["result"] == "passed"
+    block = stryker_proof(tmp_path, ("BlockStatement#0", "RuntimeError", 3, 7), INNER_KILLED)
+    with pytest.raises(impact.EvidenceError, match=r"left BlockStatement#0 at src/cart\.ts:3 errored \(RuntimeError\)"):
+        impact.evidence_failed(repo, scanned(repo), block)
 
 
 # StrykerJS on the TypeScript files: its preconditions, and the tool of each requirement's key.
@@ -1028,6 +1081,7 @@ KEPT = {  # every mutant tested, by Jest, under StrykerJS's default timeouts
     "mutator": {"excludedMutations": []},
     "ignorers": [],
     "ignoreStatic": False,
+    "ignorePatterns": [],
     "testRunner": "jest",
     "timeoutMS": 5000,
     "timeoutFactor": 1.5,
@@ -1041,6 +1095,7 @@ FORCED = "other than the jest runner or under StrykerJS's default timeouts"  # e
         ({**KEPT, "mutator": {"excludedMutations": ["EqualityOperator"]}}, r"sets mutator\.excludedMutations,"),
         ({**KEPT, "ignorers": ["console"]}, "sets ignorers,"),
         ({**KEPT, "ignoreStatic": True}, "sets ignoreStatic,"),
+        ({**KEPT, "ignorePatterns": ["src/legacy"]}, "sets ignorePatterns,"),  # its files drop out of the report
         ({**KEPT, "testRunner": "command"}, f"sets testRunner {FORCED}"),
         ({**KEPT, "timeoutMS": 1}, f"sets timeoutMS {FORCED}"),
         ({**KEPT, "timeoutFactor": 1}, f"sets timeoutFactor {FORCED}"),
@@ -1152,7 +1207,9 @@ def test_a_typescript_requirement_is_keyed_by_strykerjs_and_a_python_one_by_mutm
     repo = files_repo({**TYPESCRIPT, **EVIDENCE, "docs/ts.md": TYPESCRIPT["docs/spec.md"]})
     found = scanned(repo)
     levels = {"req~a~1": "judged", "req~t~1": "judged"}
-    proof = impact.Evidence("mutmut 3.8.0", (), (*KILLED, impact.Mutant("src/x.ts", 3, "M#1", 1)), "StrykerJS 10.1.1")
+    proof = impact.Evidence(
+        "mutmut 3.8.0", (), (*KILLED, impact.Mutant("src/x.ts", 3, "M#1", 1, 3)), "StrykerJS 10.1.1"
+    )
     held = impact.entries(repo, found, levels, proof, [])
     assert {req: entry["key"]["tool"] for req, entry in held.items()} == {
         "req~a~1": "mutmut 3.8.0",
@@ -1216,7 +1273,7 @@ def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regio
 def test_a_kill_in_one_requirement_s_region_passes_no_other_requirement_of_its_file(files_repo):
     two = "// [impl->req~t~1]\nexport const LIMIT = 50;\n\n// [impl->req~v~1]\nexport function v(): number {\n  return 2;\n}\n"
     repo = files_repo({**TYPESCRIPT, "docs/spec.md": "`req~t~1`\n\nT.\n\n`req~v~1`\n\nV.\n", "src/x.ts": two})
-    killed = impact.Mutant("src/x.ts", 5, "BlockStatement#1", 1)  # in req~v~1 only: StrykerJS mutates no number
+    killed = impact.Mutant("src/x.ts", 5, "BlockStatement#1", 1, 7)  # in req~v~1 only: StrykerJS mutates no number
     proof = impact.Evidence("", (), (killed,), "StrykerJS 10.1.1")
     held = entries(repo, {"req~t~1": "judged", "req~v~1": "judged"}, proof)
     assert {req: entry["result"] for req, entry in held.items()} == {"req~v~1": "passed"}
