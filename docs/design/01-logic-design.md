@@ -982,6 +982,10 @@ the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a
 leading dot; StrykerJS 10 reads no `package.json` key). It sets the `jest`
 runner with `jest.enableFindRelatedTests` off, so the initial test run runs the
 whole Jest suite rather than only the tests that import a mutated file,
+`coverageAnalysis` `all`, so each covered mutant runs the whole suite in file
+order too rather than only the tests that covered it (StrykerJS's default
+`perTest` would fail an order-dependent test whose earlier test it filtered out,
+killing the mutant whatever it changes),
 StrykerJS's default `plugins`, no `appendPlugins` and no `checkers`,
 `incremental` off, the `json` reporter and the tagged TypeScript files as
 `mutate`, and a `timeoutMS` of 60000, so a loaded machine seldom times a mutant
@@ -997,11 +1001,12 @@ report path. No repository setting passes through, so Jest finds its own
 configuration. Earnest appends `void "earnest";` to each tagged TypeScript file
 in the copy, after its last line. Its one mutant changes nothing, and the run
 is refused unless StrykerJS reports it on that line as `Survived` or
-`NoCoverage`. A test that fails whatever the mutant, such as a flaky test or one
-that passes only on its first run, kills it, where it would otherwise show every
-mutant it runs on killed; a report without it on that line counts lines as
-Earnest does not. No such mutant guards the mutmut run, a `shortcut:` in
-`impact.py`. A tagged TypeScript file that holds a lone CR, U+2028 or U+2029 refuses the run before it starts: Babel,
+`NoCoverage`. A test that fails whatever the mutant, such as one that passes
+only on its first run, kills it, where it would otherwise show every mutant it
+runs on killed; a report without it on that line counts lines as Earnest does
+not. The no-op runs the suite once, so a test that fails at random can pass on
+it and still fake the kill of a real mutant, a `shortcut:` in `impact.py`. No
+such mutant guards the mutmut run, a `shortcut:` in `impact.py`. A tagged TypeScript file that holds a lone CR, U+2028 or U+2029 refuses the run before it starts: Babel,
 which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
 alone, so a mutant's reported line would shift out of its region; CRLF counts
 once on both sides. The run is refused rather than remapped, since the
@@ -1011,7 +1016,9 @@ the report gives no mutant of refuses the run after it ends, such as one under a
 directory StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
 `.svelte-kit`). So does an `Ignored` mutant, which a `// Stryker disable`
 comment in the source gives, and a `RuntimeError` or `Timeout` mutant that
-changes a line of a tagged region, on which no test gave a verdict. A `Timeout`
+changes a line of a tagged region, on which no test gave a verdict. A file whose
+only mutant is Earnest's no-op, such as a file of constants, was mutated, so it
+does not refuse the run; with no kill on its lines, it evidences nothing. A `Timeout`
 is no kill, since a slow machine gives one to a mutant the tests let survive; so
 a mutant that loops forever in a tagged region refuses the run too, a
 `shortcut:` in `impact.py`. A `RuntimeError` or `Timeout` mutant outside every

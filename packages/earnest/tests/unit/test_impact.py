@@ -669,7 +669,12 @@ def test_a_mutmut_section_in_setup_cfg_exits_2(files_repo, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "pragma", ["    return 1  # pragma: no mutate\n", "    # pragma: no mutate block\n    return 1\n"]
+    "pragma",
+    [
+        "    return 1  # pragma: no mutate\n",
+        "    # pragma: no mutate block\n    return 1\n",
+        "    return 1  # pragma: no cover, no mutate\n",  # mutmut's test: `# pragma:` and `no mutate`, not the literal
+    ],
 )
 def test_a_pragma_no_mutate_in_a_file_to_mutate_exits_2_naming_its_line(files_repo, monkeypatch, pragma):
     """Mutmut makes no mutant of the code a pragma names and reports none, so the region would pass untested."""
@@ -1056,6 +1061,7 @@ def test_typescript_files_need_strykerjs_10_installed_in_the_repository(files_re
 OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by StrykerJS's own Jest runner
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},  # so the initial test run runs every test, and any failing one fails it
+    "coverageAnalysis": "all",  # so each mutant runs every test in order, not only those covering it, as the no-op does
     "plugins": ["@stryker-mutator/*"],
     "appendPlugins": [],
     "checkers": [],
@@ -1152,7 +1158,7 @@ def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files
 
 @pytest.mark.parametrize("status", ["Killed", "Ignored", "Timeout", None, "NoCoverage"])  # None: not on its line
 def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered(files_repo, monkeypatch, status):
-    """The no-op mutant changes nothing, so a test that kills it, such as a flaky one, fails whatever the mutant."""
+    """The no-op mutant changes nothing, so a test that kills it fails whatever the mutant."""
     repo = files_repo(TYPESCRIPT)
     installed(repo)
     report = (
