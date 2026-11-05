@@ -82,7 +82,7 @@ FORGE = PLUGIN + (  # a checker that turns each mutant but the blocks into a ski
 
 
 HOSTILE = {  # each setting alone, if read, would drop the survivor at src/cart.ts:14 or the run
-    "timeoutMS": 1,  # every mutant times out, a kill
+    "timeoutMS": 1,  # every mutant times out, which refuses the run
     "testRunner": "command",
     "coverageAnalysis": "off",
     "commandRunner": {"command": KILL_ALL},
