@@ -468,27 +468,30 @@ def _req_keys(index: Index) -> list[tuple[str, str]]:
 def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = sys.executable) -> Evidence:
     """Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
 
-    The Python side runs when `mutation_files` holds a Python file or no TypeScript one: the whole suite, then mutmut
-    on the Python files. mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the
-    unmutated copy, since mutmut's own stats run aborts on any failing test. A failing tagged test gives the result
-    without mutmut or StrykerJS. StrykerJS runs on the TypeScript files, with the repository's own configuration and
-    test runner, under the node on the PATH.
+    The whole suite runs when `mutation_files` holds a Python file or no TypeScript one, or a Python test is tagged,
+    so a failing tagged test counts though only TypeScript files are mutated; mutmut then runs on the Python files.
+    mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
+    mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
+    StrykerJS. StrykerJS runs on the TypeScript files, with the repository's own configuration and Jest, under the
+    node on the PATH.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
             non-zero without a report, or its configuration sets `mutator.excludedMutations`, `ignorers` or
-            `ignoreStatic`; or a run times out or gives no result.
+            `ignoreStatic`, a `testRunner` other than jest, or a `timeoutMS` or `timeoutFactor` under StrykerJS's
+            default; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
     mutmut = bool(files or not typescript)
+    suite = mutmut or bool(tagged_tests(root, index, _req_keys(index)))
     name = _tool(python) if mutmut else ""
     stryker = _stryker(root) if typescript else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
-        failing, mutants = _mutmut(root, index, copy, files, python) if mutmut else ([], [])
+        failing, mutants = _mutmut(root, index, copy, files, python) if suite else ([], [])
         if failing or stryker is None:
             return Evidence(name, tuple(failing), tuple(mutants))
         mutants += _stryker_run(root, copy, typescript, stryker[1])
@@ -497,7 +500,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
 
 def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: str) -> tuple[list[str], list[Mutant]]:
     """Run the suite on the copy, then mutmut on files: the failing tagged tests, else every mutant mutmut ran."""
-    _configure(copy, files)
+    if files:  # with none mutmut never runs, so its configuration is neither needed nor checked
+        _configure(copy, files)
     failing = _suite(copy, copy.parent / "junit.xml", python)  # the report sits beside the copy, not in it
     untagged = sorted(set(failing) - set(tagged_tests(root, index, _req_keys(index))))
     if untagged:
@@ -559,7 +563,11 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
 
 
 def _stryker_options(report: Path) -> None:
-    """Refuse a run whose configuration left mutants out or marked them Ignored, which no test then has to kill."""
+    """Refuse a run whose configuration left mutants out, marked them Ignored, or counted them killed untested.
+
+    Only the Jest runner, and timeouts at or above StrykerJS's defaults, are allowed: a command runner, or a timeout
+    every test run outlasts, gives each mutant a kill whatever the tests do.
+    """
     try:
         config = json.loads(report.read_text(encoding="utf-8"))["config"]
         dropped = {
@@ -567,12 +575,24 @@ def _stryker_options(report: Path) -> None:
             "ignorers": config["ignorers"],
             "ignoreStatic": config["ignoreStatic"],
         }
+        forced = {
+            "testRunner": config["testRunner"] != "jest",
+            "timeoutMS": config["timeoutMS"] < 5000,  # noqa: PLR2004 - StrykerJS's default
+            "timeoutFactor": config["timeoutFactor"] < 1.5,  # noqa: PLR2004 - StrykerJS's default
+        }
     except (OSError, ValueError, KeyError, TypeError) as error:
         msg = f"evidence: the StrykerJS report {report} gives no configuration, so its mutants cannot be trusted"
         raise EvidenceError(msg) from error
     named = [name for name, value in dropped.items() if value]
     if named:
         msg = f"evidence: the StrykerJS configuration sets {', '.join(named)}, which would leave mutants untested"
+        raise EvidenceError(msg)
+    named = [name for name, value in forced.items() if value]
+    if named:
+        msg = (
+            f"evidence: the StrykerJS configuration sets {', '.join(named)} other than the jest runner or under "
+            "StrykerJS's default timeouts (5000 ms, 1.5), which would count mutants no test kills as killed"
+        )
         raise EvidenceError(msg)
 
 

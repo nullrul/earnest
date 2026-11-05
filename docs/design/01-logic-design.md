@@ -967,14 +967,18 @@ running.
 The evidence layer runs mutmut for Python and StrykerJS for TypeScript on the
 files that hold tagged regions, and leaves test selection to those tools. A
 failing tagged test, or a surviving mutant inside a tagged region, raises
-`evidence-failed` against every requirement that region's tags cover. For
-TypeScript in v1 a failing Jest test instead refuses the run (exit 2, cannot
-run), as StrykerJS then writes no report, a `shortcut:` in `impact.py`.
-StrykerJS runs every mutant (`--force`), so no incremental file's statuses are
-reused, and a configuration that sets `mutator.excludedMutations`, `ignorers`
-or `ignoreStatic` refuses the run, as it leaves mutants that no test must kill.
-So does an `Ignored` mutant, which a `// Stryker disable` comment in the source
-gives.
+`evidence-failed` against every requirement that region's tags cover. The
+tagged pytest tests run whenever any exist, even when only TypeScript files are
+mutated. For TypeScript in v1 a failing Jest test instead refuses the run
+(exit 2, cannot run), as StrykerJS then writes no report, a `shortcut:` in
+`impact.py`. StrykerJS runs every mutant (`--force`), so no incremental file's
+statuses are reused. A configuration that sets `mutator.excludedMutations`,
+`ignorers` or `ignoreStatic` refuses the run, as it leaves mutants that no test
+must kill. So does an `Ignored` mutant, which a `// Stryker disable` comment in
+the source gives. Only the Jest runner is allowed, with `timeoutMS` and
+`timeoutFactor` at or above StrykerJS's defaults (5000 and 1.5). Any other
+`testRunner`, or a lower timeout, refuses the run, as it counts every mutant
+killed whatever the tests do.
 
 ### Invariants
 

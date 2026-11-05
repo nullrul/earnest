@@ -1024,7 +1024,15 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
     assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
 
 
-KEPT = {"mutator": {"excludedMutations": []}, "ignorers": [], "ignoreStatic": False}  # every mutant tested
+KEPT = {  # every mutant tested, by Jest, under StrykerJS's default timeouts
+    "mutator": {"excludedMutations": []},
+    "ignorers": [],
+    "ignoreStatic": False,
+    "testRunner": "jest",
+    "timeoutMS": 5000,
+    "timeoutFactor": 1.5,
+}
+FORCED = "other than the jest runner or under StrykerJS's default timeouts"  # each mutant killed, whatever the tests
 
 
 @pytest.mark.parametrize(
@@ -1033,10 +1041,16 @@ KEPT = {"mutator": {"excludedMutations": []}, "ignorers": [], "ignoreStatic": Fa
         ({**KEPT, "mutator": {"excludedMutations": ["EqualityOperator"]}}, r"sets mutator\.excludedMutations,"),
         ({**KEPT, "ignorers": ["console"]}, "sets ignorers,"),
         ({**KEPT, "ignoreStatic": True}, "sets ignoreStatic,"),
+        ({**KEPT, "testRunner": "command"}, f"sets testRunner {FORCED}"),
+        ({**KEPT, "timeoutMS": 1}, f"sets timeoutMS {FORCED}"),
+        ({**KEPT, "timeoutFactor": 1}, f"sets timeoutFactor {FORCED}"),
+        ({**KEPT, "timeoutMS": "1"}, "gives no configuration"),
         (None, "gives no configuration"),
     ],
 )
-def test_a_strykerjs_configuration_that_leaves_mutants_untested_exits_2(files_repo, monkeypatch, config, message):
+def test_a_strykerjs_configuration_that_leaves_mutants_untested_or_kills_them_untested_exits_2(
+    files_repo, monkeypatch, config, message
+):
     report = json.loads(Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8"))
     report = {**report, "config": config} if config else {k: v for k, v in report.items() if k != "config"}
     repo = files_repo(TYPESCRIPT)
@@ -1064,6 +1078,74 @@ def test_a_strykerjs_run_that_times_out_or_fails_exits_2(files_repo, monkeypatch
     with_node(monkeypatch)
     with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+
+
+API = "# [utest->req~t~1]\ndef test_api():\n    assert False\n"  # a Python test of a TypeScript requirement
+API_FAILING = (
+    '<testsuites><testsuite><testcase file="tests/test_api.py" classname="tests.test_api" name="test_api">'
+    "<failure/></testcase></testsuite></testsuites>"
+)
+
+
+def test_a_failing_tagged_python_test_counts_though_only_typescript_files_are_mutated(files_repo, monkeypatch):
+    repo = files_repo({**TYPESCRIPT, "tests/test_api.py": API})
+    installed(repo)
+    calls = stub_run(monkeypatch, junit=API_FAILING)
+    monkeypatch.setattr(impact, "version", missing)  # no mutmut, which no Python file to mutate asks for
+    with_node(monkeypatch)
+    found = scanned(repo)
+    proof = impact.evidence(repo, found, {"req~t~1": "judged"})
+    assert (proof.tool, proof.failing, proof.mutants, proof.stryker) == ("", ("tests/test_api.py::test_api",), (), None)
+    assert [command[1:3] for command, _, _ in calls] == [
+        ["-m", "pytest"]
+    ]  # the suite alone: neither mutmut nor StrykerJS
+    failed = impact.evidence_failed(repo, found, proof)
+    assert [(f.path, f.line, f.rule, f.subject) for f in failed] == [
+        ("tests/test_api.py", 1, "earnest/evidence-failed", "req~t~1")
+    ]
+
+
+MIXED = {**TYPESCRIPT, **EVIDENCE, "docs/ts.md": TYPESCRIPT["docs/spec.md"]}  # a Python and a TypeScript requirement
+BOTH = {"req~a~1": "judged", "req~t~1": "judged"}
+
+
+def test_with_python_and_typescript_files_a_failing_tagged_test_runs_neither_mutmut_nor_strykerjs(
+    files_repo, monkeypatch
+):
+    repo = files_repo({**MIXED, "tests/test_core.py": TAGGED["tests/test_core.py"]})
+    installed(repo)
+    calls = stub_run(monkeypatch, junit=FAILING)
+    with_node(monkeypatch)
+    proof = impact.evidence(repo, scanned(repo), BOTH)
+    assert proof.failing == ("tests/test_core.py::TestBox::test_box", "tests/test_core.py::test_one")
+    assert (proof.mutants, proof.stryker) == ((), None)
+    assert len(calls) == 1  # the suite run alone
+
+
+def test_with_python_and_typescript_files_the_mutants_are_mutmut_s_and_strykerjs_s(files_repo, monkeypatch):
+    repo = files_repo(MIXED)
+    installed(repo)
+    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+    real = impact._run
+
+    def run(command, root, env):
+        if command[0] != "/usr/bin/node":  # the suite and mutmut, run for real
+            return real(command, root, env)
+        (root / "reports" / "mutation").mkdir(parents=True)
+        (root / "reports" / "mutation" / "mutation.json").write_text(report.replace("src/limits.ts", "src/x.ts"))
+        return 0
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    proof = impact.evidence(repo, scanned(repo), BOTH)
+    assert (proof.tool, proof.failing, proof.stryker) == (f"mutmut {impact.version('mutmut')}", (), "StrykerJS 10.1.1")
+    assert [(m.path, m.line) for m in proof.mutants if m.path.endswith(".py")] == [
+        ("src/pkg/core.py", 3),
+        ("src/pkg/core.py", 9),
+        ("src/pkg/core.py", 9),
+        ("src/pkg/core.py", 10),
+    ]
+    assert len([m for m in proof.mutants if m.path == "src/x.ts"]) == 7
 
 
 def test_a_typescript_requirement_is_keyed_by_strykerjs_and_a_python_one_by_mutmut(files_repo, monkeypatch):
@@ -1129,6 +1211,15 @@ def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regio
     outside = impact.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1),))  # killed, in req~u~1 only
     assert {req: entry["result"] for req, entry in entries(repo, levels, outside).items()} == {"req~u~1": "passed"}
     assert entries(repo, levels, impact.Evidence("mutmut 3.8.0", (), ())) == {}
+
+
+def test_a_kill_in_one_requirement_s_region_passes_no_other_requirement_of_its_file(files_repo):
+    two = "// [impl->req~t~1]\nexport const LIMIT = 50;\n\n// [impl->req~v~1]\nexport function v(): number {\n  return 2;\n}\n"
+    repo = files_repo({**TYPESCRIPT, "docs/spec.md": "`req~t~1`\n\nT.\n\n`req~v~1`\n\nV.\n", "src/x.ts": two})
+    killed = impact.Mutant("src/x.ts", 5, "BlockStatement#1", 1)  # in req~v~1 only: StrykerJS mutates no number
+    proof = impact.Evidence("", (), (killed,), "StrykerJS 10.1.1")
+    held = entries(repo, {"req~t~1": "judged", "req~v~1": "judged"}, proof)
+    assert {req: entry["result"] for req, entry in held.items()} == {"req~v~1": "passed"}
 
 
 def test_a_skipped_mutant_is_no_kill(files_repo):

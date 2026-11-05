@@ -89,6 +89,29 @@ def test_a_configuration_that_excludes_the_surviving_mutator_exits_2(fixture_rep
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
+KILL_ALL = 'node -e "process.exit(process.env.__STRYKER_ACTIVE_MUTANT__ ? 1 : 0)"'  # fails under any mutant
+
+
+@pytest.mark.parametrize(
+    "forging",
+    [
+        {"timeoutMS": 1},  # every mutant times out, a kill
+        {"testRunner": "command", "coverageAnalysis": "off", "commandRunner": {"command": KILL_ALL}},
+    ],
+    ids=["timeout", "command runner"],
+)
+def test_a_configuration_that_kills_every_mutant_whatever_the_tests_exits_2(fixture_repo, forging):
+    """The report's resolved configuration names the runner and timeouts, so a run that forged its kills is refused."""
+    repo = fixture_repo("ts-evidence")
+    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
+    (repo / "stryker.config.json").write_text(json.dumps({**config, **forging}), encoding="utf-8")
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match="other than the jest runner or under StrykerJS's default timeouts"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
 def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixture_repo):
     """A disable comment turns the surviving mutant Ignored, which no test then has to kill, so the run is refused."""
     repo = fixture_repo("ts-evidence")
