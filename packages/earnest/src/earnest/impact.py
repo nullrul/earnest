@@ -75,7 +75,8 @@ _STRYKER_CONFIG = {
     "reporters": ["json"],
     "timeoutMS": 60000,
 }
-# appended to each file StrykerJS mutates: its one mutant, of a string that `void` discards, changes nothing
+# appended to each file StrykerJS mutates: its one mutant, of a string that `void` discards, changes nothing, so a test
+# that kills it fails whatever the mutant, and a report without it on its line counts lines as Earnest does not
 _NO_OP = b'\nvoid "earnest";\n'
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
 # a RuntimeError or Timeout mutant got no verdict from the tests, so one on a line of an `impl` region refuses the run
@@ -499,7 +500,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
     mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
     StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
-    the PATH.
+    the PATH. The tools run the copy's source and tests, trusted as running the suite is (the Evidence rule of the
+    logic design), so only static content and honest failures are guarded against.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
@@ -536,8 +538,8 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
         raise EvidenceError(msg)
     if failing or not files:
         return failing, []
-    # shortcut: no no-op mutant guards the mutmut run, so source that reads mutmut's MUTANT_UNDER_TEST and fails fakes
-    # every kill; add one that mutmut runs the tests on, as `_stryker_run` does for StrykerJS, when a repository needs it
+    # shortcut: no no-op mutant guards the mutmut run, so a test that fails whatever the mutant, such as a flaky one,
+    # fakes its kills; add one, as `_stryker_run` does for StrykerJS, when a repository needs it
     if _run([python, "-m", "mutmut", "run"], copy, _environment()) is None:  # its exit code is no verdict
         msg = f"evidence: the mutmut run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
@@ -572,9 +574,9 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
 
     The configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so
     StrykerJS looks for no repository one and no repository file blocks or passes for the report; the report counts
-    only when StrykerJS exits 0. Each file gets `_NO_OP` appended in the copy, a mutant no test can tell apart, which
-    the run refuses unless it survives, or goes uncovered in a file with no kill: code that fails under any active
-    mutant, and so fakes every kill, kills it too.
+    only when StrykerJS exits 0. Each file gets `_NO_OP` appended in the copy, whose mutant the run refuses unless the
+    report gives it on its line as surviving or uncovered: a test that kills it, such as a flaky one, would show every
+    mutant it runs on killed.
     """
     no_op = {}
     for path in files:
@@ -590,7 +592,7 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         no_op[path] = data.count(b"\n") + 2
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
     report = copy.parent / "mutation.json"
-    report.unlink(missing_ok=True)  # so a file the suite's run left there, such as by Python source, is no report
+    report.unlink(missing_ok=True)  # so only this run's report is read, not a file the suite's run left there
     # mutate takes globs, so each glob character of a path matches as any one character
     mutate = [re.sub(r"[][*?{}()!@+]", "?", path) for path in files]
     config = copy.parent / "stryker.config.json"
@@ -605,11 +607,9 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
     # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict,
-    # whatever sits at the report path, such as a report the source wrote there before it failed the run
+    # whatever sits at the report path
     # shortcut: a failing Jest test fails StrykerJS's initial test run, so it exits 2 here rather than raising
     # evidence-failed at its tag; add a Jest JUnit read when a repository needs it
-    # shortcut: code the tests leave running, such as a process the source starts, can still overwrite the report after
-    # StrykerJS writes it; mutation testing runs the source, so only a run Earnest cannot reach from it would close this
     if code != 0:
         msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
         raise EvidenceError(msg)
@@ -620,15 +620,10 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     if missing:
         msg = f"evidence: StrykerJS reported no mutant of {', '.join(missing)}, so no test is shown to kill one"
         raise EvidenceError(msg)
-    # shortcut: source that tells `_NO_OP`'s mutant from the others, such as by reading its own instrumented text,
-    # still fakes kills; mutation testing runs the source, so this check catches only code that fails under any mutant
     for path, line in sorted(no_op.items()):
         codes = {mutant.code for mutant in found if (mutant.path, mutant.line) == (path, line)}
-        # beside a kill in its file only a no-op the tests ran and let survive shows that kill was not faked; NoCoverage
-        # then means the source kept it from running, such as by a trailing `if (false)` that takes it as its body
-        killed = any(mutant.path == path and mutant.code in _KILLED for mutant in kept)
-        if not codes or not codes <= ({0} if killed else _SURVIVING):
-            msg = f"evidence: Earnest's no-op mutant at {path}:{line} did not survive the tests, so a kill there can be faked"
+        if not codes or not codes <= _SURVIVING:
+            msg = f"evidence: Earnest's no-op mutant at {path}:{line} did not survive the tests, so a kill there is no verdict"
             raise EvidenceError(msg)
     return kept
 
