@@ -966,16 +966,24 @@ running.
 
 The evidence layer runs mutmut for Python and StrykerJS for TypeScript on the
 files that hold tagged regions, and leaves test selection to those tools. A
-failing tagged test, or a surviving mutant inside a tagged region, raises
-`evidence-failed` against every requirement that region's tags cover. The
+failing tagged test, or a surviving mutant that changes a line of a tagged
+region, raises `evidence-failed` against every requirement that region's tags
+cover. A mutant changes the lines from its first to its last, so a surviving
+StrykerJS block that empties a region counts though it starts above the tag; a
+kill counts only on the mutant's first line, so a killed enclosing block
+evidences no region inside it. The
 tagged pytest tests run whenever any exist, even when only TypeScript files are
 mutated. For TypeScript in v1 a failing Jest test instead refuses the run
 (exit 2, cannot run), as StrykerJS then writes no report, a `shortcut:` in
 `impact.py`. StrykerJS runs every mutant (`--force`), so no incremental file's
 statuses are reused. A configuration that sets `mutator.excludedMutations`,
-`ignorers` or `ignoreStatic` refuses the run, as it leaves mutants that no test
-must kill. So does an `Ignored` mutant, which a `// Stryker disable` comment in
-the source gives. Only the Jest runner is allowed, with `timeoutMS` and
+`ignorers`, `ignoreStatic` or `ignorePatterns` refuses the run, as it leaves
+mutants that no test must kill. So does an `Ignored` mutant, which a
+`// Stryker disable` comment in the source gives, and a `RuntimeError` mutant
+that changes a line of a tagged region, on which no test gave a verdict. A
+`RuntimeError` mutant outside every tagged region, such as an untagged
+`new URL(...)` that throws when its module loads, is passed over, as a survivor
+there would raise nothing. Only the Jest runner is allowed, with `timeoutMS` and
 `timeoutFactor` at or above StrykerJS's defaults (5000 and 1.5). Any other
 `testRunner`, or a lower timeout, refuses the run, as it counts every mutant
 killed whatever the tests do.
@@ -1160,8 +1168,8 @@ place of `req`.
 ### D4 Evidence through mutmut and StrykerJS on tagged files
 
 - Decision: mutmut and StrykerJS mutate the files that hold tagged regions and
-  select the tests themselves; a surviving mutant inside a tagged region raises
-  `evidence-failed`.
+  select the tests themselves; a surviving mutant that changes a line of a
+  tagged region raises `evidence-failed`.
 - Alternatives considered: Earnest's own mutation runner with per-region test
   selection; mutation per file, reported against every requirement in it.
 - Rationale: the tagged region is the unit a requirement claims, so a mutant

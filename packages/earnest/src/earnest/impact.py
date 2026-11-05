@@ -54,7 +54,8 @@ STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
-# a RuntimeError mutant was never tested, so it refuses the run like Pending, and so does an Ignored one, which with
+# a RuntimeError mutant was never tested, so one on a line of an `impl` region refuses the run like Pending (one
+# outside every region hides no survivor that counts), and so does an Ignored one, which with
 # ignorers and ignoreStatic refused only a disable comment in the source gives; a CompileError (a type-invalid mutant,
 # routine in TypeScript) is skipped, as it says nothing about the tests
 _STRYKER_CODES = {
@@ -389,13 +390,15 @@ class EvidenceError(Exception):
 class Mutant:
     """One mutant a mutation run ran: the file and line it changes, its key, and mutmut's code for it, None if unchecked.
 
-    A StrykerJS mutant's code is the mutmut code of the same reading, as `_STRYKER_CODES` gives it.
+    `end` is the last line it changes: its line for mutmut, and later for a StrykerJS mutant of a block. A StrykerJS
+    mutant's code is the mutmut code of the same reading, as `_STRYKER_CODES` gives it.
     """
 
     path: str
     line: int
     key: str
     code: int | None
+    end: int
 
 
 @dataclass(frozen=True)
@@ -479,9 +482,9 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
-            non-zero without a report, or its configuration sets `mutator.excludedMutations`, `ignorers` or
-            `ignoreStatic`, a `testRunner` other than jest, or a `timeoutMS` or `timeoutFactor` under StrykerJS's
-            default; or a run times out or gives no result.
+            non-zero without a report, or its configuration sets `mutator.excludedMutations`, `ignorers`,
+            `ignoreStatic` or `ignorePatterns`, a `testRunner` other than jest, or a `timeoutMS` or `timeoutFactor`
+            under StrykerJS's default; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -574,6 +577,7 @@ def _stryker_options(report: Path) -> None:
             "mutator.excludedMutations": config["mutator"]["excludedMutations"],
             "ignorers": config["ignorers"],
             "ignoreStatic": config["ignoreStatic"],
+            "ignorePatterns": config["ignorePatterns"],  # an ignored file is left out of the report, not failed
         }
         forced = {
             "testRunner": config["testRunner"] != "jest",
@@ -708,7 +712,8 @@ def _mutants(copy: Path, path: str) -> list[Mutant]:
         text = (copy / "mutants" / path).read_text(encoding="utf-8")
         variants, lines = _functions(text), text.split("\n")
         original = _functions((copy / path).read_text(encoding="utf-8"))
-        found = [Mutant(path, _line(original, variants, lines, key), key, _code(code)) for key, code in codes.items()]
+        at = {key: _line(original, variants, lines, key) for key in codes}
+        found = [Mutant(path, at[key], key, _code(code), at[key]) for key, code in codes.items()]  # one line each
     except (OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError) as error:
         msg = f"evidence: mutmut gave no readable result for {path}"
         raise EvidenceError(msg) from error
@@ -764,14 +769,16 @@ def _line(
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
     """Return the `evidence-failed` findings of an evidence result, by the Region rule and mutmut's statuses.
 
-    A surviving mutant counts only on a line of an `impl` region of a requirement, and raises one finding per line
-    against each requirement whose region holds it. A failing tagged test raises one at its tag, against the
-    requirement the tag names.
+    A surviving mutant counts only when the lines it changes, `line` to `end`, overlap an `impl` region of a
+    requirement, and raises one finding per first line against each requirement whose region it overlaps. A failing
+    tagged test raises one at its tag, against the requirement the tag names.
 
     Raises:
-        EvidenceError: a mutant's status says the mutation run is incomplete, or mutmut gave a code it does not list.
+        EvidenceError: a mutant's status says the mutation run is incomplete, or mutmut gave a code it does not list;
+            a RuntimeError mutant does so only when it overlaps an `impl` region.
     """
-    return [*_mutant_findings(index, _surviving(found.mutants)), *_test_findings(root, index, found.failing)]
+    survivors = _surviving(index, found.mutants)
+    return [*_mutant_findings(index, survivors), *_test_findings(root, index, found.failing)]
 
 
 def entries(
@@ -851,7 +858,10 @@ def merged(
 
 
 def _killed(code: Sequence[Region], mutants: Iterable[Mutant]) -> bool:
-    """Return whether a mutant mutmut killed sits on a line of one of the `impl` regions code."""
+    """Return whether a mutant mutmut killed starts on a line of one of the `impl` regions code.
+
+    Its first line only, so the kill of a mutant that encloses a region, such as a function's block, evidences none.
+    """
     return any(
         mutant.code in _KILLED and region.path == mutant.path and region.first <= mutant.line <= region.last
         for mutant in mutants
@@ -888,11 +898,14 @@ def evidenced(
     return {req: "evidenced" if level == floor and counts(req) else level for req, level in levels.items()}
 
 
-def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
+def _surviving(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
+    regions = [region for _, region in _impl_regions(index)]
     kept = []
     for mutant in mutants:
         if mutant.code in _SURVIVING:
             kept.append(mutant)
+        elif mutant.code == _ERRORED and not any(_overlaps(mutant, region) for region in regions):
+            continue  # such as an untagged `new URL(...)` that throws on load: a survivor there counts for nothing
         elif mutant.code not in _KILLED | _SKIPPED:
             status = _INCOMPLETE.get(mutant.code, f"the exit code {mutant.code}, which mutmut does not list")
             msg = f"evidence: the mutation run left {mutant.key} at {mutant.path}:{mutant.line} {status}, so it is incomplete"
@@ -902,16 +915,19 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
 
 def _mutant_findings(index: Index, mutants: Iterable[Mutant]) -> list[Finding]:
     regions = [(region, str(item.id)) for item, region in _impl_regions(index)]
-    lines: dict[tuple[str, int], list[str]] = {}
+    lines: dict[tuple[str, int, str], list[str]] = {}
     for mutant in mutants:
-        lines.setdefault((mutant.path, mutant.line), []).append(mutant.key.rpartition(".")[2])
+        for req in {req for region, req in regions if _overlaps(mutant, region)}:
+            lines.setdefault((mutant.path, mutant.line, req), []).append(mutant.key.rpartition(".")[2])
     return [
         _failed(path, line, req, f"the mutant {', '.join(names)} survives the tests: add a test that kills it")
-        for (path, line), names in sorted(lines.items())
-        for req in sorted(
-            {req for region, req in regions if region.path == path and region.first <= line <= region.last}
-        )
+        for (path, line, req), names in sorted(lines.items())
     ]
+
+
+def _overlaps(mutant: Mutant, region: Region) -> bool:
+    """Return whether mutant changes a line of region, so a block that deletes the region's code counts in it."""
+    return region.path == mutant.path and mutant.line <= region.last and mutant.end >= region.first
 
 
 def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[Finding]:
@@ -955,6 +971,7 @@ def stryker_mutants(report: Path) -> list[Mutant]:
                 int(mutant["location"]["start"]["line"]),
                 f"{mutant['mutatorName']}#{mutant['id']}",
                 _STRYKER_CODES[mutant["status"]],
+                int(mutant["location"]["end"]["line"]),
             )
             for path, entry in files.items()
             for mutant in entry["mutants"]
