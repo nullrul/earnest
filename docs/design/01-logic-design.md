@@ -975,7 +975,7 @@ evidences no region inside it. The
 tagged pytest tests run whenever any exist, even when only TypeScript files are
 mutated. For TypeScript in v1 any failing Jest test, tagged or not, instead
 refuses the run (exit 2, cannot run), as StrykerJS's initial test run then
-fails and writes no report, a `shortcut:` in `impact.py`. StrykerJS runs on
+fails and StrykerJS exits non-zero, a `shortcut:` in `impact.py`. StrykerJS runs on
 Earnest's own configuration, a JSON file written beside the work-tree copy and
 passed as the config-file argument of `stryker run`, so StrykerJS reads none of
 the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a
@@ -989,14 +989,24 @@ out; `timeoutFactor` and ignore patterns stay at StrykerJS's defaults. The JSON
 report is written beside the copy, outside it, and StrykerJS's temporary
 directory in the copy gets a random name per run (`.stryker-tmp-<hex>`), so no
 repository file can pass for the report or block either path; a temporary
-directory outside the copy would leave StrykerJS's sandbox without Jest. No
+directory outside the copy would leave StrykerJS's sandbox without Jest. The
+report path is cleared before the run, and the report counts only when
+StrykerJS exits 0: Earnest's configuration sets no `thresholds.break`, so a run
+that finishes exits 0, and any other exit refuses the run whatever sits at the
+report path, such as a report of forged kills that the source writes there from
+StrykerJS's sandbox before it throws and fails the run. Code the tests leave
+running, such as a process the source starts, can still overwrite the report
+after StrykerJS writes it, a `shortcut:` in `impact.py`. No
 repository setting passes through, so Jest finds its own configuration. Earnest
 appends `void "earnest";` to each tagged TypeScript file in the copy, after its
 last line. Its one mutant changes nothing, so no test can tell it apart, and
-the run is refused unless StrykerJS reports it `Survived` or `NoCoverage`: code
-that fails under any active mutant, such as source that reads StrykerJS's
-`__stryker__` global and throws, kills it, where it would otherwise fake every
-kill. Source that tells this mutant from the others, such as by reading its own
+the run is refused unless StrykerJS reports it `Survived`, or `NoCoverage` in a
+file where no mutant is `Killed`: code that fails under any active mutant, such
+as source that reads StrykerJS's `__stryker__` global and throws, kills it,
+where it would otherwise fake every kill. Beside a kill only a no-op the tests
+ran and let survive counts, since source can keep it from running, such as by a
+trailing `if (false)` that takes it as its body. Source that tells this mutant
+from the others, such as by reading its own
 instrumented text, still fakes kills, and no such mutant guards the mutmut run,
 so Python source that reads mutmut's `MUTANT_UNDER_TEST` does too; each is a
 `shortcut:` in `impact.py`, since a mutation tool runs the code it mutates. A

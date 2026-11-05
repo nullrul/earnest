@@ -1066,10 +1066,7 @@ OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by Stryk
 HOSTILE = '{"testRunner": "command", "timeoutMS": 1, "ignorePatterns": ["src"], "plugins": ["./forge.mjs"]}\n'
 
 
-@pytest.mark.parametrize("code", [0, 1])  # 1: a non-zero exit after a fresh report still gives the report's verdict
-def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
-    files_repo, monkeypatch, code
-):
+def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(files_repo, monkeypatch):
     repo = files_repo({**TYPESCRIPT, "stryker.config.json": HOSTILE, "stryker.conf.mjs": "export default {};\n"})
     installed(repo)
     report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
@@ -1081,7 +1078,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
         seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
         seen["x"] = (root / "src" / "x.ts").read_bytes()
         write_report(command, root, report)
-        return code
+        return 0
 
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
@@ -1153,14 +1150,24 @@ def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
 
 
-@pytest.mark.parametrize("status", ["Killed", "Ignored", "Timeout", None, "NoCoverage"])  # None: not reported
-def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered(files_repo, monkeypatch, status):
-    """No test can tell the no-op mutant apart, so only code that fails under any active mutant kills it."""
+@pytest.mark.parametrize(
+    ("status", "kill"),
+    [("Killed", True), ("Ignored", True), ("Timeout", True), (None, True), ("NoCoverage", True), ("NoCoverage", False)],
+)  # None: not reported
+def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered_in_a_file_with_no_kill(
+    files_repo, monkeypatch, status, kill
+):
+    """No test can tell the no-op mutant apart, so only code that fails under any active mutant kills it.
+
+    Uncovered beside a kill in its file it shows nothing, as the source may have kept it from running.
+    """
     repo = files_repo(TYPESCRIPT)
     installed(repo)
     report = (
         Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", "src/x.ts")
     )
+    if not kill:
+        report = report.replace('"Killed"', '"Survived"')
 
     def run(command, root, env):
         write_report(command, root, report, no_op=status)
@@ -1168,7 +1175,7 @@ def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered(files_repo, monkeyp
 
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
-    if status == "NoCoverage":  # no test loads the file, so none can fake a kill there
+    if not kill:  # no test loads the file, so none can fake a kill there
         found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
         assert ("src/x.ts", 6) not in {(m.path, m.line) for m in found.mutants}
         return
@@ -1177,15 +1184,51 @@ def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered(files_repo, monkeyp
 
 
 @pytest.mark.parametrize(
-    ("code", "message"), [(None, "StrykerJS run timed out"), (2, "StrykerJS exited 2 without a report")]
+    ("code", "written", "message"),
+    [
+        (None, False, "StrykerJS run timed out"),
+        (2, False, "StrykerJS exited 2, so its run did not finish"),
+        (1, True, "StrykerJS exited 1, so its run did not finish"),  # a whole report there is no verdict either
+    ],
 )
-def test_a_strykerjs_run_that_times_out_or_fails_exits_2(files_repo, monkeypatch, code, message):
+def test_a_strykerjs_run_that_times_out_or_fails_exits_2(files_repo, monkeypatch, code, written, message):
     stale = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
     repo = files_repo({**TYPESCRIPT, "reports/mutation/mutation.json": stale})  # a committed report is no verdict
     installed(repo)
-    monkeypatch.setattr(impact, "_run", lambda *_: code)
+
+    def run(command, root, env):
+        if written:  # such as by source that writes forged kills where Earnest reads the report, then fails the run
+            write_report(command, root, stale.replace("src/limits.ts", "src/x.ts"))
+        return code
+
+    monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
     with pytest.raises(impact.EvidenceError, match=message):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+
+
+def test_a_report_written_before_the_strykerjs_run_is_no_verdict(files_repo, monkeypatch):
+    """The report path is cleared before the run, so a report there from the suite's run never passes for StrykerJS's."""
+    repo = files_repo(TYPESCRIPT)
+    installed(repo)
+    forged = json.loads(Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8"))
+    forged["files"] = {"src/x.ts": forged["files"]["src/limits.ts"]}
+    copy = impact._copy
+
+    def planted(root, target):  # as Python source under the suite's run could, before StrykerJS runs
+        made = copy(root, target)
+        line = (made / "src" / "x.ts").read_bytes().count(b"\n") + 2  # the line `_NO_OP`'s mutant will have
+        place = {"start": {"line": line}, "end": {"line": line}}
+        forged["files"]["src/x.ts"]["mutants"].append(
+            {"id": "99", "mutatorName": "StringLiteral", "status": "Survived", "location": place}
+        )
+        (made.parent / "mutation.json").write_text(json.dumps(forged), encoding="utf-8")
+        return made
+
+    monkeypatch.setattr(impact, "_copy", planted)
+    monkeypatch.setattr(impact, "_run", lambda *_: 0)  # a run that writes no report of its own
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: the StrykerJS report .* cannot be read$"):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
 
 
