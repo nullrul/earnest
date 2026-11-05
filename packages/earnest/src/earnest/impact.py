@@ -47,21 +47,33 @@ _KILLED = frozenset({1, 3, 36, 24, -24, 152, 255, 37})  # killed, timeout, caugh
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _ERRORED = -1  # StrykerJS's RuntimeError, which mutmut has no code for: no test gave the mutant a verdict
 _IGNORED = -2  # StrykerJS's Ignored, which mutmut has no code for: a disable comment kept it from the tests
-_INCOMPLETE = {-9: "segfault", -11: "segfault", 35: "suspicious", 2: "interrupted", None: "not checked"}
-_INCOMPLETE[_ERRORED] = "errored (RuntimeError)"
-_INCOMPLETE[_IGNORED] = "ignored (a Stryker disable comment)"
+_INCOMPLETE = {
+    -9: "segfault",
+    -11: "segfault",
+    35: "suspicious",
+    2: "interrupted",
+    None: "not checked",
+    _ERRORED: "errored (RuntimeError)",
+    _IGNORED: "ignored (a Stryker disable comment)",
+}
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
-# the directories StrykerJS always leaves out of a run, by name at any depth and ignoring case: its ALWAYS_IGNORE list
-# and its default tempDirName, the only one `_stryker_options` allows
-_STRYKER_IGNORED = frozenset({"node_modules", ".git", ".next", ".nuxt", ".svelte-kit", ".stryker-tmp"})
+# Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`: StrykerJS's own Jest runner and
+# default plugins, no checker, no incremental file, its default timeouts, ignore patterns and report paths; no
+# repository one is read
+_STRYKER_CONFIG = {
+    "testRunner": "jest",
+    "plugins": ["@stryker-mutator/*"],
+    "appendPlugins": [],
+    "checkers": [],
+    "incremental": False,
+    "reporters": ["json"],
+}
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
 # a RuntimeError mutant was never tested, so one on a line of an `impl` region refuses the run like Pending (one
-# outside every region hides no survivor that counts), and so does an Ignored one, which with
-# ignorers and ignoreStatic refused only a disable comment in the source gives; a CompileError (a type-invalid mutant,
-# routine in TypeScript) is skipped, as it says nothing about the tests, which holds for StrykerJS's own typescript
-# checker, the only one `_stryker_options` allows
+# outside every region hides no survivor that counts), and so does an Ignored one, which under Earnest's configuration
+# only a disable comment in the source gives; a CompileError, which only a checker gives, is skipped
 _STRYKER_CODES = {
     "Survived": 0,
     "NoCoverage": 33,
@@ -436,7 +448,7 @@ def mutation_files(index: Index, levels: Mapping[str, str]) -> list[str]:
 def _split(files: Sequence[str]) -> tuple[list[str], list[str]]:
     """Return files as the Python ones mutmut mutates and the TypeScript ones StrykerJS does."""
     typescript = [path for path in files if path.endswith(_TYPESCRIPT)]
-    return [path for path in files if path not in typescript], typescript
+    return [path for path in files if not path.endswith(_TYPESCRIPT)], typescript
 
 
 def stryker_tool(root: Path) -> str | None:
@@ -479,18 +491,15 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     so a failing tagged test counts though only TypeScript files are mutated; mutmut then runs on the Python files.
     mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
     mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
-    StrykerJS. StrykerJS runs on the TypeScript files, with the repository's own configuration and Jest, under the
-    node on the PATH.
+    StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
+    the PATH.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
-            node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file is
-            under a directory StrykerJS always ignores; a StrykerJS run exits non-zero without a report, or its
-            configuration sets `mutator.excludedMutations`, `ignorers`, `ignoreStatic` or `ignorePatterns`, a
-            `tempDirName`, `incrementalFile`, `htmlReporter.fileName` or `jsonReporter.fileName` other than
-            StrykerJS's default, a `testRunner` other than jest, a `timeoutMS` or `timeoutFactor` under StrykerJS's
-            default, or a plugin or checker of its own; or a run times out or gives no result.
+            node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
+            non-zero without a report, or its report gives no mutant of a TypeScript file; or a run times out or
+            gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -548,84 +557,36 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
 
 
 def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
-    """Run StrykerJS on files in the copy, its node_modules linked to root's, and read its report."""
-    ignored = [path for path in files if _STRYKER_IGNORED & set(path.lower().split("/"))]
-    if ignored:  # StrykerJS would give such a file no mutant and no report entry, so it would pass untested
-        msg = f"evidence: StrykerJS never mutates {', '.join(ignored)}, under a directory it always ignores"
-        raise EvidenceError(msg)
+    """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+
+    The configuration file sits beside the copy and is `run`'s argument, so StrykerJS looks for no repository one.
+    """
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
-    # the report is read at its default path, the only jsonReporter.fileName `_stryker_options` allows
-    report = copy / "reports" / "mutation" / "mutation.json"
+    report = copy / "reports" / "mutation" / "mutation.json"  # StrykerJS's default jsonReporter.fileName
     report.unlink(missing_ok=True)  # a committed report, which would pass for this run's
-    # --mutate takes comma-separated globs, so each glob character of a path, and a comma, matches as any one character
-    mutate = ",".join(re.sub(r"[][*?{}()!@+,]", "?", path) for path in files)
-    # --force runs every mutant, so a committed incremental file's statuses are never reused
-    code = _run([*command, "run", "--mutate", mutate, "--reporters", "json", "--force"], copy, _environment())
+    # mutate takes globs, so each glob character of a path matches as any one character
+    mutate = [re.sub(r"[][*?{}()!@+]", "?", path) for path in files]
+    config = copy.parent / "stryker.config.json"
+    # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+    # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+    config.write_text(json.dumps({**_STRYKER_CONFIG, "mutate": mutate}), encoding="utf-8")
+    code = _run([*command, "run", str(config)], copy, _environment())
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
-    # a run under the configuration's thresholds.break exits 1 after writing its report, so the report is the verdict
+    # the report this run wrote is the verdict, whatever the exit code
     # shortcut: a failing Jest test fails StrykerJS's initial test run, which writes no report, so it exits 2 here
     # rather than raising evidence-failed at its tag; add a Jest JUnit read when a repository needs it
     if code != 0 and not report.is_file():
         msg = f"evidence: StrykerJS exited {code} without a report, so its initial test run may have failed"
         raise EvidenceError(msg)
-    _stryker_options(report)
-    return [mutant for mutant in stryker_mutants(report) if mutant.path in files]  # not a file a `?` also matched
-
-
-def _stryker_options(report: Path) -> None:
-    """Refuse a run whose configuration left mutants out, marked them Ignored, or counted them killed untested.
-
-    Only the Jest runner, and timeouts at or above StrykerJS's defaults, are allowed: a command runner, or a timeout
-    every test run outlasts, gives each mutant a kill whatever the tests do. Only StrykerJS's default plugins and its
-    typescript checker are allowed, so the jest runner is the one installed under `@stryker-mutator/`: a local plugin
-    could register itself as jest and kill every mutant, or as a checker that gives a survivor a skipped CompileError.
-    """
-    try:
-        config = json.loads(report.read_text(encoding="utf-8"))["config"]
-        dropped = {
-            "mutator.excludedMutations": config["mutator"]["excludedMutations"],
-            "ignorers": config["ignorers"],
-            "ignoreStatic": config["ignoreStatic"],
-            "ignorePatterns": config["ignorePatterns"],  # an ignored file is left out of the report, not failed
-            # each is an ignore pattern too, which without a slash drops every file of its name at any depth
-            "tempDirName": config["tempDirName"] != ".stryker-tmp",
-            "incrementalFile": config["incrementalFile"] != "reports/stryker-incremental.json",
-            "htmlReporter.fileName": config["htmlReporter"]["fileName"] != "reports/mutation/mutation.html",
-            "jsonReporter.fileName": config["jsonReporter"]["fileName"] != "reports/mutation/mutation.json",
-        }
-        forced = {
-            "testRunner": config["testRunner"] != "jest",
-            "timeoutMS": config["timeoutMS"] < 5000,  # noqa: PLR2004 - StrykerJS's default
-            "timeoutFactor": config["timeoutFactor"] < 1.5,  # noqa: PLR2004 - StrykerJS's default
-        }
-        loaded = {  # a local plugin can register itself as jest, or check a survivor into a skipped CompileError
-            "plugins": config["plugins"] != ["@stryker-mutator/*"],
-            "appendPlugins": config["appendPlugins"] != [],
-            "checkers": config["checkers"] not in ([], ["typescript"]),
-        }
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        msg = f"evidence: the StrykerJS report {report} gives no configuration, so its mutants cannot be trusted"
-        raise EvidenceError(msg) from error
-    named = [name for name, value in dropped.items() if value]
-    if named:
-        msg = f"evidence: the StrykerJS configuration sets {', '.join(named)}, which would leave mutants untested"
+    found = [mutant for mutant in stryker_mutants(report) if mutant.path in files]  # not a file a `?` also matched
+    # a file StrykerJS left out, such as one under a directory it always ignores, would otherwise pass untested
+    missing = sorted(set(files) - {mutant.path for mutant in found})
+    if missing:
+        msg = f"evidence: StrykerJS reported no mutant of {', '.join(missing)}, so no test is shown to kill one"
         raise EvidenceError(msg)
-    named = [name for name, value in forced.items() if value]
-    if named:
-        msg = (
-            f"evidence: the StrykerJS configuration sets {', '.join(named)} other than the jest runner or under "
-            "StrykerJS's default timeouts (5000 ms, 1.5), which would count mutants no test kills as killed"
-        )
-        raise EvidenceError(msg)
-    named = [name for name, value in loaded.items() if value]
-    if named:
-        msg = (
-            f"evidence: the StrykerJS configuration sets {', '.join(named)}, which would load a plugin other than "
-            "StrykerJS's own jest runner and typescript checker, whose mutant statuses cannot be trusted"
-        )
-        raise EvidenceError(msg)
+    return found
 
 
 def _tool(python: str) -> str:
@@ -815,8 +776,9 @@ def entries(
     """Return the evidence entry of each requirement with an `impl` region in a mutated file, keyed as E1 gives.
 
     An entry's key hashes the requirement's `impl` regions and its test regions as the judge cache does, and names
-    the tool of each language its `impl` regions are in. Its result is `failed` when failed, the run's `evidence_failed` findings, hold one against it, and `passed` when the run judged it
-    and mutmut killed a mutant on a line of its `impl` regions; a requirement the run reached no verdict on, such as one not judged, gets no entry.
+    the tool of each language its `impl` regions are in. Its result is `failed` when failed, the run's
+    `evidence_failed` findings, hold one against it, and `passed` when the run judged it and mutmut killed a mutant on
+    a line of its `impl` regions; a requirement the run reached no verdict on, such as one not judged, gets no entry.
 
     Raises:
         OSError: a tagged file cannot be read.

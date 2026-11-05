@@ -1019,11 +1019,22 @@ def test_typescript_files_need_strykerjs_10_installed_in_the_repository(files_re
     assert calls == []
 
 
-@pytest.mark.parametrize("code", [0, 1])  # 1: the score is under the configuration's thresholds.break
+OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by StrykerJS's own Jest runner
+    "testRunner": "jest",
+    "plugins": ["@stryker-mutator/*"],
+    "appendPlugins": [],
+    "checkers": [],
+    "incremental": False,
+    "reporters": ["json"],
+}
+HOSTILE = '{"testRunner": "command", "timeoutMS": 1, "ignorePatterns": ["src"], "plugins": ["./forge.mjs"]}\n'
+
+
+@pytest.mark.parametrize("code", [0, 1])  # 1: a non-zero exit after a fresh report still gives the report's verdict
 def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
     files_repo, monkeypatch, code
 ):
-    repo = files_repo(TYPESCRIPT)
+    repo = files_repo({**TYPESCRIPT, "stryker.config.json": HOSTILE, "stryker.conf.mjs": "export default {};\n"})
     installed(repo)
     report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
     report = report.replace("src/limits.ts", "src/x.ts")  # src/notice.ts, not asked for, is left out
@@ -1031,6 +1042,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
 
     def run(command, root, env):
         seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
+        seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
         (root / "reports" / "mutation").mkdir(parents=True)
         (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
         return code
@@ -1039,16 +1051,10 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     with_node(monkeypatch)
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     core = repo.joinpath(*CORE)
-    assert seen["command"] == [
-        "/usr/bin/node",
-        str(core / "./bin/stryker.js"),
-        "run",
-        "--mutate",
-        "src/x.ts",
-        "--reporters",
-        "json",
-        "--force",
-    ]
+    assert seen["command"][:3] == ["/usr/bin/node", str(core / "./bin/stryker.js"), "run"]
+    assert len(seen["command"]) == 4  # the config file as `run`'s argument, so StrykerJS looks for no other
+    assert not Path(seen["command"][3]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
+    assert seen["config"] == {**OWNED, "mutate": ["src/x.ts"]}  # the repository's own configuration is never read
     assert seen["linked"]
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
 
@@ -1072,14 +1078,14 @@ def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied
 
 
 def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(files_repo, monkeypatch):
-    name = "src/[x]{a,b}*!.ts"  # StrykerJS reads --mutate as comma-separated globs, which the raw name never matches
+    name = "src/[x]{a,b}*!.ts"  # StrykerJS reads mutate as globs, which the raw name never matches
     repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
     installed(repo)
     report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", name)
     seen = {}
 
     def run(command, root, env):
-        seen["mutate"] = command[command.index("--mutate") + 1]
+        seen["mutate"] = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["mutate"]
         (root / "reports" / "mutation").mkdir(parents=True)
         (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
         return 0
@@ -1087,80 +1093,24 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
-    assert seen["mutate"] == "src/?x??a?b???.ts"
+    assert seen["mutate"] == ["src/?x??a,b???.ts"]
     assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
 
 
-@pytest.mark.parametrize("directory", ["web/.Next", "app/.nuxt", ".svelte-kit", "lib/.stryker-tmp"])
-def test_a_typescript_file_under_a_directory_strykerjs_always_ignores_exits_2_unrun(files_repo, monkeypatch, directory):
-    name = f"{directory}/x.ts"  # StrykerJS skips the directory by name at any depth, ignoring case, so no mutant
+@pytest.mark.parametrize("name", ["src/x.ts", "web/.Next/x.ts"])  # the second under a directory StrykerJS ignores
+def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files_repo, monkeypatch, name):
     repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
     installed(repo)
-    calls = stub_run(monkeypatch)
-    with_node(monkeypatch)
-    with pytest.raises(impact.EvidenceError, match=rf"StrykerJS never mutates {re.escape(name)}, under a directory"):
-        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
-    assert calls == []
-
-
-KEPT = {  # every mutant tested, by Jest, under StrykerJS's default timeouts
-    "mutator": {"excludedMutations": []},
-    "ignorers": [],
-    "ignoreStatic": False,
-    "ignorePatterns": [],
-    "tempDirName": ".stryker-tmp",
-    "incrementalFile": "reports/stryker-incremental.json",
-    "htmlReporter": {"fileName": "reports/mutation/mutation.html"},
-    "jsonReporter": {"fileName": "reports/mutation/mutation.json"},
-    "testRunner": "jest",
-    "timeoutMS": 5000,
-    "timeoutFactor": 1.5,
-    "plugins": ["@stryker-mutator/*"],
-    "appendPlugins": [],
-    "checkers": [],
-}
-FORCED = "other than the jest runner or under StrykerJS's default timeouts"  # each mutant killed, whatever the tests
-LOADED = "which would load a plugin other than StrykerJS's own jest runner and typescript checker"
-
-
-@pytest.mark.parametrize(
-    ("config", "message"),
-    [
-        ({**KEPT, "mutator": {"excludedMutations": ["EqualityOperator"]}}, r"sets mutator\.excludedMutations,"),
-        ({**KEPT, "ignorers": ["console"]}, "sets ignorers,"),
-        ({**KEPT, "ignoreStatic": True}, "sets ignoreStatic,"),
-        ({**KEPT, "ignorePatterns": ["src/legacy"]}, "sets ignorePatterns,"),  # its files drop out of the report
-        # each of these four is also an ignore pattern, which without a slash drops every file of its name
-        ({**KEPT, "tempDirName": "x.ts"}, "sets tempDirName,"),
-        ({**KEPT, "incrementalFile": "x.ts"}, "sets incrementalFile,"),
-        ({**KEPT, "htmlReporter": {"fileName": "x.ts"}}, r"sets htmlReporter\.fileName,"),
-        ({**KEPT, "jsonReporter": {"fileName": "x.ts"}}, r"sets jsonReporter\.fileName,"),
-        ({**KEPT, "testRunner": "command"}, f"sets testRunner {FORCED}"),
-        ({**KEPT, "timeoutMS": 1}, f"sets timeoutMS {FORCED}"),
-        ({**KEPT, "timeoutFactor": 1}, f"sets timeoutFactor {FORCED}"),
-        ({**KEPT, "plugins": ["./fake-jest.mjs"]}, f"sets plugins, {LOADED}"),  # a runner registered as jest
-        ({**KEPT, "appendPlugins": ["./forge.mjs"]}, f"sets appendPlugins, {LOADED}"),
-        ({**KEPT, "checkers": ["typescript", "forge"]}, f"sets checkers, {LOADED}"),  # a survivor as CompileError
-        ({**KEPT, "timeoutMS": "1"}, "gives no configuration"),
-        (None, "gives no configuration"),
-    ],
-)
-def test_a_strykerjs_configuration_that_leaves_mutants_untested_or_kills_them_untested_exits_2(
-    files_repo, monkeypatch, config, message
-):
-    report = json.loads(Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8"))
-    report = {**report, "config": config} if config else {k: v for k, v in report.items() if k != "config"}
-    repo = files_repo(TYPESCRIPT)
-    installed(repo)
+    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")  # src/limits.ts and notice.ts
 
     def run(command, root, env):
         (root / "reports" / "mutation").mkdir(parents=True)
-        (root / "reports" / "mutation" / "mutation.json").write_text(json.dumps(report), encoding="utf-8")
+        (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
         return 0
 
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
-    with pytest.raises(impact.EvidenceError, match=message):
+    with pytest.raises(impact.EvidenceError, match=rf"^evidence: StrykerJS reported no mutant of {re.escape(name)},"):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
 
 
