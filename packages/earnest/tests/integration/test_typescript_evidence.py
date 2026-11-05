@@ -132,3 +132,17 @@ def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixt
     proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     with pytest.raises(impact.EvidenceError, match=r"at src/cart\.ts:15 ignored \(a Stryker disable comment\)"):
         impact.evidence_failed(repo, index, proof)
+
+
+@pytest.mark.parametrize("terminator", ["\r", "\u2028", "\u2029"], ids=["lone CR", "U+2028", "U+2029"])
+def test_a_line_terminator_only_stryker_counts_exits_2_not_evidenced(fixture_repo, terminator):
+    """Two in a comment would move every mutant two lines down, the survivor at src/cart.ts:14 out of its region."""
+    repo = fixture_repo("ts-evidence")
+    cart = repo / "src" / "cart.ts"
+    shifted = f"/* Checkout cart totals.{terminator * 2} */"
+    cart.write_bytes(cart.read_bytes().replace(b"// Checkout cart totals.", shifted.encode()))
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"src/cart\.ts:1 holds a line terminator"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
