@@ -53,6 +53,9 @@ _INCOMPLETE[_IGNORED] = "ignored (a Stryker disable comment)"
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
+# the directories StrykerJS always leaves out of a run, by name at any depth and ignoring case: its ALWAYS_IGNORE list
+# and its default tempDirName, the only one `_stryker_options` allows
+_STRYKER_IGNORED = frozenset({"node_modules", ".git", ".next", ".nuxt", ".svelte-kit", ".stryker-tmp"})
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
 # a RuntimeError mutant was never tested, so one on a line of an `impl` region refuses the run like Pending (one
 # outside every region hides no survivor that counts), and so does an Ignored one, which with
@@ -482,10 +485,12 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
-            node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
-            non-zero without a report, or its configuration sets `mutator.excludedMutations`, `ignorers`,
-            `ignoreStatic` or `ignorePatterns`, a `testRunner` other than jest, or a `timeoutMS` or `timeoutFactor`
-            under StrykerJS's default; or a run times out or gives no result.
+            node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file is
+            under a directory StrykerJS always ignores; a StrykerJS run exits non-zero without a report, or its
+            configuration sets `mutator.excludedMutations`, `ignorers`, `ignoreStatic` or `ignorePatterns`, a
+            `tempDirName`, `incrementalFile`, `htmlReporter.fileName` or `jsonReporter.fileName` other than
+            StrykerJS's default, a `testRunner` other than jest, a `timeoutMS` or `timeoutFactor` under StrykerJS's
+            default, or a plugin or checker of its own; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -544,9 +549,12 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
 
 def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
     """Run StrykerJS on files in the copy, its node_modules linked to root's, and read its report."""
+    ignored = [path for path in files if _STRYKER_IGNORED & set(path.lower().split("/"))]
+    if ignored:  # StrykerJS would give such a file no mutant and no report entry, so it would pass untested
+        msg = f"evidence: StrykerJS never mutates {', '.join(ignored)}, under a directory it always ignores"
+        raise EvidenceError(msg)
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
-    # shortcut: the report is read at its default path, so a configuration that moves jsonReporter.fileName exits 2;
-    # read the option when a repository sets it
+    # the report is read at its default path, the only jsonReporter.fileName `_stryker_options` allows
     report = copy / "reports" / "mutation" / "mutation.json"
     report.unlink(missing_ok=True)  # a committed report, which would pass for this run's
     # --mutate takes comma-separated globs, so each glob character of a path, and a comma, matches as any one character
@@ -581,6 +589,11 @@ def _stryker_options(report: Path) -> None:
             "ignorers": config["ignorers"],
             "ignoreStatic": config["ignoreStatic"],
             "ignorePatterns": config["ignorePatterns"],  # an ignored file is left out of the report, not failed
+            # each is an ignore pattern too, which without a slash drops every file of its name at any depth
+            "tempDirName": config["tempDirName"] != ".stryker-tmp",
+            "incrementalFile": config["incrementalFile"] != "reports/stryker-incremental.json",
+            "htmlReporter.fileName": config["htmlReporter"]["fileName"] != "reports/mutation/mutation.html",
+            "jsonReporter.fileName": config["jsonReporter"]["fileName"] != "reports/mutation/mutation.json",
         }
         forced = {
             "testRunner": config["testRunner"] != "jest",
