@@ -973,19 +973,34 @@ StrykerJS block that empties a region counts though it starts above the tag; a
 kill counts only on the mutant's first line, so a killed enclosing block
 evidences no region inside it. The
 tagged pytest tests run whenever any exist, even when only TypeScript files are
-mutated. For TypeScript in v1 a failing Jest test instead refuses the run
-(exit 2, cannot run), as StrykerJS then writes no report, a `shortcut:` in
-`impact.py`. StrykerJS runs on Earnest's own configuration, a JSON file written
-beside the work-tree copy and passed as the config-file argument of
-`stryker run`, so StrykerJS reads none of the repository's (`stryker.config.*`,
-`stryker.conf.*`, with or without a leading dot; StrykerJS 10 reads no
-`package.json` key). It sets the `jest` runner, StrykerJS's default `plugins`,
-no `appendPlugins` and no `checkers`, `incremental` off, the `json` reporter and
-the tagged TypeScript files as `mutate`, and a `timeoutMS` of 60000, so a
-loaded machine seldom times a mutant out; `timeoutFactor`, ignore patterns and
-report paths stay at StrykerJS's defaults. No repository setting passes through,
-so Jest finds its own configuration. A report left in the copy is deleted
-before the run, so only the run's own report counts. A tagged TypeScript file
+mutated. For TypeScript in v1 any failing Jest test, tagged or not, instead
+refuses the run (exit 2, cannot run), as StrykerJS's initial test run then
+fails and writes no report, a `shortcut:` in `impact.py`. StrykerJS runs on
+Earnest's own configuration, a JSON file written beside the work-tree copy and
+passed as the config-file argument of `stryker run`, so StrykerJS reads none of
+the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a
+leading dot; StrykerJS 10 reads no `package.json` key). It sets the `jest`
+runner with `jest.enableFindRelatedTests` off, so the initial test run runs the
+whole Jest suite rather than only the tests that import a mutated file,
+StrykerJS's default `plugins`, no `appendPlugins` and no `checkers`,
+`incremental` off, the `json` reporter and the tagged TypeScript files as
+`mutate`, and a `timeoutMS` of 60000, so a loaded machine seldom times a mutant
+out; `timeoutFactor` and ignore patterns stay at StrykerJS's defaults. The JSON
+report is written beside the copy, outside it, and StrykerJS's temporary
+directory in the copy gets a random name per run (`.stryker-tmp-<hex>`), so no
+repository file can pass for the report or block either path; a temporary
+directory outside the copy would leave StrykerJS's sandbox without Jest. No
+repository setting passes through, so Jest finds its own configuration. Earnest
+appends `void "earnest";` to each tagged TypeScript file in the copy, after its
+last line. Its one mutant changes nothing, so no test can tell it apart, and
+the run is refused unless StrykerJS reports it `Survived` or `NoCoverage`: code
+that fails under any active mutant, such as source that reads StrykerJS's
+`__stryker__` global and throws, kills it, where it would otherwise fake every
+kill. Source that tells this mutant from the others, such as by reading its own
+instrumented text, still fakes kills, and no such mutant guards the mutmut run,
+so Python source that reads mutmut's `MUTANT_UNDER_TEST` does too; each is a
+`shortcut:` in `impact.py`, since a mutation tool runs the code it mutates. A
+tagged TypeScript file
 that holds a lone CR, U+2028 or U+2029 refuses the run before it starts: Babel,
 which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
 alone, so a mutant's reported line would shift out of its region; CRLF counts
@@ -1010,15 +1025,12 @@ mutant of the code such a pragma names and reports none, so, unlike an
 The run trusts the repository's test files, its Jest configuration and the code
 that configuration loads, its tsconfig, and the packages installed under
 `node_modules`, StrykerJS's own among them; a weakness that needs one of these
-edited is out of scope. It trusts the source's behaviour under the tests the
-same way: a mutation tool runs the code it mutates, so source that reads the
-active mutant (StrykerJS's `__stryker__` global, mutmut's `MUTANT_UNDER_TEST`)
-and throws can fake every kill. Everything else in the repository is untrusted:
-the source as Earnest, mutmut and StrykerJS read it, comments such as
-`// Stryker disable` and `# pragma: no mutate` included, any StrykerJS
-configuration, and its file layout. A false green is a requirement shown passed
-or evidenced, or no `evidence-failed`, while a mutant in its tagged region was
-not killed by the tests.
+edited is out of scope. Everything else in the repository is untrusted: the
+source, both as Earnest, mutmut and StrykerJS read it and as it runs under the
+tests, comments such as `// Stryker disable` and `# pragma: no mutate`
+included, any StrykerJS configuration, and its file layout. A false green is a
+requirement shown passed or evidenced, or no `evidence-failed`, while a mutant
+in its tagged region was not killed by the tests.
 
 ### Invariants
 

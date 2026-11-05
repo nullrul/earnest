@@ -1010,6 +1010,21 @@ def installed(repo, version="10.1.1"):
     (core / "package.json").write_text(f'{{"version": "{version}", "bin": {{"stryker": "./bin/stryker.js"}}}}')
 
 
+def write_report(command, copy, text, no_op="Survived"):
+    """Write a StrykerJS report where Earnest's configuration names, with Earnest's no-op mutant in each copied file.
+
+    no_op is that mutant's status, None to leave it out. It sits on the last line, which `impact._NO_OP` appends.
+    """
+    report = json.loads(text)
+    for path, entry in report["files"].items():
+        if no_op is not None and (copy / path).is_file():
+            line = (copy / path).read_bytes().count(b"\n")
+            place = {"start": {"line": line, "column": 6}, "end": {"line": line, "column": 15}}
+            entry["mutants"].append({"id": "99", "mutatorName": "StringLiteral", "status": no_op, "location": place})
+    target = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["jsonReporter"]["fileName"]
+    Path(target).write_text(json.dumps(report), encoding="utf-8")
+
+
 def test_typescript_files_need_node_on_the_path_and_python_needs_neither_mutmut_nor_pytest(
     files_repo, monkeypatch, tmp_path
 ):
@@ -1040,6 +1055,7 @@ def test_typescript_files_need_strykerjs_10_installed_in_the_repository(files_re
 
 OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by StrykerJS's own Jest runner
     "testRunner": "jest",
+    "jest": {"enableFindRelatedTests": False},  # so the initial test run runs every test, and any failing one fails it
     "plugins": ["@stryker-mutator/*"],
     "appendPlugins": [],
     "checkers": [],
@@ -1063,8 +1079,8 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     def run(command, root, env):
         seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
         seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
-        (root / "reports" / "mutation").mkdir(parents=True)
-        (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+        seen["x"] = (root / "src" / "x.ts").read_bytes()
+        write_report(command, root, report)
         return code
 
     monkeypatch.setattr(impact, "_run", run)
@@ -1074,8 +1090,13 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     assert seen["command"][:3] == ["/usr/bin/node", str(core / "./bin/stryker.js"), "run"]
     assert len(seen["command"]) == 4  # the config file as `run`'s argument, so StrykerJS looks for no other
     assert not Path(seen["command"][3]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
-    assert seen["config"] == {**OWNED, "mutate": ["src/x.ts"]}  # the repository's own configuration is never read
+    paths = {key: seen["config"][key] for key in ("jsonReporter", "tempDirName")}
+    assert paths["jsonReporter"] == {"fileName": str(seen["copy"].parent / "mutation.json")}  # beside the copy too
+    assert re.fullmatch(r"\.stryker-tmp-[0-9a-f]{16}", paths["tempDirName"])  # a name no repository file holds
+    owned = {key: value for key, value in seen["config"].items() if key not in paths}
+    assert owned == {**OWNED, "mutate": ["src/x.ts"]}  # the repository's own configuration is never read
     assert seen["linked"]
+    assert seen["x"] == TYPESCRIPT["src/x.ts"].encode() + b'\nvoid "earnest";\n'  # in the copy alone
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
 
 
@@ -1087,8 +1108,7 @@ def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied
 
     def run(command, root, env):
         seen["linked"] = (root / "node_modules").is_symlink()
-        (root / "reports" / "mutation").mkdir(parents=True)
-        (root / "reports" / "mutation" / "mutation.json").write_text(report.replace("src/limits.ts", "src/x.ts"))
+        write_report(command, root, report.replace("src/limits.ts", "src/x.ts"))
         return 0
 
     monkeypatch.setattr(impact, "_run", run)
@@ -1106,8 +1126,7 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
 
     def run(command, root, env):
         seen["mutate"] = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["mutate"]
-        (root / "reports" / "mutation").mkdir(parents=True)
-        (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+        write_report(command, root, report)
         return 0
 
     monkeypatch.setattr(impact, "_run", run)
@@ -1125,13 +1144,35 @@ def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files
     report = report.replace("src/limits.ts", "src/x.ts")  # one tagged file reported does not excuse the other
 
     def run(command, root, env):
-        (root / "reports" / "mutation").mkdir(parents=True)
-        (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+        write_report(command, root, report)
         return 0
 
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
     with pytest.raises(impact.EvidenceError, match=rf"^evidence: StrykerJS reported no mutant of {re.escape(name)},"):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+
+
+@pytest.mark.parametrize("status", ["Killed", "Ignored", "Timeout", None, "NoCoverage"])  # None: not reported
+def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered(files_repo, monkeypatch, status):
+    """No test can tell the no-op mutant apart, so only code that fails under any active mutant kills it."""
+    repo = files_repo(TYPESCRIPT)
+    installed(repo)
+    report = (
+        Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", "src/x.ts")
+    )
+
+    def run(command, root, env):
+        write_report(command, root, report, no_op=status)
+        return 0
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    if status == "NoCoverage":  # no test loads the file, so none can fake a kill there
+        found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+        assert ("src/x.ts", 6) not in {(m.path, m.line) for m in found.mutants}
+        return
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Earnest's no-op mutant at src/x\.ts:6 did not survive"):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
 
 
@@ -1199,8 +1240,7 @@ def test_with_python_and_typescript_files_the_mutants_are_mutmut_s_and_strykerjs
     def run(command, root, env):
         if command[0] != "/usr/bin/node":  # the suite and mutmut, run for real
             return real(command, root, env)
-        (root / "reports" / "mutation").mkdir(parents=True)
-        (root / "reports" / "mutation" / "mutation.json").write_text(report.replace("src/limits.ts", "src/x.ts"))
+        write_report(command, root, report.replace("src/limits.ts", "src/x.ts"))
         return 0
 
     monkeypatch.setattr(impact, "_run", run)
@@ -1216,20 +1256,30 @@ def test_with_python_and_typescript_files_the_mutants_are_mutmut_s_and_strykerjs
     assert len([m for m in proof.mutants if m.path == "src/x.ts"]) == 7
 
 
+MIXED_REQUIREMENT = {  # req~m~1, with an `impl` region in a Python file and one in a TypeScript file
+    "docs/m.md": "`req~m~1`\n\nM.\n",
+    "src/pkg/m.py": "# [impl->req~m~1]\ndef m():\n    return 5\n",
+    "src/m.ts": "// [impl->req~m~1]\nexport function m(): number {\n  return 5;\n}\n",
+}
+
+
 def test_a_typescript_requirement_is_keyed_by_strykerjs_and_a_python_one_by_mutmut(files_repo, monkeypatch):
-    repo = files_repo({**TYPESCRIPT, **EVIDENCE, "docs/ts.md": TYPESCRIPT["docs/spec.md"]})
+    repo = files_repo({**TYPESCRIPT, **EVIDENCE, **MIXED_REQUIREMENT, "docs/ts.md": TYPESCRIPT["docs/spec.md"]})
     found = scanned(repo)
-    levels = {"req~a~1": "judged", "req~t~1": "judged"}
+    levels = {"req~a~1": "judged", "req~t~1": "judged", "req~m~1": "judged"}
+    typescript = (impact.Mutant("src/x.ts", 3, "M#1", 1, 3), impact.Mutant("src/m.ts", 3, "M#2", 1, 3))
     proof = impact.Evidence(
-        "mutmut 3.8.0", (), (*KILLED, impact.Mutant("src/x.ts", 3, "M#1", 1, 3)), "StrykerJS 10.1.1"
+        "mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/m.py", 3, 1), *typescript), "StrykerJS 10.1.1"
     )
     held = impact.entries(repo, found, levels, proof, [])
     assert {req: entry["key"]["tool"] for req, entry in held.items()} == {
         "req~a~1": "mutmut 3.8.0",
         "req~t~1": "StrykerJS 10.1.1",
+        "req~m~1": "StrykerJS 10.1.1 + mutmut 3.8.0",
     }
     monkeypatch.setattr(impact, "tool", lambda: "mutmut 3.8.0")
-    assert set(impact.keys(repo, found, held)) == {"req~a~1"}  # no StrykerJS installed: the TypeScript one is stale
+    # no StrykerJS installed: the TypeScript one is stale, and so is the mixed one, whose TypeScript half went untested
+    assert set(impact.keys(repo, found, held)) == {"req~a~1"}
     installed(repo)
     assert impact.keys(repo, found, held) == {req: entry["key"] for req, entry in held.items()}
     no_stryker = impact.Evidence("mutmut 3.8.0", (), proof.mutants)

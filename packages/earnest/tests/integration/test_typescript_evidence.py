@@ -1,6 +1,7 @@
 """Integration: `check --evidence` runs StrykerJS for real on the ts-evidence fixture."""
 
 import json
+import shutil
 import subprocess
 
 import pytest
@@ -132,6 +133,64 @@ def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixt
     proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     with pytest.raises(impact.EvidenceError, match=r"at src/cart\.ts:15 ignored \(a Stryker disable comment\)"):
         impact.evidence_failed(repo, index, proof)
+
+
+def test_a_failing_jest_test_that_imports_no_tagged_file_exits_2_not_evidenced(fixture_repo):
+    """StrykerJS's initial test run runs the whole Jest suite, not only the tests that import a mutated file."""
+    repo = fixture_repo("ts-evidence")
+    (repo / "src" / "fmt.ts").write_text(
+        'export function money(n: number): string {\n  return "$" + n.toFixed(3);\n}\n', encoding="utf-8"
+    )
+    (repo / "tests" / "fmt.test.ts").write_text(
+        'import { money } from "../src/fmt";\n\n// [utest->req~cart-total~1]\n'
+        'test("money", () => {\n  expect(money(1.5)).toBe("$1.50");\n});\n',
+        encoding="utf-8",
+    )
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"StrykerJS exited \d+ without a report"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
+GUARD = (  # untagged source that throws under any active mutant, so the tests fail on every mutant it guards
+    "// Checkout cart totals.\n\n"
+    "function guarded(f: (n: number) => boolean): (n: number) => boolean {\n"
+    "  return (n) => {\n"
+    '    if ((globalThis as any).__stryker__?.activeMutant !== undefined) throw new Error("m");\n'
+    "    return f(n);\n"
+    "  };\n"
+    "}\n"
+    "export const freeShipping = guarded((n) => freeShippingImpl(n));\n"
+)
+
+
+def test_source_that_throws_under_any_mutant_exits_2_not_evidenced(fixture_repo):
+    """Earnest's no-op mutant, which no test can tell apart, is killed only by such source, so its kill refuses the run."""
+    repo = fixture_repo("ts-evidence")
+    cart = repo / "src" / "cart.ts"
+    text = cart.read_text(encoding="utf-8").replace("// Checkout cart totals.\n", GUARD)
+    cart.write_text(text.replace("function freeShipping(", "function freeShippingImpl("), encoding="utf-8")
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"Earnest's no-op mutant at src/cart\.ts:\d+"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
+def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
+    """The report is written beside the copy and the temp directory named per run, so no repository file blocks either."""
+    repo = fixture_repo("ts-evidence")
+    shutil.rmtree(repo / "reports", ignore_errors=True)  # a hand run's in the fixture, copied with it though ignored
+    (repo / "reports").write_text("a file where StrykerJS's default report directory goes\n", encoding="utf-8")
+    (repo / ".stryker-tmp").write_text("a file where StrykerJS's default temp directory goes\n", encoding="utf-8")
+    _git(repo, "add", "-f", "reports", ".stryker-tmp")  # committed though the fixture ignores both
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
 @pytest.mark.parametrize("terminator", ["\r", "\u2028", "\u2029"], ids=["lone CR", "U+2028", "U+2029"])
