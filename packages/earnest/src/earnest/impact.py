@@ -499,7 +499,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
-            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
+            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; a Python file to mutate
+            holds a `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029; a StrykerJS run exits non-zero without a report, or its report gives no
             mutant of a TypeScript file; or a run times out or gives no result.
@@ -642,7 +643,19 @@ class _CaseConfig(configparser.ConfigParser):
 
 
 def _configure(copy: Path, files: Sequence[str]) -> None:
-    """Merge mutmut's section into the copy's `setup.cfg`, which mutmut reads only without a `[tool.mutmut]`."""
+    """Merge mutmut's section into the copy's `setup.cfg`, which mutmut reads only without a `[tool.mutmut]`.
+
+    A file that holds mutmut's `# pragma: no mutate` refuses the run first: mutmut makes no mutant of the code it names
+    and reports none, so unlike StrykerJS's Ignored no result shows it. The test is mutmut's own: `# pragma:` and
+    `no mutate` in one comment.
+    """
+    for path in files:
+        # shortcut: the test reads the whole line, so a string that holds both refuses the run too; read the COMMENT
+        # tokens with tokenize when a repository needs such a string
+        for line, text in enumerate((copy / path).read_bytes().split(b"\n"), 1):
+            if b"# pragma:" in text and b"no mutate" in text:
+                msg = f"evidence: {path}:{line} holds a `# pragma: no mutate`, which keeps code from mutmut's mutants"
+                raise EvidenceError(msg)
     try:
         tool = tomllib.loads((copy / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {})
     except (OSError, tomllib.TOMLDecodeError):

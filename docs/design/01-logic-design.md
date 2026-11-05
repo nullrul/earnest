@@ -1001,7 +1001,11 @@ is no kill, since a slow machine gives one to a mutant the tests let survive; so
 a mutant that loops forever in a tagged region refuses the run too, a
 `shortcut:` in `impact.py`. A `RuntimeError` or `Timeout` mutant outside every
 tagged region, such as an untagged `new URL(...)` that throws when its module
-loads, is passed over, as a survivor there would raise nothing.
+loads, is passed over, as a survivor there would raise nothing. A tagged Python
+file with a line that holds both `# pragma:` and `no mutate`, the test mutmut
+applies to a comment, refuses the run before mutmut starts: mutmut makes no
+mutant of the code such a pragma names and reports none, so, unlike an
+`Ignored` mutant, no result would show it.
 
 The run trusts the repository's test files, its Jest configuration and the code
 that configuration loads, its tsconfig, and the packages installed under
@@ -1010,8 +1014,8 @@ edited is out of scope. It trusts the source's behaviour under the tests the
 same way: a mutation tool runs the code it mutates, so source that reads the
 active mutant (StrykerJS's `__stryker__` global, mutmut's `MUTANT_UNDER_TEST`)
 and throws can fake every kill. Everything else in the repository is untrusted:
-the source as Earnest and StrykerJS read it, comments such as
-`// Stryker disable` included, any StrykerJS
+the source as Earnest, mutmut and StrykerJS read it, comments such as
+`// Stryker disable` and `# pragma: no mutate` included, any StrykerJS
 configuration, and its file layout. A false green is a requirement shown passed
 or evidenced, or no `evidence-failed`, while a mutant in its tagged region was
 not killed by the tests.

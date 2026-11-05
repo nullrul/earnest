@@ -668,6 +668,18 @@ def test_a_mutmut_section_in_setup_cfg_exits_2(files_repo, monkeypatch):
     assert calls == []
 
 
+@pytest.mark.parametrize(
+    "pragma", ["    return 1  # pragma: no mutate\n", "    # pragma: no mutate block\n    return 1\n"]
+)
+def test_a_pragma_no_mutate_in_a_file_to_mutate_exits_2_naming_its_line(files_repo, monkeypatch, pragma):
+    """Mutmut makes no mutant of the code a pragma names and reports none, so the region would pass untested."""
+    repo = files_repo({**EVIDENCE, "src/pkg/core.py": EVIDENCE["src/pkg/core.py"].replace("    return 1\n", pragma)})
+    calls = stub_run(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"src/pkg/core\.py:3 holds a `# pragma: no mutate`"):
+        impact.evidence(repo, scanned(repo), LEVELS)
+    assert calls == []
+
+
 FAILING = (
     "<testsuites><testsuite>"
     '<testcase file="tests/test_core.py" classname="tests.test_core" name="test_one"><failure message="x"/></testcase>'
