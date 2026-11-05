@@ -1050,6 +1050,11 @@ def write_report(command, copy, text, no_op="Survived"):
     Path(target).write_text(json.dumps(report), encoding="utf-8")
 
 
+def passing_jest(run):
+    """Wrap a stub of `impact._run` so Earnest's Jest run, which comes before StrykerJS's, passes."""
+    return lambda command, root, env: 0 if command[1].endswith("jest.js") else run(command, root, env)
+
+
 def test_typescript_files_need_node_on_the_path_and_python_needs_neither_mutmut_nor_pytest(
     files_repo, monkeypatch, tmp_path
 ):
@@ -1106,7 +1111,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
         write_report(command, root, report)
         return 0
 
-    monkeypatch.setattr(impact, "_run", run)
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
     with_node(monkeypatch)
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     core = repo.joinpath(*CORE)
@@ -1135,7 +1140,7 @@ def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied
         write_report(command, root, report.replace("src/limits.ts", "src/x.ts"))
         return 0
 
-    monkeypatch.setattr(impact, "_run", run)
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
     with_node(monkeypatch)
     impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     assert seen["linked"]
@@ -1159,7 +1164,7 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
         write_report(command, root, report)
         return 0
 
-    monkeypatch.setattr(impact, "_run", run)
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
     with_node(monkeypatch)
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     base = re.sub(r"[][*?{}()!@+]", "?", str(tmp_path.resolve()))  # pytest's own, with no glob character as a rule
@@ -1178,7 +1183,7 @@ def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files
         write_report(command, root, report)
         return 0
 
-    monkeypatch.setattr(impact, "_run", run)
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
     with_node(monkeypatch)
     with pytest.raises(impact.EvidenceError, match=rf"^evidence: StrykerJS reported no mutant of {re.escape(name)},"):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
@@ -1197,7 +1202,7 @@ def test_earnest_s_no_op_mutant_must_survive_or_go_uncovered(files_repo, monkeyp
         write_report(command, root, report, no_op=status)
         return 0
 
-    monkeypatch.setattr(impact, "_run", run)
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
     with_node(monkeypatch)
     if status == "NoCoverage":  # no test ran it, so none failed whatever the mutant
         found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
@@ -1225,10 +1230,32 @@ def test_a_strykerjs_run_that_times_out_or_fails_exits_2(files_repo, monkeypatch
             write_report(command, root, stale.replace("src/limits.ts", "src/x.ts"))
         return code
 
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=message):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+
+
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [(None, r"^evidence: the Jest run timed out"), (1, r"^evidence: Jest exited 1 on the unmutated code, so a test")],
+)
+def test_jest_runs_on_the_copy_before_strykerjs_and_a_failing_test_exits_2(files_repo, monkeypatch, code, message):
+    """StrykerJS's initial test run misses a test under a directory its sandbox leaves out, such as `.next`; Jest does not."""
+    repo = files_repo(TYPESCRIPT)
+    installed(repo)
+    calls = []
+
+    def run(command, root, env):
+        calls.append((command, root.name, (root / "node_modules").is_symlink()))
+        return code
+
     monkeypatch.setattr(impact, "_run", run)
     with_node(monkeypatch)
     with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    jest = ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci"]
+    assert calls == [(jest, "tree", True)]  # on the copy, its node_modules linked; StrykerJS never runs
 
 
 def test_a_report_written_before_the_strykerjs_run_is_no_verdict(files_repo, monkeypatch):
@@ -1310,7 +1337,7 @@ def test_with_python_and_typescript_files_the_mutants_are_mutmut_s_and_strykerjs
         write_report(command, root, report.replace("src/limits.ts", "src/x.ts"))
         return 0
 
-    monkeypatch.setattr(impact, "_run", run)
+    monkeypatch.setattr(impact, "_run", passing_jest(run))
     with_node(monkeypatch)
     proof = impact.evidence(repo, scanned(repo), BOTH)
     assert (proof.tool, proof.failing, proof.stryker) == (f"mutmut {impact.version('mutmut')}", (), "StrykerJS 10.1.1")
