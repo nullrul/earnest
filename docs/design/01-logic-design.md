@@ -986,6 +986,12 @@ loaded machine seldom times a mutant out; `timeoutFactor`, ignore patterns and
 report paths stay at StrykerJS's defaults. No repository setting passes through,
 so Jest finds its own configuration. A report left in the copy is deleted
 before the run, so only the run's own report counts. A tagged TypeScript file
+that holds a lone CR, U+2028 or U+2029 refuses the run before it starts: Babel,
+which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
+alone, so a mutant's reported line would shift out of its region; CRLF counts
+once on both sides. The run is refused rather than remapped, since the
+TypeScript adapter reads such a character inside a `//` comment as part of the
+comment, where JavaScript ends the comment there. A tagged TypeScript file
 the report gives no mutant of refuses the run after it ends, such as one under a
 directory StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
 `.svelte-kit`). So does an `Ignored` mutant, which a `// Stryker disable`

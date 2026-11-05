@@ -500,9 +500,9 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; an untagged test fails;
-            node is not on the PATH, or StrykerJS is not installed in root or of another major; a StrykerJS run exits
-            non-zero without a report, or its report gives no mutant of a TypeScript file; or a run times out or
-            gives no result.
+            node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
+            holds a lone CR, U+2028 or U+2029; a StrykerJS run exits non-zero without a report, or its report gives no
+            mutant of a TypeScript file; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -564,6 +564,14 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
 
     The configuration file sits beside the copy and is `run`'s argument, so StrykerJS looks for no repository one.
     """
+    for path in files:
+        # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+        # would shift against the regions; refused, not remapped, as the adapter's comment scan reads them as Earnest
+        text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+        if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+            line = text.count("\n", 0, terminator.start()) + 1
+            msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+            raise EvidenceError(msg)
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
     report = copy / "reports" / "mutation" / "mutation.json"  # StrykerJS's default jsonReporter.fileName
     report.unlink(missing_ok=True)  # a committed report, which would pass for this run's
