@@ -47,6 +47,7 @@ _KILLED = frozenset({1, 3, 36, 24, -24, 152, 255, 37})  # killed, timeout, caugh
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _ERRORED = -1  # StrykerJS's RuntimeError, which mutmut has no code for: no test gave the mutant a verdict
 _IGNORED = -2  # StrykerJS's Ignored, which mutmut has no code for: a disable comment kept it from the tests
+_TIMED_OUT = -3  # StrykerJS's Timeout: no verdict, as a slow machine gives a surviving mutant one too
 _INCOMPLETE = {
     -9: "segfault",
     -11: "segfault",
@@ -55,13 +56,14 @@ _INCOMPLETE = {
     None: "not checked",
     _ERRORED: "errored (RuntimeError)",
     _IGNORED: "ignored (a Stryker disable comment)",
+    _TIMED_OUT: "timed out (Timeout), which a slow run gives a survivor too",
 }
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`: StrykerJS's own Jest runner and
-# default plugins, no checker, no incremental file, its default timeouts, ignore patterns and report paths; no
-# repository one is read
+# default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, its default
+# ignore patterns and report paths; no repository one is read
 _STRYKER_CONFIG = {
     "testRunner": "jest",
     "plugins": ["@stryker-mutator/*"],
@@ -69,16 +71,17 @@ _STRYKER_CONFIG = {
     "checkers": [],
     "incremental": False,
     "reporters": ["json"],
+    "timeoutMS": 60000,
 }
 # each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
-# a RuntimeError mutant was never tested, so one on a line of an `impl` region refuses the run like Pending (one
-# outside every region hides no survivor that counts), and so does an Ignored one, which under Earnest's configuration
-# only a disable comment in the source gives; a CompileError, which only a checker gives, is skipped
+# a RuntimeError or Timeout mutant got no verdict from the tests, so one on a line of an `impl` region refuses the run
+# like Pending (one outside every region hides no survivor that counts), and so does an Ignored one, which under
+# Earnest's configuration only a disable comment in the source gives; a CompileError, which only a checker gives, is skipped
 _STRYKER_CODES = {
     "Survived": 0,
     "NoCoverage": 33,
     "Killed": 1,
-    "Timeout": 36,
+    "Timeout": _TIMED_OUT,
     "CompileError": 34,
     "RuntimeError": _ERRORED,
     "Ignored": _IGNORED,
@@ -764,7 +767,7 @@ def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
 
     Raises:
         EvidenceError: a mutant's status says the mutation run is incomplete, or mutmut gave a code it does not list;
-            a RuntimeError mutant does so only when it overlaps an `impl` region.
+            a RuntimeError or Timeout mutant does so only when it overlaps an `impl` region.
     """
     survivors = _surviving(index, found.mutants)
     return [*_mutant_findings(index, survivors), *_test_findings(root, index, found.failing)]
@@ -894,7 +897,9 @@ def _surviving(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
     for mutant in mutants:
         if mutant.code in _SURVIVING:
             kept.append(mutant)
-        elif mutant.code == _ERRORED and not any(_overlaps(mutant, region) for region in regions):
+        # shortcut: a mutant that loops forever in a tagged region refuses the run, as its Timeout cannot be told from a
+        # slow survivor; rerun timed-out mutants alone at a longer timeout when a repository needs it
+        elif mutant.code in (_ERRORED, _TIMED_OUT) and not any(_overlaps(mutant, region) for region in regions):
             continue  # such as an untagged `new URL(...)` that throws on load: a survivor there counts for nothing
         elif mutant.code not in _KILLED | _SKIPPED:
             status = _INCOMPLETE.get(mutant.code, f"the exit code {mutant.code}, which mutmut does not list")

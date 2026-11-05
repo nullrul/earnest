@@ -856,7 +856,7 @@ def test_the_stryker_reader_gives_each_mutant_the_mutmut_code_of_its_status():
         ("src/limits.ts", 5, "ArithmeticOperator#2", 1),
         ("src/limits.ts", 9, "ConditionalExpression#1", 0),
         ("src/limits.ts", 9, "EqualityOperator#4", 0),
-        ("src/limits.ts", 12, "StringLiteral#5", 36),  # Timeout: a kill
+        ("src/limits.ts", 12, "StringLiteral#5", -3),  # Timeout: no verdict, as a slow run times a survivor out too
         ("src/limits.ts", 13, "ObjectLiteral#8", 34),  # CompileError: neither a survivor nor a kill
         ("src/limits.ts", 14, "BooleanLiteral#9", None),  # Pending: not checked
         ("src/notice.ts", 2, "StringLiteral#6", 0),
@@ -886,7 +886,11 @@ def test_an_unreadable_stryker_report_or_an_unknown_status_exits_2(tmp_path, tex
 
 @pytest.mark.parametrize(
     ("status", "reading"),
-    [("RuntimeError", r"errored \(RuntimeError\)"), ("Ignored", r"ignored \(a Stryker disable comment\)")],
+    [
+        ("RuntimeError", r"errored \(RuntimeError\)"),
+        ("Ignored", r"ignored \(a Stryker disable comment\)"),
+        ("Timeout", r"timed out \(Timeout\), which a slow run gives a survivor too"),
+    ],
 )
 def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed(
     files_repo, tmp_path, status, reading
@@ -945,13 +949,16 @@ def test_a_surviving_strykerjs_block_that_empties_a_tagged_region_fails_it_thoug
     assert entries(repo, {"req~s~1": "judged"}, enclosing) == {}
 
 
-def test_a_strykerjs_runtime_error_refuses_the_run_only_when_it_changes_a_line_of_a_tagged_region(files_repo, tmp_path):
+@pytest.mark.parametrize(("status", "reading"), [("RuntimeError", "errored"), ("Timeout", "timed out")])
+def test_a_strykerjs_runtime_error_refuses_the_run_only_when_it_changes_a_line_of_a_tagged_region(
+    files_repo, tmp_path, status, reading
+):
     repo = files_repo(SHIPPING)
-    outside = stryker_proof(tmp_path, ("StringLiteral#0", "RuntimeError", 2, 2), INNER_KILLED)  # the `new URL`
+    outside = stryker_proof(tmp_path, ("StringLiteral#0", status, 2, 2), INNER_KILLED)  # the `new URL`
     assert impact.evidence_failed(repo, scanned(repo), outside) == []
     assert entries(repo, {"req~s~1": "judged"}, outside)["req~s~1"]["result"] == "passed"
-    block = stryker_proof(tmp_path, ("BlockStatement#0", "RuntimeError", 3, 7), INNER_KILLED)
-    with pytest.raises(impact.EvidenceError, match=r"left BlockStatement#0 at src/cart\.ts:3 errored \(RuntimeError\)"):
+    block = stryker_proof(tmp_path, ("BlockStatement#0", status, 3, 7), INNER_KILLED)
+    with pytest.raises(impact.EvidenceError, match=rf"left BlockStatement#0 at src/cart\.ts:3 {reading} \({status}\)"):
         impact.evidence_failed(repo, scanned(repo), block)
 
 
@@ -1026,6 +1033,7 @@ OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by Stryk
     "checkers": [],
     "incremental": False,
     "reporters": ["json"],
+    "timeoutMS": 60000,  # so load seldom times a mutant out, which refuses the run when it is in a tagged region
 }
 HOSTILE = '{"testRunner": "command", "timeoutMS": 1, "ignorePatterns": ["src"], "plugins": ["./forge.mjs"]}\n'
 
@@ -1097,11 +1105,12 @@ def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_th
     assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
 
 
-@pytest.mark.parametrize("name", ["src/x.ts", "web/.Next/x.ts"])  # the second under a directory StrykerJS ignores
+@pytest.mark.parametrize("name", ["src/y.ts", "web/.Next/y.ts"])  # the second under a directory StrykerJS ignores
 def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files_repo, monkeypatch, name):
-    repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+    repo = files_repo({**TYPESCRIPT, name: TYPESCRIPT["src/x.ts"]})  # a second region of req~t~1
     installed(repo)
-    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")  # src/limits.ts and notice.ts
+    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+    report = report.replace("src/limits.ts", "src/x.ts")  # one tagged file reported does not excuse the other
 
     def run(command, root, env):
         (root / "reports" / "mutation").mkdir(parents=True)
