@@ -44,26 +44,14 @@ def test_pin_the_stryker_run_on_ts_evidence(fixture_repo):
     ]
 
 
-def test_a_score_under_the_break_threshold_still_gives_evidence_failed(fixture_repo):
-    """StrykerJS exits 1 when the score is under thresholds.break, after writing the report that holds the survivors."""
-    repo = fixture_repo("ts-evidence")
-    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
-    (repo / "stryker.config.json").write_text(json.dumps({**config, "thresholds": {"break": 100}}), encoding="utf-8")
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
-
-
 def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo):
-    """--force runs every mutant, so statuses forged in a committed incremental file never pass for this run's."""
+    """Earnest's configuration turns incremental off, so statuses forged in a committed incremental file never count."""
     repo = fixture_repo("ts-evidence")
     config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
     (repo / "stryker.config.json").write_text(json.dumps({**config, "incremental": True}), encoding="utf-8")
     (repo / "node_modules").symlink_to(INSTALLED)
     subprocess.run([*impact._stryker(repo)[1], "run"], cwd=repo, check=False, capture_output=True, timeout=600)
-    incremental = repo / "reports" / "stryker-incremental.json"  # at its default path, as any other is refused
+    incremental = repo / "reports" / "stryker-incremental.json"  # StrykerJS's default incrementalFile
     forged = json.loads(incremental.read_text(encoding="utf-8"))
     survivors = [m for f in forged["files"].values() for m in f["mutants"] if m["status"] in {"Survived", "NoCoverage"}]
     assert survivors
@@ -77,50 +65,7 @@ def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
-@pytest.mark.parametrize(
-    ("excluding", "message"),
-    [
-        ({"mutator": {"excludedMutations": ["EqualityOperator"]}}, r"sets mutator\.excludedMutations,"),
-        # an ignore pattern without a slash drops src/cart.ts from the run; in place, so its tests still find it
-        ({"inPlace": True, "htmlReporter": {"fileName": "cart.ts"}}, r"sets htmlReporter\.fileName,"),
-    ],
-    ids=["excluded mutator", "file named as the html report"],
-)
-def test_a_configuration_that_excludes_the_surviving_mutator_exits_2(fixture_repo, excluding, message):
-    """StrykerJS's report carries its resolved configuration, so an excluded mutator is seen, not read as a pass."""
-    repo = fixture_repo("ts-evidence")
-    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
-    (repo / "stryker.config.json").write_text(json.dumps({**config, **excluding}), encoding="utf-8")
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=message):
-        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-
-
 KILL_ALL = 'node -e "process.exit(process.env.__STRYKER_ACTIVE_MUTANT__ ? 1 : 0)"'  # fails under any mutant
-
-
-@pytest.mark.parametrize(
-    "forging",
-    [
-        {"timeoutMS": 1},  # every mutant times out, a kill
-        {"testRunner": "command", "coverageAnalysis": "off", "commandRunner": {"command": KILL_ALL}},
-    ],
-    ids=["timeout", "command runner"],
-)
-def test_a_configuration_that_kills_every_mutant_whatever_the_tests_exits_2(fixture_repo, forging):
-    """The report's resolved configuration names the runner and timeouts, so a run that forged its kills is refused."""
-    repo = fixture_repo("ts-evidence")
-    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
-    (repo / "stryker.config.json").write_text(json.dumps({**config, **forging}), encoding="utf-8")
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match="other than the jest runner or under StrykerJS's default timeouts"):
-        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-
-
 PLUGIN = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\n'
 FAKE_JEST = PLUGIN + (  # a runner named jest that kills every mutant
     "class Fake { static inject = []; capabilities() { return { reloadEnvironment: true }; }\n"
@@ -136,27 +81,43 @@ FORGE = PLUGIN + (  # a checker that turns each mutant but the blocks into a ski
 )
 
 
+HOSTILE = {  # each setting alone, if read, would drop the survivor at src/cart.ts:14 or the run
+    "timeoutMS": 1,  # every mutant times out, a kill
+    "testRunner": "command",
+    "coverageAnalysis": "off",
+    "commandRunner": {"command": KILL_ALL},
+    "ignorePatterns": ["src/cart.ts"],
+    "mutator": {"excludedMutations": ["EqualityOperator"]},
+    "thresholds": {"break": 100},
+}
+
+
 @pytest.mark.parametrize(
-    ("forging", "plugin"),
+    ("name", "config", "plugin"),
     [
-        ({"plugins": ["./plugin.mjs"]}, FAKE_JEST),
-        ({"appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}, FORGE),
+        ("stryker.config.json", json.dumps(HOSTILE), None),
+        # a JavaScript module first in StrykerJS's search order, which would run in its process
+        ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+        (
+            "stryker.config.json",
+            json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+            FORGE,
+        ),
     ],
-    ids=["runner registered as jest", "checker"],
+    ids=["settings", "module loading a runner registered as jest", "checker"],
 )
-def test_a_configuration_that_loads_a_local_plugin_exits_2(fixture_repo, forging, plugin):
-    """A local plugin forges each mutant's status, so a run whose configuration loads one is refused."""
+def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+    """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
     repo = fixture_repo("ts-evidence")
-    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
-    (repo / "stryker.config.json").write_text(json.dumps({**config, **forging}), encoding="utf-8")
-    (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+    (repo / name).write_text(config, encoding="utf-8")
+    if plugin is not None:
+        (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
     _commit(repo)
     (repo / "node_modules").symlink_to(INSTALLED)
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(
-        impact.EvidenceError, match=r"sets (plugins|appendPlugins, checkers), which would load a plugin"
-    ):
-        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
 def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixture_repo):

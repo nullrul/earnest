@@ -1,22 +1,6 @@
 {
   "schemaVersion": "2",
   "thresholds": {"high": 80, "low": 60},
-  "config": {
-    "mutator": {"excludedMutations": []},
-    "ignorers": [],
-    "ignoreStatic": false,
-    "ignorePatterns": [],
-    "tempDirName": ".stryker-tmp",
-    "incrementalFile": "reports/stryker-incremental.json",
-    "htmlReporter": {"fileName": "reports/mutation/mutation.html"},
-    "jsonReporter": {"fileName": "reports/mutation/mutation.json"},
-    "testRunner": "jest",
-    "timeoutMS": 5000,
-    "timeoutFactor": 1.5,
-    "plugins": ["@stryker-mutator/*"],
-    "appendPlugins": [],
-    "checkers": []
-  },
   "files": {
     "src/limits.ts": {
       "language": "typescript",

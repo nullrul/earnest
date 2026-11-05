@@ -975,35 +975,32 @@ evidences no region inside it. The
 tagged pytest tests run whenever any exist, even when only TypeScript files are
 mutated. For TypeScript in v1 a failing Jest test instead refuses the run
 (exit 2, cannot run), as StrykerJS then writes no report, a `shortcut:` in
-`impact.py`. StrykerJS runs every mutant (`--force`), so no incremental file's
-statuses are reused. A configuration that sets `mutator.excludedMutations`,
-`ignorers`, `ignoreStatic` or `ignorePatterns` refuses the run, as it leaves
-mutants that no test must kill. So does a `tempDirName`, `incrementalFile`,
-`htmlReporter.fileName` or `jsonReporter.fileName` other than StrykerJS's
-default, as StrykerJS also ignores each as a pattern, and one without a slash
-drops every file of that name. So does a tagged TypeScript file under a
-directory StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
-`.svelte-kit` or `.stryker-tmp`, at any depth, ignoring case), checked before
-the run. So does an `Ignored` mutant, which a
-`// Stryker disable` comment in the source gives, and a `RuntimeError` mutant
-that changes a line of a tagged region, on which no test gave a verdict. A
-`RuntimeError` mutant outside every tagged region, such as an untagged
-`new URL(...)` that throws when its module loads, is passed over, as a survivor
-there would raise nothing. Only the Jest runner is allowed, with `timeoutMS` and
-`timeoutFactor` at or above StrykerJS's defaults (5000 and 1.5). Any other
-`testRunner`, or a lower timeout, refuses the run, as it counts every mutant
-killed whatever the tests do. So does a `plugins` other than StrykerJS's
-default `["@stryker-mutator/*"]`, any `appendPlugins`, or a `checkers` other
-than none or `["typescript"]`: a local plugin can register itself as `jest` and
-kill every mutant, or check a survivor into a `CompileError`, which is skipped.
-The run trusts the packages installed under `@stryker-mutator/` to be
-StrykerJS's own, and code that `testRunnerNodeArgs` or the Jest configuration
-loads as part of the tests. It trusts the StrykerJS configuration too: a
-JavaScript one (`stryker.config` or `stryker.conf`, with or without a leading
-dot, ending `.js`, `.mjs` or `.cjs`) runs in StrykerJS's own process and could
-rewrite the report, and a `buildCommand` runs as a shell command before the
-tests. Neither is checked, as the Jest configuration is already code the run
-trusts.
+`impact.py`. StrykerJS runs on Earnest's own configuration, a JSON file written
+beside the work-tree copy and passed as the config-file argument of
+`stryker run`, so StrykerJS reads none of the repository's (`stryker.config.*`,
+`stryker.conf.*`, with or without a leading dot; StrykerJS 10 reads no
+`package.json` key). It sets the `jest` runner, StrykerJS's default `plugins`,
+no `appendPlugins` and no `checkers`, `incremental` off, the `json` reporter and
+the tagged TypeScript files as `mutate`, and leaves timeouts, ignore patterns
+and report paths at StrykerJS's defaults. No repository setting passes through,
+so Jest finds its own configuration. A report left in the copy is deleted
+before the run, so only the run's own report counts. A tagged TypeScript file
+the report gives no mutant of refuses the run, such as one under a directory
+StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
+`.svelte-kit`). So does an `Ignored` mutant, which a `// Stryker disable`
+comment in the source gives, and a `RuntimeError` mutant that changes a line of
+a tagged region, on which no test gave a verdict. A `RuntimeError` mutant
+outside every tagged region, such as an untagged `new URL(...)` that throws when
+its module loads, is passed over, as a survivor there would raise nothing.
+
+The run trusts the repository's test files, its Jest configuration and the code
+that configuration loads, its tsconfig, and the packages installed under
+`node_modules`, StrykerJS's own among them; a weakness that needs one of these
+edited is out of scope. Everything else in the repository is untrusted: its
+source, comments such as `// Stryker disable` included, any StrykerJS
+configuration, and its file layout. A false green is a requirement shown passed
+or evidenced, or no `evidence-failed`, while a mutant in its tagged region was
+not killed by the tests.
 
 ### Invariants
 
