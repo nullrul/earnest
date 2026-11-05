@@ -79,4 +79,5 @@ stdout bytes: 0
 
 - The demo needs Node 22 or later and the fixture's `npm ci`; without them it exits 2 before running.
 - Only Jest is supported as the test runner. A StrykerJS configuration with another `testRunner`, or with a `timeoutMS` or `timeoutFactor` under StrykerJS's defaults (5000 and 1.5), exits 2, since it would count mutants as killed that no test kills.
+- A StrykerJS configuration that sets `plugins` other than the default `["@stryker-mutator/*"]`, any `appendPlugins`, or `checkers` other than none or `["typescript"]` exits 2, since a local plugin could forge each mutant's status. The run assumes the packages under `@stryker-mutator/` are StrykerJS's own jest runner and checker, and trusts code that `testRunnerNodeArgs` or the Jest configuration loads as part of the tests; it does not verify either.
 - A survivor is judged by position: a mutant counts only when it lies inside a tagged region.
