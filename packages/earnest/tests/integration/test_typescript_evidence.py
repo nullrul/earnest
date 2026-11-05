@@ -153,72 +153,27 @@ def test_a_failing_jest_test_that_imports_no_tagged_file_exits_2_not_evidenced(f
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
-GUARD = (  # untagged source that throws under any active mutant, so the tests fail on every mutant it guards
-    "// Checkout cart totals.\n\n"
-    "function guarded(f: (n: number) => boolean): (n: number) => boolean {\n"
-    "  return (n) => {\n"
-    '    if ((globalThis as any).__stryker__?.activeMutant !== undefined) throw new Error("m");\n'
-    "    return f(n);\n"
-    "  };\n"
-    "}\n"
-    "export const freeShipping = guarded((n) => freeShippingImpl(n));\n"
+FIRST_RUN_ONLY = (  # passes on StrykerJS's initial test run, then fails on every mutant's, whatever the mutant
+    'import { existsSync, writeFileSync } from "fs";\n'
+    'import { resolve } from "path";\n'
+    'import { freeShipping } from "../src/cart";\n\n'
+    'const ran = resolve(__dirname, "..", "..", "ran");  // in StrykerJS\'s temporary directory\n\n'
+    'test("free shipping, once", () => {\n'
+    "  expect(existsSync(ran)).toBe(false);\n"
+    '  writeFileSync(ran, "");\n'
+    "  expect(freeShipping(100)).toBe(true);\n"
+    "});\n"
 )
 
 
-@pytest.mark.parametrize("tail", ["", "if (false)"], ids=["no-op killed", "no-op left unrun beside the kills"])
-def test_source_that_throws_under_any_mutant_exits_2_not_evidenced(fixture_repo, tail):
-    """Earnest's no-op mutant, which no test can tell apart, is killed only by such source, so its kill refuses the run.
-
-    A trailing `if (false)` with no newline takes the appended no-op as its body, so it never runs (NoCoverage); beside
-    a kill in its file that refuses the run too, as only a no-op the tests ran and let survive shows no kill was faked.
-    """
+def test_a_test_that_passes_only_on_its_first_run_exits_2_not_evidenced(fixture_repo):
+    """It kills every mutant it runs on, the survivor at src/cart.ts:14 among them, so Earnest's no-op mutant too."""
     repo = fixture_repo("ts-evidence")
-    cart = repo / "src" / "cart.ts"
-    text = cart.read_text(encoding="utf-8").replace("// Checkout cart totals.\n", GUARD) + tail
-    cart.write_text(text.replace("function freeShipping(", "function freeShippingImpl("), encoding="utf-8")
+    (repo / "tests" / "once.test.ts").write_text(FIRST_RUN_ONLY, encoding="utf-8")
     _commit(repo)
     (repo / "node_modules").symlink_to(INSTALLED)
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"Earnest's no-op mutant at src/cart\.ts:\d+"):
-        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-
-
-PLANT = (  # source that, in StrykerJS's sandbox alone, writes REPORT where Earnest reads the report, then throws
-    'const fs = require("fs");\n'
-    'const path = require("path");\n'
-    'if (__dirname.includes(".stryker-tmp-")) {\n'
-    '  fs.writeFileSync(path.resolve(__dirname, "../../../../mutation.json"), JSON.stringify(REPORT));\n'
-    '  throw new Error("only inside the sandbox");\n'
-    "}\n"
-)
-
-
-def test_a_report_the_source_plants_before_failing_the_run_exits_2_not_evidenced(fixture_repo):
-    """The throw fails StrykerJS's initial test run, so it exits non-zero, and a report it did not finish is no verdict."""
-    repo = fixture_repo("ts-evidence")
-    cart = repo / "src" / "cart.ts"
-    text = cart.read_text(encoding="utf-8") + "\nconst REPORT = REPORT_JSON;\n" + PLANT  # lines 1-15 stay put
-    no_op = text.count("\n") + 2  # the line of Earnest's no-op mutant, which the forged report gives as surviving
-    forged = [
-        ("ArithmeticOperator", "Killed", 9),
-        ("EqualityOperator", "Killed", 14),
-        ("StringLiteral", "Survived", no_op),
-    ]
-    mutants = [
-        {
-            "id": str(n),
-            "mutatorName": name,
-            "status": status,
-            "location": {"start": {"line": line}, "end": {"line": line}},
-        }
-        for n, (name, status, line) in enumerate(forged)
-    ]
-    report = json.dumps({"files": {"src/cart.ts": {"mutants": mutants}}})  # one line, so no_op holds
-    cart.write_text(text.replace("REPORT_JSON", report), encoding="utf-8")
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"StrykerJS exited \d+, so its run did not finish"):
+    with pytest.raises(impact.EvidenceError, match=r"Earnest's no-op mutant at src/cart\.ts:17 did not survive"):
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
