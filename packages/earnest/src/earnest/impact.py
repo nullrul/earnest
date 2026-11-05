@@ -63,11 +63,14 @@ _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, the report path and the temporary
 # directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite and
-# any failing test fails it, its default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom
-# times a mutant out, and its default ignore patterns; no repository one is read
+# any failing test fails it, coverageAnalysis all so each covered mutant runs the whole suite in file order too, as the
+# no-op does (perTest runs only the tests covering it, which fails an order-dependent one whatever the mutant), its
+# default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
+# ignore patterns; no repository one is read
 _STRYKER_CONFIG = {
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},
+    "coverageAnalysis": "all",
     "plugins": ["@stryker-mutator/*"],
     "appendPlugins": [],
     "checkers": [],
@@ -538,8 +541,8 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
         raise EvidenceError(msg)
     if failing or not files:
         return failing, []
-    # shortcut: no no-op mutant guards the mutmut run, so a test that fails whatever the mutant, such as a flaky one,
-    # fakes its kills; add one, as `_stryker_run` does for StrykerJS, when a repository needs it
+    # shortcut: no no-op mutant guards the mutmut run, so a test that fails whatever the mutant, such as one that passes
+    # only on its first run, fakes its kills; add one, as `_stryker_run` does for StrykerJS, when a repository needs it
     if _run([python, "-m", "mutmut", "run"], copy, _environment()) is None:  # its exit code is no verdict
         msg = f"evidence: the mutmut run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
@@ -575,8 +578,8 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     The configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so
     StrykerJS looks for no repository one and no repository file blocks or passes for the report; the report counts
     only when StrykerJS exits 0. Each file gets `_NO_OP` appended in the copy, whose mutant the run refuses unless the
-    report gives it on its line as surviving or uncovered: a test that kills it, such as a flaky one, would show every
-    mutant it runs on killed.
+    report gives it on its line as surviving or uncovered: a test that kills it, such as one that passes only on its
+    first run, would show every mutant it runs on killed.
     """
     no_op = {}
     for path in files:
@@ -615,11 +618,14 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         raise EvidenceError(msg)
     found = [mutant for mutant in stryker_mutants(report) if mutant.path in files]  # not a file a `?` also matched
     kept = [mutant for mutant in found if mutant.line != no_op[mutant.path]]
-    # a file StrykerJS left out, such as one under a directory it always ignores, would otherwise pass untested
-    missing = sorted(set(files) - {mutant.path for mutant in kept})
+    # a file StrykerJS left out, such as one under a directory it always ignores, would otherwise pass untested; one
+    # whose only mutant is the no-op, such as a file of constants, was mutated and has no kill to show
+    missing = sorted(set(files) - {mutant.path for mutant in found})
     if missing:
         msg = f"evidence: StrykerJS reported no mutant of {', '.join(missing)}, so no test is shown to kill one"
         raise EvidenceError(msg)
+    # shortcut: the no-op runs the suite once, so a test that fails at random can pass on it and still fake a kill of
+    # a real mutant; run the no-op more than once, or each mutant, when a repository's flaky tests need it
     for path, line in sorted(no_op.items()):
         codes = {mutant.code for mutant in found if (mutant.path, mutant.line) == (path, line)}
         if not codes or not codes <= _SURVIVING:
