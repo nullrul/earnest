@@ -864,7 +864,7 @@ def test_the_stryker_reader_gives_each_mutant_the_mutmut_code_of_its_status():
     ]
 
 
-UNKNOWN = '{"id": "1", "mutatorName": "M", "status": "Unknown", "location": {"start": {"line": 1}}}'
+UNKNOWN = '{"id": "1", "mutatorName": "M", "status": "Unknown", "location": {"start": {"line": 1}, "end": {"line": 1}}}'
 
 
 @pytest.mark.parametrize(
@@ -953,6 +953,20 @@ def test_a_strykerjs_runtime_error_refuses_the_run_only_when_it_changes_a_line_o
     block = stryker_proof(tmp_path, ("BlockStatement#0", "RuntimeError", 3, 7), INNER_KILLED)
     with pytest.raises(impact.EvidenceError, match=r"left BlockStatement#0 at src/cart\.ts:3 errored \(RuntimeError\)"):
         impact.evidence_failed(repo, scanned(repo), block)
+
+
+def test_a_strykerjs_mutant_on_the_code_line_a_tag_ends_counts_in_the_region_that_line_starts(files_repo, tmp_path):
+    repo = files_repo(
+        {
+            **SHIPPING,
+            "src/cart.ts": "export function free(amount: number): boolean {\n  return amount >= 50; // [impl->req~s~1]\n}\n",
+        }
+    )  # the region is lines 2-3, its first line the tagged code line
+    survived = stryker_proof(tmp_path, ("EqualityOperator#1", "Survived", 2, 2))
+    found = [(f.path, f.line, f.subject) for f in impact.evidence_failed(repo, scanned(repo), survived)]
+    assert found == [("src/cart.ts", 2, "req~s~1")]
+    killed = stryker_proof(tmp_path, ("ConditionalExpression#2", "Killed", 2, 2))
+    assert entries(repo, {"req~s~1": "judged"}, killed)["req~s~1"]["result"] == "passed"
 
 
 # StrykerJS on the TypeScript files: its preconditions, and the tool of each requirement's key.
@@ -1085,8 +1099,12 @@ KEPT = {  # every mutant tested, by Jest, under StrykerJS's default timeouts
     "testRunner": "jest",
     "timeoutMS": 5000,
     "timeoutFactor": 1.5,
+    "plugins": ["@stryker-mutator/*"],
+    "appendPlugins": [],
+    "checkers": [],
 }
 FORCED = "other than the jest runner or under StrykerJS's default timeouts"  # each mutant killed, whatever the tests
+LOADED = "which would load a plugin other than StrykerJS's own jest runner and typescript checker"
 
 
 @pytest.mark.parametrize(
@@ -1099,6 +1117,9 @@ FORCED = "other than the jest runner or under StrykerJS's default timeouts"  # e
         ({**KEPT, "testRunner": "command"}, f"sets testRunner {FORCED}"),
         ({**KEPT, "timeoutMS": 1}, f"sets timeoutMS {FORCED}"),
         ({**KEPT, "timeoutFactor": 1}, f"sets timeoutFactor {FORCED}"),
+        ({**KEPT, "plugins": ["./fake-jest.mjs"]}, f"sets plugins, {LOADED}"),  # a runner registered as jest
+        ({**KEPT, "appendPlugins": ["./forge.mjs"]}, f"sets appendPlugins, {LOADED}"),
+        ({**KEPT, "checkers": ["typescript", "forge"]}, f"sets checkers, {LOADED}"),  # a survivor as CompileError
         ({**KEPT, "timeoutMS": "1"}, "gives no configuration"),
         (None, "gives no configuration"),
     ],

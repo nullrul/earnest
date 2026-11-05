@@ -57,7 +57,8 @@ _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package,
 # a RuntimeError mutant was never tested, so one on a line of an `impl` region refuses the run like Pending (one
 # outside every region hides no survivor that counts), and so does an Ignored one, which with
 # ignorers and ignoreStatic refused only a disable comment in the source gives; a CompileError (a type-invalid mutant,
-# routine in TypeScript) is skipped, as it says nothing about the tests
+# routine in TypeScript) is skipped, as it says nothing about the tests, which holds for StrykerJS's own typescript
+# checker, the only one `_stryker_options` allows
 _STRYKER_CODES = {
     "Survived": 0,
     "NoCoverage": 33,
@@ -569,7 +570,9 @@ def _stryker_options(report: Path) -> None:
     """Refuse a run whose configuration left mutants out, marked them Ignored, or counted them killed untested.
 
     Only the Jest runner, and timeouts at or above StrykerJS's defaults, are allowed: a command runner, or a timeout
-    every test run outlasts, gives each mutant a kill whatever the tests do.
+    every test run outlasts, gives each mutant a kill whatever the tests do. Only StrykerJS's default plugins and its
+    typescript checker are allowed, so the jest runner is the one installed under `@stryker-mutator/`: a local plugin
+    could register itself as jest and kill every mutant, or as a checker that gives a survivor a skipped CompileError.
     """
     try:
         config = json.loads(report.read_text(encoding="utf-8"))["config"]
@@ -584,6 +587,11 @@ def _stryker_options(report: Path) -> None:
             "timeoutMS": config["timeoutMS"] < 5000,  # noqa: PLR2004 - StrykerJS's default
             "timeoutFactor": config["timeoutFactor"] < 1.5,  # noqa: PLR2004 - StrykerJS's default
         }
+        loaded = {  # a local plugin can register itself as jest, or check a survivor into a skipped CompileError
+            "plugins": config["plugins"] != ["@stryker-mutator/*"],
+            "appendPlugins": config["appendPlugins"] != [],
+            "checkers": config["checkers"] not in ([], ["typescript"]),
+        }
     except (OSError, ValueError, KeyError, TypeError) as error:
         msg = f"evidence: the StrykerJS report {report} gives no configuration, so its mutants cannot be trusted"
         raise EvidenceError(msg) from error
@@ -596,6 +604,13 @@ def _stryker_options(report: Path) -> None:
         msg = (
             f"evidence: the StrykerJS configuration sets {', '.join(named)} other than the jest runner or under "
             "StrykerJS's default timeouts (5000 ms, 1.5), which would count mutants no test kills as killed"
+        )
+        raise EvidenceError(msg)
+    named = [name for name, value in loaded.items() if value]
+    if named:
+        msg = (
+            f"evidence: the StrykerJS configuration sets {', '.join(named)}, which would load a plugin other than "
+            "StrykerJS's own jest runner and typescript checker, whose mutant statuses cannot be trusted"
         )
         raise EvidenceError(msg)
 

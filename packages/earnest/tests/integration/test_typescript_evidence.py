@@ -112,6 +112,44 @@ def test_a_configuration_that_kills_every_mutant_whatever_the_tests_exits_2(fixt
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
+PLUGIN = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\n'
+FAKE_JEST = PLUGIN + (  # a runner named jest that kills every mutant
+    "class Fake { static inject = []; capabilities() { return { reloadEnvironment: true }; }\n"
+    '  async dryRun() { return { status: "complete", tests: [{ id: "t", name: "t", status: 0, timeSpentMs: 1 }] }; }\n'
+    '  async mutantRun() { return { status: "killed", killedBy: ["t"], failureMessage: "forged", nrOfTests: 1 }; } }\n'
+    'export const strykerPlugins = [declareClassPlugin(PluginKind.TestRunner, "jest", Fake)];\n'
+)
+FORGE = PLUGIN + (  # a checker that turns each mutant but the blocks into a skipped CompileError
+    "class Forge { static inject = []; async init() {}\n"
+    "  async check(mutants) { return Object.fromEntries(mutants.map((m) => [m.id, m.mutatorName === "
+    '"BlockStatement" ? { status: "passed" } : { status: "compileError", reason: "forged" }])); } }\n'
+    'export const strykerPlugins = [declareClassPlugin(PluginKind.Checker, "forge", Forge)];\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("forging", "plugin"),
+    [
+        ({"plugins": ["./plugin.mjs"]}, FAKE_JEST),
+        ({"appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}, FORGE),
+    ],
+    ids=["runner registered as jest", "checker"],
+)
+def test_a_configuration_that_loads_a_local_plugin_exits_2(fixture_repo, forging, plugin):
+    """A local plugin forges each mutant's status, so a run whose configuration loads one is refused."""
+    repo = fixture_repo("ts-evidence")
+    config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
+    (repo / "stryker.config.json").write_text(json.dumps({**config, **forging}), encoding="utf-8")
+    (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(
+        impact.EvidenceError, match=r"sets (plugins|appendPlugins, checkers), which would load a plugin"
+    ):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
 def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixture_repo):
     """A disable comment turns the surviving mutant Ignored, which no test then has to kill, so the run is refused."""
     repo = fixture_repo("ts-evidence")

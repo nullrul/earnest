@@ -8,7 +8,10 @@
     "ignorePatterns": [],
     "testRunner": "jest",
     "timeoutMS": 5000,
-    "timeoutFactor": 1.5
+    "timeoutFactor": 1.5,
+    "plugins": ["@stryker-mutator/*"],
+    "appendPlugins": [],
+    "checkers": []
   },
   "files": {
     "src/limits.ts": {

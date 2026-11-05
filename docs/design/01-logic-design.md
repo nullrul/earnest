@@ -986,7 +986,13 @@ that changes a line of a tagged region, on which no test gave a verdict. A
 there would raise nothing. Only the Jest runner is allowed, with `timeoutMS` and
 `timeoutFactor` at or above StrykerJS's defaults (5000 and 1.5). Any other
 `testRunner`, or a lower timeout, refuses the run, as it counts every mutant
-killed whatever the tests do.
+killed whatever the tests do. So does a `plugins` other than StrykerJS's
+default `["@stryker-mutator/*"]`, any `appendPlugins`, or a `checkers` other
+than none or `["typescript"]`: a local plugin can register itself as `jest` and
+kill every mutant, or check a survivor into a `CompileError`, which is skipped.
+The run trusts the packages installed under `@stryker-mutator/` to be
+StrykerJS's own, and code that `testRunnerNodeArgs` or the Jest configuration
+loads as part of the tests.
 
 ### Invariants
 
