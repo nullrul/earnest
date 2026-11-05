@@ -515,9 +515,9 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
             `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; a Python file to mutate
             holds a `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
-            holds a lone CR, U+2028 or U+2029; a StrykerJS run exits non-zero, or its report gives no mutant of a
-            TypeScript file or does not give Earnest's no-op mutant as surviving; or a run times out or gives no
-            result.
+            holds a lone CR, U+2028 or U+2029; Jest exits non-zero on the copy; a StrykerJS run exits non-zero, or
+            its report gives no mutant of a TypeScript file or does not give Earnest's no-op mutant as surviving; or a
+            run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -579,7 +579,7 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
 def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
     """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
 
-    The configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so
+    Jest runs on the copy first, and any failing test refuses the run. The configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so
     StrykerJS looks for no repository one and no repository file blocks or passes for the report; the report counts
     only when StrykerJS exits 0. Each file gets `_NO_OP` appended in the copy, whose mutant the run refuses unless the
     report gives it on its line as surviving or uncovered: a test that kills it, such as one that passes only on its
@@ -598,6 +598,17 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         (copy / path).write_bytes(data + _NO_OP)  # the copy holds a file of its own, never a link into root
         no_op[path] = data.count(b"\n") + 2
     (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
+    # Jest runs every test it finds, where StrykerJS's initial test run misses those its sandbox leaves out, such as
+    # under a `.next` directory, so a failing one refuses the run here rather than StrykerJS's going ahead without it
+    # shortcut: a failing Jest test refuses the run (exit 2) rather than raising evidence-failed at its tag; read a
+    # Jest JUnit report here when a repository needs it
+    code = _run([command[0], str(root.joinpath(_CORE[0], "jest", "bin", "jest.js")), "--ci"], copy, _environment())
+    if code is None:
+        msg = f"evidence: the Jest run timed out after {MAP_TIMEOUT} s"
+        raise EvidenceError(msg)
+    if code != 0:
+        msg = f"evidence: Jest exited {code} on the unmutated code, so a test fails or the suite cannot run"
+        raise EvidenceError(msg)
     report = copy.parent / "mutation.json"
     report.unlink(missing_ok=True)  # so only this run's report is read, not a file the suite's run left there
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
@@ -616,8 +627,6 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         raise EvidenceError(msg)
     # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict,
     # whatever sits at the report path
-    # shortcut: a failing Jest test fails StrykerJS's initial test run, so it exits 2 here rather than raising
-    # evidence-failed at its tag; add a Jest JUnit read when a repository needs it
     if code != 0:
         msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
         raise EvidenceError(msg)

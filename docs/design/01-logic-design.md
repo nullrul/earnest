@@ -974,8 +974,10 @@ kill counts only on the mutant's first line, so a killed enclosing block
 evidences no region inside it. The
 tagged pytest tests run whenever any exist, even when only TypeScript files are
 mutated. For TypeScript in v1 any failing Jest test, tagged or not, instead
-refuses the run (exit 2, cannot run), as StrykerJS's initial test run then
-fails and StrykerJS exits non-zero, a `shortcut:` in `impact.py`. StrykerJS runs on
+refuses the run (exit 2, cannot run), as Earnest runs Jest on the copy before
+StrykerJS and refuses any non-zero exit, a `shortcut:` in `impact.py`; StrykerJS's
+own initial test run would miss a test under a directory its sandbox leaves out,
+such as `.next`. StrykerJS runs on
 Earnest's own configuration, a JSON file written beside the work-tree copy and
 passed as the config-file argument of `stryker run`, so StrykerJS reads none of
 the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a

@@ -137,7 +137,7 @@ def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixt
 
 
 def test_a_failing_jest_test_that_imports_no_tagged_file_exits_2_not_evidenced(fixture_repo):
-    """StrykerJS's initial test run runs the whole Jest suite, not only the tests that import a mutated file."""
+    """Jest runs the whole suite on the copy first, not only the tests that import a mutated file."""
     repo = fixture_repo("ts-evidence")
     (repo / "src" / "fmt.ts").write_text(
         'export function money(n: number): string {\n  return "$" + n.toFixed(3);\n}\n', encoding="utf-8"
@@ -150,7 +150,23 @@ def test_a_failing_jest_test_that_imports_no_tagged_file_exits_2_not_evidenced(f
     _commit(repo)
     (repo / "node_modules").symlink_to(INSTALLED)
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"StrykerJS exited \d+, so its run did not finish"):
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
+def test_a_failing_jest_test_under_a_directory_strykerjs_ignores_exits_2_not_evidenced(fixture_repo):
+    """StrykerJS leaves a `.next` directory out of its sandbox, so its initial test run never runs a test there."""
+    repo = fixture_repo("ts-evidence")
+    (repo / "tests" / ".next").mkdir()
+    (repo / "tests" / ".next" / "total.test.ts").write_text(
+        'import { total } from "../../src/cart";\n\n// [utest->req~cart-total~1]\n'
+        'test("total", () => {\n  expect(total([1])).toBe(2);\n});\n',
+        encoding="utf-8",
+    )
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
@@ -242,7 +258,7 @@ def test_a_tagged_file_cut_off_mid_statement_exits_2_not_evidenced(fixture_repo,
     _commit(repo)
     (repo / "node_modules").symlink_to(INSTALLED)
     index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"StrykerJS exited \d+, so its run did not finish"):
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
