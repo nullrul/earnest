@@ -67,6 +67,16 @@ def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
+def test_strykerjs_s_logging_server_listens_on_localhost_alone(fixture_repo):
+    """StrykerJS's logging server calls `listen(callback)`, which alone would listen on every interface (`::`)."""
+    repo = fixture_repo("ts-evidence")
+    (repo / "node_modules").symlink_to(INSTALLED)
+    listen = 'const s = require("node:net").createServer(); s.listen(() => { console.log(s.address().address); s.close(); });'
+    command = [*impact._stryker(repo)[1][:-1], "-e", listen]  # StrykerJS's node and flags, without its script
+    done = subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() in {"127.0.0.1", "::1"}
+
+
 KILL_ALL = 'node -e "process.exit(process.env.__STRYKER_ACTIVE_MUTANT__ ? 1 : 0)"'  # fails under any mutant
 PLUGIN = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\n'
 FAKE_JEST = PLUGIN + (  # a runner named jest that kills every mutant
