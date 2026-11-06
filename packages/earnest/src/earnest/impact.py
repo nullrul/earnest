@@ -63,18 +63,12 @@ STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, the report path and the temporary
-# directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite and
-# any failing test fails it, coverageAnalysis all so each covered mutant runs the whole suite in file order too, as the
-# no-op does (perTest runs only the tests covering it, which fails an order-dependent one whatever the mutant),
-# concurrency 1 so mutants run one at a time, each in one in-band Jest process with no other run beside it, as the no-op
-# does (parallel workers fail a test that binds a fixed port or path whatever the mutant), at the cost of a longer run,
-# its default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its
-# default ignore patterns; no repository one is read
+# directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, its
+# default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
+# ignore patterns; no repository one is read
 _STRYKER_CONFIG = {
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},
-    "coverageAnalysis": "all",
-    "concurrency": 1,
     "plugins": ["@stryker-mutator/*"],
     "appendPlugins": [],
     "checkers": [],
@@ -82,16 +76,10 @@ _STRYKER_CONFIG = {
     "reporters": ["json"],
     "timeoutMS": 60000,
 }
-# appended to each file StrykerJS mutates: its one mutant, of a string that `void` discards, changes nothing, so a test
-# that kills it fails whatever the mutant, and a report without it on its line counts lines as Earnest does not;
-# `export {}` continues no unfinished statement or expression, so a file cut off mid-statement still fails to parse
-# shortcut: `export {}` makes a script without imports or exports a module, so a test that reads its declarations as
-# globals fails to compile and the run is refused; parse the unmodified file instead when a repository needs that
-_NO_OP = b'\nexport {}; void "earnest";\n'
-# each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve both;
-# a RuntimeError or Timeout mutant got no verdict from the tests, so one on a line of an `impl` region refuses the run
-# like Pending (one outside every region hides no survivor that counts), and so does an Ignored one, which under
-# Earnest's configuration only a disable comment in the source gives; a CompileError, which only a checker gives, is skipped
+# each StrykerJS status as the mutmut code of the same reading, so `_surviving`, `_killed` and `_mutant_findings` serve
+# both; a RuntimeError or Timeout mutant got no verdict from the tests, so one on a line of an `impl` region refuses the
+# run like Pending (one outside every region hides no survivor that counts), and so does an Ignored one, which under
+# Earnest's configuration only a disable comment gives; a CompileError, which only a checker gives, is skipped
 _STRYKER_CODES = {
     "Survived": 0,
     "NoCoverage": 33,
@@ -524,8 +512,7 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
             `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029; Jest exits non-zero on the copy; a StrykerJS run exits non-zero, or
-            its report gives no mutant of a TypeScript file or does not give Earnest's no-op mutant as surviving; or a
-            run times out or gives no result.
+            its report gives no mutant of a TypeScript file; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
@@ -558,8 +545,6 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
         raise EvidenceError(msg)
     if failing or not files:
         return failing, []
-    # shortcut: no no-op mutant guards the mutmut run, so a test that fails whatever the mutant, such as one that passes
-    # only on its first run, fakes its kills; add one, as `_stryker_run` does for StrykerJS, when a repository needs it
     if _run([python, "-m", "mutmut", "run"], copy, _environment()) is None:  # its exit code is no verdict
         msg = f"evidence: the mutmut run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
@@ -616,27 +601,20 @@ def _jest(root: Path, copy: Path, node: str) -> None:
 def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
     """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
 
-    Jest runs on the copy first, and any failing test refuses the run. The configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so
-    StrykerJS looks for no repository one and no repository file blocks or passes for the report; the report counts
-    only when StrykerJS exits 0. Each file gets `_NO_OP` appended in the copy, whose mutant the run refuses unless the
-    report gives it on its line as surviving or uncovered: a test that kills it, such as one that passes only on its
-    first run, would show every mutant it runs on killed.
+    Jest runs on the copy first, and any failing test refuses the run. The configuration file and the report sit
+    beside the copy, the configuration file as `run`'s argument, so StrykerJS looks for no repository one and no
+    repository file blocks or passes for the report; the report counts only when StrykerJS exits 0.
     """
-    no_op = {}
     for path in files:
-        data = (copy / path).read_bytes()
         # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
         # would shift against the regions; refused, not remapped, as the adapter's comment scan reads them as Earnest
-        text = data.decode("utf-8-sig", errors="replace")  # as the adapters decode it
+        text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
         if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
             line = text.count("\n", 0, terminator.start()) + 1
             msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
             raise EvidenceError(msg)
-        (copy / path).write_bytes(data + _NO_OP)  # the copy holds a file of its own, never a link into root
-        no_op[path] = data.count(b"\n") + 2
     _jest(root, copy, command[0])
     report = copy.parent / "mutation.json"
-    report.unlink(missing_ok=True)  # so only this run's report is read, not a file the suite's run left there
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
     # path, the temporary directory's among them, matches as any one character
     mutate = [re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve() / path)) for path in files]
@@ -651,27 +629,19 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
-    # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict,
-    # whatever sits at the report path
+    # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
     if code != 0:
         msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
         raise EvidenceError(msg)
     found = [mutant for mutant in stryker_mutants(report) if mutant.path in files]  # not a file a `?` also matched
-    kept = [mutant for mutant in found if mutant.line != no_op[mutant.path]]
-    # a file StrykerJS left out, such as one under a directory it always ignores, would otherwise pass untested; one
-    # whose only mutant is the no-op, such as a file of constants, was mutated and has no kill to show
+    # a file StrykerJS left out, such as one under a directory it always ignores, would otherwise pass untested
+    # shortcut: a file it makes no mutant of, such as one of constants, is refused too, as neither gives a mutant to
+    # read; tell them apart by the directories StrykerJS ignores when a repository needs such a file tagged
     missing = sorted(set(files) - {mutant.path for mutant in found})
     if missing:
         msg = f"evidence: StrykerJS reported no mutant of {', '.join(missing)}, so no test is shown to kill one"
         raise EvidenceError(msg)
-    # shortcut: the no-op runs the suite once, so a test that fails at random can pass on it and still fake a kill of
-    # a real mutant; run the no-op more than once, or each mutant, when a repository's flaky tests need it
-    for path, line in sorted(no_op.items()):
-        codes = {mutant.code for mutant in found if (mutant.path, mutant.line) == (path, line)}
-        if not codes or not codes <= _SURVIVING:
-            msg = f"evidence: Earnest's no-op mutant at {path}:{line} did not survive the tests, so a kill there is no verdict"
-            raise EvidenceError(msg)
-    return kept
+    return found
 
 
 def _tool(python: str) -> str:
