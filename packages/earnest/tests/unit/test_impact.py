@@ -622,19 +622,37 @@ def test_a_malformed_setup_cfg_exits_2_naming_it(files_repo, monkeypatch):
         impact.evidence(repo, scanned(repo), LEVELS)
 
 
-def test_the_copy_leaves_out_a_stale_mutants_directory(files_repo, monkeypatch):
-    repo = files_repo(EVIDENCE)
+@pytest.mark.parametrize("ignored", [False, True])
+def test_a_mutants_directory_git_lists_refuses_a_run_mutmut_would_write_into(files_repo, monkeypatch, ignored):
+    """Mutmut would reuse the results it holds, and leaving it out of the copy would hide its tests from the runners."""
+    repo = files_repo({**EVIDENCE, **({".gitignore": "mutants/\n"} if ignored else {})})
     (repo / "mutants").mkdir()
     (repo / "mutants" / "x.meta").write_text("{}\n", encoding="utf-8")
     seen = {}
 
     def mutmut(copy):
-        seen["stale"] = (copy / "mutants" / "x.meta").exists()  # and returns None: timed out
+        seen["stale"] = (copy / "mutants").exists()  # and returns None: timed out
 
-    stub_run(monkeypatch, mutmut=mutmut)
-    with pytest.raises(impact.EvidenceError, match="mutmut run timed out"):
+    calls = stub_run(monkeypatch, mutmut=mutmut)
+    message = "mutmut run timed out" if ignored else r"^evidence: the work tree holds mutants/, where mutmut writes"
+    with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence(repo, scanned(repo), LEVELS)
-    assert seen["stale"] is False
+    assert (len(calls), seen) == ((2, {"stale": False}) if ignored else (0, {}))  # an ignored one is never copied
+
+
+@pytest.mark.parametrize(
+    ("ending", "message"), [("\r", r"^evidence: src/pkg/core\.py:1 holds a lone CR,"), ("\r\n", "mutmut run timed out")]
+)
+def test_a_lone_cr_in_a_file_to_mutate_exits_2_naming_its_line_and_crlf_does_not(
+    files_repo, monkeypatch, ending, message
+):
+    """Python counts a lone CR as a line end and Earnest does not, so a mutant's line would shift out of its region."""
+    core = f"# Core.{ending}# Python's second line\n{EVIDENCE['src/pkg/core.py']}"
+    repo = files_repo({**EVIDENCE, "src/pkg/core.py": core})
+    calls = stub_run(monkeypatch, mutmut=lambda _: None)  # a mutmut run that times out
+    with pytest.raises(impact.EvidenceError, match=message):
+        impact.evidence(repo, scanned(repo), LEVELS)
+    assert len(calls) == (0 if ending == "\r" else 2)  # refused before the suite runs
 
 
 @pytest.mark.parametrize("name", ["pyproject.toml", "setup.cfg"])
@@ -1087,6 +1105,7 @@ OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by Stryk
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},  # so the initial test run runs every test, and any failing one fails it
     "coverageAnalysis": "all",  # so each mutant runs every test in order, not only those covering it, as the no-op does
+    "concurrency": 1,  # so no mutant's run overlaps another, as the no-op's does: a fixed port fails only under overlap
     "plugins": ["@stryker-mutator/*"],
     "appendPlugins": [],
     "checkers": [],
@@ -1256,6 +1275,56 @@ def test_jest_runs_on_the_copy_before_strykerjs_and_a_failing_test_exits_2(files
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     jest = ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci"]
     assert calls == [(jest, "tree", True)]  # on the copy, its node_modules linked; StrykerJS never runs
+
+
+def test_a_mutants_directory_is_copied_when_mutmut_does_not_run_so_jest_runs_its_tests(files_repo, monkeypatch):
+    test = "// [utest->req~t~1]\ntest('t', () => expect(1).toBe(2));\n"  # a failing test Jest's default roots find
+    repo = files_repo({**TYPESCRIPT, "mutants/total.test.ts": test})
+    installed(repo)
+    seen = []
+
+    def run(command, root, env):
+        seen.append((root / "mutants" / "total.test.ts").is_file())
+        return 1  # Jest fails on it
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert seen == [True]
+
+
+JEST_TAGGED = {**EVIDENCE, "tests/a.test.ts": "// [utest->req~a~1]\ntest('a', () => expect(2 * 3).toBe(7));\n"}
+
+
+def test_a_tagged_typescript_test_runs_jest_after_mutmut_though_only_python_files_are_mutated(files_repo, monkeypatch):
+    """A failing tagged Jest test refuses the run as it does with a TypeScript file to mutate, not passed over."""
+    repo = files_repo(JEST_TAGGED)
+    real, calls = impact._run, []
+
+    def run(command, root, env):
+        calls.append(command)
+        if command[0] != "/usr/bin/node":  # the suite and mutmut, run for real
+            return real(command, root, env)
+        assert (root / "node_modules").is_symlink()
+        return 1  # Jest fails on the tagged test
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
+        impact.evidence(repo, scanned(repo), LEVELS)
+    assert calls[-2][1:4] == ["-m", "mutmut", "run"]  # after mutmut, whose `also_copy` never takes the link
+    assert calls[-1] == ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci"]
+
+
+def test_a_tagged_typescript_test_needs_node_though_only_python_files_are_mutated(files_repo, monkeypatch, tmp_path):
+    repo = files_repo(JEST_TAGGED)
+    found = scanned(repo)  # git runs before PATH empties
+    calls = stub_run(monkeypatch)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: node is not on the PATH, so Jest cannot run$"):
+        impact.evidence(repo, found, LEVELS)
+    assert calls == []
 
 
 def test_a_report_written_before_the_strykerjs_run_is_no_verdict(files_repo, monkeypatch):

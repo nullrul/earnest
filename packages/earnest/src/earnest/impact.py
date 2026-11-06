@@ -65,13 +65,16 @@ _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package,
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, the report path and the temporary
 # directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite and
 # any failing test fails it, coverageAnalysis all so each covered mutant runs the whole suite in file order too, as the
-# no-op does (perTest runs only the tests covering it, which fails an order-dependent one whatever the mutant), its
-# default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
-# ignore patterns; no repository one is read
+# no-op does (perTest runs only the tests covering it, which fails an order-dependent one whatever the mutant),
+# concurrency 1 so mutants run one at a time, each in one in-band Jest process with no other run beside it, as the no-op
+# does (parallel workers fail a test that binds a fixed port or path whatever the mutant), at the cost of a longer run,
+# its default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its
+# default ignore patterns; no repository one is read
 _STRYKER_CONFIG = {
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},
     "coverageAnalysis": "all",
+    "concurrency": 1,
     "plugins": ["@stryker-mutator/*"],
     "appendPlugins": [],
     "checkers": [],
@@ -328,11 +331,14 @@ def tagged_tests(root: Path, index: Index, keys: Collection[tuple[str, str]]) ->
     return sorted({node for _, nodes in _test_tags(root, index, keys) for node in nodes})
 
 
+def _test_links(index: Index, keys: Collection[tuple[str, str]]) -> Iterator[Link]:
+    """Yield each test tag, in any language, that names one of keys."""
+    return (link for link in index.links if link.owner is None and link.type in _TEST_TYPES and link.target.key in keys)
+
+
 def _test_tags(root: Path, index: Index, keys: Collection[tuple[str, str]]) -> Iterator[tuple[Link, list[str]]]:
     """Yield each Python test tag that names one of keys, with the node ids of the tests in its region."""
-    for link in index.links:
-        if link.owner is not None or link.type not in _TEST_TYPES or link.target.key not in keys:
-            continue
+    for link in _test_links(index, keys):
         if not link.path.endswith(".py"):
             continue
         for region in index.regions_at(link.path, link.line):
@@ -507,13 +513,15 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
     mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
     StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
-    the PATH. The tools run the copy's source and tests, trusted as running the suite is (the Evidence rule of the
-    logic design), so only static content and honest failures are guarded against.
+    the PATH; with none to mutate, Jest alone runs when a TypeScript test is tagged, so a failing one refuses the run
+    though only Python files are mutated. The tools run the copy's source and tests, trusted as running the suite is
+    (the Evidence rule of the logic design), so only static content and honest failures are guarded against.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
-            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; a Python file to mutate
-            holds a `# pragma: no mutate`; an untagged test fails;
+            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; the work tree holds a
+            `mutants/` and a Python file is to be mutated; a Python file to mutate holds a lone CR or a
+            `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029; Jest exits non-zero on the copy; a StrykerJS run exits non-zero, or
             its report gives no mutant of a TypeScript file or does not give Earnest's no-op mutant as surviving; or a
@@ -525,9 +533,14 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     suite = mutmut or bool(tagged_tests(root, index, _req_keys(index)))
     name = _tool(python) if mutmut else ""
     stryker = _stryker(root) if typescript else None
+    # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
+    jest = any(link.path.endswith(_TYPESCRIPT) for link in _test_links(index, _req_keys(index)))
+    node = _node("Jest") if jest and stryker is None else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
         failing, mutants = _mutmut(root, index, copy, files, python) if suite else ([], [])
+        if node is not None and not failing:  # after mutmut, whose `also_copy` would take the node_modules link
+            _jest(root, copy, node)
         if failing or stryker is None:
             return Evidence(name, tuple(failing), tuple(mutants))
         mutants += _stryker_run(root, copy, typescript, stryker[1])
@@ -555,10 +568,7 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
 
 def _stryker(root: Path) -> tuple[str, list[str]]:
     """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
-    node = shutil.which("node")
-    if node is None:
-        msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
-        raise EvidenceError(msg)
+    node = _node("StrykerJS")
     # shortcut: only root's own node_modules is looked in, so a workspace that installs StrykerJS elsewhere is not
     # supported; look up the package as node does when a repository needs it
     name = stryker_tool(root)
@@ -574,6 +584,33 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
         msg = f"evidence: {name} names no stryker command in its package.json"
         raise EvidenceError(msg) from error
     return name, [node, str(script)]
+
+
+def _node(tool: str) -> str:
+    """Return the node on the PATH, which tool needs."""
+    node = shutil.which("node")
+    if node is None:
+        msg = f"evidence: node is not on the PATH, so {tool} cannot run"
+        raise EvidenceError(msg)
+    return node
+
+
+def _jest(root: Path, copy: Path, node: str) -> None:
+    """Run Jest on the copy under node, its node_modules linked to root's, and refuse the run if any test fails.
+
+    Jest runs every test it finds, where StrykerJS's initial test run misses those its sandbox leaves out, such as
+    under a `.next` directory, so a failing one refuses the run here rather than StrykerJS's going ahead without it.
+    """
+    (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
+    # shortcut: a failing Jest test refuses the run (exit 2) rather than raising evidence-failed at its tag; read a
+    # Jest JUnit report here when a repository needs it
+    code = _run([node, str(root.joinpath(_CORE[0], "jest", "bin", "jest.js")), "--ci"], copy, _environment())
+    if code is None:
+        msg = f"evidence: the Jest run timed out after {MAP_TIMEOUT} s"
+        raise EvidenceError(msg)
+    if code != 0:
+        msg = f"evidence: Jest exited {code} on the unmutated code, so a test fails or the suite cannot run"
+        raise EvidenceError(msg)
 
 
 def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
@@ -597,18 +634,7 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
             raise EvidenceError(msg)
         (copy / path).write_bytes(data + _NO_OP)  # the copy holds a file of its own, never a link into root
         no_op[path] = data.count(b"\n") + 2
-    (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
-    # Jest runs every test it finds, where StrykerJS's initial test run misses those its sandbox leaves out, such as
-    # under a `.next` directory, so a failing one refuses the run here rather than StrykerJS's going ahead without it
-    # shortcut: a failing Jest test refuses the run (exit 2) rather than raising evidence-failed at its tag; read a
-    # Jest JUnit report here when a repository needs it
-    code = _run([command[0], str(root.joinpath(_CORE[0], "jest", "bin", "jest.js")), "--ci"], copy, _environment())
-    if code is None:
-        msg = f"evidence: the Jest run timed out after {MAP_TIMEOUT} s"
-        raise EvidenceError(msg)
-    if code != 0:
-        msg = f"evidence: Jest exited {code} on the unmutated code, so a test fails or the suite cannot run"
-        raise EvidenceError(msg)
+    _jest(root, copy, command[0])
     report = copy.parent / "mutation.json"
     report.unlink(missing_ok=True)  # so only this run's report is read, not a file the suite's run left there
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
@@ -672,9 +698,9 @@ def _tool(python: str) -> str:
 def _copy(root: Path, copy: Path) -> Path:
     copy.mkdir()
     for path in git.work_tree_files(root):
-        # a hand-run's mutants, whose mtimes would let mutmut reuse them, and a node_modules Git does not ignore,
-        # which the StrykerJS run links to root's instead
-        if path.split("/", 1)[0] in {"mutants", "node_modules"}:
+        # a node_modules Git does not ignore, which the Jest run links to root's instead; a `mutants/`, whose tests the
+        # runners must see, is copied, and refuses a mutmut run in `_preflight`
+        if path.split("/", 1)[0] == "node_modules":
             continue
         if (root / path).is_file():  # a tracked file deleted from the work tree is listed, but is not there
             (copy / path).parent.mkdir(parents=True, exist_ok=True)
@@ -689,20 +715,36 @@ class _CaseConfig(configparser.ConfigParser):
         return optionstr
 
 
-def _configure(copy: Path, files: Sequence[str]) -> None:
-    """Merge mutmut's section into the copy's `setup.cfg`, which mutmut reads only without a `[tool.mutmut]`.
+def _preflight(copy: Path, files: Sequence[str]) -> None:
+    """Refuse the run before mutmut starts on a copy whose result Earnest would misread.
 
-    A file that holds mutmut's `# pragma: no mutate` refuses the run first: mutmut makes no mutant of the code it names
-    and reports none, so unlike StrykerJS's Ignored no result shows it. The test is mutmut's own: `# pragma:` and
-    `no mutate` in one comment.
+    A `mutants/` in the copy refuses the run: mutmut would reuse the results it holds, such as a hand-run's, and
+    leaving it out of the copy would hide its tests from the suite and Jest. So does a file that holds a lone CR, which
+    Python counts as a line end and Earnest does not, so a mutant's line would shift out of its region; refused, not
+    remapped, as the adapter reads a comment on through it where Python ends the comment. So does a file that holds
+    mutmut's `# pragma: no mutate`: mutmut makes no mutant of the code it names and reports none, so unlike
+    StrykerJS's Ignored no result shows it. The test is mutmut's own: `# pragma:` and `no mutate` in one comment.
     """
+    if (copy / "mutants").exists():
+        msg = "evidence: the work tree holds mutants/, where mutmut writes its results: delete it or have Git ignore it"
+        raise EvidenceError(msg)
     for path in files:
+        data = (copy / path).read_bytes()
+        if terminator := re.search(rb"\r(?!\n)", data):
+            line = data.count(b"\n", 0, terminator.start()) + 1
+            msg = f"evidence: {path}:{line} holds a lone CR, which Python counts as a line end and Earnest does not"
+            raise EvidenceError(msg)
         # shortcut: the test reads the whole line, so a string that holds both refuses the run too; read the COMMENT
         # tokens with tokenize when a repository needs such a string
-        for line, text in enumerate((copy / path).read_bytes().split(b"\n"), 1):
+        for line, text in enumerate(data.split(b"\n"), 1):
             if b"# pragma:" in text and b"no mutate" in text:
                 msg = f"evidence: {path}:{line} holds a `# pragma: no mutate`, which keeps code from mutmut's mutants"
                 raise EvidenceError(msg)
+
+
+def _configure(copy: Path, files: Sequence[str]) -> None:
+    """Merge mutmut's section into the copy's `setup.cfg`, which mutmut reads only without a `[tool.mutmut]`."""
+    _preflight(copy, files)
     try:
         tool = tomllib.loads((copy / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {})
     except (OSError, tomllib.TOMLDecodeError):
