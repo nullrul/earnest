@@ -1123,14 +1123,16 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     core = repo.joinpath(*CORE)
     # the flag lets Node before 22.12 require() Babel 8, which StrykerJS 10 parses with
-    assert seen["command"][:4] == [
+    assert seen["command"][:6] == [
         "/usr/bin/node",
         "--experimental-require-module",
+        "--import",
+        impact._LOOPBACK,  # binds StrykerJS's logging server to localhost
         str(core / "./bin/stryker.js"),
         "run",
     ]
-    assert len(seen["command"]) == 5  # the config file as `run`'s argument, so StrykerJS looks for no other
-    assert not Path(seen["command"][3]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
+    assert len(seen["command"]) == 7  # the config file as `run`'s argument, so StrykerJS looks for no other
+    assert not Path(seen["command"][6]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
     paths = {key: seen["config"][key] for key in ("jsonReporter", "tempDirName")}
     assert paths["jsonReporter"] == {"fileName": str(seen["copy"].parent / "mutation.json")}  # beside the copy too
     assert re.fullmatch(r"\.stryker-tmp-[0-9a-f]{16}", paths["tempDirName"])  # a name no repository file holds
@@ -1139,6 +1141,17 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     assert owned == {**OWNED, "mutate": mutate}  # the repository's own configuration is never read
     assert seen["linked"]
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
+
+
+def test_a_file_whose_name_with_backslashes_reads_as_a_tagged_typescript_file_refuses_the_run(files_repo, monkeypatch):
+    r"""StrykerJS reads each `\` in a path as `/`, so the root file `src\x.ts` would report its mutants as src/x.ts's."""
+    repo = files_repo({**TYPESCRIPT, "src\\x.ts": "export function x(): number {\n  return 2;\n}\n"})
+    installed(repo)
+    calls = stub_run(monkeypatch)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: StrykerJS reads the file src\\x\.ts as src/x\.ts, "):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert calls == []
 
 
 def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied(files_repo, monkeypatch):

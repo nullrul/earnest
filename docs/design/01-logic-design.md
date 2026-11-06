@@ -998,7 +998,13 @@ directory outside the copy would leave StrykerJS's sandbox without Jest. The
 report counts only when StrykerJS exits 0: Earnest's configuration sets no
 `thresholds.break`, so a run that finishes exits 0, and any other exit refuses
 the run whatever sits at the report path. No repository setting passes through,
-so Jest finds its own configuration. A tagged TypeScript file that holds a lone
+so Jest finds its own configuration. StrykerJS's logging server, which its
+workers report to, calls `listen` with no host, which listens on every network
+interface, and no setting changes that, so StrykerJS's process starts with a
+preload that binds such a call to `localhost`, where the workers connect. A
+file whose name, each `\` read as `/` as StrykerJS reads every path, is that of
+a tagged TypeScript file refuses the run before it starts, since StrykerJS
+would report that file's mutants as the tagged file's. A tagged TypeScript file that holds a lone
 CR, U+2028 or U+2029 refuses the run before it starts: Babel,
 which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
 alone, so a mutant's reported line would shift out of its region; CRLF counts

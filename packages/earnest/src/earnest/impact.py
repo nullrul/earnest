@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.parse
 import warnings
 import xml.etree.ElementTree as ET
 from collections import deque
@@ -62,6 +63,13 @@ _INCOMPLETE = {
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
+# a preload for StrykerJS's own process: its logging server calls `listen(callback)`, which listens on every interface,
+# and no setting changes that, so such a call is bound to localhost, the host its workers connect to
+_LOOPBACK = "data:text/javascript," + urllib.parse.quote(
+    'import net from "node:net"; const listen = net.Server.prototype.listen;'
+    " net.Server.prototype.listen = function (...args) {"
+    ' return typeof args[0] === "function" ? listen.call(this, 0, "localhost", ...args) : listen.apply(this, args); };'
+)
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, the report path and the temporary
 # directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, its
 # default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
@@ -494,7 +502,7 @@ def _req_keys(index: Index) -> list[tuple[str, str]]:
 
 
 def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = sys.executable) -> Evidence:
-    """Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
+    r"""Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
 
     The whole suite runs when `mutation_files` holds a Python file or no TypeScript one, or a Python test is tagged,
     so a failing tagged test counts though only TypeScript files are mutated; mutmut then runs on the Python files.
@@ -511,7 +519,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
             `mutants/` and a Python file is to be mutated; a Python file to mutate holds a lone CR or a
             `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
-            holds a lone CR, U+2028 or U+2029; Jest exits non-zero on the copy; a StrykerJS run exits non-zero, or
+            holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read as `/`, is one; Jest exits non-zero
+            on the copy; a StrykerJS run exits non-zero, or
             its report gives no mutant of a TypeScript file; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
@@ -571,7 +580,7 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
         raise EvidenceError(msg) from error
     # shortcut: StrykerJS 10 require()s Babel 8, which is ESM, and Node before 22.12 does so only behind this flag,
     # though Babel 8 declares ^22.18 || >=24.11; drop the flag when Node 22.12 becomes the supported floor
-    return name, [node, "--experimental-require-module", str(script)]
+    return name, [node, "--experimental-require-module", "--import", _LOOPBACK, str(script)]
 
 
 def _node(tool: str) -> str:
@@ -616,6 +625,11 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
             line = text.count("\n", 0, terminator.start()) + 1
             msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+            raise EvidenceError(msg)
+    # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+    for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+        if "\\" in name and (alias := name.replace("\\", "/")) in files:
+            msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
             raise EvidenceError(msg)
     _jest(root, copy, command[0])
     report = copy.parent / "mutation.json"
