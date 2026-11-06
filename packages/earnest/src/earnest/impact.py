@@ -517,7 +517,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     """
     files, typescript = _split(mutation_files(index, levels))
     mutmut = bool(files or not typescript)
-    suite = mutmut or bool(tagged_tests(root, index, _req_keys(index)))
+    # a Python test tag, not the node ids `tagged_tests` names, so a tagged test it cannot name still runs
+    suite = mutmut or any(link.path.endswith(".py") for link in _test_links(index, _req_keys(index)))
     name = _tool(python) if mutmut else ""
     stryker = _stryker(root) if typescript else None
     # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
@@ -568,7 +569,9 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
     except (OSError, ValueError, KeyError, TypeError) as error:
         msg = f"evidence: {name} names no stryker command in its package.json"
         raise EvidenceError(msg) from error
-    return name, [node, str(script)]
+    # shortcut: StrykerJS 10 require()s Babel 8, which is ESM, and Node before 22.12 does so only behind this flag,
+    # though Babel 8 declares ^22.18 || >=24.11; drop the flag when Node 22.12 becomes the supported floor
+    return name, [node, "--experimental-require-module", str(script)]
 
 
 def _node(tool: str) -> str:
@@ -586,7 +589,8 @@ def _jest(root: Path, copy: Path, node: str) -> None:
     Jest runs every test it finds, where StrykerJS's initial test run misses those its sandbox leaves out, such as
     under a `.next` directory, so a failing one refuses the run here rather than StrykerJS's going ahead without it.
     """
-    (copy / "node_modules").symlink_to((root / "node_modules").resolve(), target_is_directory=True)
+    # root is absolute, so no resolve(), which raises RuntimeError on a symlink loop before Python 3.13
+    (copy / "node_modules").symlink_to(root / "node_modules", target_is_directory=True)
     # shortcut: a failing Jest test refuses the run (exit 2) rather than raising evidence-failed at its tag; read a
     # Jest JUnit report here when a repository needs it
     code = _run([node, str(root.joinpath(_CORE[0], "jest", "bin", "jest.js")), "--ci"], copy, _environment())

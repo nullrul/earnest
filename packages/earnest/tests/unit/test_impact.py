@@ -1122,8 +1122,14 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     with_node(monkeypatch)
     found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     core = repo.joinpath(*CORE)
-    assert seen["command"][:3] == ["/usr/bin/node", str(core / "./bin/stryker.js"), "run"]
-    assert len(seen["command"]) == 4  # the config file as `run`'s argument, so StrykerJS looks for no other
+    # the flag lets Node before 22.12 require() Babel 8, which StrykerJS 10 parses with
+    assert seen["command"][:4] == [
+        "/usr/bin/node",
+        "--experimental-require-module",
+        str(core / "./bin/stryker.js"),
+        "run",
+    ]
+    assert len(seen["command"]) == 5  # the config file as `run`'s argument, so StrykerJS looks for no other
     assert not Path(seen["command"][3]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
     paths = {key: seen["config"][key] for key in ("jsonReporter", "tempDirName")}
     assert paths["jsonReporter"] == {"fileName": str(seen["copy"].parent / "mutation.json")}  # beside the copy too
@@ -1281,6 +1287,25 @@ def test_a_tagged_typescript_test_runs_jest_after_mutmut_though_only_python_file
     assert calls[-1] == ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci"]
 
 
+def test_a_node_modules_symlink_loop_refuses_the_jest_run_with_no_traceback(files_repo, monkeypatch):
+    """Python 3.12's `resolve()` raises RuntimeError on the loop, which `check` would print as a traceback."""
+    repo = files_repo(JEST_TAGGED)
+    (repo / "node_modules").symlink_to("node_modules")  # a loop, as a committed symlink can be
+    real, linked = impact._run, []
+
+    def run(command, root, env):
+        if command[0] != "/usr/bin/node":  # the suite and mutmut, run for real
+            return real(command, root, env)
+        linked.append((root / "node_modules").readlink())
+        return 1  # node cannot load jest.js through the loop
+
+    monkeypatch.setattr(impact, "_run", run)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
+        impact.evidence(repo, scanned(repo), LEVELS)
+    assert linked == [repo / "node_modules"]
+
+
 def test_a_tagged_typescript_test_needs_node_though_only_python_files_are_mutated(files_repo, monkeypatch, tmp_path):
     repo = files_repo(JEST_TAGGED)
     found = scanned(repo)  # git runs before PATH empties
@@ -1314,6 +1339,30 @@ def test_a_failing_tagged_python_test_counts_though_only_typescript_files_are_mu
     assert [(f.path, f.line, f.rule, f.subject) for f in failed] == [
         ("tests/test_api.py", 1, "earnest/evidence-failed", "req~t~1")
     ]
+
+
+UNNAMED = (  # a tagged Python test whose node id `tagged_tests` does not give: no `Test` prefix on its class
+    "import unittest\n\n\n# [utest->req~t~1]\nclass CartTests(unittest.TestCase):\n"
+    "    def test_total(self):\n        self.assertEqual(1, 2)\n"
+)
+UNNAMED_FAILING = (
+    '<testsuites><testsuite><testcase file="tests/test_cart.py" classname="tests.test_cart.CartTests" '
+    'name="test_total"><failure/></testcase></testsuite></testsuites>'
+)
+
+
+def test_a_failing_python_test_tagged_where_no_node_id_is_named_still_runs_and_exits_2(files_repo, monkeypatch):
+    """The suite runs on the tag alone, so a failing test there refuses the run rather than StrykerJS evidencing it."""
+    repo = files_repo({**TYPESCRIPT, "tests/test_cart.py": UNNAMED})
+    installed(repo)
+    calls = stub_run(monkeypatch, junit=UNNAMED_FAILING)
+    monkeypatch.setattr(impact, "version", missing)
+    with_node(monkeypatch)
+    found = scanned(repo)
+    assert impact.tagged_tests(repo, found, impact._req_keys(found)) == []
+    with pytest.raises(impact.EvidenceError, match=r"untagged test tests/test_cart\.py::CartTests::test_total fails"):
+        impact.evidence(repo, found, {"req~t~1": "judged"})
+    assert [command[1:3] for command, _, _ in calls] == [["-m", "pytest"]]  # the suite alone: StrykerJS never runs
 
 
 MIXED = {**TYPESCRIPT, **EVIDENCE, "docs/ts.md": TYPESCRIPT["docs/spec.md"]}  # a Python and a TypeScript requirement
