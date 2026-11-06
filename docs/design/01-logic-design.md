@@ -985,14 +985,6 @@ the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a
 leading dot; StrykerJS 10 reads no `package.json` key). It sets the `jest`
 runner with `jest.enableFindRelatedTests` off, so the initial test run runs the
 whole Jest suite rather than only the tests that import a mutated file,
-`coverageAnalysis` `all`, so each covered mutant runs the whole suite in file
-order too rather than only the tests that covered it (StrykerJS's default
-`perTest` would fail an order-dependent test whose earlier test it filtered out,
-killing the mutant whatever it changes), `concurrency` 1, so mutants run one at
-a time, each in one in-band Jest process, as the no-op does (parallel workers
-fail a test that binds a fixed port or path whatever the mutant, while the
-no-op's single run may overlap none), which lengthens the run under the same
-timeout,
 StrykerJS's default `plugins`, no `appendPlugins` and no `checkers`,
 `incremental` off, the `json` reporter and the tagged TypeScript files as
 `mutate`, by their absolute real paths in the copy with each glob character
@@ -1003,24 +995,11 @@ report is written beside the copy, outside it, and StrykerJS's temporary
 directory in the copy gets a random name per run (`.stryker-tmp-<hex>`), so no
 repository file can pass for the report or block either path; a temporary
 directory outside the copy would leave StrykerJS's sandbox without Jest. The
-report path is cleared before the run, and the report counts only when
-StrykerJS exits 0: Earnest's configuration sets no `thresholds.break`, so a run
-that finishes exits 0, and any other exit refuses the run whatever sits at the
-report path. No repository setting passes through, so Jest finds its own
-configuration. Earnest appends `export {}; void "earnest";` to each tagged
-TypeScript file in the copy, after its last line. `export {}` continues no
-unfinished statement or expression, so a file cut off mid-statement, such as
-one ending in `export const discount =`, still fails to parse and StrykerJS's
-initial test run fails, where the no-op alone would complete it; it makes a
-file without imports or exports a module, a `shortcut:` in `impact.py`. Its
-one mutant changes nothing, and the run
-is refused unless StrykerJS reports it on that line as `Survived` or
-`NoCoverage`. A test that fails whatever the mutant, such as one that passes
-only on its first run, kills it, where it would otherwise show every mutant it
-runs on killed; a report without it on that line counts lines as Earnest does
-not. The no-op runs the suite once, so a test that fails at random can pass on
-it and still fake the kill of a real mutant, a `shortcut:` in `impact.py`. No
-such mutant guards the mutmut run, a `shortcut:` in `impact.py`. A tagged TypeScript file that holds a lone CR, U+2028 or U+2029 refuses the run before it starts: Babel,
+report counts only when StrykerJS exits 0: Earnest's configuration sets no
+`thresholds.break`, so a run that finishes exits 0, and any other exit refuses
+the run whatever sits at the report path. No repository setting passes through,
+so Jest finds its own configuration. A tagged TypeScript file that holds a lone
+CR, U+2028 or U+2029 refuses the run before it starts: Babel,
 which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
 alone, so a mutant's reported line would shift out of its region; CRLF counts
 once on both sides. The run is refused rather than remapped, since the
@@ -1028,15 +1007,14 @@ TypeScript adapter reads such a character inside a `//` comment as part of the
 comment, where JavaScript ends the comment there. A tagged Python file that
 holds a lone CR, the one such character Python's tokenizer counts, refuses the
 run before mutmut starts for the same reasons: the Python adapter reads it as a
-space, so a `#` comment runs on through it where Python ends the comment. A tagged TypeScript file
-the report gives no mutant of refuses the run after it ends, such as one under a
-directory StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
-`.svelte-kit`). So does an `Ignored` mutant, which a `// Stryker disable`
-comment in the source gives, and a `RuntimeError` or `Timeout` mutant that
-changes a line of a tagged region, on which no test gave a verdict. A file whose
-only mutant is Earnest's no-op, such as a file of constants, was mutated, so it
-does not refuse the run; with no kill on its lines, it evidences nothing. A `Timeout`
-is no kill, since a slow machine gives one to a mutant the tests let survive,
+space, so a `#` comment runs on through it where Python ends the comment. A
+tagged TypeScript file the report gives no mutant of refuses the run after it
+ends, such as one under a directory StrykerJS always ignores (`node_modules`,
+`.git`, `.next`, `.nuxt`, `.svelte-kit`), and so does one StrykerJS makes no
+mutant of, such as a file of constants, a `shortcut:` in `impact.py`. So does an
+`Ignored` mutant, which a `// Stryker disable` comment in the source gives, and
+a `RuntimeError` or `Timeout` mutant that changes a line of a tagged region, on
+which no test gave a verdict. A `Timeout` is no kill, since a slow machine gives one to a mutant the tests let survive,
 and neither is mutmut's `timeout`, which reads the same; so
 a mutant that loops forever in a tagged region refuses the run too, a
 `shortcut:` in `impact.py`. A `RuntimeError` or `Timeout` mutant outside every
@@ -1054,21 +1032,14 @@ the copy would hide its tests; a hand run's `mutants/` that Git does not ignore
 refuses it too, until it is deleted or ignored.
 
 The run carries the same trust as running the test suite (see Runtime and
-permission model). It trusts the repository's test files, its Jest
-configuration and the code that configuration loads, its tsconfig, the packages
-installed under `node_modules`, StrykerJS's own among them, and what the source
-and the tests do while the test runner executes them. A mutation tool runs the
-code it mutates, so code that acts on the mutation run as the tests execute it,
-such as by reading which mutant is active or by writing the report, is out of
-scope. The run does not trust the repository's static content: any StrykerJS
-configuration file, comments and pragmas such as `// Stryker disable` and
-`# pragma: no mutate`, file names, layout and symlinks, encodings and line
-terminators, and files committed at paths Earnest or StrykerJS use. Nor does it
-assume an honest run goes well: a slow or loaded machine, a flaky or
-order-dependent test, a failing test, a missing `node` or `npm`, a non-zero
-exit and a timeout are in scope too. A false green is a requirement
-shown passed or evidenced, or no `evidence-failed`, while a mutant in its tagged
-region was not killed by the tests.
+permission model). Its trusted and untrusted inputs are the Scope of
+`.claude/rules/review-severity.md`, which alone defines P0 and P1: the
+repository's tests, trusted to be deterministic and isolated, their runner's configuration,
+the installed packages and what source and tests do as the runner runs them are
+trusted; static content an agent could commit and honest failures, such as a
+slow machine, a timeout or a failing test, are guarded against. A
+false green is a requirement shown passed or evidenced, or no `evidence-failed`,
+while a mutant in its tagged region was not killed by the tests.
 
 ### Invariants
 

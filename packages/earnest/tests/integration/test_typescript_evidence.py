@@ -170,70 +170,6 @@ def test_a_failing_jest_test_under_a_directory_strykerjs_ignores_exits_2_not_evi
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
-FIRST_RUN_ONLY = (  # passes on StrykerJS's initial test run, then fails on every mutant's, whatever the mutant
-    'import { existsSync, writeFileSync } from "fs";\n'
-    'import { resolve } from "path";\n'
-    'import { freeShipping } from "../src/cart";\n\n'
-    'const ran = resolve(__dirname, "..", "..", "ran");  // in StrykerJS\'s temporary directory\n\n'
-    'test("free shipping, once", () => {\n'
-    "  expect(existsSync(ran)).toBe(false);\n"
-    '  writeFileSync(ran, "");\n'
-    "  expect(freeShipping(100)).toBe(true);\n"
-    "});\n"
-)
-
-
-def test_a_test_that_passes_only_on_its_first_run_exits_2_not_evidenced(fixture_repo):
-    """It kills every mutant it runs on, the survivor at src/cart.ts:14 among them, so Earnest's no-op mutant too."""
-    repo = fixture_repo("ts-evidence")
-    (repo / "tests" / "once.test.ts").write_text(FIRST_RUN_ONLY, encoding="utf-8")
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"Earnest's no-op mutant at src/cart\.ts:17 did not survive"):
-        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-
-
-PICK = 'let amount = 0;\ntest("pick the amount", () => {\n  amount = 100;\n});\n\n// [utest->req~free-shipping~1]'
-
-
-def test_an_order_dependent_test_does_not_fake_the_kill_of_the_survivor(fixture_repo):
-    """Each mutant runs the whole suite in file order, as the initial run and the no-op do, not only the tests covering it."""
-    repo = fixture_repo("ts-evidence")
-    tests = repo / "tests" / "cart.test.ts"
-    text = tests.read_text(encoding="utf-8").replace("// [utest->req~free-shipping~1]", PICK)
-    tests.write_text(text.replace("freeShipping(100)", "freeShipping(amount)"), encoding="utf-8")  # passes after PICK
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
-
-
-def test_a_tagged_file_whose_only_mutant_is_earnest_s_no_op_is_run_not_refused(fixture_repo):
-    """StrykerJS mutates no number literal, so a constant gives no mutant but the no-op; no kill there, so no `passed`."""
-    repo = fixture_repo("ts-evidence")
-    (repo / "src" / "limit.ts").write_text(
-        "// [impl->req~threshold~1]\nexport const THRESHOLD = 50;\n", encoding="utf-8"
-    )
-    (repo / "tests" / "limit.test.ts").write_text(
-        'import { THRESHOLD } from "../src/limit";\n\n// [utest->req~threshold~1]\n'
-        'test("threshold", () => {\n  expect(THRESHOLD).toBe(50);\n});\n',
-        encoding="utf-8",
-    )
-    with (repo / "requirements.md").open("a", encoding="utf-8") as spec:
-        spec.write("\n`req~threshold~1`\n\nThe cart shall ship free from fifty dollars.\n\nCovers: feat~cart~1\n")
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    levels = {"req~cart-total~1": "judged", "req~free-shipping~1": "judged", "req~threshold~1": "judged"}
-    proof = impact.evidence(repo, index, levels)
-    assert "src/limit.ts" not in {m.path for m in proof.mutants}
-    failed = impact.evidence_failed(repo, index, proof)
-    assert [(f.path, f.line) for f in failed] == [("src/cart.ts", 14)]
-    assert sorted(impact.entries(repo, index, levels, proof, failed)) == ["req~cart-total~1", "req~free-shipping~1"]
-
-
 def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
     """The report is written beside the copy and the temp directory named per run, so no repository file blocks either."""
     repo = fixture_repo("ts-evidence")
@@ -247,19 +183,6 @@ def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_r
     proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
     assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
-
-
-@pytest.mark.parametrize("tail", ["export const discount =", "export default", "if (freeShipping(0))"])
-def test_a_tagged_file_cut_off_mid_statement_exits_2_not_evidenced(fixture_repo, tail):
-    """It does not parse, so the Jest suite cannot run; Earnest's appended no-op must not complete it."""
-    repo = fixture_repo("ts-evidence")
-    with (repo / "src" / "cart.ts").open("a", encoding="utf-8") as cart:
-        cart.write(f"{tail}\n")  # as a write cut off at the token limit leaves it
-    _commit(repo)
-    (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
-        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
 def test_a_tmpdir_named_with_glob_characters_still_mutates_the_tagged_file(fixture_repo, monkeypatch, tmp_path):
