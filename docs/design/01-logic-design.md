@@ -973,9 +973,10 @@ StrykerJS block that empties a region counts though it starts above the tag; a
 kill counts only on the mutant's first line, so a killed enclosing block
 evidences no region inside it. The
 tagged pytest tests run whenever any exist, even when only TypeScript files are
-mutated. For TypeScript in v1 any failing Jest test, tagged or not, instead
-refuses the run (exit 2, cannot run), as Earnest runs Jest on the copy before
-StrykerJS and refuses any non-zero exit, a `shortcut:` in `impact.py`; StrykerJS's
+mutated, and Jest runs whenever a TypeScript test is tagged, even when only
+Python files are mutated. For TypeScript in v1 any failing Jest test, tagged or not, instead
+refuses the run (exit 2, cannot run), as Earnest runs Jest on the copy, after
+mutmut and before StrykerJS, and refuses any non-zero exit, a `shortcut:` in `impact.py`; StrykerJS's
 own initial test run would miss a test under a directory its sandbox leaves out,
 such as `.next`. StrykerJS runs on
 Earnest's own configuration, a JSON file written beside the work-tree copy and
@@ -987,7 +988,11 @@ whole Jest suite rather than only the tests that import a mutated file,
 `coverageAnalysis` `all`, so each covered mutant runs the whole suite in file
 order too rather than only the tests that covered it (StrykerJS's default
 `perTest` would fail an order-dependent test whose earlier test it filtered out,
-killing the mutant whatever it changes),
+killing the mutant whatever it changes), `concurrency` 1, so mutants run one at
+a time, each in one in-band Jest process, as the no-op does (parallel workers
+fail a test that binds a fixed port or path whatever the mutant, while the
+no-op's single run may overlap none), which lengthens the run under the same
+timeout,
 StrykerJS's default `plugins`, no `appendPlugins` and no `checkers`,
 `incremental` off, the `json` reporter and the tagged TypeScript files as
 `mutate`, by their absolute real paths in the copy with each glob character
@@ -1020,7 +1025,10 @@ which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
 alone, so a mutant's reported line would shift out of its region; CRLF counts
 once on both sides. The run is refused rather than remapped, since the
 TypeScript adapter reads such a character inside a `//` comment as part of the
-comment, where JavaScript ends the comment there. A tagged TypeScript file
+comment, where JavaScript ends the comment there. A tagged Python file that
+holds a lone CR, the one such character Python's tokenizer counts, refuses the
+run before mutmut starts for the same reasons: the Python adapter reads it as a
+space, so a `#` comment runs on through it where Python ends the comment. A tagged TypeScript file
 the report gives no mutant of refuses the run after it ends, such as one under a
 directory StrykerJS always ignores (`node_modules`, `.git`, `.next`, `.nuxt`,
 `.svelte-kit`). So does an `Ignored` mutant, which a `// Stryker disable`
@@ -1037,7 +1045,13 @@ loads, is passed over, as a survivor there would raise nothing. A tagged Python
 file with a line that holds both `# pragma:` and `no mutate`, the test mutmut
 applies to a comment, refuses the run before mutmut starts: mutmut makes no
 mutant of the code such a pragma names and reports none, so, unlike an
-`Ignored` mutant, no result would show it.
+`Ignored` mutant, no result would show it. The copy holds every file Git lists
+for the work tree but `node_modules`, which is linked to the repository's, so
+pytest and Jest find every test Git lists. A listed `mutants/`, where
+mutmut writes its results, refuses a run that mutates a Python file before
+mutmut starts, as mutmut would reuse the results it holds and leaving it out of
+the copy would hide its tests; a hand run's `mutants/` that Git does not ignore
+refuses it too, until it is deleted or ignored.
 
 The run carries the same trust as running the test suite (see Runtime and
 permission model). It trusts the repository's test files, its Jest
