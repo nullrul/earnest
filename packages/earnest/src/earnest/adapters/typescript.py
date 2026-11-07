@@ -11,7 +11,7 @@ from earnest.index import Line
 _TOKEN = re.compile(
     r"(?P<comment>//[^\n]*|/\*[\s\S]*?(?:\*/|\Z))"
     r"|(?P<literal>'(?:\\(?:\r\n|[\s\S])|[^'\\\n])*'?|\"(?:\\(?:\r\n|[\s\S])|[^\"\\\n])*\"?)"
-    r"|(?P<word>[\w$]+)|(?P<space>\s+)|(?P<step>\+\+|--)|(?P<other>[\s\S])",
+    r"|(?P<word>[\w$]+)|(?P<space>\s+)|(?P<step>\+\+|--)|(?P<other><<|[\s\S])",
 )
 # A template's text, from its backtick or the `}` that ends one of its substitutions, to its closing backtick or the
 # `${` that opens its next substitution, whose code the scan reads as it reads any, a nested template among it
@@ -28,36 +28,37 @@ _BEFORE_REGEX = _HEADERS | frozenset(
 _CLOSERS = frozenset({")", "]", "}"})
 
 
-def scan(text: str) -> tuple[Line, ...]:
+def scan(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
     """Return the comment lines outside string, template and regular expression literals, one per physical line.
 
-    A `/` starts a regular expression unless the token before it ends an operand or is `<`, as in the JSX closing tag
-    `</p>`. A name, a number, a literal, `)`, `]`, `}`, `++` and `--` end an operand; a keyword such as `return` does
+    A `/` starts a regular expression unless the token before it ends an operand or, with jsx, as in a `.tsx` file,
+    is a lone `<` right before it, as in the closing tag `</p>`, which TypeScript reads as one token there and nowhere
+    else. A name, a number, a literal, `)`, `]`, `}`, `++` and `--` end an operand; a keyword such as `return` does
     not, unless it follows `.` or `?.` as a property name; `of` is that keyword only after an operand, as in
     `for (x of`; the `)` that closes the header of an `if`, `for`, `while` or `with` ends none, as in `if (x) /re/`;
     and a postfix `!` leaves the state as it was.
     """
     comments: list[Line] = []
-    for kind, value, number in _tokens(text):
+    for kind, value, number in _tokens(text, jsx):
         if kind == "comment":
             comments.extend(Line(number + offset, part) for offset, part in enumerate(value.split("\n")))
     return tuple(comments)
 
 
-def code_lines(text: str) -> frozenset[int]:
+def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
     """Return the numbers of the lines that hold code: every line of each token that is no comment or space.
 
     A string or template literal that spans lines holds code on each of them, and code after a block comment on the
     line where it ends counts, because the tokens are the ones `scan` reads.
     """
     found: set[int] = set()
-    for kind, value, number in _tokens(text):
+    for kind, value, number in _tokens(text, jsx):
         if kind not in {"comment", "space"}:
             found.update(range(number, number + value.count("\n") + 1))
     return frozenset(found)
 
 
-def _tokens(text: str) -> Iterator[tuple[str | None, str, int]]:
+def _tokens(text: str, jsx: bool) -> Iterator[tuple[str | None, str, int]]:
     """Yield each token as its kind, its text and the line it starts on."""
     operand = False  # whether the last token that is no comment or space ends an operand, so a `/` after it divides
     previous = ""  # the last token that is no comment or space
@@ -67,7 +68,8 @@ def _tokens(text: str) -> Iterator[tuple[str | None, str, int]]:
     parens: list[bool] = []  # for each `(` open, innermost last: whether it opens a header, as `if (` does
     while token := _TOKEN.match(text, position):
         kind, value = token.lastgroup, token.group()
-        if value == "/" and not operand and previous != "<" and (regex := _REGEX.match(text, position)):
+        closing = jsx and previous == "<" and text[position - 1] == "<"  # `<<` is a token of its own
+        if value == "/" and not operand and not closing and (regex := _REGEX.match(text, position)):
             token, kind, value = regex, "literal", regex.group()
         elif (value == "`" or (value == "}" and braces and braces[-1] == 0)) and (
             part := _TEMPLATE.match(text, position)

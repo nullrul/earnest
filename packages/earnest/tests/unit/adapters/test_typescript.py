@@ -2,6 +2,7 @@
 
 import pytest
 
+from earnest import adapters
 from earnest.adapters import typescript
 from earnest.index import Line
 
@@ -61,6 +62,8 @@ def test_code_inside_a_substitution_reads_as_code_comments_and_regular_expressio
         "for (const m of /`/g.exec(s) ?? []) {}",
         "if (ok) /`/.test(s);",
         "while (f(i--)) /`/.exec(s);",
+        "if (ok) /`/.test(s) && 1 < /`/.lastIndex;",
+        "const n = 1 </`/.lastIndex;",  # no JSX in a .ts file, so `</` opens no closing tag
     ],
 )
 def test_a_regular_expression_literal_opens_no_template_or_comment(code):
@@ -78,11 +81,18 @@ def test_a_regular_expression_literal_opens_no_template_or_comment(code):
         "obj.return / 2;",
         "obj.if(a) / 2;",
         "const cut = `${of / 2}/${of / 4}`;",
-        "return <p>Loading</p>;",
     ],
 )
-def test_a_slash_that_divides_or_closes_a_jsx_tag_opens_no_regular_expression(code):
+def test_a_slash_that_divides_opens_no_regular_expression(code):
     assert typescript.scan(f"{code} // [impl->req~a~1]\n") == (Line(1, "// [impl->req~a~1]"),)
+
+
+def test_in_a_tsx_file_a_slash_right_after_a_lone_less_than_closes_a_jsx_tag():
+    """As TypeScript reads a .tsx file: `</` is one token, but `< /` and `<</` are operators before a regular expression."""
+    tsx = adapters._SCANS[".tsx"][1]
+    assert tsx("return <p>Loading</p>; // [impl->req~a~1]\n")[0] == (Line(1, "// [impl->req~a~1]"),)
+    for code in ("1 < /`/.lastIndex;", "1 <</`/.lastIndex;"):
+        assert tsx(f"{code}\n// [impl->req~a~1]\n")[0] == (Line(2, "// [impl->req~a~1]"),)
 
 
 @pytest.mark.parametrize("quote", ["'", '"', "`"])
