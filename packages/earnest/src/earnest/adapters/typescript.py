@@ -32,7 +32,8 @@ def scan(text: str) -> tuple[Line, ...]:
 
     A `/` starts a regular expression unless the token before it ends an operand or is `<`, as in the JSX closing tag
     `</p>`. A name, a number, a literal, `)`, `]`, `}`, `++` and `--` end an operand; a keyword such as `return` does
-    not, unless it follows `.` or `?.` as a property name; and a postfix `!` leaves the state as it was.
+    not, unless it follows `.` or `?.` as a property name; `of` is that keyword only after an operand, as in
+    `for (x of`; and a postfix `!` leaves the state as it was.
     """
     comments: list[Line] = []
     for kind, value, number in _tokens(text):
@@ -79,13 +80,15 @@ def _tokens(text: str) -> Iterator[tuple[str | None, str, int]]:
         yield kind, value, number
         if kind not in {"comment", "space"}:
             if value != "!" or text.startswith("=", token.end()):  # a postfix `!` leaves the state as it was
-                operand = _ends_operand(kind, value, previous)
+                operand = _ends_operand(kind, value, previous, operand)
             previous = value
         number += value.count("\n")
         position = token.end()
 
 
-def _ends_operand(kind: str | None, value: str, previous: str) -> bool:
+def _ends_operand(kind: str | None, value: str, previous: str, operand: bool) -> bool:
     if kind == "word":
+        if value == "of":  # the keyword only after an operand, as in `for (x of`; elsewhere a name, as in `of / 2`
+            return previous == "." or not operand
         return previous == "." or value not in _BEFORE_REGEX  # after `.` or `?.`, even a keyword is a property name
     return kind in {"literal", "step"} or value in _CLOSERS

@@ -473,7 +473,7 @@ def stryker_tool(root: Path) -> str | None:
     """Return the `tool` of a TypeScript evidence key: `StrykerJS <version>` installed in root, or None without one."""
     try:
         return f"StrykerJS {_package(root)['version']}"
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
 
 
@@ -576,7 +576,7 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
         raise EvidenceError(msg)
     try:
         script = root.joinpath(*_CORE, _package(root)["bin"]["stryker"])
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
         msg = f"evidence: {name} names no stryker command in its package.json"
         raise EvidenceError(msg) from error
     # shortcut: StrykerJS 10 require()s Babel 8, which is ESM, and Node before 22.12 does so only behind this flag,

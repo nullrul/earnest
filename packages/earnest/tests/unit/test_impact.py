@@ -1100,6 +1100,18 @@ def test_typescript_files_need_strykerjs_10_installed_in_the_repository(files_re
     assert calls == []
 
 
+def test_a_committed_strykerjs_package_json_too_deep_to_read_counts_as_strykerjs_not_installed(files_repo, monkeypatch):
+    repo = files_repo(TYPESCRIPT)
+    repo.joinpath(*CORE).mkdir(parents=True)
+    repo.joinpath(*CORE, "package.json").write_text("[" * 100_000)  # RecursionError in json.loads
+    assert impact.stryker_tool(repo) is None  # so a plain check keys as without StrykerJS
+    calls = stub_run(monkeypatch)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"StrykerJS is not installed in .*: run npm ci$"):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert calls == []
+
+
 OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by StrykerJS's own Jest runner
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},  # so the initial test run runs every test, and any failing one fails it

@@ -47,6 +47,7 @@ def test_code_inside_a_substitution_reads_as_code_comments_and_regular_expressio
         "const trail = /\\/*$/;",
         "return /\\/*/.test(s);",
         "const quote = /[/`]/;",
+        "for (const m of /`/g.exec(s) ?? []) {}",
     ],
 )
 def test_a_regular_expression_literal_opens_no_template_or_comment(code):
@@ -62,6 +63,7 @@ def test_a_regular_expression_literal_opens_no_template_or_comment(code):
         "i++ / 2;",
         "x! / 2;",
         "obj.return / 2;",
+        "const cut = `${of / 2}/${of / 4}`;",
         "return <p>Loading</p>;",
     ],
 )
