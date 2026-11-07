@@ -1,6 +1,7 @@
 """Host adapters: each listed file's adapter, picked by suffix, hands its lines to the grammar."""
 
 from collections.abc import Callable, Collection, Iterable
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from earnest.adapters import gherkin, markdown, python, typescript
@@ -25,7 +26,7 @@ _SCANS: dict[str, tuple[str, _Scan, _Code | None]] = {
     ".feature": (GHERKIN, _unfenced(gherkin.scan), gherkin.code_lines),
     ".py": (COMMENT, _unfenced(python.scan), python.code_lines),
     ".ts": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
-    ".tsx": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
+    ".tsx": (COMMENT, _unfenced(partial(typescript.scan, jsx=True)), partial(typescript.code_lines, jsx=True)),
     ".mts": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
     ".cts": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
 }

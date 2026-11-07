@@ -1042,7 +1042,9 @@ mutant of the code such a pragma names and reports none, so, unlike an
 for the work tree but `node_modules`, under any name the file system takes for
 it, such as `Node_Modules` where it ignores case, as macOS does by default,
 which is linked to the repository's, so pytest and Jest find every test Git
-lists. A listed `mutants/`, where
+lists. A listed link to a directory refuses the run before either tool
+starts, as StrykerJS's sandbox cannot copy one and mutmut would copy the files
+it links to, a `shortcut:` in `impact.py`. A listed `mutants/`, where
 mutmut writes its results, refuses a run that mutates a Python file before
 mutmut starts, as mutmut would reuse the results it holds and leaving it out of
 the copy would hide its tests; a hand run's `mutants/` that Git does not ignore

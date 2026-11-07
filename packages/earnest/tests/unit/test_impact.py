@@ -1214,6 +1214,14 @@ def test_a_file_committed_under_node_modules_in_another_case_is_copied_only_wher
     assert copied == (["src/x.ts"] if one else ["Node_Modules/notes.txt", "src/x.ts"])
 
 
+def test_a_link_to_a_directory_refuses_the_run_by_name(files_repo, tmp_path):
+    """Git lists such a link, which the tests may import through, as `../src/x` through `src -> lib`, as one path."""
+    repo = files_repo({"lib/x.ts": TYPESCRIPT["src/x.ts"]})
+    (repo / "src").symlink_to("lib", target_is_directory=True)
+    with pytest.raises(impact.EvidenceError, match="src is a link to a directory, which StrykerJS's sandbox cannot"):
+        impact._copy(repo, tmp_path / "copy")
+
+
 def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(
     files_repo, monkeypatch, tmp_path
 ):

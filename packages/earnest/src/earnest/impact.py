@@ -517,8 +517,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     Raises:
         EvidenceError: a Python file is to be mutated and mutmut is missing, of another major, or of another
             version under python; the copy's `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its
-            own `[mutmut]`; the work tree holds a `mutants/` and a Python file is to be mutated; a Python file to
-            mutate holds a lone CR or a `# pragma: no mutate`; an untagged test fails;
+            own `[mutmut]`; Git lists a link to a directory; the work tree holds a `mutants/` and a Python file is to
+            be mutated; a Python file to mutate holds a lone CR or a `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read as `/`, is one; Jest exits non-zero
             on the copy, or does not run a file of tagged TypeScript tests; a StrykerJS run exits non-zero, or
@@ -710,13 +710,21 @@ def _copy(root: Path, copy: Path) -> Path:
     copy.mkdir()
     modules = root / "node_modules"
     for path in git.work_tree_files(root):
-        if not (root / path).is_file():  # a tracked file deleted from the work tree is listed, but is not there
+        link = (root / path).is_symlink() and (root / path).is_dir()  # Git lists a link to a directory as one path
+        # a tracked file deleted from the work tree is listed, but is not there
+        if not (link or (root / path).is_file()):
             continue
         # a node_modules Git does not ignore, which the Jest run links to root's instead, under any name the file system
         # takes for it, such as Node_Modules where it ignores case, as macOS's does by default; a `mutants/`, whose
         # tests the runners must see, is copied, and refuses a mutmut run in `_preflight`
         if modules.exists() and (root / path.split("/", 1)[0]).samefile(modules):
             continue
+        # shortcut: a link to a directory is refused, as StrykerJS's sandbox cannot copy one and mutmut's also_copy
+        # copies the files it links to; hold it in the copy, StrykerJS run inPlace, and keep it from mutmut when a
+        # repository needs one
+        if link:
+            msg = f"evidence: {path} is a link to a directory, which StrykerJS's sandbox cannot copy and mutmut follows"
+            raise EvidenceError(msg)
         (copy / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / path, copy / path)
     return copy
