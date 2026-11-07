@@ -1010,7 +1010,11 @@ StrykerJS parses with Babel, which reads a browserslist configuration at its
 cwd, such as a `package.json` key, and loads the package an `extends` there
 names, so StrykerJS runs with `BROWSERSLIST` set to `current node` unless the
 user's environment sets it, and Babel reads none; the tests StrykerJS runs
-inherit it, a `shortcut:` in `impact.py`. A
+inherit it, a `shortcut:` in `impact.py`. StrykerJS strips the `@ts-`
+directives of each file its `disableTypeChecks` matches by parsing it, a `.js`,
+`.html` or `.vue` one with Babel and the repository's `babel.config.js`, which
+would run, so Earnest's configuration matches the TypeScript files in the copy
+alone, which StrykerJS parses with no Babel configuration. A
 file whose name, each `\` read as `/` as StrykerJS reads every path, is that of
 a tagged TypeScript file refuses the run before it starts, since StrykerJS
 would report that file's mutants as the tagged file's. A tagged TypeScript file that holds a lone

@@ -1170,7 +1170,8 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
     assert re.fullmatch(r"\.stryker-tmp-[0-9a-f]{16}", paths["tempDirName"])  # a name no repository file holds
     owned = {key: value for key, value in seen["config"].items() if key not in paths}
     mutate = [str(seen["copy"].resolve() / "src" / "x.ts")]  # absolute, at the real path StrykerJS's cwd has
-    assert owned == {**OWNED, "mutate": mutate}  # the repository's own configuration is never read
+    checks = f"{seen['copy'].resolve()}/**/*.{{ts,tsx,mts,cts}}"  # TypeScript alone, which Babel parses unconfigured
+    assert owned == {**OWNED, "mutate": mutate, "disableTypeChecks": checks}  # no repository configuration is read
     assert seen["linked"]
     assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
 
