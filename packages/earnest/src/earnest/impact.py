@@ -70,8 +70,8 @@ _LOOPBACK = "data:text/javascript," + urllib.parse.quote(
     " net.Server.prototype.listen = function (...args) {"
     ' return typeof args[0] === "function" ? listen.call(this, 0, "localhost", ...args) : listen.apply(this, args); };'
 )
-# Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, the report path and the temporary
-# directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, that
+# Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, `disableTypeChecks`, the report path and
+# the temporary directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, that
 # runner as the one plugin, by name, since the default `@stryker-mutator/*` imports every package in that directory, a
 # committed one too, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
 # ignore patterns; no repository one is read
@@ -653,12 +653,21 @@ def _stryker_run(
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
     # path, the temporary directory's among them, matches as any one character
     mutate = [re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve() / path)) for path in files]
+    # StrykerJS strips the `@ts-` directives of each file disableTypeChecks matches by parsing it, a .js, .html or .vue
+    # one with Babel and the repository's babel.config.js, which would run, a TypeScript one with no Babel configuration
+    checks = re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
     config = copy.parent / "stryker.config.json"
     # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
     temporary = f".stryker-tmp-{os.urandom(8).hex()}"
     # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
     # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
-    owned = {**_STRYKER_CONFIG, "mutate": mutate, "jsonReporter": {"fileName": str(report)}, "tempDirName": temporary}
+    owned = {
+        **_STRYKER_CONFIG,
+        "mutate": mutate,
+        "disableTypeChecks": checks,
+        "jsonReporter": {"fileName": str(report)},
+        "tempDirName": temporary,
+    }
     config.write_text(json.dumps(owned), encoding="utf-8")
     # StrykerJS parses with Babel, which would read a browserslist configuration at its cwd, such as a package.json
     # key, and load the package an `extends` there names; with BROWSERSLIST set it reads none

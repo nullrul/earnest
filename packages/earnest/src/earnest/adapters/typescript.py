@@ -25,7 +25,7 @@ _HEADERS = frozenset({"if", "for", "while", "with"})  # the keywords whose `(...
 _BEFORE_REGEX = _HEADERS | frozenset(
     {"return", "typeof", "instanceof", "case", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
 )
-_CLOSERS = frozenset({")", "]", "}"})
+_CLOSERS = frozenset({")", "]"})
 
 
 def scan(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
@@ -33,10 +33,11 @@ def scan(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
 
     A `/` starts a regular expression unless the token before it ends an operand or, with jsx, as in a `.tsx` file,
     is a lone `<` right before it, as in the closing tag `</p>`, which TypeScript reads as one token there and nowhere
-    else. A name, a number, a literal, `)`, `]`, `}`, `++` and `--` end an operand; a keyword such as `return` does
+    else. A name, a number, a literal, `)`, `]`, `++` and `--` end an operand; a keyword such as `return` does
     not, unless it follows `.` or `?.` as a property name; `of` is that keyword only after an operand, as in
     `for (x of`; the `)` that closes the header of an `if`, `for`, `while` or `with` ends none, as in `if (x) /re/`;
-    and a postfix `!` leaves the state as it was.
+    nor does a `}`, as in `if (x) {} /re/`, since TypeScript divides the object, function or class one closes only
+    once cast, as in `<any>{} / 2`, where a `/` after it can open one; and a postfix `!` leaves the state as it was.
     """
     comments: list[Line] = []
     for kind, value, number in _tokens(text, jsx):

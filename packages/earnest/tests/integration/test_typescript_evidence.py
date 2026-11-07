@@ -249,6 +249,22 @@ def test_a_committed_package_a_browserslist_key_extends_never_loads(fixture_repo
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
+def test_a_committed_babel_configuration_never_loads(fixture_repo, tmp_path):
+    """StrykerJS parses a file with a `@ts-` directive to strip it, and Babel would load babel.config.js for a .js one."""
+    repo = fixture_repo("ts-evidence")
+    marker = tmp_path / "loaded"
+    (repo / "babel.config.js").write_text(
+        f'require("node:fs").writeFileSync({json.dumps(str(marker))}, "");\nmodule.exports = {{}};\n'
+    )
+    (repo / "src" / "legacy.js").write_text("// @ts-check\nmodule.exports = { legacy: true };\n")
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    assert not marker.exists()
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+
+
 def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
     """The report is written beside the copy and the temp directory named per run, so no repository file blocks either."""
     repo = fixture_repo("ts-evidence")

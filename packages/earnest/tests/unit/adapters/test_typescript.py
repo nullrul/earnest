@@ -36,10 +36,11 @@ def test_tag_shaped_text_inside_a_template_nested_in_a_substitution_is_text():
     assert typescript.scan(text) == (Line(1, "// [impl->req~cart-total~1]"), Line(7, "// [impl->req~free-shipping~1]"))
 
 
-def test_a_brace_in_a_regular_expression_after_an_if_header_leaves_its_substitution_open():
-    """After `if (...)` a `/` opens a regular expression, so its `{` opens no brace that would keep `}` from ending `${`."""
+@pytest.mark.parametrize("before", ["if (shown)", "if (shown) { n--; }"])
+def test_a_brace_in_a_regular_expression_after_an_if_header_or_a_block_leaves_its_substitution_open(before):
+    """After `if (...)` or a `}` a `/` opens a regular expression, so its `{` opens no brace that would keep `}` from ending `${`."""
     text = (
-        "export const banner = `${(() => { if (shown) /\\{/.test(label); return 1; })()}\n"
+        "export const banner = `${(() => { " + before + " /\\{/.test(label); return 1; })()}\n"
         "// [impl->req~free-shipping~1]\n"
         "`;\n"
         "// [impl->req~cart-total~1]\n"
