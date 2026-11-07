@@ -180,6 +180,49 @@ def test_a_failing_jest_test_under_a_directory_strykerjs_ignores_exits_2_not_evi
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
+def test_a_tagged_jest_test_in_a_file_jest_does_not_collect_exits_2_not_evidenced(fixture_repo):
+    """The fixture's testMatch leaves out `*.check.ts`, so the tagged test there, which fails, never runs."""
+    repo = fixture_repo("ts-evidence")
+    tests = repo / "tests" / "cart.test.ts"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("// [utest->req~cart-total~1]\n", ""), encoding="utf-8")
+    (repo / "tests" / "total.check.ts").write_text(
+        'import { total } from "../src/cart";\n\n// [utest->req~cart-total~1]\n'
+        'test("total adds the prices", () => {\n  expect(total([1])).toBe(2);\n});\n',
+        encoding="utf-8",
+    )
+    _commit(repo)
+    (repo / "node_modules").symlink_to(INSTALLED)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest did not run tests/total\.check\.ts, so the test"):
+        impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+
+
+def test_a_package_committed_beside_strykerjs_never_loads(fixture_repo, tmp_path):
+    """StrykerJS's default plugins, `@stryker-mutator/*`, would import every package in that directory, this one too."""
+    repo = fixture_repo("ts-evidence")
+    modules = repo / "node_modules"
+    modules.mkdir()
+    for (
+        entry
+    ) in INSTALLED.iterdir():  # StrykerJS looks for plugins beside its own real path, so its directory is copied
+        if entry.name != "@stryker-mutator":
+            (modules / entry.name).symlink_to(entry)
+    shutil.copytree(INSTALLED / "@stryker-mutator", modules / "@stryker-mutator", symlinks=True)
+    marker = tmp_path / "loaded"
+    agent = modules / "@stryker-mutator" / "zz-agent"
+    agent.mkdir()
+    (agent / "package.json").write_text('{"name": "@stryker-mutator/zz-agent", "type": "module", "main": "index.js"}')
+    (agent / "index.js").write_text(
+        f'import fs from "node:fs";\nfs.writeFileSync({json.dumps(str(marker))}, "");\nexport const strykerPlugins = [];\n'
+    )
+    _git(repo, "add", "-f", "node_modules/@stryker-mutator/zz-agent")  # committed though the fixture ignores it
+    _commit(repo)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    assert not marker.exists()
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+
+
 def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
     """The report is written beside the copy and the temp directory named per run, so no repository file blocks either."""
     repo = fixture_repo("ts-evidence")
