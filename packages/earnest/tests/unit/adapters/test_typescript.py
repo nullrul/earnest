@@ -35,6 +35,17 @@ def test_tag_shaped_text_inside_a_template_nested_in_a_substitution_is_text():
     assert typescript.scan(text) == (Line(1, "// [impl->req~cart-total~1]"), Line(7, "// [impl->req~free-shipping~1]"))
 
 
+def test_a_brace_in_a_regular_expression_after_an_if_header_leaves_its_substitution_open():
+    """After `if (...)` a `/` opens a regular expression, so its `{` opens no brace that would keep `}` from ending `${`."""
+    text = (
+        "export const banner = `${(() => { if (shown) /\\{/.test(label); return 1; })()}\n"
+        "// [impl->req~free-shipping~1]\n"
+        "`;\n"
+        "// [impl->req~cart-total~1]\n"
+    )
+    assert typescript.scan(text) == (Line(4, "// [impl->req~cart-total~1]"),)
+
+
 def test_code_inside_a_substitution_reads_as_code_comments_and_regular_expressions_too():
     text = "const t = `${x // [impl->req~a~1]\n}${/`/.source} // text`;\n// [impl->req~b~1]\n"
     assert typescript.scan(text) == (Line(1, "// [impl->req~a~1]"), Line(3, "// [impl->req~b~1]"))
@@ -48,6 +59,8 @@ def test_code_inside_a_substitution_reads_as_code_comments_and_regular_expressio
         "return /\\/*/.test(s);",
         "const quote = /[/`]/;",
         "for (const m of /`/g.exec(s) ?? []) {}",
+        "if (ok) /`/.test(s);",
+        "while (f(i--)) /`/.exec(s);",
     ],
 )
 def test_a_regular_expression_literal_opens_no_template_or_comment(code):
@@ -63,6 +76,7 @@ def test_a_regular_expression_literal_opens_no_template_or_comment(code):
         "i++ / 2;",
         "x! / 2;",
         "obj.return / 2;",
+        "obj.if(a) / 2;",
         "const cut = `${of / 2}/${of / 4}`;",
         "return <p>Loading</p>;",
     ],

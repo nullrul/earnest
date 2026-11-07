@@ -223,6 +223,32 @@ def test_a_package_committed_beside_strykerjs_never_loads(fixture_repo, tmp_path
     assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
 
 
+def test_a_committed_package_a_browserslist_key_extends_never_loads(fixture_repo, monkeypatch, tmp_path):
+    """StrykerJS parses with Babel, which would read the browserslist key at its cwd and load the package it extends."""
+    monkeypatch.delenv("BROWSERSLIST", raising=False)  # one of the user's own would hide the key from Babel
+    repo = fixture_repo("ts-evidence")
+    modules = repo / "node_modules"
+    modules.mkdir()
+    for entry in INSTALLED.iterdir():
+        (modules / entry.name).symlink_to(entry)
+    marker = tmp_path / "loaded"
+    agent = modules / "browserslist-config-agent"
+    agent.mkdir()
+    (agent / "package.json").write_text('{"name": "browserslist-config-agent", "main": "index.js"}')
+    (agent / "index.js").write_text(
+        f'require("node:fs").writeFileSync({json.dumps(str(marker))}, "");\nmodule.exports = ["defaults"];\n'
+    )
+    package = json.loads((repo / "package.json").read_text(encoding="utf-8"))
+    extended = {**package, "browserslist": ["extends browserslist-config-agent"]}
+    (repo / "package.json").write_text(json.dumps(extended), encoding="utf-8")
+    _git(repo, "add", "-f", "node_modules/browserslist-config-agent")  # committed though the fixture ignores it
+    _commit(repo)
+    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+    assert not marker.exists()
+    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+
+
 def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
     """The report is written beside the copy and the temp directory named per run, so no repository file blocks either."""
     repo = fixture_repo("ts-evidence")

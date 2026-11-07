@@ -21,7 +21,8 @@ _TEMPLATE = re.compile(r"[`}](?:\\[\s\S]|\$(?!\{)|[^`\\$])*+(?:(?P<open>\$\{)|`)
 # unclosed ones such as `(/a[/a[/a[` scans in time quadratic in its length: minutes at 500 KB lines, hours at megabyte
 # lines. Capping regular-expression detection per line bounds it; the TypeScript parser above lifts it too.
 _REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*+\]|[^/\\\n\[])++/[A-Za-z]*+")
-_BEFORE_REGEX = frozenset(
+_HEADERS = frozenset({"if", "for", "while", "with"})  # the keywords whose `(...)` header a statement follows
+_BEFORE_REGEX = _HEADERS | frozenset(
     {"return", "typeof", "instanceof", "case", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
 )
 _CLOSERS = frozenset({")", "]", "}"})
@@ -33,7 +34,8 @@ def scan(text: str) -> tuple[Line, ...]:
     A `/` starts a regular expression unless the token before it ends an operand or is `<`, as in the JSX closing tag
     `</p>`. A name, a number, a literal, `)`, `]`, `}`, `++` and `--` end an operand; a keyword such as `return` does
     not, unless it follows `.` or `?.` as a property name; `of` is that keyword only after an operand, as in
-    `for (x of`; and a postfix `!` leaves the state as it was.
+    `for (x of`; the `)` that closes the header of an `if`, `for`, `while` or `with` ends none, as in `if (x) /re/`;
+    and a postfix `!` leaves the state as it was.
     """
     comments: list[Line] = []
     for kind, value, number in _tokens(text):
@@ -62,6 +64,7 @@ def _tokens(text: str) -> Iterator[tuple[str | None, str, int]]:
     number = 1  # the line the next token starts on
     position = 0
     braces: list[int] = []  # for each template substitution the scan is in, innermost last: the `{` open in it
+    parens: list[bool] = []  # for each `(` open, innermost last: whether it opens a header, as `if (` does
     while token := _TOKEN.match(text, position):
         kind, value = token.lastgroup, token.group()
         if value == "/" and not operand and previous != "<" and (regex := _REGEX.match(text, position)):
@@ -79,8 +82,11 @@ def _tokens(text: str) -> Iterator[tuple[str | None, str, int]]:
             braces[-1] += 1 if value == "{" else -1
         yield kind, value, number
         if kind not in {"comment", "space"}:
+            if value == "(":
+                parens.append(previous in _HEADERS and not operand)  # `if` after `.` is a property name, an operand
+            header = value == ")" and bool(parens) and parens.pop()
             if value != "!" or text.startswith("=", token.end()):  # a postfix `!` leaves the state as it was
-                operand = _ends_operand(kind, value, previous, operand)
+                operand = _ends_operand(kind, value, previous, operand) and not header
             previous = value
         number += value.count("\n")
         position = token.end()

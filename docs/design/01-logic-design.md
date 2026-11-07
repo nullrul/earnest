@@ -1005,7 +1005,12 @@ the run whatever sits at the report path. No repository setting passes through,
 so Jest finds its own configuration. StrykerJS's logging server, which its
 workers report to, calls `listen` with no host, which listens on every network
 interface, and no setting changes that, so StrykerJS's process starts with a
-preload that binds such a call to `localhost`, where the workers connect. A
+preload that binds such a call to `localhost`, where the workers connect.
+StrykerJS parses with Babel, which reads a browserslist configuration at its
+cwd, such as a `package.json` key, and loads the package an `extends` there
+names, so StrykerJS runs with `BROWSERSLIST` set to `current node` unless the
+user's environment sets it, and Babel reads none; the tests StrykerJS runs
+inherit it, a `shortcut:` in `impact.py`. A
 file whose name, each `\` read as `/` as StrykerJS reads every path, is that of
 a tagged TypeScript file refuses the run before it starts, since StrykerJS
 would report that file's mutants as the tagged file's. A tagged TypeScript file that holds a lone
