@@ -6,14 +6,16 @@ from collections.abc import Iterator
 from earnest.index import Line
 
 
-# ponytail: a template literal is one string up to its next backtick, so a template nested inside `${...}` ends the
-# outer one early and a comment inside `${...}` reads as text; JSX text reads as code, so `//` there opens a comment.
-# A TypeScript parser lifts both limits, at the cost of a dependency.
+# ponytail: JSX text reads as code, so `//` there opens a comment. A TypeScript parser lifts that limit, at the cost of
+# a dependency.
 _TOKEN = re.compile(
     r"(?P<comment>//[^\n]*|/\*[\s\S]*?(?:\*/|\Z))"
-    r"|(?P<literal>'(?:\\(?:\r\n|[\s\S])|[^'\\\n])*'?|\"(?:\\(?:\r\n|[\s\S])|[^\"\\\n])*\"?|`(?:\\[\s\S]|[^`\\])*`?)"
+    r"|(?P<literal>'(?:\\(?:\r\n|[\s\S])|[^'\\\n])*'?|\"(?:\\(?:\r\n|[\s\S])|[^\"\\\n])*\"?)"
     r"|(?P<word>[\w$]+)|(?P<space>\s+)|(?P<step>\+\+|--)|(?P<other>[\s\S])",
 )
+# A template's text, from its backtick or the `}` that ends one of its substitutions, to its closing backtick or the
+# `${` that opens its next substitution, whose code the scan reads as it reads any, a nested template among it
+_TEMPLATE = re.compile(r"[`}](?:\\[\s\S]|\$(?!\{)|[^`\\$])*+(?:(?P<open>\$\{)|`)?")
 # Possessive: each alternative opens on a character of its own, so a literal that never closes costs one pass.
 # ponytail: that pass may run to the end of the line from each `/` that could open a regular expression, so a line of
 # unclosed ones such as `(/a[/a[/a[` scans in time quadratic in its length: minutes at 500 KB lines, hours at megabyte
@@ -58,10 +60,22 @@ def _tokens(text: str) -> Iterator[tuple[str | None, str, int]]:
     previous = ""  # the last token that is no comment or space
     number = 1  # the line the next token starts on
     position = 0
+    braces: list[int] = []  # for each template substitution the scan is in, innermost last: the `{` open in it
     while token := _TOKEN.match(text, position):
         kind, value = token.lastgroup, token.group()
         if value == "/" and not operand and previous != "<" and (regex := _REGEX.match(text, position)):
             token, kind, value = regex, "literal", regex.group()
+        elif (value == "`" or (value == "}" and braces and braces[-1] == 0)) and (
+            part := _TEMPLATE.match(text, position)
+        ):
+            if value == "}":
+                braces.pop()  # the substitution ends, and its template's text goes on
+            if part["open"] is not None:
+                braces.append(0)
+            # text that opens a substitution ends no operand, so a `/` after it starts a regular expression
+            token, kind, value = part, "literal" if part["open"] is None else "substitution", part.group()
+        elif braces and value in {"{", "}"}:
+            braces[-1] += 1 if value == "{" else -1
         yield kind, value, number
         if kind not in {"comment", "space"}:
             if value != "!" or text.startswith("=", token.end()):  # a postfix `!` leaves the state as it was

@@ -1060,8 +1060,16 @@ def write_report(command, text):
 
 
 def passing_jest(run):
-    """Wrap a stub of `impact._run` so Earnest's Jest run, which comes before StrykerJS's, passes."""
-    return lambda command, root, env: 0 if command[1].endswith("jest.js") else run(command, root, env)
+    """Wrap a stub of `impact._run` so Earnest's Jest run, which comes before StrykerJS's, passes on every `.ts` file."""
+
+    def stub(command, root, env):
+        if not command[1].endswith("jest.js"):
+            return run(command, root, env)
+        results = [{"name": str(path)} for path in root.resolve().rglob("*.ts")]  # not into the node_modules link
+        Path(command[-1].removeprefix("--outputFile=")).write_text(json.dumps({"testResults": results}))
+        return 0
+
+    return stub
 
 
 def test_typescript_files_need_node_on_the_path_and_python_needs_neither_mutmut_nor_pytest(
@@ -1095,7 +1103,7 @@ def test_typescript_files_need_strykerjs_10_installed_in_the_repository(files_re
 OWNED = {  # Earnest's own StrykerJS configuration: every mutant tested by StrykerJS's own Jest runner
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},  # so the initial test run runs every test, and any failing one fails it
-    "plugins": ["@stryker-mutator/*"],
+    "plugins": ["@stryker-mutator/jest-runner"],  # by name: a glob would import a package committed beside it
     "appendPlugins": [],
     "checkers": [],
     "incremental": False,
@@ -1169,6 +1177,17 @@ def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied
     with_node(monkeypatch)
     impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     assert seen["linked"]
+
+
+def test_a_file_committed_under_node_modules_in_another_case_is_copied_only_where_case_counts(files_repo, tmp_path):
+    """MacOS's default file system ignores case, so Node_Modules is the node_modules the Jest run links there."""
+    repo = files_repo({"Node_Modules/notes.txt": "notes\n", "src/x.ts": TYPESCRIPT["src/x.ts"]})
+    (repo / "node_modules").mkdir(exist_ok=True)  # as npm ci leaves it: where case is ignored, Node_Modules itself
+    copy = impact._copy(repo, tmp_path / "copy")
+    assert not (copy / "node_modules").exists()  # so the link can be made
+    one = (repo / "NODE_MODULES").exists()  # whether the file system ignores case
+    copied = sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file())
+    assert copied == (["src/x.ts"] if one else ["Node_Modules/notes.txt", "src/x.ts"])
 
 
 def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(
@@ -1256,8 +1275,11 @@ def test_jest_runs_on_the_copy_before_strykerjs_and_a_failing_test_exits_2(files
     with_node(monkeypatch)
     with pytest.raises(impact.EvidenceError, match=message):
         impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
-    jest = ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci"]
-    assert calls == [(jest, "tree", True)]  # on the copy, its node_modules linked; StrykerJS never runs
+    jest = ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci", "--json"]
+    # on the copy, its node_modules linked; StrykerJS never runs
+    assert [(command[:4], name, linked) for command, name, linked in calls] == [(jest, "tree", True)]
+    report = Path(calls[0][0][4].removeprefix("--outputFile="))
+    assert (report.name, report.parent.name[:17]) == ("jest.json", "earnest-evidence-")  # beside the copy
 
 
 def test_a_mutants_directory_is_copied_when_mutmut_does_not_run_so_jest_runs_its_tests(files_repo, monkeypatch):
@@ -1297,7 +1319,9 @@ def test_a_tagged_typescript_test_runs_jest_after_mutmut_though_only_python_file
     with pytest.raises(impact.EvidenceError, match=r"^evidence: Jest exited 1 on the unmutated code"):
         impact.evidence(repo, scanned(repo), LEVELS)
     assert calls[-2][1:4] == ["-m", "mutmut", "run"]  # after mutmut, whose `also_copy` never takes the link
-    assert calls[-1] == ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci"]
+    jest = ["/usr/bin/node", str(repo / "node_modules" / "jest" / "bin" / "jest.js"), "--ci", "--json"]
+    assert calls[-1][:4] == jest
+    assert calls[-1][4].startswith("--outputFile=")
 
 
 def test_a_node_modules_symlink_loop_refuses_the_jest_run_with_no_traceback(files_repo, monkeypatch):

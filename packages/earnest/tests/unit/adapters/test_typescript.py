@@ -21,6 +21,25 @@ def test_tag_shaped_text_inside_strings_and_template_literals_is_text():
     assert typescript.scan(text) == (Line(5, "// [impl->req~c~1]"),)
 
 
+def test_tag_shaped_text_inside_a_template_nested_in_a_substitution_is_text():
+    """The inner template's backtick ends no outer one, so its `//` text opens no comment that would end a region early."""
+    text = (
+        "// [impl->req~cart-total~1]\n"
+        "export function total(prices: number[]): number {\n"
+        "  const unit = `${`// [impl->req~free-shipping~1]`}`;\n"
+        "  const nested = `a ${b ? `c ${`// d`}` : { e: `}` }.e} f // g`;\n"
+        "  return prices.length;\n"
+        "}\n"
+        "// [impl->req~free-shipping~1]\n"
+    )
+    assert typescript.scan(text) == (Line(1, "// [impl->req~cart-total~1]"), Line(7, "// [impl->req~free-shipping~1]"))
+
+
+def test_code_inside_a_substitution_reads_as_code_comments_and_regular_expressions_too():
+    text = "const t = `${x // [impl->req~a~1]\n}${/`/.source} // text`;\n// [impl->req~b~1]\n"
+    assert typescript.scan(text) == (Line(1, "// [impl->req~a~1]"), Line(3, "// [impl->req~b~1]"))
+
+
 @pytest.mark.parametrize(
     "code",
     [

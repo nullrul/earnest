@@ -978,14 +978,18 @@ Python files are mutated. For TypeScript in v1 any failing Jest test, tagged or 
 refuses the run (exit 2, cannot run), as Earnest runs Jest on the copy, after
 mutmut and before StrykerJS, and refuses any non-zero exit, a `shortcut:` in `impact.py`; StrykerJS's
 own initial test run would miss a test under a directory its sandbox leaves out,
-such as `.next`. StrykerJS runs on
+such as `.next`. A tagged TypeScript test in a file Jest does not run, such as
+one its `testMatch` leaves out, refuses the run too, as Earnest reads the files
+Jest ran from its JSON report, written beside the copy. StrykerJS runs on
 Earnest's own configuration, a JSON file written beside the work-tree copy and
 passed as the config-file argument of `stryker run`, so StrykerJS reads none of
 the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a
 leading dot; StrykerJS 10 reads no `package.json` key). It sets the `jest`
 runner with `jest.enableFindRelatedTests` off, so the initial test run runs the
 whole Jest suite rather than only the tests that import a mutated file,
-StrykerJS's default `plugins`, no `appendPlugins` and no `checkers`,
+`@stryker-mutator/jest-runner` by name as the one `plugins` entry, since
+StrykerJS's default `@stryker-mutator/*` imports every package in that
+directory, a committed one too, no `appendPlugins` and no `checkers`,
 `incremental` off, the `json` reporter and the tagged TypeScript files as
 `mutate`, by their absolute real paths in the copy with each glob character
 matched as any one character, so a `[` or `{` in a file name or in `TMPDIR`
@@ -1030,8 +1034,10 @@ file with a line that holds both `# pragma:` and `no mutate`, the test mutmut
 applies to a comment, refuses the run before mutmut starts: mutmut makes no
 mutant of the code such a pragma names and reports none, so, unlike an
 `Ignored` mutant, no result would show it. The copy holds every file Git lists
-for the work tree but `node_modules`, which is linked to the repository's, so
-pytest and Jest find every test Git lists. A listed `mutants/`, where
+for the work tree but `node_modules`, under any name the file system takes for
+it, such as `Node_Modules` where it ignores case, as macOS does by default,
+which is linked to the repository's, so pytest and Jest find every test Git
+lists. A listed `mutants/`, where
 mutmut writes its results, refuses a run that mutates a Python file before
 mutmut starts, as mutmut would reuse the results it holds and leaving it out of
 the copy would hide its tests; a hand run's `mutants/` that Git does not ignore

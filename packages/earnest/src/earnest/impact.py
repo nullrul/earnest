@@ -71,13 +71,14 @@ _LOOPBACK = "data:text/javascript," + urllib.parse.quote(
     ' return typeof args[0] === "function" ? listen.call(this, 0, "localhost", ...args) : listen.apply(this, args); };'
 )
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, the report path and the temporary
-# directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, its
-# default plugins, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
+# directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, that
+# runner as the one plugin, by name, since the default `@stryker-mutator/*` imports every package in that directory, a
+# committed one too, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
 # ignore patterns; no repository one is read
 _STRYKER_CONFIG = {
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},
-    "plugins": ["@stryker-mutator/*"],
+    "plugins": ["@stryker-mutator/jest-runner"],
     "appendPlugins": [],
     "checkers": [],
     "incremental": False,
@@ -520,7 +521,7 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
             `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read as `/`, is one; Jest exits non-zero
-            on the copy; a StrykerJS run exits non-zero, or
+            on the copy, or does not run a file of tagged TypeScript tests; a StrykerJS run exits non-zero, or
             its report gives no mutant of a TypeScript file; or a run times out or gives no result.
         OSError: the copy cannot be written.
     """
@@ -531,16 +532,16 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     name = _tool(python) if mutmut else ""
     stryker = _stryker(root) if typescript else None
     # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
-    jest = any(link.path.endswith(_TYPESCRIPT) for link in _test_links(index, _req_keys(index)))
-    node = _node("Jest") if jest and stryker is None else None
+    tests = {link.path for link in _test_links(index, _req_keys(index)) if link.path.endswith(_TYPESCRIPT)}
+    node = _node("Jest") if tests and stryker is None else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
         failing, mutants = _mutmut(root, index, copy, files, python) if suite else ([], [])
         if node is not None and not failing:  # after mutmut, whose `also_copy` would take the node_modules link
-            _jest(root, copy, node)
+            _jest(root, copy, node, tests)
         if failing or stryker is None:
             return Evidence(name, tuple(failing), tuple(mutants))
-        mutants += _stryker_run(root, copy, typescript, stryker[1])
+        mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
         return Evidence(name, (), tuple(mutants), stryker=stryker[0])
 
 
@@ -592,31 +593,48 @@ def _node(tool: str) -> str:
     return node
 
 
-def _jest(root: Path, copy: Path, node: str) -> None:
+def _jest(root: Path, copy: Path, node: str, tests: Collection[str]) -> None:
     """Run Jest on the copy under node, its node_modules linked to root's, and refuse the run if any test fails.
 
     Jest runs every test it finds, where StrykerJS's initial test run misses those its sandbox leaves out, such as
     under a `.next` directory, so a failing one refuses the run here rather than StrykerJS's going ahead without it.
+    A file of tests that Jest's JSON report, written beside the copy, shows it did not run, such as one its `testMatch`
+    leaves out, refuses the run too, as the test tagged there is not shown to pass.
     """
     # root is absolute, so no resolve(), which raises RuntimeError on a symlink loop before Python 3.13
     (copy / "node_modules").symlink_to(root / "node_modules", target_is_directory=True)
-    # shortcut: a failing Jest test refuses the run (exit 2) rather than raising evidence-failed at its tag; read a
-    # Jest JUnit report here when a repository needs it
-    code = _run([node, str(root.joinpath(_CORE[0], "jest", "bin", "jest.js")), "--ci"], copy, _environment())
+    report = copy.parent / "jest.json"
+    # shortcut: a failing Jest test refuses the run (exit 2) rather than raising evidence-failed at its tag; read each
+    # test's result from the JSON report here when a repository needs it
+    jest = str(root.joinpath(_CORE[0], "jest", "bin", "jest.js"))
+    code = _run([node, jest, "--ci", "--json", f"--outputFile={report}"], copy, _environment())
     if code is None:
         msg = f"evidence: the Jest run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
     if code != 0:
         msg = f"evidence: Jest exited {code} on the unmutated code, so a test fails or the suite cannot run"
         raise EvidenceError(msg)
+    try:
+        results = json.loads(report.read_text(encoding="utf-8"))["testResults"]
+        ran = {Path(result["name"]) for result in results}  # each by its real path, as Jest names it
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        msg = "evidence: Jest wrote no readable report of the test files it ran"
+        raise EvidenceError(msg) from error
+    unrun = sorted(path for path in tests if copy.resolve() / path not in ran)
+    if unrun:
+        msg = f"evidence: Jest did not run {', '.join(unrun)}, so the test tagged there is not shown to pass"
+        raise EvidenceError(msg)
 
 
-def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
+def _stryker_run(
+    root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+) -> list[Mutant]:
     """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
 
-    Jest runs on the copy first, and any failing test refuses the run. The configuration file and the report sit
-    beside the copy, the configuration file as `run`'s argument, so StrykerJS looks for no repository one and no
-    repository file blocks or passes for the report; the report counts only when StrykerJS exits 0.
+    Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+    configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+    looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+    StrykerJS exits 0.
     """
     for path in files:
         # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
@@ -631,7 +649,7 @@ def _stryker_run(root: Path, copy: Path, files: Sequence[str], command: Sequence
         if "\\" in name and (alias := name.replace("\\", "/")) in files:
             msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
             raise EvidenceError(msg)
-    _jest(root, copy, command[0])
+    _jest(root, copy, command[0], tests)
     report = copy.parent / "mutation.json"
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
     # path, the temporary directory's among them, matches as any one character
@@ -685,14 +703,17 @@ def _tool(python: str) -> str:
 
 def _copy(root: Path, copy: Path) -> Path:
     copy.mkdir()
+    modules = root / "node_modules"
     for path in git.work_tree_files(root):
-        # a node_modules Git does not ignore, which the Jest run links to root's instead; a `mutants/`, whose tests the
-        # runners must see, is copied, and refuses a mutmut run in `_preflight`
-        if path.split("/", 1)[0] == "node_modules":
+        if not (root / path).is_file():  # a tracked file deleted from the work tree is listed, but is not there
             continue
-        if (root / path).is_file():  # a tracked file deleted from the work tree is listed, but is not there
-            (copy / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / path, copy / path)
+        # a node_modules Git does not ignore, which the Jest run links to root's instead, under any name the file system
+        # takes for it, such as Node_Modules where it ignores case, as macOS's does by default; a `mutants/`, whose
+        # tests the runners must see, is copied, and refuses a mutmut run in `_preflight`
+        if modules.exists() and (root / path.split("/", 1)[0]).samefile(modules):
+            continue
+        (copy / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / path, copy / path)
     return copy
 
 
