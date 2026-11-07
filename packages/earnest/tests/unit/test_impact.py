@@ -1085,6 +1085,18 @@ def test_typescript_files_need_node_on_the_path_and_python_needs_neither_mutmut_
     assert calls == []
 
 
+def test_with_nothing_to_mutate_and_no_python_test_tagged_nothing_runs_and_neither_mutmut_nor_pytest_is_needed(
+    files_repo, monkeypatch
+):
+    """An untraced TypeScript repository gives its gap findings, not exit 2 for a mutmut nothing would run."""
+    repo = files_repo({**TYPESCRIPT, "tests/x.test.ts": "test('x', () => expect(x()).toBe(1));\n"})  # no test tag
+    calls = stub_run(monkeypatch)
+    monkeypatch.setattr(impact, "version", missing)
+    proof = impact.evidence(repo, scanned(repo), {"req~t~1": "untraced"})
+    assert (proof.tool, proof.failing, proof.mutants, proof.stryker) == ("", (), (), None)
+    assert calls == []  # not the suite, which needs pytest
+
+
 @pytest.mark.parametrize(
     ("version", "message"),
     [(None, r"StrykerJS is not installed in .*: run npm ci$"), ("9.0.0", r"StrykerJS 9\.0\.0 is not StrykerJS 10,")],

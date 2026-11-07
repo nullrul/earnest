@@ -505,9 +505,9 @@ def _req_keys(index: Index) -> list[tuple[str, str]]:
 def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = sys.executable) -> Evidence:
     r"""Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
 
-    The whole suite runs when `mutation_files` holds a Python file or no TypeScript one, or a Python test is tagged,
-    so a failing tagged test counts though only TypeScript files are mutated; mutmut then runs on the Python files.
-    mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
+    The whole suite runs when `mutation_files` holds a Python file or a Python test is tagged, so a failing tagged
+    test counts though only TypeScript files are mutated; mutmut then runs on the Python files, and with none is
+    neither needed nor checked. mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
     mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
     StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
     the PATH; with none to mutate, Jest alone runs when a TypeScript test is tagged, so a failing one refuses the run
@@ -515,10 +515,10 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     (the Evidence rule of the logic design), so only static content and honest failures are guarded against.
 
     Raises:
-        EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
-            `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own `[mutmut]`; the work tree holds a
-            `mutants/` and a Python file is to be mutated; a Python file to mutate holds a lone CR or a
-            `# pragma: no mutate`; an untagged test fails;
+        EvidenceError: a Python file is to be mutated and mutmut is missing, of another major, or of another
+            version under python; the copy's `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its
+            own `[mutmut]`; the work tree holds a `mutants/` and a Python file is to be mutated; a Python file to
+            mutate holds a lone CR or a `# pragma: no mutate`; an untagged test fails;
             node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read as `/`, is one; Jest exits non-zero
             on the copy, or does not run a file of tagged TypeScript tests; a StrykerJS run exits non-zero, or
@@ -526,10 +526,9 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
         OSError: the copy cannot be written.
     """
     files, typescript = _split(mutation_files(index, levels))
-    mutmut = bool(files or not typescript)
     # a Python test tag, not the node ids `tagged_tests` names, so a tagged test it cannot name still runs
-    suite = mutmut or any(link.path.endswith(".py") for link in _test_links(index, _req_keys(index)))
-    name = _tool(python) if mutmut else ""
+    suite = bool(files) or any(link.path.endswith(".py") for link in _test_links(index, _req_keys(index)))
+    name = _tool(python) if files else ""
     stryker = _stryker(root) if typescript else None
     # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
     tests = {link.path for link in _test_links(index, _req_keys(index)) if link.path.endswith(_TYPESCRIPT)}
@@ -661,7 +660,13 @@ def _stryker_run(
     # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
     owned = {**_STRYKER_CONFIG, "mutate": mutate, "jsonReporter": {"fileName": str(report)}, "tempDirName": temporary}
     config.write_text(json.dumps(owned), encoding="utf-8")
-    code = _run([*command, "run", str(config)], copy, _environment())
+    # StrykerJS parses with Babel, which would read a browserslist configuration at its cwd, such as a package.json
+    # key, and load the package an `extends` there names; with BROWSERSLIST set it reads none
+    # shortcut: the tests StrykerJS runs inherit it, so a suite whose transform reads a browserslist configuration
+    # targets the running node under StrykerJS; set it in StrykerJS's own process alone when a repository needs that
+    env = _environment()
+    env["BROWSERSLIST"] = env.get("BROWSERSLIST") or "current node"  # the user's own, which Babel reads first, stays
+    code = _run([*command, "run", str(config)], copy, env)
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)
