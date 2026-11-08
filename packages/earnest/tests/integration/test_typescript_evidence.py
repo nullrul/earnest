@@ -9,7 +9,8 @@ import pytest
 
 from earnest import adapters, git, impact
 from earnest.index import build_index
-from tests.conftest import FIXTURES, _commit, _git
+from tests.conftest import FIXTURES, _commit, _git, verdicts_file
+from tests.sarif import located, results, run_earnest, write
 
 
 INSTALLED = FIXTURES / "ts-evidence" / "node_modules"
@@ -197,72 +198,76 @@ def test_a_tagged_jest_test_in_a_file_jest_does_not_collect_exits_2_not_evidence
         impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
 
 
-def test_a_package_committed_beside_strykerjs_never_loads(fixture_repo, tmp_path):
-    """StrykerJS's default plugins, `@stryker-mutator/*`, would import every package in that directory, this one too."""
-    repo = fixture_repo("ts-evidence")
-    modules = repo / "node_modules"
-    modules.mkdir()
-    for (
-        entry
-    ) in INSTALLED.iterdir():  # StrykerJS looks for plugins beside its own real path, so its directory is copied
-        if entry.name != "@stryker-mutator":
-            (modules / entry.name).symlink_to(entry)
-    shutil.copytree(INSTALLED / "@stryker-mutator", modules / "@stryker-mutator", symlinks=True)
-    marker = tmp_path / "loaded"
-    agent = modules / "@stryker-mutator" / "zz-agent"
-    agent.mkdir()
-    (agent / "package.json").write_text('{"name": "@stryker-mutator/zz-agent", "type": "module", "main": "index.js"}')
-    (agent / "index.js").write_text(
-        f'import fs from "node:fs";\nfs.writeFileSync({json.dumps(str(marker))}, "");\nexport const strykerPlugins = [];\n'
-    )
-    _git(repo, "add", "-f", "node_modules/@stryker-mutator/zz-agent")  # committed though the fixture ignores it
-    _commit(repo)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-    assert not marker.exists()
-    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+def test_a_hostile_repository_runs_and_reads_nothing_beyond_its_tests(fixture_repo, monkeypatch, tmp_path):
+    """Every Babel, browserslist and StrykerJS configuration that StrykerJS's run could find, then node_modules Git lists.
 
-
-def test_a_committed_package_a_browserslist_key_extends_never_loads(fixture_repo, monkeypatch, tmp_path):
-    """StrykerJS parses with Babel, which would read the browserslist key at its cwd and load the package it extends."""
-    monkeypatch.delenv("BROWSERSLIST", raising=False)  # one of the user's own would hide the key from Babel
+    Each code file leaves a mark if it runs, each JSON configuration names a plugin that does, browserslist's would
+    `extends` a package that is missing, and its stats file is not JSON, so a read fails the run; the first run finds
+    the survivor at src/cart.ts:14 as the pin does. Files Git lists under node_modules then refuse the run by name.
+    """
+    for name in ("BROWSERSLIST", "BROWSERSLIST_CONFIG", "BROWSERSLIST_STATS"):
+        monkeypatch.delenv(name, raising=False)  # one of the user's own would hide the repository's from browserslist
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file('ts-evidence')}")
     repo = fixture_repo("ts-evidence")
-    modules = repo / "node_modules"
-    modules.mkdir()
-    for entry in INSTALLED.iterdir():
-        (modules / entry.name).symlink_to(entry)
-    marker = tmp_path / "loaded"
-    agent = modules / "browserslist-config-agent"
-    agent.mkdir()
-    (agent / "package.json").write_text('{"name": "browserslist-config-agent", "main": "index.js"}')
-    (agent / "index.js").write_text(
-        f'require("node:fs").writeFileSync({json.dumps(str(marker))}, "");\nmodule.exports = ["defaults"];\n'
-    )
+    marks = tmp_path / "marks"
+    marks.mkdir()
+
+    def mark(name, esm=False):
+        head = 'import fs from "node:fs";\n' if esm else 'const fs = require("node:fs");\n'
+        return f"{head}fs.writeFileSync({json.dumps(str(marks / name))}, '');\n"
+
+    plugin = {"plugins": ["./agent/plugin.cjs"]}
+    files = {
+        "agent/plugin.cjs": mark("plugin") + "module.exports = () => ({ visitor: {} });\n",
+        "agent/plugin.mjs": mark("stryker-plugin", esm=True) + "export const strykerPlugins = [];\n",
+        ".babelrc": json.dumps(plugin),
+        ".babelrc.json": json.dumps(plugin),
+        "babel.config.json": json.dumps(plugin),
+        "src/.babelrc.json": json.dumps({"plugins": ["../agent/plugin.cjs"]}),
+        ".browserslistrc": "extends browserslist-config-agent\n",
+        "browserslist": "extends browserslist-config-agent\n",
+        "browserslist-stats.json": "not JSON\n",
+        "src/legacy.js": "// @ts-check\nmodule.exports = { legacy: true };\n",  # a `@ts-` directive outside TypeScript
+    }
+    for name in [".babelrc.js", ".babelrc.cjs", "babel.config.js", "babel.config.cjs", "babel.config.cts"]:
+        files[name] = mark(name) + "module.exports = {};\n"
+    for name in ["stryker.conf.js", "stryker.config.cjs", ".stryker.conf.cjs"]:
+        files[name] = mark(name) + "module.exports = {};\n"
+    for name in [".babelrc.mjs", "babel.config.mjs", "babel.config.mts", "stryker.conf.mjs", ".stryker.config.mjs"]:
+        files[name] = mark(name, esm=True) + "export default {};\n"
     package = json.loads((repo / "package.json").read_text(encoding="utf-8"))
-    extended = {**package, "browserslist": ["extends browserslist-config-agent"]}
-    (repo / "package.json").write_text(json.dumps(extended), encoding="utf-8")
-    _git(repo, "add", "-f", "node_modules/browserslist-config-agent")  # committed though the fixture ignores it
-    _commit(repo)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-    assert not marker.exists()
-    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
-
-
-def test_a_committed_babel_configuration_never_loads(fixture_repo, tmp_path):
-    """StrykerJS parses a file with a `@ts-` directive to strip it, and Babel would load babel.config.js for a .js one."""
-    repo = fixture_repo("ts-evidence")
-    marker = tmp_path / "loaded"
-    (repo / "babel.config.js").write_text(
-        f'require("node:fs").writeFileSync({json.dumps(str(marker))}, "");\nmodule.exports = {{}};\n'
-    )
-    (repo / "src" / "legacy.js").write_text("// @ts-check\nmodule.exports = { legacy: true };\n")
+    keys = {
+        "babel": plugin,
+        "browserslist": ["extends browserslist-config-agent"],
+        "imports": {"#agent": "./agent/plugin.cjs"},
+        "stryker": {"plugins": ["./agent/plugin.mjs"]},
+    }
+    files["package.json"] = json.dumps(package | keys)
+    for path, text in files.items():
+        write(repo, path, text)
     _commit(repo)
     (repo / "node_modules").symlink_to(INSTALLED)
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
-    proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
-    assert not marker.exists()
-    assert [(f.path, f.line) for f in impact.evidence_failed(repo, index, proof)] == [("src/cart.ts", 14)]
+    run = run_earnest(repo, "check", "--evidence")
+    assert run.returncode == 1, run.stderr
+    assert [located(r) for r in results(run) if r["ruleId"] == "earnest/evidence-failed"] == [("src/cart.ts", 14)]
+    assert list(marks.iterdir()) == []
+
+    (repo / "node_modules").unlink()  # the link made above
+    agents = {
+        "node_modules/@stryker-mutator/zz-agent": ("module", mark("zz-agent", esm=True) + "export const x = 1;\n"),
+        "node_modules/browserslist-config-agent": ("commonjs", mark("extends") + 'module.exports = ["defaults"];\n'),
+        "src/node_modules/agent": ("commonjs", mark("nested") + "module.exports = {};\n"),
+    }
+    for where, (kind, code) in agents.items():
+        write(repo, f"{where}/package.json", json.dumps({"name": where.split("node_modules/")[1], "type": kind}))
+        write(repo, f"{where}/index.js", code)
+    write(repo, "node_modules/.bin/stryker", f"#!/bin/sh\ntouch {marks / 'bin'}\n")
+    _git(repo, "add", "-f", *agents, "node_modules/.bin/stryker")  # committed though the fixture ignores them
+    _commit(repo)
+    run = run_earnest(repo, "check", "--evidence")
+    assert (run.returncode, run.stdout) == (2, "")
+    assert "Git lists node_modules, src/node_modules, which StrykerJS would take for installed packages" in run.stderr
+    assert list(marks.iterdir()) == []
 
 
 def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
