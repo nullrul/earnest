@@ -64,9 +64,10 @@ STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
 _MODULES = re.compile(r"(?:[^/]*/)*?node_modules(?=/|$)", re.IGNORECASE)  # a path's first node_modules directory
-# module hooks for StrykerJS's own process: each `@babel/core` its instrumenter imports is one whose parseAsync and
-# parseSync, the calls it makes, read no Babel or browserslist configuration of the repository, as no setting stops them
-# shortcut: only those two calls are wrapped; wrap another when a StrykerJS 10 release makes it
+_GLOB = re.compile(r"[][*?{}()!@+]")  # a glob character, which `_stryker_run` replaces with `?`
+# module hooks, as no setting does it: the `@babel/core` StrykerJS's instrumenter imports reads no repository Babel or
+# browserslist configuration
+# shortcut: only parseAsync and parseSync, the calls StrykerJS 10 makes, are wrapped; wrap another when a release does
 _HOOKS = "data:text/javascript," + urllib.parse.quote(
     'const own = "{ ...options, babelrc: false, configFile: false, browserslistConfigFile: false }";'
     ' const wrap = (url) => "data:text/javascript," + encodeURIComponent(`import * as babel from ${JSON.stringify(url)};'
@@ -77,10 +78,9 @@ _HOOKS = "data:text/javascript," + urllib.parse.quote(
     ' && context.parentURL?.includes("/@stryker-mutator/instrumenter/") ? { ...found, url: wrap(found.url) } : found;'
     " const found = next(specifier, context); return found instanceof Promise ? found.then(done) : done(found); }"
 )
-# a preload for StrykerJS's own process alone, not its workers, whose Jest reads the repository's Babel configuration:
-# its logging server calls `listen(callback)`, which listens on every interface, and no setting changes that, so such a
-# call is bound to localhost, the host its workers connect to; and `_HOOKS`, synchronous where Node has registerHooks
-# (22.15 on), else off the main thread
+# a preload for StrykerJS's own process, not its workers, whose Jest runs as Jest alone does: it binds the
+# `listen(callback)` of its logging server, which would listen on every interface, to localhost, and registers `_HOOKS`,
+# synchronously where Node (22.15 on) has registerHooks, else off the main thread
 _PRELOAD = "data:text/javascript," + urllib.parse.quote(
     'import net from "node:net"; import module from "node:module"; const listen = net.Server.prototype.listen;'
     " net.Server.prototype.listen = function (...args) {"
@@ -88,11 +88,9 @@ _PRELOAD = "data:text/javascript," + urllib.parse.quote(
     f" const hooks = {json.dumps(_HOOKS)};"
     " module.registerHooks ? module.registerHooks(await import(hooks)) : module.register(hooks);"
 )
-# Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, `disableTypeChecks`, the report path and
-# the temporary directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, that
-# runner as the one plugin, by name, since the default `@stryker-mutator/*` imports every package in that directory, a
-# committed one too, no checker, no incremental file, a 60 s timeoutMS so load seldom times a mutant out, and its default
-# ignore patterns; no repository one is read
+# Earnest's own StrykerJS configuration, which `_stryker_run` completes; no repository one is read. The Jest runner,
+# without findRelatedTests so the initial test run runs the whole suite, is the one plugin, by name, as the default
+# `@stryker-mutator/*` imports every package installed there; a 60 s timeoutMS so load seldom times a mutant out
 _STRYKER_CONFIG = {
     "testRunner": "jest",
     "jest": {"enableFindRelatedTests": False},
@@ -481,12 +479,6 @@ def mutation_files(index: Index, levels: Mapping[str, str]) -> list[str]:
     return sorted(path for path in paths if path.endswith((".py", *_TYPESCRIPT)))
 
 
-def _split(files: Sequence[str]) -> tuple[list[str], list[str]]:
-    """Return files as the Python ones mutmut mutates and the TypeScript ones StrykerJS does."""
-    typescript = [path for path in files if path.endswith(_TYPESCRIPT)]
-    return [path for path in files if not path.endswith(_TYPESCRIPT)], typescript
-
-
 def stryker_tool(root: Path) -> str | None:
     """Return the `tool` of a TypeScript evidence key: `StrykerJS <version>` installed in root, or None without one."""
     try:
@@ -524,33 +516,35 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     r"""Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
 
     The whole suite runs when `mutation_files` holds a Python file or a Python test is tagged, so a failing tagged
-    test counts though only TypeScript files are mutated; mutmut then runs on the Python files, and with none is
-    neither needed nor checked. mutmut runs as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy, since
-    mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
-    StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
-    the PATH; with none to mutate, Jest alone runs when a TypeScript test is tagged, so a failing one refuses the run
-    though only Python files are mutated. The tools run the copy's source and tests, trusted as running the suite is
-    (the Evidence rule of the logic design), so only static content and honest failures are guarded against.
+    test counts though only TypeScript files are mutated; mutmut then runs on the Python files, as `take_map` runs
+    pytest, under python, and only when the suite passes on the unmutated copy, since mutmut's own stats run aborts on
+    any failing test. A failing tagged test gives the result without mutmut or StrykerJS. StrykerJS runs on the
+    TypeScript files, with Earnest's own configuration and Jest, under the node on the PATH; with none to mutate, Jest
+    alone runs when a TypeScript test is tagged. The tools run the copy's source and tests, trusted as running the
+    suite is (the Evidence rule of the logic design), so only static content and honest failures are guarded against.
 
     Raises:
-        EvidenceError: a Python file is to be mutated and mutmut is missing, of another major, or of another
-            version under python; the copy's `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its
-            own `[mutmut]`; Git lists a link to a directory; the work tree holds a `mutants/` and a Python file is to
-            be mutated; a Python file to mutate holds a lone CR or a `# pragma: no mutate`; an untagged test fails;
-            node is not on the PATH, Git lists a path under a node_modules directory, or StrykerJS is not installed
-            in root or of another major; a TypeScript file
-            holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read as `/`, is one; Jest exits non-zero
-            on the copy, or does not run a file of tagged TypeScript tests; a StrykerJS run exits non-zero, or
-            its report gives no mutant of a TypeScript file; or a run times out or gives no result.
+        EvidenceError: a Python file is to be mutated and mutmut is missing, of another major, or of another version
+            under python; the copy's `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its own
+            `[mutmut]`; Git lists a link to a directory; the work tree holds a `mutants/` and a Python file is to be
+            mutated; a Python file to mutate holds a lone CR or a `# pragma: no mutate`; an untagged test fails; node
+            is not on the PATH, Git lists a path under a node_modules directory, or StrykerJS is not installed in root
+            or of another major; a TypeScript file holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read
+            as `/`, is one; Jest exits non-zero on the copy, or does not run a file of tagged TypeScript tests; a
+            StrykerJS run exits non-zero, or its report gives no mutant of a TypeScript file; or a run times out or
+            gives no result.
         OSError: the copy cannot be written.
     """
-    files, typescript = _split(mutation_files(index, levels))
+    mutated = mutation_files(index, levels)
+    files = [path for path in mutated if not path.endswith(_TYPESCRIPT)]
+    typescript = [path for path in mutated if path.endswith(_TYPESCRIPT)]
+    tagged = {link.path for link in _test_links(index, _req_keys(index))}
     # a Python test tag, not the node ids `tagged_tests` names, so a tagged test it cannot name still runs
-    suite = bool(files) or any(link.path.endswith(".py") for link in _test_links(index, _req_keys(index)))
+    suite = bool(files) or any(path.endswith(".py") for path in tagged)
     name = _tool(python) if files else ""
     stryker = _stryker(root) if typescript else None
     # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
-    tests = {link.path for link in _test_links(index, _req_keys(index)) if link.path.endswith(_TYPESCRIPT)}
+    tests = {path for path in tagged if path.endswith(_TYPESCRIPT)}
     node = _node("Jest") if tests and stryker is None else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
@@ -583,8 +577,8 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
 def _stryker(root: Path) -> tuple[str, list[str]]:
     """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
     node = _node("StrykerJS")
-    # a node_modules Git lists, in any case as macOS's file system ignores it, would pass for installed packages: StrykerJS
-    # runs from root's, loads its plugin and Babel there, and links each one into its sandbox, where the tests alone may not
+    # a node_modules Git lists, in any case as macOS ignores it, would pass for the installed packages StrykerJS loads
+    # its plugin and Babel from and links into its sandbox, where the tests alone may not
     # shortcut: such a repository is refused, even one whose installed node_modules Git does not ignore; tell committed
     # files from installed ones when a repository needs that
     if listed := sorted({m[0] for path in git.work_tree_files(root) if (m := _MODULES.match(path))}):
@@ -678,11 +672,10 @@ def _stryker_run(
     report = copy.parent / "mutation.json"
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
     # path, the temporary directory's among them, matches as any one character
-    mutate = [re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve() / path)) for path in files]
-    # StrykerJS strips the `@ts-` directives of each file disableTypeChecks matches by parsing it with Babel, which
-    # `_HOOKS` keeps from the repository's configuration, so a .js, .html or .vue one, which may need that to parse, is
-    # left out
-    checks = re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+    mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+    # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+    # configuration to parse, is left out
+    checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
     config = copy.parent / "stryker.config.json"
     # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
     temporary = f".stryker-tmp-{os.urandom(8).hex()}"

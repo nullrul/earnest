@@ -52,11 +52,14 @@ def test_tag_shaped_text_inside_a_template_nested_in_a_substitution_is_text():
     assert typescript.scan(text) == (Line(1, "// [impl->req~cart-total~1]"), Line(7, "// [impl->req~free-shipping~1]"))
 
 
-@pytest.mark.parametrize("before", ["if (shown)", "if (shown) { n--; }"])
-def test_a_brace_in_a_regular_expression_after_an_if_header_or_a_block_leaves_its_substitution_open(before):
+@pytest.mark.parametrize(
+    ("before", "regex"),
+    [("if (shown)", "/\\{/"), ("if (shown) { n--; }", "/\\{/"), ("if (x)", "/{/"), ("if (x) {}", "/{/")],
+)
+def test_a_brace_in_a_regular_expression_after_an_if_header_or_a_block_leaves_its_substitution_open(before, regex):
     """After `if (...)` or a `}` a `/` opens a regular expression, so its `{` opens no brace that would keep `}` from ending `${`."""
     text = (
-        "export const banner = `${(() => { " + before + " /\\{/.test(label); return 1; })()}\n"
+        "export const banner = `${(() => { " + before + " " + regex + ".test(label); return 1; })()}\n"
         "// [impl->req~free-shipping~1]\n"
         "`;\n"
         "// [impl->req~cart-total~1]\n"
@@ -80,6 +83,7 @@ def test_code_inside_a_substitution_reads_as_code_comments_and_regular_expressio
         "if (ok) /`/.test(s);",
         "while (f(i--)) /`/.exec(s);",
         "if (ok) /`/.test(s) && 1 < /`/.lastIndex;",
+        "if (x) /re/ < /`re`/;",
         "const n = 1 </`/.lastIndex;",  # no JSX in a .ts file, so `</` opens no closing tag
     ],
 )
@@ -131,26 +135,6 @@ def test_code_lines_count_template_literal_lines():
 
 def test_code_lines_after_a_block_comment_on_the_same_line():
     assert typescript.code_lines("/* a\n b */ let x = 1;\n") == frozenset({2})
-
-
-@pytest.mark.parametrize("before", ["if (x)", "if (x) {}"])
-def test_an_unescaped_brace_in_a_regular_expression_after_a_header_or_a_block_leaves_its_substitution_open(before):
-    text = (
-        "export const t = `${(() => { " + before + " /{/.test(s); return 1; })()}\n"
-        "// [impl->req~a~1]\n"
-        "`;\n"
-        "// [impl->req~b~1]\n"
-    )
-    assert typescript.scan(text) == (Line(4, "// [impl->req~b~1]"),)
-
-
-def test_a_regular_expression_after_an_if_header_then_one_after_a_less_than_opens_no_template():
-    text = 'if (x) /re/ < /`re`/;\nconst s = "[impl->req~x~1]";\n// [impl->req~a~1]\n'
-    assert typescript.scan(text) == (Line(3, "// [impl->req~a~1]"),)
-
-
-def test_a_tag_inside_a_template_literal_is_no_tag():
-    assert typescript.scan("const t = `// [impl->req~a~1]`;\n") == ()
 
 
 def test_a_tag_after_a_regular_expression_is_found():
