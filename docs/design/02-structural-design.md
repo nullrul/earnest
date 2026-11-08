@@ -286,8 +286,12 @@ its line says "Owns", and each such rule has exactly one owner.
 - `adapters/markdown.py`: every line of a Markdown stage artifact, and the
   numbers of its fenced lines; `index.py` recognizes headings.
 - `adapters/python.py`: `#` comments, through `tokenize`.
-- `adapters/typescript.py`: `//` and block comments outside string, template
-  and regular-expression literals.
+- `adapters/typescript.py`: the comment nodes of tree-sitter's TypeScript
+  parse, or its TSX parse for `.tsx`, through `tree-sitter` and
+  `tree-sitter-typescript`, pinned together so the grammar's ABI is one the
+  binding loads; `tree-sitter` stays at 0.25.2, since 0.26.0 misnumbers rows
+  past 256 and then crashes. A tagged file that does not parse raises
+  `ParseError`, which `cli.py` turns into exit 2.
 - `adapters/gherkin.py`: `@` tag lines, under the doc-string and comment rules
   of the Grammar section of `01`.
 
@@ -552,14 +556,19 @@ Each decision refers to the tree in the File and directory tree section.
 
 - Decision: the engine's runtime uses the standard library alone, plus the
   judge's model SDK once "Judge model choice and prompt" in the Open questions
-  section of `01` settles; that SDK lands inside `judge/`. The table gives each
+  section of `01` settles; that SDK lands inside `judge/`. Tree-sitter and its
+  TypeScript grammar land inside `adapters/typescript.py`, by the maintainer's
+  decision of 2026-11-07, after rounds 3 to 7 of the M8 review each found a
+  false green in the hand-written TypeScript scan. The table gives each
   choice, and `hashlib` computes the body, region and prompt hashes.
   `pyproject.toml` gains `[project.scripts] earnest = "earnest.cli:main"` for
   the command.
 - Alternatives considered: the right-hand column of the table.
 - Rationale: T3 favors one dependency-free command whose structural answers
   are deterministic, as D1 argues when it reimplements OFT's tag scan; the
-  three hand scans are line and comment scans of a few dozen lines each.
+  two hand scans, for Markdown and Gherkin, are line scans of a few dozen
+  lines each, while TypeScript's regular expressions and templates need a
+  parser.
   Running the repository's own tools keeps their versions the repository's
   choice, as the Evidence rule of `01` leaves test selection to those tools.
 
@@ -567,7 +576,7 @@ Each decision refers to the tree in the File and directory tree section.
 | --- | --- | --- |
 | Command surface | `argparse` | `click` or `typer`, a dependency for three commands |
 | Python comments | `tokenize` | `ast`, which drops comments |
-| TypeScript comments | a string-aware scan for `//` and block comments | the TypeScript compiler, which brings Node |
+| TypeScript comments | `tree-sitter` with `tree-sitter-typescript`, pinned together | a hand-written string-aware scan, which rounds 3 to 7 of the M8 review each broke; the TypeScript compiler, which brings Node |
 | Markdown items | a line scan for code fences, headings, id lines and key lines | a CommonMark parser |
 | Gherkin tags | a line scan for `@` lines | the official Gherkin parser |
 | SARIF output | `json` | a SARIF object-model package |

@@ -134,6 +134,7 @@ def _main(argv: Sequence[str] | None) -> int:
     except (
         git.GitError,
         OSError,
+        adapters.typescript.ParseError,
         reporter.RecordError,
         plan.PlanError,
         judge.JudgeError,

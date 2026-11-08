@@ -69,7 +69,7 @@ _TAG_FORMS = {
 # A tag candidate is the near-miss superset of a surface: a bracketed token with a `~` inside, spaced as OFT allows, and
 # on the Gherkin surface alone a token that opens with `@` and holds a `~`, including `@stest feat~login~1`. A JSDoc
 # `@see req~x~1` in a comment is therefore no candidate.
-_TAG_CANDIDATES = {
+TAG_CANDIDATES = {
     COMMENT: re.compile(_BRACKET),
     GHERKIN: re.compile(rf"{_BRACKET}|(?<!\S)@[a-z]+[ \t]+[a-z]+~\S*|(?<!\S)@[^\s@~]*~\S*"),
 }
@@ -457,7 +457,7 @@ def _tags(source: Source) -> _Parsed:
     links: list[Link] = []
     misses: list[NearMiss] = []
     for line in source.lines:
-        for candidate in _TAG_CANDIDATES[source.surface].finditer(line.text):
+        for candidate in TAG_CANDIDATES[source.surface].finditer(line.text):
             text = candidate.group()
             if tag := strict.fullmatch(text):
                 links.append(Link("Covers", tag.group(1), _to_id(tag, 2), source.path, line.number))
