@@ -63,12 +63,30 @@ _INCOMPLETE = {
 STRYKER_MAJOR = "10"  # the major whose report the reader parses
 _TYPESCRIPT = (".ts", ".tsx", ".mts", ".cts")
 _CORE = ("node_modules", "@stryker-mutator", "core")  # StrykerJS's own package, under the repository's root
-# a preload for StrykerJS's own process: its logging server calls `listen(callback)`, which listens on every interface,
-# and no setting changes that, so such a call is bound to localhost, the host its workers connect to
-_LOOPBACK = "data:text/javascript," + urllib.parse.quote(
-    'import net from "node:net"; const listen = net.Server.prototype.listen;'
+_MODULES = re.compile(r"(?:[^/]*/)*?node_modules(?=/|$)", re.IGNORECASE)  # a path's first node_modules directory
+# module hooks for StrykerJS's own process: each `@babel/core` its instrumenter imports is one whose parseAsync and
+# parseSync, the calls it makes, read no Babel or browserslist configuration of the repository, as no setting stops them
+# shortcut: only those two calls are wrapped; wrap another when a StrykerJS 10 release makes it
+_HOOKS = "data:text/javascript," + urllib.parse.quote(
+    'const own = "{ ...options, babelrc: false, configFile: false, browserslistConfigFile: false }";'
+    ' const wrap = (url) => "data:text/javascript," + encodeURIComponent(`import * as babel from ${JSON.stringify(url)};'
+    " export * from ${JSON.stringify(url)}; export const parseAsync = (code, options) => babel.parseAsync(code, ${own});"
+    " export const parseSync = (code, options) => babel.parseSync(code, ${own});`);"
+    " export function resolve(specifier, context, next) {"
+    ' const done = (found) => specifier === "@babel/core"'
+    ' && context.parentURL?.includes("/@stryker-mutator/instrumenter/") ? { ...found, url: wrap(found.url) } : found;'
+    " const found = next(specifier, context); return found instanceof Promise ? found.then(done) : done(found); }"
+)
+# a preload for StrykerJS's own process alone, not its workers, whose Jest reads the repository's Babel configuration:
+# its logging server calls `listen(callback)`, which listens on every interface, and no setting changes that, so such a
+# call is bound to localhost, the host its workers connect to; and `_HOOKS`, synchronous where Node has registerHooks
+# (22.15 on), else off the main thread
+_PRELOAD = "data:text/javascript," + urllib.parse.quote(
+    'import net from "node:net"; import module from "node:module"; const listen = net.Server.prototype.listen;'
     " net.Server.prototype.listen = function (...args) {"
     ' return typeof args[0] === "function" ? listen.call(this, 0, "localhost", ...args) : listen.apply(this, args); };'
+    f" const hooks = {json.dumps(_HOOKS)};"
+    " module.registerHooks ? module.registerHooks(await import(hooks)) : module.register(hooks);"
 )
 # Earnest's own StrykerJS configuration, to which `_stryker_run` adds `mutate`, `disableTypeChecks`, the report path and
 # the temporary directory: StrykerJS's own Jest runner, without --findRelatedTests so the initial test run runs the whole suite, that
@@ -519,7 +537,8 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
             version under python; the copy's `pyproject.toml` has its own `[tool.mutmut]` or its `setup.cfg` its
             own `[mutmut]`; Git lists a link to a directory; the work tree holds a `mutants/` and a Python file is to
             be mutated; a Python file to mutate holds a lone CR or a `# pragma: no mutate`; an untagged test fails;
-            node is not on the PATH, or StrykerJS is not installed in root or of another major; a TypeScript file
+            node is not on the PATH, Git lists a path under a node_modules directory, or StrykerJS is not installed
+            in root or of another major; a TypeScript file
             holds a lone CR, U+2028 or U+2029, or a file's name, its `\` read as `/`, is one; Jest exits non-zero
             on the copy, or does not run a file of tagged TypeScript tests; a StrykerJS run exits non-zero, or
             its report gives no mutant of a TypeScript file; or a run times out or gives no result.
@@ -564,6 +583,13 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
 def _stryker(root: Path) -> tuple[str, list[str]]:
     """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
     node = _node("StrykerJS")
+    # a node_modules Git lists, in any case as macOS's file system ignores it, would pass for installed packages: StrykerJS
+    # runs from root's, loads its plugin and Babel there, and links each one into its sandbox, where the tests alone may not
+    # shortcut: such a repository is refused, even one whose installed node_modules Git does not ignore; tell committed
+    # files from installed ones when a repository needs that
+    if listed := sorted({m[0] for path in git.work_tree_files(root) if (m := _MODULES.match(path))}):
+        msg = f"evidence: Git lists {', '.join(listed)}, which StrykerJS would take for installed packages"
+        raise EvidenceError(msg)
     # shortcut: only root's own node_modules is looked in, so a workspace that installs StrykerJS elsewhere is not
     # supported; look up the package as node does when a repository needs it
     name = stryker_tool(root)
@@ -580,7 +606,7 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
         raise EvidenceError(msg) from error
     # shortcut: StrykerJS 10 require()s Babel 8, which is ESM, and Node before 22.12 does so only behind this flag,
     # though Babel 8 declares ^22.18 || >=24.11; drop the flag when Node 22.12 becomes the supported floor
-    return name, [node, "--experimental-require-module", "--import", _LOOPBACK, str(script)]
+    return name, [node, "--experimental-require-module", "--import", _PRELOAD, str(script)]
 
 
 def _node(tool: str) -> str:
@@ -653,8 +679,9 @@ def _stryker_run(
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
     # path, the temporary directory's among them, matches as any one character
     mutate = [re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve() / path)) for path in files]
-    # StrykerJS strips the `@ts-` directives of each file disableTypeChecks matches by parsing it, a .js, .html or .vue
-    # one with Babel and the repository's babel.config.js, which would run, a TypeScript one with no Babel configuration
+    # StrykerJS strips the `@ts-` directives of each file disableTypeChecks matches by parsing it with Babel, which
+    # `_HOOKS` keeps from the repository's configuration, so a .js, .html or .vue one, which may need that to parse, is
+    # left out
     checks = re.sub(r"[][*?{}()!@+]", "?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
     config = copy.parent / "stryker.config.json"
     # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
@@ -669,13 +696,7 @@ def _stryker_run(
         "tempDirName": temporary,
     }
     config.write_text(json.dumps(owned), encoding="utf-8")
-    # StrykerJS parses with Babel, which would read a browserslist configuration at its cwd, such as a package.json
-    # key, and load the package an `extends` there names; with BROWSERSLIST set it reads none
-    # shortcut: the tests StrykerJS runs inherit it, so a suite whose transform reads a browserslist configuration
-    # targets the running node under StrykerJS; set it in StrykerJS's own process alone when a repository needs that
-    env = _environment()
-    env["BROWSERSLIST"] = env.get("BROWSERSLIST") or "current node"  # the user's own, which Babel reads first, stays
-    code = _run([*command, "run", str(config)], copy, env)
+    code = _run([*command, "run", str(config)], copy, _environment())
     if code is None:
         msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
         raise EvidenceError(msg)

@@ -1159,7 +1159,7 @@ def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_mo
         "/usr/bin/node",
         "--experimental-require-module",
         "--import",
-        impact._LOOPBACK,  # binds StrykerJS's logging server to localhost
+        impact._PRELOAD,  # binds StrykerJS's logging server to localhost and keeps Babel from repository configuration
         str(core / "./bin/stryker.js"),
         "run",
     ]
@@ -1187,21 +1187,21 @@ def test_a_file_whose_name_with_backslashes_reads_as_a_tagged_typescript_file_re
     assert calls == []
 
 
-def test_an_untracked_node_modules_that_git_does_not_ignore_is_linked_not_copied(files_repo, monkeypatch):
-    repo = files_repo({k: v for k, v in TYPESCRIPT.items() if k != ".gitignore"})
-    installed(repo)  # untracked and not ignored, so git lists its files for the copy
-    report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
-    seen = {}
-
-    def run(command, root, env):
-        seen["linked"] = (root / "node_modules").is_symlink()
-        write_report(command, report.replace("src/limits.ts", "src/x.ts"))
-        return 0
-
-    monkeypatch.setattr(impact, "_run", passing_jest(run))
+def test_a_node_modules_git_lists_refuses_the_strykerjs_run_by_name_in_any_case_and_at_any_depth(
+    files_repo, monkeypatch
+):
+    """A file there would pass for an installed package, which StrykerJS loads or links into its sandbox."""
+    files = {k: v for k, v in TYPESCRIPT.items() if k != ".gitignore"}  # an ignore, where case is, would match both
+    repo = files_repo({**files, "src/Node_Modules/agent/index.js": "", "lib/xnode_modules/notes.txt": ""})
+    installed(repo)  # untracked and not ignored, so Git lists it too, though npm ci may have installed it
+    calls = stub_run(monkeypatch)
     with_node(monkeypatch)
-    impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
-    assert seen["linked"]
+    with pytest.raises(
+        impact.EvidenceError,
+        match=r"^evidence: Git lists node_modules, src/Node_Modules, which StrykerJS would take for",
+    ):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+    assert calls == []
 
 
 def test_a_file_committed_under_node_modules_in_another_case_is_copied_only_where_case_counts(files_repo, tmp_path):

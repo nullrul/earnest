@@ -988,8 +988,8 @@ leading dot; StrykerJS 10 reads no `package.json` key). It sets the `jest`
 runner with `jest.enableFindRelatedTests` off, so the initial test run runs the
 whole Jest suite rather than only the tests that import a mutated file,
 `@stryker-mutator/jest-runner` by name as the one `plugins` entry, since
-StrykerJS's default `@stryker-mutator/*` imports every package in that
-directory, a committed one too, no `appendPlugins` and no `checkers`,
+StrykerJS's default `@stryker-mutator/*` imports every package installed in
+that directory, no `appendPlugins` and no `checkers`,
 `incremental` off, the `json` reporter and the tagged TypeScript files as
 `mutate`, by their absolute real paths in the copy with each glob character
 matched as any one character, so a `[` or `{` in a file name or in `TMPDIR`
@@ -1002,19 +1002,30 @@ directory outside the copy would leave StrykerJS's sandbox without Jest. The
 report counts only when StrykerJS exits 0: Earnest's configuration sets no
 `thresholds.break`, so a run that finishes exits 0, and any other exit refuses
 the run whatever sits at the report path. No repository setting passes through,
-so Jest finds its own configuration. StrykerJS's logging server, which its
-workers report to, calls `listen` with no host, which listens on every network
-interface, and no setting changes that, so StrykerJS's process starts with a
-preload that binds such a call to `localhost`, where the workers connect.
-StrykerJS parses with Babel, which reads a browserslist configuration at its
-cwd, such as a `package.json` key, and loads the package an `extends` there
-names, so StrykerJS runs with `BROWSERSLIST` set to `current node` unless the
-user's environment sets it, and Babel reads none; the tests StrykerJS runs
-inherit it, a `shortcut:` in `impact.py`. StrykerJS strips the `@ts-`
-directives of each file its `disableTypeChecks` matches by parsing it, a `.js`,
-`.html` or `.vue` one with Babel and the repository's `babel.config.js`, which
-would run, so Earnest's configuration matches the TypeScript files in the copy
-alone, which StrykerJS parses with no Babel configuration. A
+so Jest finds its own configuration. StrykerJS's own process, not its
+workers, starts with a preload, as no StrykerJS setting does what it does.
+StrykerJS's logging server, which its workers report to, calls `listen` with
+no host, which listens on every network interface, so the preload binds such a
+call to `localhost`, where the workers connect. StrykerJS parses with Babel,
+which would read the repository's Babel configuration (`babel.config.*`,
+`.babelrc*`, a `package.json` `babel` key) and its browserslist configuration
+(`.browserslistrc`, `browserslist`, a `package.json` key,
+`browserslist-stats.json`), and run the plugin or load the package an
+`extends` there names, so the preload's module hooks give StrykerJS's
+instrumenter a `@babel/core` whose `parseAsync` and `parseSync`, the calls it
+makes, pass `babelrc: false`, `configFile: false` and
+`browserslistConfigFile: false`, a `shortcut:` in `impact.py`. The Jest that
+StrykerJS's workers run reads the repository's Babel configuration as Jest
+alone does. StrykerJS strips the `@ts-` directives of each file its
+`disableTypeChecks` matches by parsing it, so Earnest's configuration matches
+the TypeScript files in the copy alone, as a `.js`, `.html` or `.vue` one may
+need the repository's Babel configuration to parse. A path Git lists under a
+`node_modules` directory, at any depth and in any case, as macOS's file system
+ignores case, refuses a run that mutates a TypeScript file before StrykerJS
+starts, naming each such directory, since a file there would pass for an
+installed package, which StrykerJS loads its plugin and Babel from and links
+into its sandbox where running the tests alone may not; so does an installed
+`node_modules` that Git does not ignore, a `shortcut:` in `impact.py`. A
 file whose name, each `\` read as `/` as StrykerJS reads every path, is that of
 a tagged TypeScript file refuses the run before it starts, since StrykerJS
 would report that file's mutants as the tagged file's. A tagged TypeScript file that holds a lone
