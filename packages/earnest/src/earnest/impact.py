@@ -637,7 +637,7 @@ def _stryker_run(
     """
     for path in files:
         # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
-        # would shift against the regions; refused, not remapped, as the adapter's comment scan reads them as Earnest
+        # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
         text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
         if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
             line = text.count("\n", 0, terminator.start()) + 1

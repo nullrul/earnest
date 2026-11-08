@@ -1021,9 +1021,9 @@ would report that file's mutants as the tagged file's. A tagged TypeScript file 
 CR, U+2028 or U+2029 refuses the run before it starts: Babel,
 which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
 alone, so a mutant's reported line would shift out of its region; CRLF counts
-once on both sides. The run is refused rather than remapped, since the
-TypeScript adapter reads such a character inside a `//` comment as part of the
-comment, where JavaScript ends the comment there. A tagged Python file that
+once on both sides. The run is refused rather than remapped: the TypeScript
+adapter ends a `//` comment at such a character, as JavaScript does, but
+numbers lines by `\n` alone. A tagged Python file that
 holds a lone CR, the one such character Python's tokenizer counts, refuses the
 run before mutmut starts for the same reasons: the Python adapter reads it as a
 space, so a `#` comment runs on through it where Python ends the comment. A
@@ -1150,6 +1150,23 @@ A doc string opens on a line whose text starts with `"""` or three backticks
 right after a step, blank lines and comments aside, and closes on the next line
 that starts with the same delimiter. A tag line ends at its first `#` after
 whitespace, which starts a Gherkin comment.
+
+On the comment surface, a TypeScript file is read through tree-sitter's
+TypeScript grammar, or its TSX grammar for a `.tsx` file, pinned with the
+binding in `pyproject.toml`. Its tags are read from the grammar's comment
+nodes, so text inside a string, a template, a regular expression or JSX text
+is no comment, and a line holds code when a token other than a comment spans
+it. The grammar reads past a syntax error rather than stopping, so a file
+whose text holds a tag candidate anywhere (see Near-miss), and whose parse
+holds an error, a missing token or an HTML-like comment, which the grammar
+reads as a comment and TypeScript as code, refuses the check: Earnest exits 2
+naming the file and the line of the first. That is a limit: the grammar, not
+the TypeScript compiler, decides what parses, so a tagged file in syntax the
+pinned grammar lacks, such as `export type *` or the `in` and `out` variance
+annotations, refuses too. A file with no tag candidate is read as far as the
+grammar reads it, since its comments and code lines matter only to its tags.
+An override whose commit holds a copy of a changed file that does not parse
+drifts, as nothing shows that file's tags there.
 
 The five EARS forms fall out of which optional clauses are present:
 ubiquitous (none), event-driven (`When`), state-driven (`While`), unwanted
