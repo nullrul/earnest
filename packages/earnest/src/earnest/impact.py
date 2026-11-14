@@ -536,13 +536,14 @@ def _req_keys(index: Index) -> list[tuple[str, str]]:
 def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = sys.executable) -> Evidence:
     r"""Run the evidence layer on a temporary copy of the work tree: the suite and mutmut, then StrykerJS.
 
-    The whole suite runs when `mutation_files` holds a Python file or a Python test is tagged, so a failing tagged
-    test counts though only TypeScript files are mutated; mutmut then runs on the Python files, as `take_map` runs
-    pytest, under python, and only when the suite passes on the unmutated copy, since mutmut's own stats run aborts on
-    any failing test. A failing tagged test gives the result without mutmut or StrykerJS. StrykerJS runs on the
-    TypeScript files, with Earnest's own configuration and Jest, under the node on the PATH; with none to mutate, Jest
-    alone runs when a TypeScript test is tagged. The tools run the copy's source and tests, trusted as running the
-    suite is (the Evidence rule of the logic design), so only static content and honest failures are guarded against.
+    The whole suite runs when `mutation_files` holds a Python file or a test outside TypeScript is tagged, a Gherkin
+    scenario among them, so a failing tagged test counts though only TypeScript files are mutated; mutmut then runs on
+    the Python files, as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy,
+    since mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
+    StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
+    the PATH; with none to mutate, Jest alone runs when a TypeScript test is tagged. The tools run the copy's source
+    and tests, trusted as running the suite is (the Evidence rule of the logic design), so only static content and
+    honest failures are guarded against.
 
     Raises:
         EvidenceError: a Python file is to be mutated and mutmut is missing, of another major, or of another version
@@ -560,13 +561,14 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     files = [path for path in mutated if not path.endswith(_TYPESCRIPT)]
     typescript = [path for path in mutated if path.endswith(_TYPESCRIPT)]
     tagged = {link.path for link in _test_links(index, _req_keys(index))}
-    # a Python test tag, not the node ids `tagged_tests` names, so a tagged test it cannot name still runs
-    suite = bool(files) or any(path.endswith(".py") for path in tagged)
+    # a tag of a test outside TypeScript, such as a Gherkin scenario's, not the node ids `tagged_tests` names, so a
+    # tagged test it cannot name still runs
+    suite = bool(files) or any(not path.endswith(_TYPESCRIPT) for path in tagged)
     name = _tool(python) if files else ""
     stryker = _stryker(root) if typescript else None
     # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
     tests = {path for path in tagged if path.endswith(_TYPESCRIPT)}
-    node = _node("Jest") if tests and stryker is None else None
+    node = _node(root, "Jest") if tests and stryker is None else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
         failing, mutants = _mutmut(root, index, copy, files, python) if suite else ([], [])
@@ -597,14 +599,7 @@ def _mutmut(root: Path, index: Index, copy: Path, files: Sequence[str], python: 
 
 def _stryker(root: Path) -> tuple[str, list[str]]:
     """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
-    node = _node("StrykerJS")
-    # a node_modules Git lists, in any case as macOS ignores it, would pass for the installed packages StrykerJS loads
-    # its plugin and Babel from and links into its sandbox, where the tests alone may not
-    # shortcut: such a repository is refused, even one whose installed node_modules Git does not ignore; tell committed
-    # files from installed ones when a repository needs that
-    if listed := sorted({m[0] for path in git.work_tree_files(root) if (m := _MODULES.match(path))}):
-        msg = f"evidence: Git lists {', '.join(listed)}, which StrykerJS would take for installed packages"
-        raise EvidenceError(msg)
+    node = _node(root, "StrykerJS")
     # shortcut: only root's own node_modules is looked in, so a workspace that installs StrykerJS elsewhere is not
     # supported; look up the package as node does when a repository needs it
     name = stryker_tool(root)
@@ -624,11 +619,19 @@ def _stryker(root: Path) -> tuple[str, list[str]]:
     return name, [node, "--experimental-require-module", "--import", _PRELOAD, str(script)]
 
 
-def _node(tool: str) -> str:
-    """Return the node on the PATH, which tool needs."""
+def _node(root: Path, tool: str) -> str:
+    """Return the node on the PATH, which tool needs, for a work tree root whose node_modules Git does not list."""
     node = shutil.which("node")
     if node is None:
         msg = f"evidence: node is not on the PATH, so {tool} cannot run"
+        raise EvidenceError(msg)
+    # a node_modules Git lists, in any case as macOS ignores it, would pass for the installed packages StrykerJS loads
+    # its plugin and Babel from and links into its sandbox, where the tests alone may not, and would stand in the copy
+    # where the Jest run links root's
+    # shortcut: such a repository is refused, even one whose installed node_modules Git does not ignore; tell committed
+    # files from installed ones when a repository needs that
+    if listed := sorted({m[0] for path in git.work_tree_files(root) if (m := _MODULES.match(path))}):
+        msg = f"evidence: Git lists {', '.join(listed)}, which {tool} would take for installed packages"
         raise EvidenceError(msg)
     return node
 
@@ -752,16 +755,12 @@ def _tool(python: str) -> str:
 
 def _copy(root: Path, copy: Path) -> Path:
     copy.mkdir()
-    modules = root / "node_modules"
+    # every listed file: a node_modules, which pytest may read, refuses a Jest run in `_node`, and a `mutants/`, whose
+    # tests the runners must see, refuses a mutmut run in `_preflight`
     for path in git.work_tree_files(root):
         link = (root / path).is_symlink() and (root / path).is_dir()  # Git lists a link to a directory as one path
         # a tracked file deleted from the work tree is listed, but is not there
         if not (link or (root / path).is_file()):
-            continue
-        # a node_modules Git does not ignore, which the Jest run links to root's instead, under any name the file system
-        # takes for it, such as Node_Modules where it ignores case, as macOS's does by default; a `mutants/`, whose
-        # tests the runners must see, is copied, and refuses a mutmut run in `_preflight`
-        if modules.exists() and (root / path.split("/", 1)[0]).samefile(modules):
             continue
         # shortcut: a link to a directory is refused, as StrykerJS's sandbox cannot copy one and mutmut's also_copy
         # copies the files it links to; hold it in the copy, StrykerJS run inPlace, and keep it from mutmut when a
