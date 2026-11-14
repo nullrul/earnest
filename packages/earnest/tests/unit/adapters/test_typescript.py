@@ -99,6 +99,8 @@ def test_a_regular_expression_literal_opens_no_template_or_comment(code):
         "const ratio = (a + b) / c;",
         "i++ / 2;",
         "x! / 2;",
+        "f<T>(x)! / 2;",
+        "new X<T>(x)! / 2;",
         "obj.return / 2;",
         "obj.if(a) / 2;",
         "const cut = `${of / 2}/${of / 4}`;",
@@ -181,6 +183,16 @@ def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
                 ),
             )
             for declaration in ("function () {}", "function* () {}", "class {}", "class {}!")
+        ),
+        # TypeScript reads no type arguments right before a `!`, so it reads `x < y > !/[// …]/` as comparisons around
+        # a logical not and a regular expression, where the grammar reads a non-null assertion, divides and reads `//`
+        # as a comment
+        *(
+            (
+                f'let x = 1;\n{code}[//] [impl->req~a~1]/ /*\n0] // */.test("");\nlet z = 1;\n',
+                "line 2 holds a `!` after type arguments, which TypeScript never reads as a non-null assertion",
+            )
+            for code in ("x < y > !/", "new X<T>!/", "x < y > !/=")
         ),
     ],
 )
