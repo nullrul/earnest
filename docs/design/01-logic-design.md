@@ -1169,8 +1169,10 @@ nodes, so text inside a string, a template, a regular expression or JSX text
 is no comment, and a line holds code when a token other than a comment spans
 it. The grammar reads past a syntax error rather than stopping, so a file
 whose text holds a tag candidate anywhere (see Near-miss), and whose parse
-holds an error, a missing token or an HTML-like comment, which the grammar
-reads as a comment and TypeScript as code, refuses the check: Earnest exits 2
+holds an error, a missing token, an HTML-like comment, which the grammar
+reads as a comment and TypeScript as code, or a `/` after an arrow function,
+which the grammar reads as division and TypeScript never does, refuses the
+check: Earnest exits 2
 naming the file and the line of the first. That is a limit: the grammar, not
 the TypeScript compiler, decides what parses, so a tagged file in syntax the
 pinned grammar lacks, such as `export type *` or the `in` and `out` variance

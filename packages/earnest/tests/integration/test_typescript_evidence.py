@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import urllib.parse
 
 import pytest
 
@@ -76,6 +77,33 @@ def test_strykerjs_s_logging_server_listens_on_localhost_alone(fixture_repo):
     command = [*impact._stryker(repo)[1][:-1], "-e", listen]  # StrykerJS's node and flags, without its script
     done = subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
     assert done.stdout.strip() in {"127.0.0.1", "::1"}
+
+
+def test_strykerjs_s_workers_reach_its_logging_server_where_localhost_resolves_by_interface(fixture_repo):
+    """Where only loopback has an IPv6 address, as on Debian in Docker, ADDRCONFIG drops `::1` from `connect`'s lookup.
+
+    StrykerJS's workers `connect(port, "localhost")`, so a server on `::1`, the first address `localhost` gives
+    without the hint, refuses them, and StrykerJS ends before its initial test run.
+    """
+    repo = fixture_repo("ts-evidence")
+    (repo / "node_modules").symlink_to(INSTALLED)
+    resolver = (  # glibc's answers for localhost on such a host
+        'import dns from "node:dns"; const lookup = dns.lookup; dns.lookup = (host, options, callback) => {'
+        " if (host !== 'localhost') return lookup(host, options, callback);"
+        ' const found = [{ address: "::1", family: 6 }, { address: "127.0.0.1", family: 4 }]'
+        ".filter((one) => !(options.hints & dns.ADDRCONFIG) || one.family === 4);"
+        " process.nextTick(() => options.all ? callback(null, found) : callback(null, found[0].address, found[0].family));"
+        " };"
+    )
+    connect = (
+        'const net = require("node:net"); const server = net.createServer().listen(() => {'
+        ' net.createConnection(server.address().port, "localhost", () => { console.log("connected"); process.exit(0); })'
+        '.on("error", (error) => { console.log(error.code); process.exit(0); }); });'
+    )
+    node, *flags = impact._stryker(repo)[1][:-1]  # StrykerJS's node and flags, without its script
+    command = [node, "--import", "data:text/javascript," + urllib.parse.quote(resolver), *flags, "-e", connect]
+    done = subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "connected"
 
 
 KILL_ALL = 'node -e "process.exit(process.env.__STRYKER_ACTIVE_MUTANT__ ? 1 : 0)"'  # fails under any mutant
