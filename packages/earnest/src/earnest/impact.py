@@ -79,12 +79,15 @@ _HOOKS = "data:text/javascript," + urllib.parse.quote(
     " const found = next(specifier, context); return found instanceof Promise ? found.then(done) : done(found); }"
 )
 # a preload for StrykerJS's own process, not its workers, whose Jest runs as Jest alone does: it binds the
-# `listen(callback)` of its logging server, which would listen on every interface, to localhost, and registers `_HOOKS`,
-# synchronously where Node (22.15 on) has registerHooks, else off the main thread
+# `listen(callback)` of its logging server, which would listen on every interface, to the loopback address its
+# workers' `connect(port, "localhost")` reaches, the first `localhost` gives under the ADDRCONFIG hint Node's connect
+# adds, and registers `_HOOKS`, synchronously where Node (22.15 on) has registerHooks, else off the main thread
 _PRELOAD = "data:text/javascript," + urllib.parse.quote(
-    'import net from "node:net"; import module from "node:module"; const listen = net.Server.prototype.listen;'
-    " net.Server.prototype.listen = function (...args) {"
-    ' return typeof args[0] === "function" ? listen.call(this, 0, "localhost", ...args) : listen.apply(this, args); };'
+    'import dns from "node:dns"; import net from "node:net"; import module from "node:module";'
+    " const listen = net.Server.prototype.listen; net.Server.prototype.listen = function (...args) {"
+    ' if (typeof args[0] !== "function") return listen.apply(this, args);'
+    ' dns.lookup("localhost", { hints: dns.ADDRCONFIG }, (error, address) =>'
+    ' error ? this.emit("error", error) : listen.call(this, 0, address, ...args)); return this; };'
     f" const hooks = {json.dumps(_HOOKS)};"
     " module.registerHooks ? module.registerHooks(await import(hooks)) : module.register(hooks);"
 )

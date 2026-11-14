@@ -160,6 +160,12 @@ def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
             "let x = a\n--> `\n// [impl->req~a~1]\n`\n// `\n",
             "line 2 holds an HTML-like comment, which TypeScript reads as code",
         ),
+        # TypeScript ends the statement after the arrow function and reads `/[//]/` as a regular expression, so the
+        # tag sits in a string, where the grammar divides and reads `//` as a comment
+        (
+            '() => {}\n/[//]/.test(" [impl->req~a~1] ");\n() => {}\n/1]/g\n',
+            "line 2 holds a `/` after an arrow function, which TypeScript never reads as division",
+        ),
     ],
 )
 def test_a_tagged_file_that_does_not_parse_refuses_the_check(files_repo, monkeypatch, capsys, text, cause):
