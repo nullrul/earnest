@@ -146,6 +146,10 @@ def test_in_a_tsx_file_jsx_text_is_no_comment():
     assert tsx("const a = <p>a // b</p>;\n// [impl->req~a~1]\n")[0] == (Line(2, "// [impl->req~a~1]"),)
 
 
+def test_a_parenthesized_default_export_divides_as_typescript_does():
+    assert typescript.scan("export default (class {})\n/ 2; // [impl->req~a~1]\n") == (Line(2, "// [impl->req~a~1]"),)
+
+
 def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
     assert typescript.scan("const = 1; // x~y\n") == (Line(1, "// x~y"),)
 
@@ -165,6 +169,18 @@ def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
         (
             '() => {}\n/[//]/.test(" [impl->req~a~1] ");\n() => {}\n/1]/g\n',
             "line 2 holds a `/` after an arrow function, which TypeScript never reads as division",
+        ),
+        # TypeScript ends the statement at the `}` of an anonymous default declaration and reads `/[// …]/` as a
+        # regular expression, where the grammar reads on, divides and reads `//` as a comment
+        *(
+            (
+                f"let x = 1;\nexport default {declaration}\n/[// [impl->req~a~1]]/ /*\n0] // */\n",
+                (
+                    "line 2 holds an `export default` function or class that the grammar reads on past its `}`,"
+                    " where TypeScript ends the statement"
+                ),
+            )
+            for declaration in ("function () {}", "function* () {}", "class {}", "class {}!")
         ),
     ],
 )

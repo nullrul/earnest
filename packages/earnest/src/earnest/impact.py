@@ -33,6 +33,7 @@ COVERAGE = ".earnest/coverage"
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
 MAP_TIMEOUT = 900  # seconds the map run may take, generous for a slow suite, so a hanging test cannot hang the gate
+_INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # what cli turns into KeyboardInterrupt
 _NO_MAP = {2: "interrupted", 3: "internal error", 4: "usage error", 5: "no tests collected"}  # pytest's exit codes
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # a commit, so a record that names anything else names no path
 CoverageMap = dict[tuple[str, int], tuple[str, ...]]
@@ -208,18 +209,27 @@ def _process(
     """Run command with no stdin, its output captured, for at most `MAP_TIMEOUT` seconds; None when it timed out.
 
     The command runs in its own session, so a timeout or an interrupt kills its whole process group, such as the
-    workers mutmut forks, not the direct child alone.
+    workers mutmut forks, not the direct child alone. An interrupt while the child starts waits until it can.
     """
-    with subprocess.Popen(  # noqa: S603
-        command,
-        cwd=root,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    ) as child:
+    pending: list[int] = []
+    # held, not blocked: a blocked signal mask would pass on to the command, and a caught handler does not
+    handlers = {number: signal.signal(number, lambda number, _: pending.append(number)) for number in _INTERRUPTS}
+    try:
+        child = subprocess.Popen(  # noqa: S603
+            command,
+            cwd=root,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except BaseException:
+        _resume(handlers, pending)
+        raise
+    with child:
         try:
+            _resume(handlers, pending)
             out, err = child.communicate(timeout=MAP_TIMEOUT)
         except BaseException as error:
             with contextlib.suppress(ProcessLookupError):
@@ -229,6 +239,14 @@ def _process(
                 return None
             raise
     return subprocess.CompletedProcess(command, child.returncode, out, err)
+
+
+def _resume(handlers: Mapping[signal.Signals, Any], pending: list[int]) -> None:
+    """Put the caller's handlers back, then raise each interrupt held meanwhile, so the caller's handler decides."""
+    for number, handler in handlers.items():
+        signal.signal(number, handler)
+    for held in pending:
+        signal.raise_signal(held)
 
 
 def read_map(root: Path, commit: str) -> CoverageMap | None:

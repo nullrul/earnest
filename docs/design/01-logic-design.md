@@ -1170,8 +1170,10 @@ is no comment, and a line holds code when a token other than a comment spans
 it. The grammar reads past a syntax error rather than stopping, so a file
 whose text holds a tag candidate anywhere (see Near-miss), and whose parse
 holds an error, a missing token, an HTML-like comment, which the grammar
-reads as a comment and TypeScript as code, or a `/` after an arrow function,
-which the grammar reads as division and TypeScript never does, refuses the
+reads as a comment and TypeScript as code, a `/` after an arrow function,
+which the grammar reads as division and TypeScript never does, or an
+anonymous `export default` function or class that the grammar reads on past
+its `}`, whatever follows, where TypeScript ends the statement, refuses the
 check: Earnest exits 2
 naming the file and the line of the first. That is a limit: the grammar, not
 the TypeScript compiler, decides what parses, so a tagged file in syntax the

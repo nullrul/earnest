@@ -171,6 +171,42 @@ def test_a_terminated_earnest_kills_the_processes_its_command_started(tmp_path):
             os.kill(grandchild, signal.SIGKILL)
 
 
+def test_an_earnest_terminated_while_its_command_starts_kills_the_processes_it_started(tmp_path):
+    pid = tmp_path / "pid"
+    command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
+    script = (
+        "import subprocess, time\n"
+        "started = subprocess.Popen._execute_child\n"
+        "def slow(self, *args, **kwargs):\n"
+        "    started(self, *args, **kwargs)\n"
+        "    time.sleep(2)  # the command runs, but Popen has not returned: a loaded machine\n"
+        "subprocess.Popen._execute_child = slow\n"
+        "from earnest import cli, impact\n"
+        f"cli._read = lambda: impact._process({command!r}, None, {{}})\n"
+        "raise SystemExit(cli.main(['plan']))\n"
+    )
+    child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
+    grandchild = None
+    try:
+        deadline = time.monotonic() + 30
+        while not (pid.exists() and pid.read_text(encoding="utf-8").strip()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        grandchild = int(pid.read_text(encoding="utf-8"))
+        child.send_signal(signal.SIGTERM)
+        _, err = child.communicate(timeout=10)
+        assert child.returncode == 2
+        assert err == "earnest: interrupted\n"
+        deadline = time.monotonic() + 5
+        while _alive(grandchild) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not _alive(grandchild)
+    finally:
+        child.kill()
+        child.wait()
+        if grandchild is not None and _alive(grandchild):
+            os.kill(grandchild, signal.SIGKILL)
+
+
 def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path):
     pid = tmp_path / "pid"
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]

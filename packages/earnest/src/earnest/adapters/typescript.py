@@ -58,8 +58,10 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
     Raises:
         ParseError: the text holds tag-shaped text and its parse holds an error, a missing token, an HTML-like
             comment, which the grammar reads as a comment and TypeScript as code, as in a line that opens with `-->`,
-            or a `/` after an arrow function, which the grammar reads as division and TypeScript as a regular
-            expression or an error, so that `//` inside it reads as a comment.
+            a `/` after an arrow function, which the grammar reads as division and TypeScript as a regular
+            expression or an error, so that `//` inside it reads as a comment, or an anonymous `export default`
+            function or class that the grammar reads on past its `}`, where TypeScript ends the statement, so that a
+            `/` after it divides there and starts a regular expression in TypeScript.
     """
     data = text.encode()
     root = _PARSERS[jsx].parse(data).root_node
@@ -69,7 +71,11 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
     while nodes:  # a stack, not recursion, so deep nesting cannot overflow Python's
         node = nodes.pop()
         if first is None and (
-            node.is_error or node.is_missing or node.type == "html_comment" or _divides_an_arrow_function(node)
+            node.is_error
+            or node.is_missing
+            or node.type == "html_comment"
+            or _divides_an_arrow_function(node)
+            or _continues_a_default_declaration(node)
         ):
             first = node
         if node.child_count == 0:
@@ -85,6 +91,9 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
             if at.type == "html_comment"
             else "a `/` after an arrow function, which TypeScript never reads as division"
             if _divides_an_arrow_function(at)
+            else "an `export default` function or class that the grammar reads on past its `}`, where TypeScript ends"
+            " the statement"
+            if _continues_a_default_declaration(at)
             else "a syntax error"
         )
         msg = f"line {at.start_point.row + 1} holds {cause}, so its comments cannot be told from its code"
@@ -96,3 +105,14 @@ def _divides_an_arrow_function(node: Node) -> bool:
     """Return whether node is a `/` whose left operand is an arrow function, as only the grammar reads one."""
     left = node.parent.child_by_field_name("left") if node.type == "/" and node.parent else None
     return left is not None and left.type == "arrow_function"
+
+
+def _continues_a_default_declaration(node: Node) -> bool:
+    """Return whether node is an `export default` whose value starts with an anonymous function or class and runs on.
+
+    TypeScript reads that function or class as a declaration, which ends the statement at its `}`.
+    """
+    value = head = node.child_by_field_name("value") if node.type == "export_statement" else None
+    while head is not None and head.type not in {"function_expression", "generator_function", "class"}:
+        head = head.children[0] if head.children else None
+    return head is not None and head != value
