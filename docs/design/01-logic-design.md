@@ -1022,9 +1022,11 @@ the TypeScript files in the copy alone, as a `.js`, `.html` or `.vue` one may
 need the repository's Babel configuration to parse. A path Git lists under a
 `node_modules` directory, at any depth and in any case, as macOS's file system
 ignores case, refuses a run that mutates a TypeScript file before StrykerJS
-starts, naming each such directory, since a file there would pass for an
-installed package, which StrykerJS loads its plugin and Babel from and links
-into its sandbox where running the tests alone may not; so does an installed
+starts, and one that runs Jest alone before Jest starts, naming each such
+directory, since a file there would pass for an installed package, which
+StrykerJS loads its plugin and Babel from and links into its sandbox where
+running the tests alone may not, and would stand in the copy where the Jest run
+links the repository's `node_modules`; so does an installed
 `node_modules` that Git does not ignore, a `shortcut:` in `impact.py`. A
 file whose name, each `\` read as `/` as StrykerJS reads every path, is that of
 a tagged TypeScript file refuses the run before it starts, since StrykerJS
@@ -1054,10 +1056,8 @@ file with a line that holds both `# pragma:` and `no mutate`, the test mutmut
 applies to a comment, refuses the run before mutmut starts: mutmut makes no
 mutant of the code such a pragma names and reports none, so, unlike an
 `Ignored` mutant, no result would show it. The copy holds every file Git lists
-for the work tree but `node_modules`, under any name the file system takes for
-it, such as `Node_Modules` where it ignores case, as macOS does by default,
-which is linked to the repository's, so pytest and Jest find every test Git
-lists. A listed link to a directory refuses the run before either tool
+for the work tree, so pytest and Jest find every test Git lists, and the Jest
+run links the copy's `node_modules` to the repository's. A listed link to a directory refuses the run before either tool
 starts, as StrykerJS's sandbox cannot copy one and mutmut would copy the files
 it links to, a `shortcut:` in `impact.py`. A listed `mutants/`, where
 mutmut writes its results, refuses a run that mutates a Python file before

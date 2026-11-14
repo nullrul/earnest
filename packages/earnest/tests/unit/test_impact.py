@@ -1240,15 +1240,30 @@ def test_a_node_modules_git_lists_refuses_the_strykerjs_run_by_name_in_any_case_
     assert calls == []
 
 
-def test_a_file_committed_under_node_modules_in_another_case_is_copied_only_where_case_counts(files_repo, tmp_path):
-    """MacOS's default file system ignores case, so Node_Modules is the node_modules the Jest run links there."""
-    repo = files_repo({"Node_Modules/notes.txt": "notes\n", "src/x.ts": TYPESCRIPT["src/x.ts"]})
-    (repo / "node_modules").mkdir(exist_ok=True)  # as npm ci leaves it: where case is ignored, Node_Modules itself
-    copy = impact._copy(repo, tmp_path / "copy")
-    assert not (copy / "node_modules").exists()  # so the link can be made
-    one = (repo / "NODE_MODULES").exists()  # whether the file system ignores case
-    copied = sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file())
-    assert copied == (["src/x.ts"] if one else ["Node_Modules/notes.txt", "src/x.ts"])
+def test_a_node_modules_git_lists_refuses_a_jest_run_on_python_files_too(files_repo, monkeypatch):
+    """The copy holds every listed file, so a listed node_modules stands where the Jest run would link root's."""
+    repo = files_repo({**JEST_TAGGED, "node_modules/factor.txt": "1\n"})
+    calls = stub_run(monkeypatch)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"^evidence: Git lists node_modules, which Jest would take for"):
+        impact.evidence(repo, scanned(repo), LEVELS)
+    assert calls == []
+
+
+@pytest.mark.parametrize(("factor", "absent", "failing"), [("1", 0, ()), ("2", 1, ("tests/test_core.py::test_one",))])
+def test_a_file_git_lists_under_node_modules_is_in_the_copy_the_suite_and_mutmut_run_on(
+    files_repo, factor, absent, failing
+):
+    """A tagged test reading the file passes or fails on the copy as on the work tree; without it, the other way."""
+    test = (
+        "from pathlib import Path\n\nfrom pkg.core import one\n\n"
+        "FACTOR = Path(__file__).parent.parent / 'node_modules' / 'factor.txt'\n\n\n"
+        "# [utest->req~a~1]\ndef test_one():\n"
+        f"    assert one() == (int(FACTOR.read_text()) if FACTOR.exists() else {absent})\n"
+    )
+    repo = files_repo({**EVIDENCE, "tests/test_core.py": test, "node_modules/factor.txt": f"{factor}\n"})
+    found = impact.evidence(repo, scanned(repo), LEVELS)
+    assert (found.failing, bool(found.mutants)) == (failing, not failing)
 
 
 def test_a_link_to_a_directory_refuses_the_run_by_name(files_repo, tmp_path):
@@ -1395,7 +1410,7 @@ def test_a_tagged_typescript_test_runs_jest_after_mutmut_though_only_python_file
 
 def test_a_node_modules_symlink_loop_refuses_the_jest_run_with_no_traceback(files_repo, monkeypatch):
     """Python 3.12's `resolve()` raises RuntimeError on the loop, which `check` would print as a traceback."""
-    repo = files_repo(JEST_TAGGED)
+    repo = files_repo({**JEST_TAGGED, ".gitignore": "node_modules\n"})  # ignored, as a listed one refuses the run
     (repo / "node_modules").symlink_to("node_modules")  # a loop, as a committed symlink can be
     real, linked = impact._run, []
 
@@ -1468,6 +1483,27 @@ def test_a_failing_python_test_tagged_where_no_node_id_is_named_still_runs_and_e
     assert impact.tagged_tests(repo, found, impact._req_keys(found)) == []
     with pytest.raises(impact.EvidenceError, match=r"untagged test tests/test_cart\.py::CartTests::test_total fails"):
         impact.evidence(repo, found, {"req~t~1": "judged"})
+    assert [command[1:3] for command, _, _ in calls] == [["-m", "pytest"]]  # the suite alone: StrykerJS never runs
+
+
+SCENARIO = "Feature: Cart\n\n  @utest:req~t~1\n  Scenario: The total\n    Then the total is right\n"
+SCENARIO_FAILING = (
+    '<testsuites><testsuite><testcase file="tests/steps/test_cart.py" classname="tests.steps.test_cart" '
+    'name="test_the_total"><failure/></testcase></testsuite></testsuites>'
+)
+
+
+def test_a_failing_gherkin_scenario_tagged_runs_the_suite_though_only_typescript_files_are_mutated(
+    files_repo, monkeypatch
+):
+    """Pytest runs the scenario, so a failing one refuses the run rather than StrykerJS evidencing its requirement."""
+    repo = files_repo({**TYPESCRIPT, "tests/features/cart.feature": SCENARIO})
+    installed(repo)
+    calls = stub_run(monkeypatch, junit=SCENARIO_FAILING)
+    monkeypatch.setattr(impact, "version", missing)
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=r"untagged test tests/steps/test_cart\.py::test_the_total fails"):
+        impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
     assert [command[1:3] for command, _, _ in calls] == [["-m", "pytest"]]  # the suite alone: StrykerJS never runs
 
 
