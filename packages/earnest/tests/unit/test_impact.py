@@ -1448,14 +1448,13 @@ def test_a_failing_tagged_python_test_counts_though_only_typescript_files_are_mu
     repo = files_repo({**TYPESCRIPT, "tests/test_api.py": API})
     installed(repo)
     calls = stub_run(monkeypatch, junit=API_FAILING)
+    monkeypatch.setattr(impact, "_run", passing_jest(impact._run))
     monkeypatch.setattr(impact, "version", missing)  # no mutmut, which no Python file to mutate asks for
     with_node(monkeypatch)
     found = scanned(repo)
     proof = impact.evidence(repo, found, {"req~t~1": "judged"})
     assert (proof.tool, proof.failing, proof.mutants, proof.stryker) == ("", ("tests/test_api.py::test_api",), (), None)
-    assert [command[1:3] for command, _, _ in calls] == [
-        ["-m", "pytest"]
-    ]  # the suite alone: neither mutmut nor StrykerJS
+    assert [command[1:3] for command, _, _ in calls] == [["-m", "pytest"]]  # then Jest: neither mutmut nor StrykerJS
     failed = impact.evidence_failed(repo, found, proof)
     assert [(f.path, f.line, f.rule, f.subject) for f in failed] == [
         ("tests/test_api.py", 1, "earnest/evidence-failed", "req~t~1")
@@ -1517,11 +1516,41 @@ def test_with_python_and_typescript_files_a_failing_tagged_test_runs_neither_mut
     repo = files_repo({**MIXED, "tests/test_core.py": TAGGED["tests/test_core.py"]})
     installed(repo)
     calls = stub_run(monkeypatch, junit=FAILING)
+    monkeypatch.setattr(impact, "_run", passing_jest(impact._run))
     with_node(monkeypatch)
     proof = impact.evidence(repo, scanned(repo), BOTH)
     assert proof.failing == ("tests/test_core.py::TestBox::test_box", "tests/test_core.py::test_one")
     assert (proof.mutants, proof.stryker) == ((), None)
-    assert len(calls) == 1  # the suite run alone
+    assert len(calls) == 1  # the suite run alone, then Jest
+
+
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        (MIXED, r"^evidence: Jest exited 1 on the unmutated code"),
+        ({**JEST_TAGGED, ".gitignore": "node_modules\n"}, r"^evidence: Jest exited 1 on the unmutated code"),
+        (
+            {**MIXED, "src/x.ts": "/* a\r b */\n" + TYPESCRIPT["src/x.ts"]},
+            r"^evidence: src/x\.ts:1 holds a line terminator that StrykerJS",
+        ),
+    ],
+    ids=["StrykerJS's Jest", "Jest alone", "lone CR"],
+)
+def test_a_failing_tagged_python_test_still_runs_jest_and_the_checks_before_strykerjs(
+    files_repo, monkeypatch, files, message
+):
+    """A failing Jest test, or a line end only StrykerJS counts, refuses the run though a tagged pytest test fails."""
+    repo = files_repo({**files, "tests/test_core.py": TAGGED["tests/test_core.py"]})
+    installed(repo)
+    calls = stub_run(monkeypatch, junit=FAILING)
+    run = impact._run
+    monkeypatch.setattr(
+        impact, "_run", lambda command, root, env: 1 if command[1].endswith("jest.js") else run(command, root, env)
+    )
+    with_node(monkeypatch)
+    with pytest.raises(impact.EvidenceError, match=message):
+        impact.evidence(repo, scanned(repo), BOTH)
+    assert len(calls) == 1  # the suite run alone: neither mutmut nor StrykerJS
 
 
 def test_with_python_and_typescript_files_the_mutants_are_mutmut_s_and_strykerjs_s(files_repo, monkeypatch):

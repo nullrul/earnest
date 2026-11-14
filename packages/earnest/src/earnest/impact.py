@@ -540,7 +540,7 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     scenario among them, so a failing tagged test counts though only TypeScript files are mutated; mutmut then runs on
     the Python files, as `take_map` runs pytest, under python, and only when the suite passes on the unmutated copy,
     since mutmut's own stats run aborts on any failing test. A failing tagged test gives the result without mutmut or
-    StrykerJS. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
+    StrykerJS, once Jest and the checks before StrykerJS pass. StrykerJS runs on the TypeScript files, with Earnest's own configuration and Jest, under the node on
     the PATH; with none to mutate, Jest alone runs when a TypeScript test is tagged. The tools run the copy's source
     and tests, trusted as running the suite is (the Evidence rule of the logic design), so only static content and
     honest failures are guarded against.
@@ -566,17 +566,20 @@ def evidence(root: Path, index: Index, levels: Mapping[str, str], python: str = 
     suite = bool(files) or any(not path.endswith(_TYPESCRIPT) for path in tagged)
     name = _tool(python) if files else ""
     stryker = _stryker(root) if typescript else None
-    # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: in StrykerJS's run, else alone
+    # Jest runs whenever a TypeScript test is tagged, as the suite does for a Python one: before StrykerJS, else alone
     tests = {path for path in tagged if path.endswith(_TYPESCRIPT)}
-    node = _node(root, "Jest") if tests and stryker is None else None
+    node = stryker[1][0] if stryker is not None else _node(root, "Jest") if tests else None
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(root, Path(temporary) / "tree")
         failing, mutants = _mutmut(root, index, copy, files, python) if suite else ([], [])
-        if node is not None and not failing:  # after mutmut, whose `also_copy` would take the node_modules link
+        # a failing tagged test skips StrykerJS alone: its checks and Jest still refuse the run
+        if stryker is not None:
+            _stryker_files(copy, typescript)
+        if node is not None:  # after mutmut, whose `also_copy` would take the node_modules link
             _jest(root, copy, node, tests)
         if failing or stryker is None:
             return Evidence(name, tuple(failing), tuple(mutants))
-        mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+        mutants += _stryker_run(copy, typescript, stryker[1])
         return Evidence(name, (), tuple(mutants), stryker=stryker[0])
 
 
@@ -669,16 +672,8 @@ def _jest(root: Path, copy: Path, node: str, tests: Collection[str]) -> None:
         raise EvidenceError(msg)
 
 
-def _stryker_run(
-    root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
-) -> list[Mutant]:
-    """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
-
-    Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
-    configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
-    looks for no repository one and no repository file blocks or passes for the report; the report counts only when
-    StrykerJS exits 0.
-    """
+def _stryker_files(copy: Path, files: Sequence[str]) -> None:
+    """Refuse the run if a TypeScript file to mutate holds a line end only StrykerJS counts, or another passes for it."""
     for path in files:
         # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
         # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
@@ -692,7 +687,15 @@ def _stryker_run(
         if "\\" in name and (alias := name.replace("\\", "/")) in files:
             msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
             raise EvidenceError(msg)
-    _jest(root, copy, command[0], tests)
+
+
+def _stryker_run(copy: Path, files: Sequence[str], command: Sequence[str]) -> list[Mutant]:
+    """Run StrykerJS on files in the copy, its node_modules linked to root's by the Jest run, under Earnest's configuration.
+
+    The configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+    looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+    StrykerJS exits 0.
+    """
     report = copy.parent / "mutation.json"
     # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
     # path, the temporary directory's among them, matches as any one character
