@@ -59,11 +59,11 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
         ParseError: the text holds tag-shaped text and its parse holds an error, a missing token, an HTML-like
             comment, which the grammar reads as a comment and TypeScript as code, as in a line that opens with `-->`,
             a `/` after an arrow function, which the grammar reads as division and TypeScript as a regular
-            expression or an error, so that `//` inside it reads as a comment, a `!` after type arguments, which the
-            grammar reads as a non-null assertion and TypeScript as a logical not after `<` and `>`, so that a `/`
-            after it divides there and starts a regular expression in TypeScript, or an anonymous `export default`
-            function or class that the grammar reads on past its `}`, where TypeScript ends the statement, so that a
-            `/` after it divides there and starts a regular expression in TypeScript.
+            expression or an error, so that `//` inside it reads as a comment, a `!`, `++` or `--` after type
+            arguments, which the grammar reads as a postfix operator and TypeScript as a prefix one after `<` and `>`,
+            so that a `/` after it divides there and starts a regular expression in TypeScript, or an anonymous
+            `export default` function or class that the grammar reads on past its `}`, where TypeScript ends the
+            statement, so that a `/` after it divides there and starts a regular expression in TypeScript.
     """
     data = text.encode()
     root = _PARSERS[jsx].parse(data).root_node
@@ -77,7 +77,7 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
             or node.is_missing
             or node.type == "html_comment"
             or _divides_an_arrow_function(node)
-            or _asserts_type_arguments(node)
+            or _follows_type_arguments(node)
             or _continues_a_default_declaration(node)
         ):
             first = node
@@ -94,8 +94,8 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
             if at.type == "html_comment"
             else "a `/` after an arrow function, which TypeScript never reads as division"
             if _divides_an_arrow_function(at)
-            else "a `!` after type arguments, which TypeScript never reads as a non-null assertion"
-            if _asserts_type_arguments(at)
+            else f"a `{at.children[-1].type}` after type arguments, which TypeScript never reads as a postfix operator"
+            if _follows_type_arguments(at)
             else "an `export default` function or class that the grammar reads on past its `}`, where TypeScript ends"
             " the statement"
             if _continues_a_default_declaration(at)
@@ -112,12 +112,13 @@ def _divides_an_arrow_function(node: Node) -> bool:
     return left is not None and left.type == "arrow_function"
 
 
-def _asserts_type_arguments(node: Node) -> bool:
-    """Return whether node is a non-null assertion whose `!` follows type arguments, as only the grammar reads one.
+def _follows_type_arguments(node: Node) -> bool:
+    """Return whether node is a postfix `!`, `++` or `--` after type arguments, as only the grammar reads one.
 
-    TypeScript reads no type arguments before a `!` on their line, and no non-null assertion after a line break.
+    TypeScript reads no type arguments before a `!`, `++` or `--` on their line, and none of them as postfix after a
+    line break.
     """
-    operand = node.children[0] if node.type == "non_null_expression" else None
+    operand = node.children[0] if node.type in {"non_null_expression", "update_expression"} else None
     return operand is not None and operand.child_count > 0 and operand.children[-1].type == "type_arguments"
 
 
