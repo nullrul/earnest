@@ -1175,7 +1175,11 @@ which the grammar reads as division and TypeScript never does, a `!`, `++`
 or `--` after type arguments, which the grammar reads as a postfix operator
 and TypeScript never does, as in `x < y > !/…/` or `x < y > ++/…/`, or an
 anonymous `export default` function or class that the grammar reads on past
-its `}`, whatever follows, where TypeScript ends the statement, refuses the
+its `}`, whatever follows, where TypeScript ends the statement, or a `>`, `>>`
+or `>>>` operator followed, comments aside, by a line break, after a `<` or `<<` operator
+anywhere earlier in the same statement, which the grammar reads as
+comparisons and TypeScript can read as type arguments, as in `f<T>` at the
+end of a line, whether or not TypeScript does, refuses the
 check: Earnest exits 2
 naming the file and the line of the first. That is a limit: the grammar, not
 the TypeScript compiler, decides what parses, so a tagged file in syntax the
