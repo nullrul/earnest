@@ -152,6 +152,10 @@ def test_a_parenthesized_default_export_divides_as_typescript_does():
     assert typescript.scan("export default (class {})\n/ 2; // [impl->req~a~1]\n") == (Line(2, "// [impl->req~a~1]"),)
 
 
+def test_a_comparison_before_a_line_break_with_no_less_than_before_it_in_its_statement_reads_on():
+    assert typescript.scan("if (i < n) x = a >\n  b; // [impl->req~a~1]\n") == (Line(2, "// [impl->req~a~1]"),)
+
+
 def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
     assert typescript.scan("const = 1; // x~y\n") == (Line(1, "// x~y"),)
 
@@ -199,6 +203,26 @@ def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
                 ("x < y > ++/", "++"),
                 ("x < y > --/", "--"),
                 ("new X<T>++/", "++"),
+            )
+        ),
+        # TypeScript reads `<` and `>` around types before a line break as type arguments and ends the statement there,
+        # so it reads `/'[' // …/` as a regular expression, where the grammar compares, divides and reads `//` as a
+        # comment
+        *(
+            (
+                f"{code}{{}} /'[' // [impl->req~a~1]/\n",
+                (
+                    f"line {line} holds a `{op}` before a line break after a `<` or `<<` in its statement, which the"
+                    " grammar reads as comparisons and TypeScript can read as type arguments"
+                ),
+            )
+            for code, op, line in (
+                ("export const amountOf = pick<number>\n", ">", 1),
+                ("let x = 1;\nf<\nT>\r", ">", 3),
+                ("a<b<c>>\u2028", ">>", 1),
+                ("a < b, c > /* */\n", ">", 1),
+                ("f<(a: A) => B>\n", ">", 1),
+                ("a<<T>(x: T) => T>\n", ">", 1),
             )
         ),
     ],

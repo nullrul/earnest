@@ -63,7 +63,11 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
             arguments, which the grammar reads as a postfix operator and TypeScript as a prefix one after `<` and `>`,
             so that a `/` after it divides there and starts a regular expression in TypeScript, or an anonymous
             `export default` function or class that the grammar reads on past its `}`, where TypeScript ends the
-            statement, so that a `/` after it divides there and starts a regular expression in TypeScript.
+            statement, so that a `/` after it divides there and starts a regular expression in TypeScript, or a `>`,
+            `>>` or `>>>` operator before a line break after a `<` or `<<` operator in its statement, which the
+            grammar reads as comparisons and TypeScript can read as type arguments, as in `f<T>`, where a line break
+            then ends the statement, so that a `/` after it divides in the grammar and starts a regular expression
+            in TypeScript.
     """
     data = text.encode()
     root = _PARSERS[jsx].parse(data).root_node
@@ -79,6 +83,7 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
             or _divides_an_arrow_function(node)
             or _follows_type_arguments(node)
             or _continues_a_default_declaration(node)
+            or _compares_before_a_line_break(node)
         ):
             first = node
         if node.child_count == 0:
@@ -99,6 +104,9 @@ def _leaves(text: str, jsx: bool) -> tuple[bytes, list[Node]]:
             else "an `export default` function or class that the grammar reads on past its `}`, where TypeScript ends"
             " the statement"
             if _continues_a_default_declaration(at)
+            else f"a `{at.type}` before a line break after a `<` or `<<` in its statement, which the grammar reads"
+            " as comparisons and TypeScript can read as type arguments"
+            if _compares_before_a_line_break(at)
             else "a syntax error"
         )
         msg = f"line {at.start_point.row + 1} holds {cause}, so its comments cannot be told from its code"
@@ -131,3 +139,35 @@ def _continues_a_default_declaration(node: Node) -> bool:
     while head is not None and head.type not in {"function_expression", "generator_function", "class"}:
         head = head.children[0] if head.children else None
     return head is not None and head != value
+
+
+def _compares_before_a_line_break(node: Node) -> bool:
+    """Return whether node is a `>`, `>>` or `>>>` operator before a line break after a `<` or `<<` in its statement.
+
+    TypeScript reads `<` and `>` around types before a line break as type arguments, so the statement can end after
+    them, where the grammar may read comparisons that run on to the next line. A line break is any of TypeScript's.
+    """
+    parent = node.parent
+    if node.type not in {">", ">>", ">>>"} or parent is None or parent.type != "binary_expression":
+        return False
+    right = parent.child_by_field_name("right")
+    gap = (
+        (parent.text or b"")[node.end_byte - parent.start_byte : right.start_byte - parent.start_byte] if right else b""
+    )
+    if {"\n", "\r", "\u2028", "\u2029"}.isdisjoint(gap.decode()):
+        return False
+    statement = parent
+    while statement.parent and not statement.type.endswith(("statement", "declaration", "definition")):
+        statement = statement.parent
+    nodes = [statement]
+    while nodes:
+        each = nodes.pop()
+        if (
+            each.type in {"<", "<<"}
+            and each.start_byte < node.start_byte
+            and each.parent
+            and each.parent.type == "binary_expression"
+        ):
+            return True
+        nodes.extend(each.children)
+    return False
