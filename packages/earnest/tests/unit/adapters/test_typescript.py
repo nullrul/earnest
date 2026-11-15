@@ -184,15 +184,22 @@ def test_an_untagged_file_that_does_not_parse_is_read_as_far_as_it_goes():
             )
             for declaration in ("function () {}", "function* () {}", "class {}", "class {}!")
         ),
-        # TypeScript reads no type arguments right before a `!`, so it reads `x < y > !/[// …]/` as comparisons around
-        # a logical not and a regular expression, where the grammar reads a non-null assertion, divides and reads `//`
-        # as a comment
+        # TypeScript reads no type arguments right before a `!`, `++` or `--`, so it reads `x < y > !/[// …]/` as
+        # comparisons around a prefix operator and a regular expression, where the grammar reads a postfix operator,
+        # divides and reads `//` as a comment
         *(
             (
                 f'let x = 1;\n{code}[//] [impl->req~a~1]/ /*\n0] // */.test("");\nlet z = 1;\n',
-                "line 2 holds a `!` after type arguments, which TypeScript never reads as a non-null assertion",
+                f"line 2 holds a `{op}` after type arguments, which TypeScript never reads as a postfix operator",
             )
-            for code in ("x < y > !/", "new X<T>!/", "x < y > !/=")
+            for code, op in (
+                ("x < y > !/", "!"),
+                ("new X<T>!/", "!"),
+                ("x < y > !/=", "!"),
+                ("x < y > ++/", "++"),
+                ("x < y > --/", "--"),
+                ("new X<T>++/", "++"),
+            )
         ),
     ],
 )

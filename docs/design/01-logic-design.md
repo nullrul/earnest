@@ -1171,9 +1171,9 @@ it. The grammar reads past a syntax error rather than stopping, so a file
 whose text holds a tag candidate anywhere (see Near-miss), and whose parse
 holds an error, a missing token, an HTML-like comment, which the grammar
 reads as a comment and TypeScript as code, a `/` after an arrow function,
-which the grammar reads as division and TypeScript never does, a `!` after
-type arguments, which the grammar reads as a non-null assertion and
-TypeScript never does, as in `x < y > !/…/`, or an
+which the grammar reads as division and TypeScript never does, a `!`, `++`
+or `--` after type arguments, which the grammar reads as a postfix operator
+and TypeScript never does, as in `x < y > !/…/` or `x < y > ++/…/`, or an
 anonymous `export default` function or class that the grammar reads on past
 its `}`, whatever follows, where TypeScript ends the statement, refuses the
 check: Earnest exits 2
