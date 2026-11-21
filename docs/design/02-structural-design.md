@@ -113,14 +113,16 @@ history of the same directory, from its `units/` overlay, so the tree lists
 
 ## Fork delta
 
-The fork's changes are listed against `awslabs/aidlc-workflows` at commit
-`fe563195d827679cf166e97ef10c07c80a8d1312` on `main` (2026-09-26). Each changed
+The fork's changes are listed against `awslabs/aidlc-workflows` as the fork's
+`main` held it at commit `f2acb53d` when read on 2026-11-20, or at the later `main` that
+the fork's plan starts from (gating answer 15 of the
+[M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)). Each changed
 path exists at that commit, and each new file sits beside the existing sibling
 named below. Every other upstream path, `docs/` and `harness/` included,
 arrives unchanged with each merge.
 
 ```text
-aidlc-workflows fork, delta against upstream fe563195d827
+aidlc-workflows fork, delta against f2acb53d
 core/
   aidlc-common/stages/
     ideation/
@@ -155,7 +157,6 @@ core/
     data/templates/
       <artifact>.md                       new
 tests/
-  .coverage-registry.json                 changed
   unit/
     t-gate-approved-assessment.test.ts    new
     t-sensor-earnest.test.ts              new
@@ -189,16 +190,22 @@ tests/
   run a sensor from inside its binary.
 - `core/tools/aidlc-state.ts`: `handleApprove`, the approve transition, writes
   the three fields into its `GATE_APPROVED` row at the emit site of the approve
-  path, and reads the stage's run header, `runs[<intent dir>/<stage>]`, from
-  `.earnest/assessment.json` at the repository root. AI-DLC's audit validator in
+  path. gate-start adds `Assessment Hash`, `Stage Status` and `Dirty` to its
+  `STAGE_AWAITING_APPROVAL` row. Both read the stage's run header,
+  `runs[<intent dir>/<stage>]`, from `.earnest/assessment.json` at the
+  repository root, through one reader. AI-DLC's audit validator in
   `core/tools/aidlc-audit.ts` accepts the three field names, so that file needs
-  no change. The fork also holds a gate when an artifact changes during the
-  sensor run, and the approve transition confirms before approving that the
-  stage's artifacts are unchanged since the sensor ran; the Fork-delta path that
-  holds those two checks is an open question of `01`. The unit gate's emit site
-  (`core/tools/aidlc-unit.ts`) and the team gates of `aidlc-state.ts` join this
-  delta with M7 of `03`, which also writes `Unit`, by the id rule, on the solo
-  approve path's `GATE_APPROVED` row.
+  no change. Upstream's `fireGateSensors` already holds a blocking sensor's gate
+  when an artifact changes during the sensor run, so that hold needs no change.
+  When the gate's row carries an `Assessment Hash`, `handleApprove` runs the
+  `earnest` sensor's check for the stage again. It approves only when the new
+  run header's `hash` equals that `Assessment Hash`. Otherwise it exits
+  non-zero, writes no `GATE_APPROVED`, and names the stage whose gate must be
+  reopened. The unit gate's emit site (`core/tools/aidlc-unit.ts`) and the team
+  gates of `aidlc-state.ts` join this delta with M7 of `03`. M7 also adds
+  `--unit <unit name>` to gate-start and approve on the solo path, and writes
+  `Unit`, the unit's construction directory, on that path's `GATE_APPROVED`
+  row.
 - `core/tools/data/templates/<artifact>.md`: one template per artifact that the
   mapping table of `01` marks adapted, written in Earnest's item syntax.
   Upstream reserves this directory, holding only a `.gitkeep`, for
@@ -211,9 +218,10 @@ tests/
   approve transition, beside `t281-sensor-traceability.test.ts` and
   `t-sdk-approval-gate.test.ts`. They take upstream's unnumbered `t-` form, so
   upstream's numbering and the fork's tests stay independent across merges.
-- `tests/.coverage-registry.json`: regenerated with
-  `bun tests/gen-coverage-registry.ts` from the new tests' `covers:` headers,
-  as upstream's `tests/README.md` directs.
+  Each carries a `// covers:` header. Upstream no longer commits
+  `tests/.coverage-registry.json`. `tests/gen-coverage-registry.ts` regenerates
+  it, git-ignored, from those headers, and upstream's CI checks it with
+  `--check --base`.
 
 ## Module boundaries
 
@@ -518,7 +526,7 @@ Each decision refers to the tree in the File and directory tree section.
 
 ### L3 The AI-DLC fork is its own repository, downstream only
 
-- Decision: the fork lives in a standalone repository, created by
+- Decision: the fork lives in a standalone repository, `nullrul/aidlc-earnest`, created by
   mirror-pushing `awslabs/aidlc-workflows` into a new repository as GitHub's
   "Duplicating a repository" guide describes, so it sits outside GitHub's fork
   network and its visibility is the owner's choice. Its `upstream` remote is
@@ -675,10 +683,12 @@ Each decision refers to the tree in the File and directory tree section.
 | Question | Owner | Resolved by |
 | --- | --- | --- |
 | The file format of `tests/fixtures/calibration/`: the ten requirements, their hand links and the maintainer's verdicts | maintainer | resolved 2026-10-25: plain files committed at test time (L6), ten `req` items in `requirements.md`, and the maintainer's verdicts in `verdicts.json` in the canned-verdict format of the Runtime and permission model of `01`; a requirement matches when both questions agree (gating answer 1 of the [M6 task plan](../superpowers/plans/2026-10-25-calibration-gate.md)) |
-| The fork repository's name and owner; this repository is `nullrul/earnest` | maintainer | creating the fork |
-| How the fork's sensor script finds the `earnest` command: an installed tool on the path, or a pinned invocation | maintainer | the milestone of `03` that wires the sensor |
-| `01` replaces each unit's `source-manifest.json`, and seven upstream tools read it: `aidlc-attest.ts`, `aidlc-construction-checkpoints.ts`, `aidlc-log.ts`, `aidlc-review-brief.ts`, `aidlc-state.ts`, `aidlc-swarm.ts` and `aidlc-swarm-checkpoints.ts` in `core/tools/`. Keep writing it as AI-DLC input that Earnest never counts as evidence, or extend the Fork delta to those tools? | maintainer | a revision of `01` |
-| Upstream artifacts the mapping table leaves unnamed: NFR Requirements' `scalability-requirements`, `reliability-requirements` and `tech-stack-decisions`, NFR Design's `scalability-design`, `reliability-design` and `logical-components`, and Build and Test's agent-written `cross-unit-traceability.md` | maintainer | a revision of `01` |
-| User Stories keeps AI-DLC's `traceability` sensor, which finds requirement ids in `requirements.md` by the pattern `FR\d+(?:\.\d+)?`, while the adapted file names them like `req~fr1-2~1`. Keep the AI-DLC id in each item's prose, or move User Stories to `earnest`? | maintainer | a revision of `01` |
-| Whether the fork holds the `earnest` sensor on through the per-intent `/aidlc --sensors off` and the `AIDLC_DISABLE_SENSORS=1` kill switch, which turn the sensors ceremony off under every scope | maintainer | a revision of `01` |
-| Which upstream tests pin the bundled sensor ids, the dispatcher routes or a stage's `sensors:` list, and so change with the Fork delta; a search names `t86-sensor-manifest-schema`, `t227-tool-entrypoint-exports`, `t230-dispatcher-routes` and `t349-gate-sensor-reachability` in `tests/unit/`, and `t48` may pin the `audit-format.md` table | maintainer | the first run of upstream's suite on the fork |
+| The fork repository's name and owner; this repository is `nullrul/earnest` | maintainer | resolved 2026-11-21: `nullrul/aidlc-earnest`, a new standalone public repository outside GitHub's fork network, as L3 decides. The maintainer creates it (gating answers 4 and 11 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| How the fork's sensor script finds the `earnest` command: an installed tool on the path, or a pinned invocation | maintainer | resolved 2026-11-21: the command `earnest` on `PATH`. When it cannot be started, the script prints `{"pass": false, "findings_count": 0}` and exits 0. Until a `publish` stage exists, the maintainer installs it with `uv tool install --editable packages/earnest` (gating answer 5 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| `01` replaces each unit's `source-manifest.json`, and seven upstream tools read it: `aidlc-attest.ts`, `aidlc-construction-checkpoints.ts`, `aidlc-log.ts`, `aidlc-review-brief.ts`, `aidlc-state.ts`, `aidlc-swarm.ts` and `aidlc-swarm-checkpoints.ts` in `core/tools/`. Keep writing it as AI-DLC input that Earnest never counts as evidence, or extend the Fork delta to those tools? | maintainer | resolved 2026-11-21: keep writing it as AI-DLC input that Earnest never counts as evidence. The delta leaves its readers unchanged. At the fork's `f2acb53d` they are these seven and `aidlc-lib.ts`. `01`'s mapping table marks it kept (gating answer 6 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Upstream artifacts the mapping table leaves unnamed: NFR Requirements' `scalability-requirements`, `reliability-requirements` and `tech-stack-decisions`, NFR Design's `scalability-design`, `reliability-design` and `logical-components`, and Build and Test's agent-written `cross-unit-traceability.md` | maintainer | resolved 2026-11-21: all seven stay as AI-DLC writes them, prose with no items and no weight as evidence (T2), each with a kept row in `01`'s mapping table. Their stages still list `earnest` (gating answer 7 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| User Stories keeps AI-DLC's `traceability` sensor, which finds requirement ids in `requirements.md` by the pattern `FR\d+(?:\.\d+)?`, while the adapted file names them like `req~fr1-2~1`. Keep the AI-DLC id in each item's prose, or move User Stories to `earnest`? | maintainer | resolved 2026-11-21: keep the AI-DLC id in each `req` item's prose, such as `FR1.2` beside `req~fr1-2~1`, so the kept `traceability` sensor still finds it (gating answer 8 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Whether the fork holds the `earnest` sensor on through the per-intent `/aidlc --sensors off` and the `AIDLC_DISABLE_SENSORS=1` kill switch, which turn the sensors ceremony off under every scope | maintainer | resolved 2026-11-21: the fork honours both switches, with no exemption for one sensor. With sensors off, the gate row carries no `Assessment Hash`, and approve writes `Approved By` alone (gating answer 9 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Which upstream tests pin the bundled sensor ids, the dispatcher routes or a stage's `sensors:` list, and so change with the Fork delta; a search names `t86-sensor-manifest-schema`, `t227-tool-entrypoint-exports`, `t230-dispatcher-routes` and `t349-gate-sensor-reachability` in `tests/unit/`, and `t48` may pin the `audit-format.md` table | maintainer | resolved 2026-11-21: at the fork's `f2acb53d` they are `t86-sensor-manifest-schema`, `t230-dispatcher-routes`, `t349-gate-sensor-reachability`, `t281-sensor-traceability`, `t48-audit-event-emitters`, `t28-audit-event-sync` and `t261-audit-authority-floor`. The fork's plan updates each one in the commit that changes what it pins, and its first run of upstream's suite confirms the list (gating answer 10 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| The fork commit the gate pins, and how CI runs the gate while `make test` stays free of Bun | maintainer | resolved 2026-11-21: the delta is applied to the fork's `main` at `f2acb53d` or later. pytest's `addopts` leaves `tests/steps/test_aidlc_fork.py` out of a bare run. `make test-aidlc-fork` and the CI job `test-aidlc-fork` run it against the fork commit `AIDLC_FORK_REF` with Bun 1.4.2. The M7 branch merges after the delta merges in the fork and the job is green (gating answer 15 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| How the M7 gate drives the fork's approve | maintainer | resolved 2026-11-21: through the direct transitions `engine state gate-start` and `engine state approve`, with `AIDLC_ALLOW_DIRECT_STATE_TRANSITIONS=1`, a hand-written `HUMAN_TURN` row between them, and `Review Override: none` in the state file. The orchestrated path, the team gates and `unit-merge` stay with the fork's own tests (gating answer 16 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |

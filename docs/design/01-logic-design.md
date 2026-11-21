@@ -66,7 +66,7 @@ trace comes from (T8).
   decisions, units and plan steps are items with ids, revisions and edges (T5).
   The prose around the items stays AI-DLC's.
 - **Replaced.** The agent-written trace and the automated checks over it.
-  Every `traceability.json`, each unit's `source-manifest.json`, and the
+  Every `traceability.json`, and the
   `traceability` and `upstream-coverage` sensors on every stage whose artifacts
   carry items give way to the trace Earnest derives from the artifacts and the
   code (T2); stages whose artifacts stay AI-DLC's keep AI-DLC's sensors. The
@@ -97,12 +97,15 @@ other artifact stays as AI-DLC writes it.
 | Delivery Planning | `bolt-plan.md` | prose grouping units into Bolts | kept |
 | Functional Design | `entities.md`, `rules.md`, `functional-spec.md` | `dsn`, per unit | adapted |
 | NFR Requirements | `security-requirements.md`, `performance-requirements.md`, `observability-requirements.md` | `req` in EARS form, per unit | adapted |
+| NFR Requirements | `scalability-requirements`, `reliability-requirements`, `tech-stack-decisions` | prose with no items | kept |
 | NFR Design | `security-design.md`, `performance-design.md`, `observability-design.md` | `dsn`, per unit | adapted |
+| NFR Design | `scalability-design`, `reliability-design`, `logical-components` | prose with no items | kept |
 | Code Generation | `code-generation-plan.md` | `task`, one per plan step; computed status replaces the plan's checkboxes | adapted |
 | Code Generation | application code and tests | `impl`, `utest`, `itest`, `stest` tags | adapted |
 | Code Generation | `code-summary.md` | prose, the agent's account of its work | kept |
-| Code Generation | `source-manifest.json` | the out-of-task check on the diff since the task's base | replaced |
+| Code Generation | `source-manifest.json` | AI-DLC input that carries no weight as evidence (T2); the out-of-task check on the diff since the task's base is what counts | kept |
 | Build and Test | `test-results.md` | prose; the evidence layer runs the tests itself, and every `stest` is checked at this stage | kept |
+| Build and Test | `cross-unit-traceability.md` | prose, agent-written | kept |
 | every stage whose artifacts carry items | `traceability.json`, the `traceability` and `upstream-coverage` sensors | the derived trace, through the `earnest` sensor manifest `aidlc-earnest.md` | replaced |
 | each phase boundary | `verification/phase-check-*.md` | `earnest check` output at each approval gate, through the `earnest` sensor; the approval is AI-DLC's `GATE_APPROVED` row with the fork's `Assessment Hash`, `Items` and `Approved By` fields | replaced |
 
@@ -165,7 +168,7 @@ with their revisions, such as `req~login-rate-limit~2`; and `Approved By`,
 `human` or `automatic`. The fork adds them at the `GATE_APPROVED` emit site of
 the approve path, and AI-DLC's audit validator accepts the three field names.
 For per-unit stages M7 of `03` also writes the three fields and `Unit`, the
-unit's name by the id rule, at the team gates' emit sites in `aidlc-state.ts`
+unit's construction directory, which is upstream's unit name, at the team gates' emit sites in `aidlc-state.ts`
 and `core/tools/aidlc-unit.ts`, and `Unit` on the solo approve path, which
 upstream writes without one.
 The transition reads the hash and the items from
@@ -669,7 +672,7 @@ every file under `<phase>/<directory>/<slug>/` of such a row is in the
 evaluated tree, so an unusable table drops no need and no file.
 
 A gate row speaks for a per-unit stage only through a `Unit` equal to a unit's
-name. With no `Gate Scope`, or `per-stage`, and a `Gate Stages` absent or equal
+directory, which is upstream's unit name. With no `Gate Scope`, or `per-stage`, and a `Gate Stages` absent or equal
 to its `Stage`, it speaks for that unit's stage of its `Stage`. A `unit-end` row
 whose `Gate Stages`, split as `Items` is, lists its `Stage` and only per-unit
 stages on that unit's route speaks for each of them, and is current when its
@@ -701,9 +704,9 @@ whose row is invalid, owns no fallback. With no unit with a valid row both
 count against Units Generation.
 
 A `--stage` run of a stage ahead of its unit's frontier reports that unit's
-errors there as notes and can exit 0, so a `unit-end` gate that fires its
-sensor at its final stage is not shown safe before M7 of `03` (see Open
-questions). A `Directory` edit changes no item body, so it neither stales the
+errors there as notes and can exit 0, so a `unit-end` gate is not shown safe,
+even when the fork fires the sensor for each stage its `Gate Stages` lists
+(see Open questions). A `Directory` edit changes no item body, so it neither stales the
 Units Generation approval nor raises `unbumped-change`; per-unit approvals go
 stale through their `Items`.
 
@@ -1699,10 +1702,13 @@ status, and the frontier run entirely on the local repository.
 | Whether the judge applies tenets to observations | maintainer | after the calibration gate reports |
 | Judge model choice and prompt | maintainer | chosen 2026-10-25, which settles it for L4 of `02`; the calibration gate confirms the choice or sends it back. The choice: `EARNEST_JUDGE=anthropic:claude-opus-5-5` through the `anthropic` SDK, effort pinned to `high`, and the prompt as M4 wrote it (gating answer 3 of the [M6 task plan](../superpowers/plans/2026-10-25-calibration-gate.md)) |
 | SC4 calibration gate | maintainer | unrun; a precondition to the first AI-DLC unit the fork runs through Earnest |
-| Whether the gate or the approve transition refuses a run header with `dirty` true | maintainer | before milestone `aidlc_fork` of `03-implementation-plan.md` |
-| Which Fork-delta path holds the gate presentation that reads `status` and `hash` from the run header, and the path `.earnest/assessment.json` that the approve transition reads | maintainer | before milestone `aidlc_fork` of `03-implementation-plan.md` |
-| Which Fork-delta path holds the hold on an artifact that changes during a sensor run, and the check in `approve` that artifacts are unchanged since the sensor ran | maintainer | before milestone `aidlc_fork` of `03-implementation-plan.md` |
-| Per-unit fork work, milestone `aidlc_fork`: how a `unit-end` gate checks each stage its `Gate Stages` lists while those stages read ahead of the unit's frontier; where upstream raises `Attempt Generation`; whether `STAGE_SKIPPED` or `STAGE_JUMPED` rows carry `Unit` | maintainer | before milestone `aidlc_fork` of `03-implementation-plan.md` |
+| Whether the gate or the approve transition refuses a run header with `dirty` true | maintainer | resolved 2026-11-21: neither refuses. The gate shows `dirty` beside the hash, and approve records the hash as it stands (gating answer 1 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Which Fork-delta path holds the gate presentation that reads `status` and `hash` from the run header, and the path `.earnest/assessment.json` that the approve transition reads | maintainer | resolved 2026-11-21: both live in `core/tools/aidlc-state.ts`, through one reader of `runs["<record dir>/<stage>"]` in `<project dir>/.earnest/assessment.json`. gate-start adds `Assessment Hash`, `Stage Status` and `Dirty` to its `STAGE_AWAITING_APPROVAL` row, and `handleApprove` reads the same header (gating answer 2 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Which Fork-delta path holds the hold on an artifact that changes during a sensor run, and the check in `approve` that artifacts are unchanged since the sensor ran | maintainer | resolved 2026-11-21: the hold needs no delta path, because upstream's `fireGateSensors` already holds a blocking sensor's gate when an artifact changes during the run. The check at approve is in `handleApprove` in `aidlc-state.ts`. It runs the `earnest` sensor's check again and approves only when the new run header's `hash` equals the gate row's `Assessment Hash` (gating answer 3 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Per-unit fork work, milestone `aidlc_fork`: how a `unit-end` gate checks each stage its `Gate Stages` lists while those stages read ahead of the unit's frontier; where upstream raises `Attempt Generation`; whether `STAGE_SKIPPED` or `STAGE_JUMPED` rows carry `Unit` | maintainer | resolved 2026-11-21: upstream raises `Attempt Generation` in `aidlc-unit.ts` when a unit is claimed and when it is released. `STAGE_SKIPPED` and `STAGE_JUMPED` carry no `Unit`. At a `unit-end` gate the fork fires the `earnest` sensor once for each stage that `Gate Stages` lists, as `<phase>/<unit directory>/<slug>`, and holds the gate if any of them fails (option (c) of gating answer 13 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)). The next row is its known limit |
+| Whether a `--stage` run reports at position current every stage that the same open `unit-end` gate lists, so that a listed stage ahead of its unit's frontier fails on its errors instead of reporting them as notes (option (a) of gating answer 13 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) | maintainer | before the first team-mode intent runs through Earnest |
+| What a gate row's `Unit` holds: the unit's name by the id rule, or upstream's unit name, which is the unit's construction directory | maintainer | resolved 2026-11-21: the construction directory. The fork writes upstream's unit name at every emit site, and Earnest joins `Unit` to the unit whose directory it names (gating answer 14 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
+| Where the solo approve path gets its unit for a per-unit stage, which upstream's solo approve does not know | maintainer | resolved 2026-11-21: the delta adds `--unit <unit name>` to gate-start and approve on the solo path. When upstream approves per-unit stages together, the delta writes one `GATE_APPROVED` per unit stage, each with its own `Unit`, `Assessment Hash` and `Items` (option A of gating answer 17 of the [M7 task plan](../superpowers/plans/2026-11-20-aidlc-fork.md)) |
 | Where the evidence result is kept, so that the read-only `earnest plan` can show a task as done | maintainer | resolved 2026-10-25 (E1 of the M5 task plan): the record's `evidence` key, under Assessment record and Computed status |
 | A TypeScript fixture for evidence through StrykerJS and Jest | maintainer | milestone `typescript_evidence` of `03-implementation-plan.md`, by the maintainer's decision of 2026-10-25 (E2 of the M5 task plan): `evidence_check` exits on Python and mutmut, and reads StrykerJS reports only in unit tests |
 | Which existing repository SC4's ten hand-written requirements come from | maintainer | resolved 2026-10-26, APPROVED (user): the 3d-pipe repository, `nullrul/apartment-twin`, from its OpenSpec specs; the user approved vendoring the chosen spec text, code and tests the same day (gating answer 2 and Task 1 of the [M6 task plan](../superpowers/plans/2026-10-25-calibration-gate.md)) |

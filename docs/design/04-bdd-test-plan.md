@@ -48,7 +48,7 @@ milestone in `03`.
 | M7 `aidlc_fork` | `aidlc_fork.feature` | `test_aidlc_fork.py` | `seeded-change`, with a fork checkout | SC9 |
 | M8 `typescript_evidence` | `typescript_evidence.feature` | `test_typescript_evidence.py` | a TypeScript fixture, named when M8 is next | SC3 for TypeScript |
 
-The scenarios of M7 and M8 are added here when each milestone's plan is written; M6's section is below.
+The scenarios of M8 are added here when its plan is written; the sections of M6 and M7 are below.
 
 ## How scenarios are written
 
@@ -763,7 +763,7 @@ Feature: Unit status
 
   Scenario: A team's per-stage gate approves its own unit's stage and moves that unit's frontier (SC8, SC9)
     Given the coding agent has run earnest check --stage "construction/u2-notice/functional-design"
-    And the repo maintainer approves "construction/u2-notice/functional-design" at the per-stage gate of unit "u2"
+    And the repo maintainer approves "construction/u2-notice/functional-design" at the per-stage gate of unit "u2-notice"
     When the coding agent runs earnest plan
     Then "construction/u2-notice/functional-design" has the approval "current, human"
     And the plan lists these units:
@@ -779,27 +779,27 @@ Feature: Unit status
 
     Examples:
       | unit | scope | stages | approval |
-      | u2 | per-stage | functional-design | current, human |
-      | u2 | - | - | current, human |
+      | u2-notice | per-stage | functional-design | current, human |
+      | u2-notice | - | - | current, human |
       | - | - | - | none |
-      | u2-notice | per-stage | functional-design | none |
-      | U2 | per-stage | functional-design | none |
+      | u2 | per-stage | functional-design | none |
+      | U2-notice | per-stage | functional-design | none |
       | u9 | per-stage | functional-design | none |
-      | u2 | per-stage | functional-design,code-generation | none |
-      | u2 | unit-end | code-generation | none |
-      | u2 | unit-merge | functional-design | none |
+      | u2-notice | per-stage | functional-design,code-generation | none |
+      | u2-notice | unit-end | code-generation | none |
+      | u2-notice | unit-merge | functional-design | none |
 
   Scenario: A team's unit-end gate approves every stage it lists for its unit (SC8)
     Given the coding agent has run earnest check --stage "construction/u2-notice/functional-design"
     And the coding agent has run earnest check --stage "construction/u2-notice/code-generation"
-    And the repo maintainer approves unit "u2" at its unit-end gate, reported against "code-generation"
+    And the repo maintainer approves unit "u2-notice" at its unit-end gate, reported against "code-generation"
     When the coding agent runs earnest plan
     Then "construction/u2-notice/functional-design" has the approval "current, human"
     And "construction/u2-notice/code-generation" has the approval "current, human"
     And the frontier of unit "unit~u2~1" is "construction/build-and-test"
 
   Scenario Outline: Only a unit's latest Attempt Generation approves its stages (SC8)
-    Given the audit log gains a per-stage GATE_APPROVED row for "code-generation" of unit "u1" at Attempt Generation "<generation>"
+    Given the audit log gains a per-stage GATE_APPROVED row for "code-generation" of unit "u1-limiter" at Attempt Generation "<generation>"
     When the coding agent runs earnest plan
     Then "construction/u1-limiter/functional-design" has the approval "<approval>"
     And the frontier of unit "unit~u1~1" is "<frontier>"
@@ -818,8 +818,8 @@ Feature: Unit status
 
     Examples:
       | unit | approval | frontier |
-      | u1 | none | construction/u1-limiter/functional-design |
-      | u2 | current, human | construction/u1-limiter/code-generation |
+      | u1-limiter | none | construction/u1-limiter/functional-design |
+      | u2-notice | current, human | construction/u1-limiter/code-generation |
       | - | none | construction/u1-limiter/functional-design |
       | u9 | none | construction/u1-limiter/functional-design |
 ```
@@ -1830,6 +1830,97 @@ Feature: Calibration gate
   share one record. The guard example "EARNEST_JUDGE is unset" fails today on
   argparse's two-line usage error, so the CLI must exit 2 with one line.
 
+## M7 `aidlc_fork`
+
+Status: the scenarios are PROPOSED. They rest on the gating answers of the
+task plan
+[2026-11-20-aidlc-fork.md](../superpowers/plans/2026-11-20-aidlc-fork.md),
+which the maintainer approved on 2026-11-21. The exit command stays red until
+the fork's plan merges the Fork delta of `02` in `nullrul/aidlc-earnest` and
+the task plan pins that commit.
+
+- Feature: `packages/earnest/tests/features/aidlc_fork.feature`, bound by
+  `tests/steps/test_aidlc_fork.py`. pytest's `addopts` leaves the step module
+  out of a bare `uv run pytest`, and `make test-aidlc-fork` runs it.
+- Fixture: `seeded-change` with the `fork` overlay, which puts
+  `code-generation` at its gate; its units variant with the `fork-units`
+  overlay, which puts the functional design of `u2-notice` at its gate; and a
+  local fork checkout, named by `EARNEST_AIDLC_FORK`, with `bun` on `PATH`. The
+  feature fails, and never skips, when the checkout or Bun is missing.
+- Success criteria asserted: SC9. Readings: UC9, "The `earnest` sensor and the
+  approval gate", Per-unit stages and units, and Command surface in `01`, and
+  the Interface contract of the task plan.
+
+### Readings the M7 scenarios pin
+
+- The sensor exits 0 whatever the check finds. `pass` is true exactly when
+  `earnest check --stage <stage> --intent <record dir>` exits 0, and
+  `findings_count` is the number of results in that run's SARIF log.
+- A `--stage` run reports only the named stage's findings, plus the findings
+  that reach no stage. The failing scenario therefore checks
+  `requirements-analysis`, where the second `req~rate-limit~1` is an error at
+  position behind.
+- For a deliverable under `<record dir>/<phase>/<unit directory>/<slug>/`, the
+  sensor names the stage `<phase>/<unit directory>/<slug>`. A bare
+  `functional-design` on the units variant makes `earnest check` exit 2.
+- `Assessment Hash` equals the run header's `hash` byte for byte, and `Items`
+  lists the header's `items`. After approve, `earnest plan` reads the fork's
+  row as `current, human`.
+- A per-unit approval's `Unit` is the unit's construction directory,
+  `u2-notice` (gating answer 14).
+- The fork writes wall-clock times and untracked files, so the steps read its
+  rows by content, and no "Git lists no new file" step follows a fork call.
+
+### AI-DLC fork feature
+
+```gherkin
+Feature: AI-DLC fork
+  The repo maintainer approves an AI-DLC stage at the fork's gate. The fork's
+  earnest sensor shows Earnest's check there, and the fork's approve transition
+  writes into AI-DLC's audit trail the assessment the approval rests on (UC9;
+  SC9). The feature drives a local fork checkout with Bun, and fails when
+  either is missing.
+
+  Background:
+    Given a local AI-DLC fork checkout with Bun
+
+  Scenario: The earnest sensor passes a stage with no error behind or current (SC9)
+    Given the repo maintainer's "seeded-change" repository with "code-generation" at its gate
+    When AI-DLC fires the earnest sensor for "requirements-analysis" on "inception/requirements-analysis/requirements.md"
+    Then the sensor prints pass true with findings count 0
+    And the sensor exits zero
+
+  Scenario: The earnest sensor fails a stage while an error sits behind (SC9)
+    Given the repo maintainer's "seeded-change" repository with "code-generation" at its gate
+    And the coding agent defines "req~rate-limit~1" a second time at the end of the requirements
+    When AI-DLC fires the earnest sensor for "requirements-analysis" on "inception/requirements-analysis/requirements.md"
+    Then the sensor prints pass false with findings count 1
+    And the sensor exits zero
+
+  Scenario: Approving a stage at the gate records the assessment it rests on (SC9)
+    Given the repo maintainer's "seeded-change" repository with "code-generation" at its gate
+    When AI-DLC opens the gate of "code-generation"
+    And the repo maintainer approves "code-generation" at the fork's gate
+    And the coding agent runs earnest plan
+    Then the fork's audit holds one approval of "code-generation" with the hash and items of the run header for "construction/code-generation", approved by "human"
+    And "construction/code-generation" has the approval "current, human"
+
+  Scenario: The earnest sensor names a per-unit stage by its unit directory (SC9)
+    Given the repo maintainer's "seeded-change" units variant with the functional design of "u2-notice" at its gate
+    When AI-DLC fires the earnest sensor for "functional-design" on "construction/u2-notice/functional-design/functional-spec.md"
+    Then the sensor prints pass true with findings count 0
+    And the sensor exits zero
+    And the record holds a run header for "construction/u2-notice/functional-design"
+
+  Scenario: Approving a per-unit stage records its unit with the assessment (SC9)
+    Given the repo maintainer's "seeded-change" units variant with the functional design of "u2-notice" at its gate
+    When AI-DLC opens the gate of unit "u2-notice" for "functional-design"
+    And the repo maintainer approves for unit "u2-notice" the stage "functional-design" at the fork's gate
+    And the coding agent runs earnest plan
+    Then the fork's audit holds one approval for unit "u2-notice" of "functional-design" with the hash and items of the run header for "construction/u2-notice/functional-design", approved by "human"
+    And "construction/u2-notice/functional-design" has the approval "current, human"
+```
+
 ## Scope (v1)
 
 - One behavior feature per milestone of `03`, nine in all, with the scenarios
@@ -1841,8 +1932,7 @@ Feature: Calibration gate
 
 ## Future directions
 
-- The scenarios of M7 and M8, each written here when its milestone's
-  plan is written.
+- The scenarios of M8, written here when its plan is written.
 - A coverage threshold for the package, when the maintainer sets one.
 
 ## Open questions

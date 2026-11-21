@@ -1,6 +1,6 @@
 # M7 `aidlc_fork` Implementation Plan
 
-Status: PROPOSED, 2026-11-20. Every gating answer below is waiting on the maintainer. No task starts until Task 0 Step 1 records the decisions. This repository alone cannot turn the exit command green. It needs the Fork delta of `02`, built under the fork's own plan, merged in the fork's repository at the commit that Task 5 pins. The plan is committed on the branch `docs/m7-aidlc-fork-plan` for review; Task 0 records the decisions in it.
+Status: APPROVED, 2026-11-21. Written 2026-11-20. The maintainer adopted all seventeen gating answers as written, with the recommended option where there was a choice, and Task 0 records them. This repository alone cannot turn the exit command green. It needs the Fork delta of `02`, built under the fork's own plan, merged in the fork's repository at the commit that Task 5 pins. The plan is carried out on the branch `feat/m7-aidlc-fork`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -80,13 +80,13 @@ Earnest's side, on the built fixtures, without the overlays of Task 3:
 
 ## Gating open questions
 
-The M7 entry of `03` names thirteen gating rows: three from `01`, seven from `02` and three from M2b. The Fork facts raise rows 14 to 17. Every answer is **PROPOSED** until the maintainer decides. A row marked *(fork plan)* is decided here and carried out in the fork's repository. No row is dropped.
+The M7 entry of `03` names thirteen gating rows: three from `01`, seven from `02` and three from M2b. The Fork facts raise rows 14 to 17. The maintainer decided every answer on 2026-11-21 as written here, with the recommended option where there was a choice. A row marked *(fork plan)* is decided here and carried out in the fork's repository. No row is dropped.
 
 ### 1. A run header with `dirty` true (`01`)
 
 Row as asked: "Whether the gate or the approve transition refuses a run header with `dirty` true", resolved before `aidlc_fork`.
 
-**PROPOSED:** neither refuses. The gate shows `dirty` beside the hash, and approve records the hash as it stands.
+**Decided 2026-11-21:** neither refuses. The gate shows `dirty` beside the hash, and approve records the hash as it stands.
 
 - Source: `01`, Assessment hash, says "A work tree with uncommitted changes gets the hash of the bytes it holds". The hash binds the bytes the human read, whether or not they are committed.
 - Why: AI-DLC writes a stage's artifacts before anything commits them. Refusing `dirty` would hold almost every gate until someone commits.
@@ -96,7 +96,7 @@ Row as asked: "Whether the gate or the approve transition refuses a run header w
 
 Row as asked: "Which Fork-delta path holds the gate presentation that reads `status` and `hash` from the run header, and the path `.earnest/assessment.json` that the approve transition reads".
 
-**PROPOSED:** both live in `core/tools/aidlc-state.ts`, through one reader of `runs["<record dir>/<stage>"]` in `<project dir>/.earnest/assessment.json`.
+**Decided 2026-11-21:** both live in `core/tools/aidlc-state.ts`, through one reader of `runs["<record dir>/<stage>"]` in `<project dir>/.earnest/assessment.json`.
 
 - gate-start adds `Assessment Hash`, `Stage Status` and `Dirty` to its `STAGE_AWAITING_APPROVAL` row. That row already carries `Sensor State` (`core/knowledge/aidlc-shared/audit-format.md:73`).
 - `handleApprove` reads the same header.
@@ -107,7 +107,7 @@ Row as asked: "Which Fork-delta path holds the gate presentation that reads `sta
 
 Row as asked: "Which Fork-delta path holds the hold on an artifact that changes during a sensor run, and the check in `approve` that artifacts are unchanged since the sensor ran".
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
 - **The hold during the run needs no delta path.** Upstream's `fireGateSensors` already holds the gate of a blocking gate sensor when an artifact changes before dispatch or during evaluation (F4). The `earnest` manifest is `fire_on: gate` and `default_severity: blocking`, so it inherits that hold.
 - **The check at approve goes in `handleApprove`, in `aidlc-state.ts`.** When the gate's `STAGE_AWAITING_APPROVAL` row carries an `Assessment Hash`, approve runs the `earnest` sensor's check for the stage again. It approves only when the new run header's `hash` equals that `Assessment Hash`. Otherwise it exits non-zero, writes no `GATE_APPROVED`, and names the stage whose gate must be reopened.
@@ -118,13 +118,13 @@ Row as asked: "Which Fork-delta path holds the hold on an artifact that changes 
 
 Row as asked: "The fork repository's name and owner; this repository is `nullrul/earnest`", resolved by "creating the fork".
 
-**PROPOSED, for the maintainer to choose:**
+**Decided 2026-11-21: option B, in the new repository `nullrul/aidlc-earnest`.** The options were:
 
 - **A. Keep `nullrul/aidlc-workflows` (F1) and revise L3.**
   - Every clone sets `git remote set-url --push upstream no-push` and `gh repo set-default nullrul/aidlc-workflows`.
   - The repository stays public, because a fork of a public repository stays public.
   - `gh pr create` from a fresh clone targets `awslabs` until `set-default` runs.
-- **B. Keep L3.** Mirror-push into a new standalone public repository, with the fetch-only `upstream` remote. The maintainer picks the name. `nullrul/aidlc-workflows` is taken by the network fork unless that fork is renamed or deleted.
+- **B. Keep L3.** Mirror-push into a new standalone public repository, with the fetch-only `upstream` remote. The maintainer named it `nullrul/aidlc-earnest`. `nullrul/aidlc-workflows` is taken by the network fork unless that fork is renamed or deleted.
 
 Recommendation: B.
 
@@ -138,7 +138,7 @@ Whichever is chosen, nothing in this plan pushes to the fork clone or opens a pu
 
 Row as asked: "How the fork's sensor script finds the `earnest` command: an installed tool on the path, or a pinned invocation".
 
-**PROPOSED:** from `PATH`, as the command `earnest`.
+**Decided 2026-11-21:** from `PATH`, as the command `earnest`.
 
 - **When `earnest` cannot be started**, the script prints `{"pass": false, "findings_count": 0}` and exits 0. A missing engine then holds the blocking gate the way a failing check does (`01`: "a check that fails to run holds the gate like a failing one"; F5).
 - **Install:** until there is a `publish` stage (`02`, Future directions), the maintainer installs `earnest` with `uv tool install --editable packages/earnest` from this repository.
@@ -149,7 +149,7 @@ Row as asked: "How the fork's sensor script finds the `earnest` command: an inst
 
 Row as asked: keep writing `source-manifest.json` "as AI-DLC input that Earnest never counts as evidence, or extend the Fork delta to those tools?"
 
-**PROPOSED:** keep it as AI-DLC input that Earnest never counts as evidence.
+**Decided 2026-11-21:** keep it as AI-DLC input that Earnest never counts as evidence.
 
 - The delta leaves all eight readers (F13) unchanged.
 - In `01`'s mapping table, its row changes from "replaced" to "kept, carries no weight as evidence (T2)".
@@ -160,7 +160,7 @@ Row as asked: keep writing `source-manifest.json` "as AI-DLC input that Earnest 
 
 Row as asked: NFR Requirements' `scalability-requirements`, `reliability-requirements` and `tech-stack-decisions`; NFR Design's `scalability-design`, `reliability-design` and `logical-components`; and Build and Test's agent-written `cross-unit-traceability.md`.
 
-**PROPOSED:** all seven stay as AI-DLC writes them: prose with no items and no weight as evidence (T2).
+**Decided 2026-11-21:** all seven stay as AI-DLC writes them: prose with no items and no weight as evidence (T2).
 
 - Each gains a "kept" row in `01`'s mapping table.
 - Their stages still list `earnest`, because those stages' other artifacts carry items.
@@ -170,7 +170,7 @@ Row as asked: NFR Requirements' `scalability-requirements`, `reliability-require
 
 Row as asked: "Keep the AI-DLC id in each item's prose, or move User Stories to `earnest`?"
 
-**PROPOSED:** keep the AI-DLC id in each `req` item's prose.
+**Decided 2026-11-21:** keep the AI-DLC id in each `req` item's prose.
 
 - The adapted `requirements.md` template writes `FR1.2` in the item's text, beside the name `req~fr1-2~1`.
 - The kept `traceability` sensor's pattern, `FR\d+(?:\.\d+)?`, then still finds it.
@@ -181,7 +181,7 @@ Row as asked: "Keep the AI-DLC id in each item's prose, or move User Stories to 
 
 Row as asked: "Whether the fork holds the `earnest` sensor on through the per-intent `/aidlc --sensors off` and the `AIDLC_DISABLE_SENSORS=1` kill switch".
 
-**PROPOSED:** honour both switches. The delta adds no exemption for one sensor (F11).
+**Decided 2026-11-21:** honour both switches. The delta adds no exemption for one sensor (F11).
 
 - With sensors off, the gate fires no check and its `STAGE_AWAITING_APPROVAL` row carries no `Assessment Hash`.
 - Approve then skips answer 3's second check and writes `Approved By` alone.
@@ -193,7 +193,7 @@ Row as asked: "Whether the fork holds the `earnest` sensor on through the per-in
 
 Row as asked: "Which upstream tests pin the bundled sensor ids, the dispatcher routes or a stage's `sensors:` list", resolved by "the first run of upstream's suite on the fork".
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
 - The tests are the ones listed in F12. The fork's plan updates each one in the same commit as the change it pins.
 - The fork's first run of `bun tests/run-tests.ts --all` with the delta confirms the list, as the row's "Resolved by" says.
@@ -201,15 +201,15 @@ Row as asked: "Which upstream tests pin the bundled sensor ids, the dispatcher r
 
 ### 11. Authority to create and push the fork repository (M2b)
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
-- The maintainer creates the repository, or keeps the existing one (answer 4), and pushes the delta under the fork's plan.
+- The maintainer creates the repository `nullrul/aidlc-earnest` (answer 4), and pushes the delta under the fork's plan.
 - Agents push only feature branches of the fork, after its pre-PR review, under the maintainer's standing rule. They never push to `upstream`.
 - This plan pushes nothing to the fork.
 
 ### 12. A fork checkout with Bun (M2b)
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
 - **Finding the checkout.** The gate reads it from `EARNEST_AIDLC_FORK`: an absolute path that holds `core/tools/aidlc.ts`. It reads `bun` from `PATH`. If either is missing, the gate fails with a message that names it (Task 1).
 - **Locally.** The maintainer's checkout is `/Users/rc/Projects/workspace/aidlc-workflows`. Its Bun, 1.3.8, should be upgraded to the fork CI's 1.4.2 with `bun upgrade`. In the checkout, `bun install --frozen-lockfile` must run once. F14 ran without `node_modules`, but the approve runs of F15 had them.
@@ -220,18 +220,18 @@ Row as asked: "Which upstream tests pin the bundled sensor ids, the dispatcher r
 
 Row as asked: "how a `unit-end` gate checks each stage its `Gate Stages` lists while those stages read ahead of the unit's frontier; where upstream raises `Attempt Generation`; whether `STAGE_SKIPPED` or `STAGE_JUMPED` rows carry `Unit`".
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
 - **`Attempt Generation`.** Upstream raises it when a unit is claimed and when it is released, in `aidlc-unit.ts` (F10). The team gate already writes it (F7), and the delta leaves it as it is.
 - **`STAGE_SKIPPED` and `STAGE_JUMPED`.** Neither carries `Unit` (F10). `01`'s rule already expects that: "restarts and jumps void rows by slug for every unit". Earnest does not read `UNIT_SKIPPED` in v1.
-- **`unit-end`, for the maintainer to choose:**
+- **`unit-end`: option (c), decided 2026-11-21.** The options were:
   - **(a) Root fix, in Earnest.** A `--stage` run reports at position current every stage that the same open `unit-end` gate lists, so each listed stage's errors fail the check. This changes `01`, lines 703-705, and needs a new Earnest task with its own scenario.
   - **(c) v1.** At a `unit-end` gate, the fork fires the `earnest` sensor once for each stage that `Gate Stages` lists, each as `<phase>/<unit directory>/<slug>`, and holds the gate if any of them fails. A listed stage that lies ahead of the unit's frontier then reports its errors as notes. This plan records that as a known limit, and adds a row to `01`'s Open questions to be settled before the first team-mode intent runs through Earnest.
 - **Recommendation: (c) for M7.** Neither option can be reached from this gate, because the team path stops at a `UNIT_COMPLETED` receipt (F16). Option (a) is Earnest work that deserves its own scenario.
 
 ### 14. The value of `Unit` (new, from F8)
 
-**PROPOSED:** Earnest joins a gate row's `Unit` to the unit whose construction directory it names, which is upstream's unit name. That replaces the id-rule name. The fork writes upstream's unit name at every emit site, including the new `Unit` on the solo path.
+**Decided 2026-11-21:** Earnest joins a gate row's `Unit` to the unit whose construction directory it names, which is upstream's unit name. That replaces the id-rule name. The fork writes upstream's unit name at every emit site, including the new `Unit` on the solo path.
 
 This changes, in this repository:
 
@@ -244,7 +244,7 @@ The alternative is for the fork to map upstream's name to the id-rule name at it
 
 ### 15. The fork commit the gate pins, and CI (new, from F2 and F18)
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
 - **The delta's base.** The delta is applied to the fork's `main` as it stands when the fork's plan starts, `f2acb53d` or later, not to `fe563195d827`. Task 0 updates two things in `02`'s Fork delta:
   - its base commit;
@@ -262,7 +262,7 @@ The alternative is for the fork to map upstream's name to the id-rule name at it
 
 ### 16. How the gate drives approve (new, from F15 and F16)
 
-**PROPOSED:**
+**Decided 2026-11-21:**
 
 - **The calls.** The gate calls the fork's direct transitions:
   - `engine state gate-start <slug>` and then `engine state approve <slug> --user-input Approve`;
@@ -280,7 +280,7 @@ The alternative is for the fork to map upstream's name to the id-rule name at it
 
 `02` and `01` (line 169) have the delta write `Unit` on the solo approve path. On the units variant with solo ownership, though, upstream's solo approve covers the stage's single row, such as `functional-design — EXECUTE: per unit`, and knows no unit (F16). Upstream can also approve several per-unit stages at one solo gate (`Approves Together`, `audit-format.md:73`).
 
-**PROPOSED, for the maintainer to choose:**
+**Decided 2026-11-21: option A.** The options were:
 
 - **A. `--unit <unit name>`.** The delta adds this argument to gate-start and approve on the solo path. A solo gate for a per-unit stage then speaks for one unit, and writes one `GATE_APPROVED` with that `Unit`. When upstream approves per-unit stages together, the delta writes one `GATE_APPROVED` per unit stage, each with its own `Unit`, `Assessment Hash` and `Items`. That keeps `01`'s rule that one row speaks for one unit's stage.
 - **B. No `Unit` on the solo path.** Per-unit approvals come only from team gates, and on a solo intent Earnest approves no per-unit stage, as `01` (lines 684-685) says holds before M7. Scenario 5 is dropped, and clause (d)'s "approve writes `Unit`" is met only by the fork's tests of the team gate.
@@ -423,8 +423,8 @@ Outside the package, only Task 0's docs, the Makefiles, `ci.yml` and `CLAUDE.md`
 
 **Files:** Modify `docs/superpowers/plans/2026-11-20-aidlc-fork.md`, `docs/design/01-logic-design.md`, `docs/design/02-structural-design.md`, `docs/design/03-implementation-plan.md` and `docs/design/04-bdd-test-plan.md`.
 
-- [ ] **Step 1:** For each of the seventeen answers, replace PROPOSED with the maintainer's decision and its date. If answer 4, 13, 14, 15 or 17 has no decision, stop: Tasks 2 to 5 are built on them.
-- [ ] **Step 2:** Write the M7 section of `04`, after M6's. It holds:
+- [x] **Step 1:** For each of the seventeen answers, replace PROPOSED with the maintainer's decision and its date. If answer 4, 13, 14, 15 or 17 has no decision, stop: Tasks 2 to 5 are built on them.
+- [x] **Step 2:** Write the M7 section of `04`, after M6's. It holds:
   - the feature path;
   - the fixture: `seeded-change` with the `fork` overlay, its units variant with the `fork-units` overlay, and a local fork checkout;
   - SC9;
@@ -432,15 +432,15 @@ Outside the package, only Task 0's docs, the Makefiles, `ci.yml` and `CLAUDE.md`
   - the Gherkin below, marked PROPOSED.
 
   Replace the sentence "The scenarios of M7 and M8 are added here when each milestone's plan is written" so that it names M8 alone. Do the same for the Future directions bullet at line 1844, which names M7 and M8.
-- [ ] **Step 3:** Resolve the thirteen rows with the decisions, each where it is written (`01`'s and `02`'s Open questions; an M2b row that only `03`'s M7 entry names is resolved there), and add rows 14 to 17 as resolved. Then make the edits the decisions call for:
+- [x] **Step 3:** Resolve the thirteen rows with the decisions, each where it is written (`01`'s and `02`'s Open questions; an M2b row that only `03`'s M7 entry names is resolved there), and add rows 14 to 17 as resolved. Then make the edits the decisions call for:
   - `01`, lines 167-169 and 671, and `02`, line 200, for answer 14: each says a gate row's `Unit` is the unit's name by the id rule, and comes to say the unit's construction directory;
   - `04`'s unit Gherkin, for answer 14. Lines 766, 795 and 802 name the unit's directory (`u2-notice`, `u1-limiter`). In SC8's Examples (lines 782-790), the `unit` column's `u2` becomes `u2-notice`, `u2-notice` becomes `u2`, and `U2` becomes `U2-notice`; each row keeps its approval. In the rejection outline's Examples (lines 821-824), `u1` becomes `u1-limiter` and `u2` becomes `u2-notice`; `-` and `u9` stay. Line 700's `unit "u1"` is a unit-table id and stays. The maintainer's approval of answer 14 is the ratification `04`'s "Fixed for the loop" asks for;
   - `01`'s mapping table, for answers 6 and 7;
   - in `02`'s Fork delta, the base commit and the tree (answer 15), and the approve check in the `aidlc-state.ts` bullet (answer 3);
   - if answer 13 is option (c), the new row in `01`'s Open questions;
   - a link to this plan from M7's entry in `03`.
-- [ ] **Step 4:** Once the fork's plan exists, compare its interface with the Interface contract above. Record any difference in this plan before Task 3 starts: the `--unit` form, the sensor's JSON, and the shard name.
-- [ ] **Step 5:** Run `LINT_FILE=<path> make lint-file` on each changed file and check the exit code with `rtk proxy`. Commit `docs: M7 aidlc_fork plan and gating answers`.
+- [ ] **Step 4:** Deferred on 2026-11-21, because the fork's plan does not exist yet. Task 3 is written against the Interface contract above. Once the fork's plan exists, and before Task 5 starts, compare its interface with the Interface contract. Record any difference in this plan: the `--unit` form, the sensor's JSON, and the shard name.
+- [x] **Step 5:** Run `LINT_FILE=<path> make lint-file` on each changed file and check the exit code with `rtk proxy`. Commit `docs: M7 aidlc_fork plan and gating answers`.
 
 The Gherkin for `04`, PROPOSED. Every finding count comes from Earnest's side of the Fork facts. The two last lines of each approve scenario reuse the shared steps `the coding agent runs earnest plan` and `"{stage}" has the approval "{approval}"` from `tests/conftest.py`.
 
@@ -953,7 +953,7 @@ test-aidlc-fork:
     needs: lint-python
     runs-on: ubuntu-latest
     env:
-      AIDLC_FORK_REPO: nullrul/aidlc-workflows  # answer 4 names the repository
+      AIDLC_FORK_REPO: nullrul/aidlc-earnest  # answer 4 names the repository
       AIDLC_FORK_REF: 0000000000000000000000000000000000000000  # Task 5 sets the fork sha that holds the delta
     steps:
       - uses: actions/checkout@v4

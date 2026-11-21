@@ -313,10 +313,15 @@ gains the `done` class, and the graph doubles as the loop's progress board.
   unnamed; the User Stories requirement ids; holding the sensor on through the
   sensors-off switches; the upstream tests that pin sensor ids and routes.
   From M2b: authority to create and push the fork repository, a fork checkout
-  with Bun, and the per-unit row of `01`.
+  with Bun, and the per-unit row of `01`. All thirteen, and the rows 14 to 17
+  that the task plan adds, were answered on 2026-11-21 in the task plan. The
+  two M2b rows are resolved here: the maintainer creates `nullrul/aidlc-earnest`
+  and pushes the delta under the fork's plan, and the gate reads the fork
+  checkout from `EARNEST_AIDLC_FORK` and `bun` from `PATH`.
 - Task plan: the integration gate at
-  `docs/superpowers/plans/<date>-aidlc-fork.md`, written when M7 is next; the
-  delta's plan lives in the fork's repository.
+  [2026-11-20-aidlc-fork.md](../superpowers/plans/2026-11-20-aidlc-fork.md),
+  its gating answers approved by the maintainer on 2026-11-21. The delta's plan
+  lives in the fork's repository, `nullrul/aidlc-earnest`.
 
 ### M8 `typescript_evidence`
 
