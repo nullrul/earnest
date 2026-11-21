@@ -28,7 +28,7 @@ Preconditions: `build-fixture.sh base` repo at `89f3937`, `EARNEST_JUDGE` unset,
 - **Coverage.** After the stage run, `ls -A "$REPO/.earnest/coverage" > "$EV/stage.coverage.ls"`; the file lists `89f3937ccb7ed781575a2955dbde2a52b1f3df29` and `89f3937ccb7ed781575a2955dbde2a52b1f3df29.json`, and `stage.record.json` has `coverage.commit` equal to `89f3937ccb7ed781575a2955dbde2a52b1f3df29`.
 - **Bad stage.** `run-earnest.sh "$REPO" "$EV" badstage check --stage nope`. Exit `2`, empty stdout, stderr `earnest: nope is not a stage on the route: inception/requirements-analysis, construction/code-generation, construction/build-and-test`.
 - **Bad intent.** `run-earnest.sh "$REPO" "$EV" badintent check --intent nope`. Exit `2`, empty stdout, stderr `earnest: no record directory nope: the record directories are aidlc/spaces/default/intents/260926-checkout`.
-- **Ambiguous slug.** Last, on its own repo: `UREPO=$($SK/scripts/build-fixture.sh units)` (doctor sha `4cdc2f5`), then `run-earnest.sh "$UREPO" "$EV" ambiguous check --stage functional-design`. Exit `2`, empty stdout, stderr `earnest: functional-design names several stages, so name one of construction/u1-limiter/functional-design, construction/u2-notice/functional-design`. Then `$SK/scripts/build-fixture.sh --clean "$UREPO"`.
+- **Ambiguous slug.** Last, on its own repo: `UREPO=$($SK/scripts/build-fixture.sh units)` (doctor sha `1a0748e`), then `run-earnest.sh "$UREPO" "$EV" ambiguous check --stage functional-design`. Exit `2`, empty stdout, stderr `earnest: functional-design names several stages, so name one of construction/u1-limiter/functional-design, construction/u2-notice/functional-design`. Then `$SK/scripts/build-fixture.sh --clean "$UREPO"`.
 
 ## Gotchas
 

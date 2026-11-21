@@ -335,12 +335,12 @@ class Unit:
     resolved: bool
     depends: frozenset[str] = frozenset()
     delivers: frozenset[tuple[str, str]] = frozenset()
-    directory: str | None = None
+    directory: str | None = None  # the unit table's directory, which a gate row's Unit carries
     frontier: str | None = None
 
     @property
     def name(self) -> str:
-        """Return the unit's name, which a gate row's `Unit` and a unit table row carry."""
+        """Return the unit's name, which a unit table row carries."""
         return self.item.id.name
 
 
@@ -635,13 +635,14 @@ def _expand(intent: Intent, units: Sequence[Unit]) -> Intent:
         )
     )
     stage_ids = {
-        (unit.name, _slug(stage)): f"{_phase_of(stage)}/{unit.directory}/{_slug(stage)}"
+        (unit.directory, _slug(stage)): f"{_phase_of(stage)}/{unit.directory}/{_slug(stage)}"
         for unit in joined
+        if unit.directory  # narrows the type; joined already holds only units with one
         for stage in per_unit
     }
-    lanes = {unit.name: frozenset(_slug(stage) for stage in per_unit) for unit in joined}
+    lanes = {unit.directory: frozenset(_slug(stage) for stage in per_unit) for unit in joined if unit.directory}
     gates = [event for event in intent.events if event.name in {"GATE_APPROVED", "GATE_REJECTED"}]
-    floors = {name: _generation(gates, name) for name in lanes}
+    floors = {directory: _generation(gates, directory) for directory in lanes}
     approvals = {stage: approval for stage, approval in intent.approvals.items() if stage in route}
     for key, stage in stage_ids.items():
         found = _unit_approval(key, gates, lanes, floors, stage_ids)
@@ -664,33 +665,33 @@ def _split(text: str) -> tuple[str, ...]:
 
 
 def _gate_keys(event: Event, lanes: Mapping[str, frozenset[str]]) -> frozenset[tuple[str, str]]:
-    """Return the unit names and slugs a gate row speaks for: none unless its `Unit` is the name of a joined unit.
+    """Return the unit directories and slugs a gate row speaks for: none unless its `Unit` is a joined unit's directory.
 
     With no `Gate Scope`, or `per-stage`, and a `Gate Stages` absent or equal to its `Stage`, it speaks for that unit's
     stage of its `Stage`. A `unit-end` row whose `Gate Stages` lists its `Stage` and only per-unit stages on the unit's
     lane speaks for each of them. Any other row, `unit-merge` included, speaks for none.
     """
-    name, slug = event.fields.get("Unit"), event.fields.get("Stage", "")
-    if name is None or name not in lanes:
+    directory, slug = event.fields.get("Unit"), event.fields.get("Stage", "")
+    if directory is None or directory not in lanes:
         return frozenset()
     scope, listed = event.fields.get("Gate Scope"), event.fields.get("Gate Stages")
-    if scope in {None, "per-stage"} and slug in lanes[name] and (listed is None or _split(listed) == (slug,)):
-        return frozenset({(name, slug)})
+    if scope in {None, "per-stage"} and slug in lanes[directory] and (listed is None or _split(listed) == (slug,)):
+        return frozenset({(directory, slug)})
     stages = _split(listed or "")
-    if scope == "unit-end" and slug in stages and all(each in lanes[name] for each in stages):
-        return frozenset((name, each) for each in stages)
+    if scope == "unit-end" and slug in stages and all(each in lanes[directory] for each in stages):
+        return frozenset((directory, each) for each in stages)
     return frozenset()
 
 
-def _generation(gates: Sequence[Event], name: str) -> int:
-    """Return a unit's generation: the highest whole `Attempt Generation` on its counting gate rows, 0 when absent.
+def _generation(gates: Sequence[Event], directory: str) -> int:
+    """Return a unit directory's generation: the highest whole `Attempt Generation` on its counting rows, 0 when absent.
 
     A per-stage or unit-end row counts, whatever stage it names; a value that is no whole number raises nothing.
     """
     values = [
         int(value)
         for event in gates
-        if event.fields.get("Unit") == name and event.fields.get("Gate Scope") in _COUNTING_SCOPES
+        if event.fields.get("Unit") == directory and event.fields.get("Gate Scope") in _COUNTING_SCOPES
         for value in (event.fields.get("Attempt Generation", "0"),)
         if _GENERATION.fullmatch(value)
     ]
@@ -703,16 +704,16 @@ def _at_generation(event: Event, floor: int) -> bool:
 
 
 def _voids(rejection: Event, key: tuple[str, str], lanes: Mapping[str, frozenset[str]]) -> bool:
-    """Return whether a rejection voids a unit's stage.
+    """Return whether a rejection voids a unit directory's stage.
 
-    It voids what it would approve, else its `Stage` for its unit, or for every unit when its `Unit` names none. No
-    generation discounts it.
+    It voids what it would approve, else its `Stage` for its unit, or for every unit when its `Unit` names no unit
+    directory. No generation discounts it.
     """
     spoken = _gate_keys(rejection, lanes)
     if spoken:
         return key in spoken
-    name = rejection.fields.get("Unit")
-    return rejection.fields.get("Stage") == key[1] and (name == key[0] or name not in lanes)
+    directory = rejection.fields.get("Unit")
+    return rejection.fields.get("Stage") == key[1] and (directory == key[0] or directory not in lanes)
 
 
 def _unit_approval(
@@ -722,7 +723,7 @@ def _unit_approval(
     floors: Mapping[str, int],
     stage_ids: Mapping[tuple[str, str], str],
 ) -> Approval | None:
-    """Return a unit's stage's approval: its latest unit-scoped row at the unit's generation, unless a rejection voids it.
+    """Return a unit directory's stage's approval: its latest unit-scoped row at its generation, unless a rejection voids it.
 
     A unit-end row is current on the items of every stage it lists, which `scope` names.
     """
@@ -755,7 +756,7 @@ def _unit_named(
     lanes: Mapping[str, frozenset[str]],
     floors: Mapping[str, int],
 ) -> frozenset[str]:
-    """Return the ids that counting unit-scoped approvals froze.
+    """Return the ids that counting unit-scoped approvals froze, each row keyed by the unit directory its `Unit` names.
 
     While any covered key survives rejection, all listed revisions stay frozen, even items in rejected stages.
     This fails closed without trusting current item locations; only voiding every key releases the row's items.

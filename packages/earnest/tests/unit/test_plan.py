@@ -1895,7 +1895,7 @@ def test_gate_stages_split_like_items():
 
 
 def test_unit_end_needs_every_listed_stage_on_the_units_lane_and_is_current_on_the_union():
-    fields = {"Unit": "a", "Gate_Scope": "unit-end", "Approved_By": "human"}
+    fields = {"Unit": "a-dir", "Gate_Scope": "unit-end", "Approved_By": "human"}
     union = unit_gate(
         30, "code-generation", Gate_Stages="functional-design,code-generation", Items="dsn~a~1, task~a~1", **fields
     )
@@ -1920,7 +1920,7 @@ def test_partial_unit_end_rejection_keeps_surviving_stage_unbumped_change_and_ba
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Attempt_Generation="1",
@@ -1932,7 +1932,7 @@ def test_partial_unit_end_rejection_keeps_surviving_stage_unbumped_change_and_ba
         20,
         "code-generation",
         "GATE_REJECTED",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="per-stage",
         Gate_Stages="code-generation",
         Attempt_Generation="1",
@@ -1944,7 +1944,7 @@ def test_partial_unit_end_rejection_keeps_surviving_stage_unbumped_change_and_ba
         "Timestamp": "2026-09-26T10:10:00Z",
         "Event": "GATE_APPROVED",
         "Stage": "code-generation",
-        "Unit": "a",
+        "Unit": "a-dir",
         "Gate Scope": "unit-end",
         "Gate Stages": "functional-design,code-generation",
         "Attempt Generation": "1",
@@ -1957,7 +1957,7 @@ def test_partial_unit_end_rejection_keeps_surviving_stage_unbumped_change_and_ba
         "Timestamp": "2026-09-26T10:20:00Z",
         "Event": "GATE_REJECTED",
         "Stage": "code-generation",
-        "Unit": "a",
+        "Unit": "a-dir",
         "Gate Scope": "per-stage",
         "Gate Stages": "code-generation",
         "Attempt Generation": "1",
@@ -1996,7 +1996,7 @@ def test_partial_unit_end_rejection_keeps_relocated_item_unbumped_change_and_bas
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Attempt_Generation="1",
@@ -2008,7 +2008,7 @@ def test_partial_unit_end_rejection_keeps_relocated_item_unbumped_change_and_bas
         20,
         "code-generation",
         "GATE_REJECTED",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="per-stage",
         Gate_Stages="code-generation",
         Attempt_Generation="1",
@@ -2052,10 +2052,10 @@ def test_partial_unit_end_rejection_keeps_relocated_item_unbumped_change_and_bas
     ("rejected_slug", "scope", "unit_name", "expected"),
     [
         (None, None, None, {"dsn~a~1", "task~a~1", "dsn~b~1"}),
-        ("code-generation", "per-stage", "a", {"dsn~a~1", "task~a~1", "dsn~b~1"}),
-        ("functional-design", "per-stage", "a", {"dsn~a~1", "task~a~1", "dsn~b~1"}),
-        ("code-generation", "unit-end", "a", {"dsn~b~1"}),
-        ("code-generation", "per-stage", "b", {"dsn~a~1", "task~a~1", "dsn~b~1"}),
+        ("code-generation", "per-stage", "a-dir", {"dsn~a~1", "task~a~1", "dsn~b~1"}),
+        ("functional-design", "per-stage", "a-dir", {"dsn~a~1", "task~a~1", "dsn~b~1"}),
+        ("code-generation", "unit-end", "a-dir", {"dsn~b~1"}),
+        ("code-generation", "per-stage", "b-dir", {"dsn~a~1", "task~a~1", "dsn~b~1"}),
     ],
 )
 def test_unit_end_frozen_items_follow_surviving_keys_without_affecting_other_units(
@@ -2065,12 +2065,12 @@ def test_unit_end_frozen_items_follow_surviving_keys_without_affecting_other_uni
         unit_gate(
             10,
             "code-generation",
-            Unit="a",
+            Unit="a-dir",
             Gate_Scope="unit-end",
             Gate_Stages="functional-design,code-generation",
             Items="dsn~a~1, task~a~1",
         ),
-        unit_gate(11, "functional-design", Unit="b", Items="dsn~b~1"),
+        unit_gate(11, "functional-design", Unit="b-dir", Items="dsn~b~1"),
     ]
     if rejected_slug:
         listed = "functional-design,code-generation" if scope == "unit-end" else rejected_slug
@@ -2093,12 +2093,12 @@ def test_partial_unit_end_rejection_preserves_all_edited_items_while_code_genera
         unit_gate(
             10,
             "code-generation",
-            Unit="a",
+            Unit="a-dir",
             Gate_Scope="unit-end",
             Gate_Stages="functional-design,code-generation",
             Items="dsn~a~1, task~a~1",
         ),
-        unit_gate(20, "functional-design", "GATE_REJECTED", Unit="a"),
+        unit_gate(20, "functional-design", "GATE_REJECTED", Unit="a-dir"),
     ]
     built, index = units_plan(*rows, items=(*UNITS_AB, changed_fd, changed_cg))
     states = {stage.stage: stage.state for stage in built.stages}
@@ -2121,12 +2121,12 @@ def test_partial_unit_end_freezes_all_listed_items_regardless_of_definitions_or_
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Items="dsn~a~1, dsn~shared~1, task~a~1",
     )
-    rejected = unit_gate(20, "code-generation", "GATE_REJECTED", Unit="a")
+    rejected = unit_gate(20, "code-generation", "GATE_REJECTED", Unit="a-dir")
     built, _ = units_plan(approved, rejected, items=items, links=(reference,))
     assert built.intent.named_items == {"dsn~a~1", "dsn~shared~1", "task~a~1"}
     # Once every original key is voided, only a separate later approval freezes its own Items.
@@ -2134,11 +2134,11 @@ def test_partial_unit_end_freezes_all_listed_items_regardless_of_definitions_or_
         25,
         "code-generation",
         "GATE_REJECTED",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
     )
-    independent = unit_gate(30, "functional-design", Unit="a", Items="task~a~1")
+    independent = unit_gate(30, "functional-design", Unit="a-dir", Items="task~a~1")
     built, _ = units_plan(approved, rejected, all_rejected, independent, items=items, links=(reference,))
     assert built.intent.named_items == {"task~a~1"}
 
@@ -2150,13 +2150,13 @@ def test_partial_unit_end_unattributable_items_are_retained_only_while_a_key_sur
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Items="dsn~a~1, task~a~1, dsn~missing~7, dsn~boundary~1",
     )
     listed = "functional-design" if scope == "per-stage" else "functional-design,code-generation"
-    rejected = unit_gate(20, "functional-design", "GATE_REJECTED", Unit="a", Gate_Scope=scope, Gate_Stages=listed)
+    rejected = unit_gate(20, "functional-design", "GATE_REJECTED", Unit="a-dir", Gate_Scope=scope, Gate_Stages=listed)
     built, _ = units_plan(approved, items=(*UNIT_ITEMS, boundary))
     assert built.intent.named_items == {"dsn~a~1", "task~a~1", "dsn~missing~7", "dsn~boundary~1"}
     built, _ = units_plan(approved, rejected, items=(*UNIT_ITEMS, boundary))
@@ -2170,12 +2170,12 @@ def test_partial_unit_end_freezes_only_listed_revisions_without_freezing_new_rev
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Items="dsn~a~1, task~a~1",
     )
-    rejected = unit_gate(20, "code-generation", "GATE_REJECTED", Unit="a")
+    rejected = unit_gate(20, "code-generation", "GATE_REJECTED", Unit="a-dir")
     built, index = units_plan(approved, rejected, items=(*UNITS_AB, changed_fd, changed_cg))
     assert built.intent.named_items == {"dsn~a~1", "task~a~1"}  # Listed revisions only, regardless of location.
     held = {"dsn~a~1": digest_of(b"Old design."), "task~a~1": digest_of(b"Old plan.")}
@@ -2190,13 +2190,13 @@ def test_partial_unit_end_frozen_items_preserve_generation_rules(generation):
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Attempt_Generation="1",
         Items="dsn~a~1, task~a~1",
     )
-    rejected = unit_gate(20, "code-generation", "GATE_REJECTED", Unit="a", Attempt_Generation=generation)
+    rejected = unit_gate(20, "code-generation", "GATE_REJECTED", Unit="a-dir", Attempt_Generation=generation)
     states, built = approvals_of(approved, rejected)
     assert states[A_CG] == "none"  # Invalid generations never discount a rejection.
     assert states[A_FD] == ("none" if generation == "2" else "current")
@@ -2214,7 +2214,7 @@ def test_unit_end_frozen_items_preserve_restart_and_jump_rules(reset):
     approved = unit_gate(
         10,
         "code-generation",
-        Unit="a",
+        Unit="a-dir",
         Gate_Scope="unit-end",
         Gate_Stages="functional-design,code-generation",
         Items="dsn~a~1, task~a~1",
@@ -2226,30 +2226,32 @@ def test_unit_end_frozen_items_preserve_restart_and_jump_rules(reset):
 
 def test_generation_is_the_highest_counting_row_per_unit_of_any_scope():
     rows = [
-        unit_gate(10, "functional-design", Unit="a", Attempt_Generation="2", Items="dsn~a~1"),
+        unit_gate(10, "functional-design", Unit="a-dir", Attempt_Generation="2", Items="dsn~a~1"),
         unit_gate(
             20,
             "code-generation",
-            Unit="a",
+            Unit="a-dir",
             Gate_Scope="unit-end",
             Gate_Stages="code-generation",
             Attempt_Generation="3",
             Items="task~a~1",
         ),
-        unit_gate(25, "functional-design", Unit="a", Gate_Scope="unit-merge", Attempt_Generation="9"),  # not counting
-        unit_gate(30, "functional-design", Unit="b", Attempt_Generation="1", Items="dsn~b~1"),
+        unit_gate(
+            25, "functional-design", Unit="a-dir", Gate_Scope="unit-merge", Attempt_Generation="9"
+        ),  # not counting
+        unit_gate(30, "functional-design", Unit="b-dir", Attempt_Generation="1", Items="dsn~b~1"),
     ]
     states, _ = approvals_of(*rows)
     assert (states[A_FD], states[A_CG], states[B_FD]) == ("none", "current", "current")
 
 
 def test_missing_generation_is_zero_and_invalid_approves_nothing_and_raises_no_maximum():
-    states, _ = approvals_of(unit_gate(10, "functional-design", Unit="a", Items="dsn~a~1"))
+    states, _ = approvals_of(unit_gate(10, "functional-design", Unit="a-dir", Items="dsn~a~1"))
     assert states[A_FD] == "current"
     for invalid in ("x2", "1234567890", "-1", "1.0"):
         rows = (
-            unit_gate(10, "functional-design", Unit="a", Items="dsn~a~1"),
-            unit_gate(20, "code-generation", Unit="a", Attempt_Generation=invalid, Items="task~a~1"),
+            unit_gate(10, "functional-design", Unit="a-dir", Items="dsn~a~1"),
+            unit_gate(20, "code-generation", Unit="a-dir", Attempt_Generation=invalid, Items="task~a~1"),
         )
         states, _ = approvals_of(*rows)
         assert (states[A_FD], states[A_CG]) == ("current", "none"), invalid
@@ -2257,8 +2259,8 @@ def test_missing_generation_is_zero_and_invalid_approves_nothing_and_raises_no_m
 
 def test_generation_two_on_another_stage_voids_generation_one():
     rows = (
-        unit_gate(10, "functional-design", Unit="a", Attempt_Generation="1", Items="dsn~a~1"),
-        unit_gate(20, "code-generation", Unit="a", Attempt_Generation="2", Items="task~a~1"),
+        unit_gate(10, "functional-design", Unit="a-dir", Attempt_Generation="1", Items="dsn~a~1"),
+        unit_gate(20, "code-generation", Unit="a-dir", Attempt_Generation="2", Items="task~a~1"),
     )
     states, _ = approvals_of(*rows)
     assert (states[A_FD], states[A_CG]) == ("none", "current")
@@ -2266,12 +2268,12 @@ def test_generation_two_on_another_stage_voids_generation_one():
 
 def test_rejection_voids_its_key_else_its_slug_for_its_unit_or_every_unit():
     approved = (
-        unit_gate(10, "functional-design", Unit="a", Attempt_Generation="1", Items="dsn~a~1"),
-        unit_gate(11, "functional-design", Unit="b", Items="dsn~b~1"),
+        unit_gate(10, "functional-design", Unit="a-dir", Attempt_Generation="1", Items="dsn~a~1"),
+        unit_gate(11, "functional-design", Unit="b-dir", Items="dsn~b~1"),
     )
     cases = {
-        (("Unit", "a"), ("Gate_Scope", "per-stage")): ("none", "current"),
-        (("Unit", "a"), ("Gate_Scope", "unit-merge")): ("none", "current"),  # it would approve nothing: a's Stage
+        (("Unit", "a-dir"), ("Gate_Scope", "per-stage")): ("none", "current"),
+        (("Unit", "a-dir"), ("Gate_Scope", "unit-merge")): ("none", "current"),  # it would approve nothing: a's Stage
         (): ("none", "none"),  # no Unit: every unit
         (("Unit", "zz"),): ("none", "none"),  # a Unit that names no unit: every unit
     }
@@ -2279,14 +2281,48 @@ def test_rejection_voids_its_key_else_its_slug_for_its_unit_or_every_unit():
         rejected = unit_gate(30, "functional-design", "GATE_REJECTED", Feedback="Rework.", **dict(fields))
         states, _ = approvals_of(*approved, rejected)
         assert (states[A_FD], states[B_FD]) == expected, fields
-    before = unit_gate(5, "functional-design", "GATE_REJECTED", Unit="a")
+    before = unit_gate(5, "functional-design", "GATE_REJECTED", Unit="a-dir")
     assert approvals_of(before, *approved)[0][A_FD] == "current"  # a rejection before the approval is history
+
+
+# A gate row's Unit carries the unit's construction directory (upstream's unit name), not its id-rule name.
+DIRECTORY_TABLE = "| Unit ID | Directory |\n| --- | --- |\n| U1 | u1-limiter |\n| U2 | u2-notice |\n"
+U1_FD, U2_FD = "construction/u1-limiter/functional-design", "construction/u2-notice/functional-design"
+
+
+def directory_states(*blocks):
+    built, _ = units_plan(*blocks, items=(unit("u1"), unit("u2", 11)), table=DIRECTORY_TABLE)
+    return {state.stage: state.state for state in built.stages if state.stage in {U1_FD, U2_FD}}
+
+
+def test_gate_row_joins_unit_by_directory():
+    assert directory_states(unit_gate(10, "functional-design", Unit="u1-limiter")) == {U1_FD: "current", U2_FD: "none"}
+
+
+def test_gate_row_with_the_id_rule_name_approves_nothing():
+    assert directory_states(unit_gate(10, "functional-design", Unit="u1")) == {U1_FD: "none", U2_FD: "none"}
+
+
+def test_attempt_generation_counts_by_directory():
+    first = unit_gate(10, "functional-design", Unit="u1-limiter", Attempt_Generation="1")
+    assert directory_states(first)[U1_FD] == "current"
+    later = unit_gate(20, "code-generation", Unit="u1-limiter", Attempt_Generation="2")
+    assert directory_states(first, later)[U1_FD] == "none"
+
+
+def test_rejection_voids_by_directory():
+    approved = (
+        unit_gate(10, "functional-design", Unit="u1-limiter"),
+        unit_gate(11, "functional-design", Unit="u2-notice"),
+    )
+    rejected = unit_gate(20, "functional-design", "GATE_REJECTED", Unit="u2-notice")
+    assert directory_states(*approved, rejected) == {U1_FD: "current", U2_FD: "none"}
 
 
 def test_restart_and_jump_void_per_unit_rows_for_every_unit():
     approved = (
-        unit_gate(10, "functional-design", Unit="a", Items="dsn~a~1"),
-        unit_gate(11, "functional-design", Unit="b", Items="dsn~b~1"),
+        unit_gate(10, "functional-design", Unit="a-dir", Items="dsn~a~1"),
+        unit_gate(11, "functional-design", Unit="b-dir", Items="dsn~b~1"),
     )
     restart = block("2026-09-26T11:00:00Z", "WORKFLOW_STARTED", Scope="classic")
     states, _ = approvals_of(*approved, restart)
@@ -2298,10 +2334,10 @@ def test_restart_and_jump_void_per_unit_rows_for_every_unit():
 
 def test_named_items_follow_counting_per_unit_approvals():
     rows = (
-        unit_gate(10, "functional-design", Unit="a", Items="dsn~a~1"),
-        unit_gate(11, "functional-design", Unit="b", Items="dsn~b~1"),
-        unit_gate(12, "functional-design", "GATE_REJECTED", Unit="b"),
-        unit_gate(13, "code-generation", Unit="a", Attempt_Generation="x", Items="task~a~1"),  # approves nothing
+        unit_gate(10, "functional-design", Unit="a-dir", Items="dsn~a~1"),
+        unit_gate(11, "functional-design", Unit="b-dir", Items="dsn~b~1"),
+        unit_gate(12, "functional-design", "GATE_REJECTED", Unit="b-dir"),
+        unit_gate(13, "code-generation", Unit="a-dir", Attempt_Generation="x", Items="task~a~1"),  # approves nothing
         unit_gate(14, "functional-design", Items="dsn~loose~1"),  # no Unit on a per-unit stage: approves nothing
     )
     _, built = approvals_of(*rows)
@@ -2321,17 +2357,17 @@ def placed(built, index, *findings):
 
 
 def test_each_unit_has_its_own_frontier():
-    built, _ = units_plan(*SHARED, unit_gate(10, "functional-design", Unit="a"))
+    built, _ = units_plan(*SHARED, unit_gate(10, "functional-design", Unit="a-dir"))
     assert [(each.name, each.frontier) for each in built.units] == [("a", A_CG), ("b", B_FD)]
     assert built.frontier == B_FD
     done = [
         unit_gate(minute, slug, Unit=name)
         for minute, (slug, name) in enumerate(
             [
-                ("functional-design", "a"),
-                ("functional-design", "b"),
-                ("code-generation", "a"),
-                ("code-generation", "b"),
+                ("functional-design", "a-dir"),
+                ("functional-design", "b-dir"),
+                ("code-generation", "a-dir"),
+                ("code-generation", "b-dir"),
             ],
             10,
         )
@@ -2341,7 +2377,7 @@ def test_each_unit_has_its_own_frontier():
 
 
 def test_a_units_error_is_not_ahead_because_another_units_frontier_is_earlier():
-    built, index = units_plan(*SHARED, unit_gate(10, "functional-design", Unit="a"))
+    built, index = units_plan(*SHARED, unit_gate(10, "functional-design", Unit="a-dir"))
     assert built.intent.route.index(B_FD) < built.intent.route.index(A_CG)  # b's frontier sits earlier on the route
     assert placed(built, index, at(A_CG), at(B_CG), at(A_FD), at(B_FD)) == [
         (A_CG, "current"),
@@ -2352,14 +2388,14 @@ def test_a_units_error_is_not_ahead_because_another_units_frontier_is_earlier():
 
 
 def test_shared_stage_after_units_is_ahead_until_every_unit_is_approved():
-    three = [unit_gate(10, "functional-design", Unit="a"), unit_gate(11, "functional-design", Unit="b")]
-    three.append(unit_gate(12, "code-generation", Unit="a"))
+    three = [unit_gate(10, "functional-design", Unit="a-dir"), unit_gate(11, "functional-design", Unit="b-dir")]
+    three.append(unit_gate(12, "code-generation", Unit="a-dir"))
     built, index = units_plan(*SHARED, *three)
     assert placed(built, index, at(BUILD_AND_TEST), at(UNITS_GENERATION)) == [
         (BUILD_AND_TEST, "ahead"),
         (UNITS_GENERATION, "behind"),
     ]
-    every, index = units_plan(*SHARED, *three, unit_gate(13, "code-generation", Unit="b"))
+    every, index = units_plan(*SHARED, *three, unit_gate(13, "code-generation", Unit="b-dir"))
     assert placed(every, index, at(BUILD_AND_TEST)) == [(BUILD_AND_TEST, "current")]
 
 
@@ -2374,7 +2410,7 @@ REVERSED = (
 
 
 def fallback_plan(depends, extra=()):
-    rows = [*SHARED, unit_gate(10, "functional-design", Unit="b"), unit_gate(11, "functional-design", Unit="c")]
+    rows = [*SHARED, unit_gate(10, "functional-design", Unit="b-dir"), unit_gate(11, "functional-design", Unit="c-dir")]
     items = (*FALLBACK_ITEMS, *extra)
     return units_plan(*rows, items=items, links=(*FALLBACK_LINKS, *depends), table=FALLBACK_TABLE)
 
@@ -2498,7 +2534,7 @@ def test_properties_list_units_in_unit_order_and_tasks_by_id():
         Item(ident("task~b~1"), f"r/{B_CG}/code-generation-plan.md", 3),
     )
     links = (unit_link("Depends", "unit~a~1", "unit~b~1"),)  # b, then a
-    built, index = units_plan(*SHARED, unit_gate(10, "functional-design", Unit="b"), items=items, links=links)
+    built, index = units_plan(*SHARED, unit_gate(10, "functional-design", Unit="b-dir"), items=items, links=links)
     statuses = {"r": plan.statuses(built, index, [], {})}
     (entry,) = plan.properties([built], statuses, index, {})["intents"]
     assert entry["units"] == [

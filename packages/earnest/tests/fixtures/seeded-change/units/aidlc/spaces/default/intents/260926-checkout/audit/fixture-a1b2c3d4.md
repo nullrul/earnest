@@ -27,7 +27,7 @@
 **Event**: GATE_APPROVED
 **Stage**: functional-design
 **User Input**: Approve
-**Unit**: u1
+**Unit**: u1-limiter
 **Gate Scope**: per-stage
 **Gate Stages**: functional-design
 **Attempt Generation**: 1

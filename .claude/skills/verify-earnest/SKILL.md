@@ -42,7 +42,7 @@ Read-only. Run first, and whenever anything looks off:
 | --- | --- | --- |
 | `base` | `89f3937` | `fixture` |
 | `base override` | differs (override commit on top; base is its parent) | `override`, `fixture` |
-| `units` | `4cdc2f5` | `fixture` |
+| `units` | `1a0748e` | `fixture` |
 
 The status count must be `0` (a `check --stage` or `check --judge` run adds an untracked `.earnest/`, which its own `.gitignore` hides, so the count stays `0`). Also `uv run --quiet --project packages/earnest earnest --help` must exit 0. A wrong sha has two causes: the fixture files changed, or conftest's `_OVERLAYS` gained an entry that `build-fixture.sh`'s exclude list (`EXCL`) lacks. For the first, `packages/earnest/tests/integration/test_seeded_change.py` pins `BASE_SHA` and `UNITS_SHA`, so update those, not this table, only on purpose.
 

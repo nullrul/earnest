@@ -118,7 +118,7 @@ def test_on_a_units_route_a_per_unit_stage_check_approved_at_its_unit_s_gate_is_
     held = header(repo, UNIT_STAGE)
     unit_gate = [
         ("Stage", "functional-design"),
-        ("Unit", "u1"),
+        ("Unit", "u1-limiter"),
         ("Gate Scope", "per-stage"),
         ("Gate Stages", "functional-design"),
         ("Attempt Generation", "1"),
