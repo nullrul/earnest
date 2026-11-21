@@ -1,4 +1,4 @@
-.PHONY: build install lint test package clean
+.PHONY: build install lint test test-aidlc-fork package clean
 
 install:
 	uv sync
@@ -14,6 +14,9 @@ lint: install
 
 test: install
 	uv run pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+
+test-aidlc-fork: install
+	uv run pytest tests/steps/test_aidlc_fork.py
 
 package: build
 

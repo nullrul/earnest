@@ -28,6 +28,9 @@ uv run pytest tests/steps/test_judge_check.py -k "<scenario title>"
 
 Any warning fails a test (`filterwarnings = error`). Coverage runs only under `make test`.
 
+`make test-aidlc-fork` runs the M7 gate. It needs `EARNEST_AIDLC_FORK` set to a fork checkout and `bun` on
+`PATH`, and it fails, never skips, without them.
+
 ## Architecture
 
 `uv run earnest check` (from `packages/earnest`, or `uv run --project packages/earnest` from the

@@ -953,7 +953,7 @@ test-aidlc-fork:
     needs: lint-python
     runs-on: ubuntu-latest
     env:
-      AIDLC_FORK_REPO: nullrul/aidlc-workflows  # answer 4 names the repository
+      AIDLC_FORK_REPO: nullrul/aidlc-earnest  # answer 4 names the repository
       AIDLC_FORK_REF: 0000000000000000000000000000000000000000  # Task 5 sets the fork sha that holds the delta
     steps:
       - uses: actions/checkout@v4
@@ -981,6 +981,13 @@ test-aidlc-fork:
 - [ ] **Step 3:** In `CLAUDE.md`'s Build section, add one line: `make test-aidlc-fork` runs the M7 gate. It needs `EARNEST_AIDLC_FORK` set to a fork checkout and `bun` on `PATH`, and it fails, never skips, without them.
 - [ ] **Step 4:** Run `rtk proxy make test; echo $?` from the repository root. Expected: `0`, with the module not collected. Run `LINT_FILE=.github/workflows/ci.yml make lint-file` and check its exit code with `rtk proxy`.
 - [ ] **Step 5:** Commit `ci: aidlc_fork gate job against a pinned fork checkout`.
+
+**Recorded (2026-11-22, branch `m7/task-4` at `ae4136c`, without Task 3):**
+
+- `AIDLC_FORK_REPO` is `nullrul/aidlc-earnest` (answer 4B). The `oven-sh/setup-bun` sha is the `v2.2.0` tag's commit (`gh api repos/oven-sh/setup-bun/git/ref/tags/v2.2.0`).
+- `rtk proxy make test; echo $?` from the root: `0`, 1054 passed.
+- `LINT_FILE=.github/workflows/ci.yml make lint-file`: `0`.
+- `rtk proxy make test-aidlc-fork; echo $?`: `2`. pytest exits 4, file not found, because Task 3's module is not on this branch. Its scenario counts are deferred to integration.
 
 ### Task 5: Pin the fork, and turn the gate green
 

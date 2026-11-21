@@ -39,6 +39,32 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: make -C packages/earnest install test
 
+  test-aidlc-fork:
+    needs: lint-python
+    runs-on: ubuntu-latest
+    env:
+      AIDLC_FORK_REPO: nullrul/aidlc-earnest  # answer 4 names the repository
+      AIDLC_FORK_REF: 0000000000000000000000000000000000000000  # Task 5 sets the fork sha that holds the delta
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false  # the fork's code and lifecycle scripts run in this job
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.AIDLC_FORK_REPO }}
+          ref: ${{ env.AIDLC_FORK_REF }}
+          path: aidlc-fork
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6  # v2.2.0, the sha the fork's CI pins
+        with:
+          bun-version: '1.4.2'  # the fork's CI pins this version
+      - uses: astral-sh/setup-uv@v5
+      - run: bun install --frozen-lockfile
+        working-directory: aidlc-fork
+      - run: make -C packages/earnest install test-aidlc-fork
+        env:
+          EARNEST_AIDLC_FORK: ${{ github.workspace }}/aidlc-fork
+
   build-earnest:
     needs: test-python
     runs-on: ubuntu-latest
