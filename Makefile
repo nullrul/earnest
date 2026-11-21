@@ -1,6 +1,6 @@
 SUBPROJECTS := packages/earnest
 
-.PHONY: all build install lint test package clean lint-file test-pre-pr-gate
+.PHONY: all build install lint test package clean lint-file test-pre-pr-gate test-aidlc-fork
 
 all: install build lint test
 
@@ -19,6 +19,9 @@ test-pre-pr-gate:
 # Package distributable artifacts
 package:
 	$(MAKE) -C packages/earnest package
+
+test-aidlc-fork:
+	$(MAKE) -C packages/earnest test-aidlc-fork
 
 clean:
 	@for dir in $(SUBPROJECTS); do \
