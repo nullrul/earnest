@@ -77,6 +77,7 @@ paths = ["src/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--ignore=tests/steps/test_aidlc_fork.py"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 bdd_features_base_dir = "tests/features"

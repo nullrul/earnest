@@ -4,7 +4,6 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from tests.sarif import (
     RECORD,
-    REQUIREMENTS,
     SHARD,
     append_block,
     header,
@@ -48,11 +47,6 @@ def maintainer_units_repository(units_repo, name):
     repo = units_repo()
     assert "**Unit**: u1-limiter\n" in read(repo, SHARD)
     return repo
-
-
-@given(parsers.parse('the coding agent defines "{item}" a second time at the end of the requirements'))
-def define_twice(repo, item):
-    write(repo, REQUIREMENTS, read(repo, REQUIREMENTS) + f"\n`{item}`\n\nDefined twice by mistake.\n")
 
 
 @given(parsers.parse("the coding agent leaves the unit table {state}, uncommitted"))

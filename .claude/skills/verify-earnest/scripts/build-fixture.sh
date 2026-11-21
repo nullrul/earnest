@@ -38,7 +38,8 @@ export GIT_AUTHOR_NAME="Earnest Fixture" GIT_AUTHOR_EMAIL="fixture@example.com" 
 export GIT_COMMITTER_NAME="Earnest Fixture" GIT_COMMITTER_EMAIL="fixture@example.com" GIT_COMMITTER_DATE="2026-09-26T12:00:00+00:00"
 
 EXCL=(--exclude=/change --exclude=/task --exclude=/units --exclude=/override --exclude=/override-change
-      --exclude=/evidence --exclude=/evidence-units --exclude=/judge-verdicts.json --exclude=/evidence-verdicts.json
+      --exclude=/evidence --exclude=/evidence-units --exclude=/fork --exclude=/fork-units
+      --exclude=/judge-verdicts.json --exclude=/evidence-verdicts.json
       --exclude=/stub-pass.json --exclude=/stub-fail.json --exclude=__pycache__ --exclude='*.pyc')
 [ "$variant" = units ] && EXCL+=("--exclude=/$RECORD")
 rsync -a "${EXCL[@]}" "$SRC/" "$repo/"

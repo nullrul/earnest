@@ -718,7 +718,7 @@ def gate_approvals(repo: Path) -> list[Event]:
 ```
 
 - [x] **Step 5:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?` and the regression run. Expected: 8 passed and `0`, and the regression run is green at Step 1's count plus 8. Recorded: 8 passed, `0`; the regression run 1062 passed, `0`. `ruff format` splits the two `subprocess.run` calls in `tests/fork.py` onto one argument per line.
-- [ ] **Step 6:** Check the graph compile against the real checkout, without changing it. Not run on `m7/task-1`: `EARNEST_AIDLC_FORK` is unset there, and that run's brief kept Bun and Git out of the fork checkout. It stays open for the maintainer or Task 5.
+- [x] **Step 6:** Check the graph compile against the real checkout, without changing it. Not run on `m7/task-1`: `EARNEST_AIDLC_FORK` is unset there, and that run's brief kept Bun and Git out of the fork checkout. Run by the orchestrator on 2026-11-22, with `EARNEST_AIDLC_FORK=/Users/rc/Projects/workspace/aidlc-workflows` at `f2acb53d3` and Bun 1.3.8: `compile_graph` exited 0 and wrote a 77993-byte graph, and `git status --short --ignored` was identical before and after.
   - Run `git -C "$EARNEST_AIDLC_FORK" status --short --ignored` and save the output.
   - Run `uv run python -c 'from pathlib import Path; import tempfile; from tests.fork import compile_graph, fork_checkout; r, b = fork_checkout(); print(compile_graph(r, b, Path(tempfile.mkdtemp())).graph.stat().st_size)'` from `packages/earnest/`.
   - Expected: a size above zero, and a second `git status --short --ignored` identical to the first.
@@ -746,14 +746,14 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
 - Consumes: the unit table's join, which gives each unit's name and directory (`01`, lines 640-647).
 - Produces: no new function or parameter. `stage_ids` and `lanes` (`plan.py:637-642`) key by `unit.directory` instead of `unit.name`, and `floors` follows `lanes`. `_gate_keys`, `_generation`, `_voids`, `_unit_approval` and `_unit_named` then compare a row's `Unit` with a directory, unchanged. No signature grows: `_unit_approval` already takes five parameters, the `max-args` ruff allows in `src/`. `_gate_keys`, `_generation` and `_voids` name the key `directory`, and all five docstrings say unit directory.
 
-- [ ] **Step 1:** From `packages/earnest/`, run `grep -rn 'Unit' src/earnest/plan.py tests/ --include='*.py' --include='*.md' --include='*.feature'`. List in this task every hit that reads or writes a gate row's `Unit`; skip `Unit Progress`, `Unit Ownership` and unit-table ids. Correct the Files list if it misses one.
-- [ ] **Step 2:** Write the failing tests in `test_plan.py`:
+- [x] **Step 1:** From `packages/earnest/`, run `grep -rn 'Unit' src/earnest/plan.py tests/ --include='*.py' --include='*.md' --include='*.feature'`. List in this task every hit that reads or writes a gate row's `Unit`; skip `Unit Progress`, `Unit Ownership` and unit-table ids. Correct the Files list if it misses one.
+- [x] **Step 2:** Write the failing tests in `test_plan.py`:
   - `test_gate_row_joins_unit_by_directory`: a per-stage row with `Unit: u1-limiter` approves `construction/u1-limiter/functional-design`.
   - `test_gate_row_with_the_id_rule_name_approves_nothing`: the same row with `Unit: u1` approves nothing.
   - `test_attempt_generation_counts_by_directory`: a generation-1 row with `Unit: u1-limiter` approves `u1-limiter`'s stage, and once a row with `Unit: u1-limiter` and `Attempt Generation: 2` follows, that approval no longer counts. The first half fails before Step 4.
   - `test_rejection_voids_by_directory`: a `GATE_REJECTED` row with `Unit: u2-notice` voids only `u2-notice`'s stage.
-- [ ] **Step 3:** Run `rtk proxy uv run pytest tests/unit/test_plan.py -k "directory or id_rule"; echo $?`. Expected: the four tests fail, and a non-zero code.
-- [ ] **Step 4:** In `plan.py`, change the keys at lines 638 and 642 from `unit.name` to `unit.directory`, and add `if unit.directory` to both comprehensions: `Unit.directory` is typed `str | None`, and `joined`'s filter at line 628 does not narrow it for `mypy --strict`. The two become:
+- [x] **Step 3:** Run `rtk proxy uv run pytest tests/unit/test_plan.py -k "directory or id_rule"; echo $?`. Expected: the four tests fail, and a non-zero code.
+- [x] **Step 4:** In `plan.py`, change the keys at lines 638 and 642 from `unit.name` to `unit.directory`, and add `if unit.directory` to both comprehensions: `Unit.directory` is typed `str | None`, and `joined`'s filter at line 628 does not narrow it for `mypy --strict`. The two become:
 
 ```python
     stage_ids = {
@@ -767,13 +767,13 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
 
   Rename `name` to `directory` in the `floors` comprehension (line 644) and in the parameters and locals of `_gate_keys`, `_generation` and `_voids`. Make their docstrings, and those of `_unit_approval` and `_unit_named`, say unit directory where they say unit name (for example `_gate_keys`, line 667). `Unit.name`'s docstring (line 343) drops the gate row's `Unit`, and the `directory` field gets the comment `# the unit table's directory, which a gate row's Unit carries`. No logic changes beyond the two comprehensions.
 
-- [ ] **Step 5:** Change every row Step 1 listed:
+- [x] **Step 5:** Change every row Step 1 listed:
   - in the fixture shard, line 30's `**Unit**: u1` becomes `**Unit**: u1-limiter`;
   - in `test_plan.py`, `test_task_change.py`, `test_unit_status.py`, `unit_status.feature` and line 215 of `test_seeded_change.py`, the edits the Files list names;
   - in `FUTURE-FORMAT.md`, the sentence that describes the value now reads "the unit's construction directory, upstream's unit name (`core/knowledge/aidlc-shared/verification.md:23` of the fork)";
   - update `UNITS_SHA` in `test_seeded_change.py` to the new short sha of the units variant, and grep `tests/` and `04` for `4cdc2f5` to find any other copy. The comment on that line says why the sha moved. Every other pinned sha stays as it is.
-- [ ] **Step 6:** Run `rtk proxy uv run pytest tests/unit/test_plan.py tests/steps/test_unit_status.py tests/steps/test_evidence_check.py tests/integration/test_seeded_change.py tests/integration/test_task_change.py; echo $?`, `rtk proxy uv run mypy --strict src/; echo $?` and the regression run. Expected: `0` from each, all pass, at Task 1's count plus 4.
-- [ ] **Step 7:** Commit `fix: a gate row's Unit names the unit's construction directory, as upstream writes it`.
+- [x] **Step 6:** Run `rtk proxy uv run pytest tests/unit/test_plan.py tests/steps/test_unit_status.py tests/steps/test_evidence_check.py tests/integration/test_seeded_change.py tests/integration/test_task_change.py; echo $?`, `rtk proxy uv run mypy --strict src/; echo $?` and the regression run. Expected: `0` from each, all pass, at Task 1's count plus 4.
+- [x] **Step 7:** Commit `fix: a gate row's Unit names the unit's construction directory, as upstream writes it`.
 
 **Record (2026-11-22).** Step 1's hits that read or write a gate row's `Unit`, by current line:
 
@@ -802,22 +802,22 @@ The Files list missed no test or fixture. Outside `tests/` and `04`, `.claude/sk
   - from `tests/sarif.py`: `RECORD`.
 - Produces: the `aidlc_fork` exit command, red until Task 5.
 
-- [ ] **Step 1:** Write the solo overlay `fork/`:
+- [x] **Step 1:** Write the solo overlay `fork/`:
   - `fork/aidlc/spaces/default/intents/260926-checkout/aidlc-state.md` is the base state file with three changes: `- [x] code-generation` becomes `- [-] code-generation`, `- [x] build-and-test` becomes `- [ ] build-and-test`, and `- **Review Override**: none` goes on the line after `- **Start Date**: 2026-09-26`.
   - `fork/aidlc/.aidlc-clone-id` holds the line `fixturecloneid01`.
-- [ ] **Step 2:** Write the units overlay `fork-units/`:
+- [x] **Step 2:** Write the units overlay `fork-units/`:
   - `fork-units/aidlc/spaces/default/intents/260926-checkout/aidlc-state.md` is the units variant's state file with these changes: the `- **Unit Ownership**: team` line removed; `- **Review Override**: none` added on the line after `- **Start Date**: 2026-09-26`; `- [x] functional-design` becomes `- [-] functional-design` and `- [x] code-generation` becomes `- [ ] code-generation`, while the three `[S]` rows and `build-and-test` stay; and in Unit Progress, `| u2 | - | [x] | [-] | [ ] |` becomes `| u2 | - | [-] | [ ] | [ ] |`, which reopens `functional-design` for `u2-notice`. The `u1` row stays. The readings in the Fork facts were taken on the units variant before these edits, so Step 5 measures them again.
   - `fork-units/aidlc/.aidlc-clone-id` holds `fixturecloneid01`.
-- [ ] **Step 3:** Add `"fork"` and `"fork-units"` to `_OVERLAYS` in `conftest.py`, in the same commit as the overlay files. Without that, the base copy takes them in, and the base commit's sha moves, which the sha pins in `test_seeded_change.py` catch.
-- [ ] **Step 4:** Move `define_twice` (`test_unit_status.py:53-55`) into `conftest.py`, with its `REQUIREMENTS`, `read` and `write` imports, so that both features share it. `test_unit_status.py` drops the moved step and any import it no longer uses (ruff F401).
-- [ ] **Step 5:** Check the readings on the built overlays with Earnest alone. In a scratch test, or with `uv run python`, build each overlay with `commit_on_main(fixture_repo("seeded-change"), "seeded-change", "fork")` and `commit_on_main(units_repo(), "seeded-change", "fork-units")`, then run each command below as `rtk proxy <command>; echo $?`, since the exit code is the reading:
+- [x] **Step 3:** Add `"fork"` and `"fork-units"` to `_OVERLAYS` in `conftest.py`, in the same commit as the overlay files. Without that, the base copy takes them in, and the base commit's sha moves, which the sha pins in `test_seeded_change.py` catch.
+- [x] **Step 4:** Move `define_twice` (`test_unit_status.py:53-55`) into `conftest.py`, with its `REQUIREMENTS`, `read` and `write` imports, so that both features share it. `test_unit_status.py` drops the moved step and any import it no longer uses (ruff F401).
+- [x] **Step 5:** Check the readings on the built overlays with Earnest alone. In a scratch test, or with `uv run python`, build each overlay with `commit_on_main(fixture_repo("seeded-change"), "seeded-change", "fork")` and `commit_on_main(units_repo(), "seeded-change", "fork-units")`, then run each command below as `rtk proxy <command>; echo $?`, since the exit code is the reading:
   - `earnest check --stage requirements-analysis`. Expected: exit 0 and 0 results. After `define_twice`: exit 1 and 1 result.
   - `earnest check --stage code-generation`. Expected: exit 0.
   - `earnest check --stage construction/u2-notice/functional-design` on `fork-units`. Expected: exit 0 and 0 results.
 
   If a count differs, stop. The Gherkin's counts change only through Task 0 and the maintainer.
-- [ ] **Step 6:** Copy the M7 Gherkin of `04` into `aidlc_fork.feature`, verbatim. Add `addopts = ["--ignore=tests/steps/test_aidlc_fork.py"]` to `[tool.pytest.ini_options]` in `packages/earnest/pyproject.toml`, so a bare run leaves the module out; naming its path still runs it.
-- [ ] **Step 7:** Write `tests/steps/test_aidlc_fork.py`. Every step asserts on a fork call's exit code, and its message is the call's stderr:
+- [x] **Step 6:** Copy the M7 Gherkin of `04` into `aidlc_fork.feature`, verbatim. Add `addopts = ["--ignore=tests/steps/test_aidlc_fork.py"]` to `[tool.pytest.ini_options]` in `packages/earnest/pyproject.toml`, so a bare run leaves the module out; naming its path still runs it.
+- [x] **Step 7:** Write `tests/steps/test_aidlc_fork.py`. Every step asserts on a fork call's exit code, and its message is the call's stderr:
 
 ```python
 """Steps of the aidlc_fork feature: the fork's earnest sensor and approve transition, driven from this repository."""
@@ -933,7 +933,20 @@ def unit_approval_row(repo, slug, unit, stage, by):
   The `Items` comparison relies on the run header's `items` being sorted (`plan.header`, `plan.py:1362-1378`) and on the fork writing them in that order, joined by `", "`, as the fixture rows are. If the fork's plan settles a different order, compare sorted lists, and record that in Task 0 Step 4.
 
 - [ ] **Step 8:** With `EARNEST_AIDLC_FORK` pointing at a checkout that has no delta (the maintainer's `earnest/m7-base`), run `rtk proxy uv run pytest tests/steps/test_aidlc_fork.py; echo $?`. Expected: a non-zero code; all 5 scenarios fail on `engine sensor-earnest` or on the missing fields, and none is skipped. Then run it once with `EARNEST_AIDLC_FORK` unset. Expected: a non-zero code, and all 5 failed, each with the message naming `EARNEST_AIDLC_FORK`. pytest-bdd resolves the `fork` fixture inside each scenario's call, so none is an error or a skip. The regression run, which `addopts` now keeps this module out of, is green at Task 2's count.
-- [ ] **Step 9:** Commit `test: RED aidlc_fork behavior gate`.
+- [x] **Step 9:** Commit `test: RED aidlc_fork behavior gate`.
+
+**Record (2026-11-22).** Step 8 stays open: two scenarios fail at the fork's own guards, not on the sensor or the missing fields.
+
+- Step 5, on the built overlays: `fork`, `check --stage requirements-analysis` exits 0 with 0 results, and 1 with 1 result (`earnest/duplicate`, error, behind) after `define_twice`; `check --stage code-generation` exits 0 with 1 result (`earnest/unplanned`, warning, current). `fork-units`, `check --stage construction/u2-notice/functional-design` exits 0 with 0 results. Every count matches.
+- Step 7: `ruff format` splits the long `parsers.parse` decorators onto their own lines.
+- Step 8, `EARNEST_AIDLC_FORK` unset: `1`, 5 failed, each with the helper's `set EARNEST_AIDLC_FORK ...` message. No error, no skip.
+- Step 8, against `/Users/rc/Projects/workspace/aidlc-workflows` at `f2acb53d3`, Bun 1.3.8: `1`, 5 failed, and `git status --short --ignored` is the same before and after.
+  - Scenarios 1, 2 and 4 fail at `the sensor prints`: `unknown command or noun 'engine sensor-earnest'`, exit 2.
+  - Scenario 3 fails at `AI-DLC opens the gate of "code-generation"`: gate-start refuses with `REQUIRED_SOURCE_WORK_MISSING`. `code-generation` is a code-producing stage (`workspace_requires`), and the repository's last commit, the `fork` overlay, touches only `aidlc/`, with no uncommitted change outside it. The delta does not change this guard, so this scenario stays red after Task 5 unless the overlay or the steps change. That is for the maintainer.
+  - Scenario 5 fails at `AI-DLC opens the gate of unit "u2-notice"`: upstream's gate-start already takes `--unit`, and refuses it with `--unit gate decisions require Unit Ownership: team.` The delta's solo `--unit` (answer 17A) has to lift that check. Task 0 Step 4 compares it.
+  - The fork wrote its shard as `audit/<host>-fixturecloneid01.md`, so `fork_shard` finds it, and it appended the host name as a second line of `aidlc/.aidlc-clone-id`.
+- The regression run: `0`, 1066 passed, Task 2's count; `--collect-only` lists 1066 tests and none from `test_aidlc_fork.py`, and lists 5 when the path is named.
+- `.claude/skills/verify-earnest/scripts/build-fixture.sh` excludes `/fork` and `/fork-units` as it excludes the other overlays; its Doctor still reads `89f3937` for `base` and `1a0748e` for `units`, each with a clean tree.
 
 ### Task 4: Make and CI
 

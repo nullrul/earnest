@@ -15,6 +15,7 @@ from pytest_bdd import given, parsers, then, when
 from tests.sarif import (
     ISOLATED_GIT,
     RECORD,
+    REQUIREMENTS,
     append_block,
     approval_text,
     git_output,
@@ -22,6 +23,7 @@ from tests.sarif import (
     intent_plan,
     located,
     printed_hash,
+    read,
     record,
     rows,
     run_earnest,
@@ -103,6 +105,8 @@ _OVERLAYS = (
     "override-change",
     "evidence",
     "evidence-units",
+    "fork",
+    "fork-units",
     "judge-verdicts.json",
     "evidence-verdicts.json",
     "stub-pass.json",
@@ -302,6 +306,11 @@ def agent_has_run_stage_check(repo, memory, stage):
     memory["stage"] = stage
     memory.setdefault("hash", printed_hash(run))
     memory.setdefault("bodies", record(repo)["bodies"])
+
+
+@given(parsers.parse('the coding agent defines "{item}" a second time at the end of the requirements'))
+def define_twice(repo, item):
+    write(repo, REQUIREMENTS, read(repo, REQUIREMENTS) + f"\n`{item}`\n\nDefined twice by mistake.\n")
 
 
 @given(parsers.parse('the repo maintainer approves "{stage}" at the gate'))
