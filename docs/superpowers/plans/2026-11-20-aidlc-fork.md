@@ -63,7 +63,7 @@ The fork checkout is `/Users/rc/Projects/workspace/aidlc-workflows`. Its branch 
 | F12 | Upstream tests pin what the delta changes: `t86-sensor-manifest-schema` (the six sensor ids and `GATE_SENSORS`), `t230-dispatcher-routes` (each manifest's help line, `TOOLS` targets), `t349-gate-sensor-reachability` (each gate glob accepts a deliverable), `t281-sensor-traceability` (a stage that emits `traceability.json` declares the sensor), `t48-audit-event-emitters` (the event set, not fields), `t28-audit-event-sync` and `t261-audit-authority-floor`. Tests run with `bun tests/run-tests.ts`. | `tests/unit/`, `tests/integration/`; `tests/README.md:3-9` |
 | F13 | At HEAD, eight files under `core/tools/` read `source-manifest.json`: the seven that `02` names, plus `aidlc-lib.ts`. | `core/tools/aidlc-lib.ts:19275`, `:26538-26580` |
 | F14 | The sibling sensor runs on its own against the built `seeded-change`, with no `node_modules` and no stage graph: `bun <fork>/core/tools/aidlc.ts engine sensor-traceability --stage <slug> --output-path <abs>`. It exits 0 and prints one JSON line. | feasibility run |
-| F15 | Solo approve accepts the hand-written fixture intent, with no `intents.json`, engine state or `SENSOR_*` rows, once five conditions hold. (1) It is given a stage graph through `AIDLC_STAGE_GRAPH`, compiled by the fork's `compileStageGraph()`. This is needed because `bun scripts/package.ts` fails on Bun 1.3.8, and the fork's CI pins 1.4.2. (2) `AIDLC_ALLOW_DIRECT_STATE_TRANSITIONS=1` is set. (3) The stage row is at `[-]` and `engine state gate-start <slug>` runs. (4) The state file holds `- **Review Override**: none`. (5) A `HUMAN_TURN` row (`Timestamp` and `Event` only) follows gate-start. The approval lands in `audit/<hostname>-<clone id>.md`, and `aidlc/.aidlc-clone-id` pins the clone id. These runs used a scratch clone that had `bun install --frozen-lockfile`. | `core/tools/aidlc-graph.ts:2513`; `core/tools/aidlc-state.ts:867`, `:5892-5905`; `core/tools/aidlc-lib.ts:38409-38421`; `.github/workflows/ci.yml:59` |
+| F15 | Solo approve accepts the hand-written fixture intent, with no `intents.json`, engine state or `SENSOR_*` rows, once six conditions hold. (1) It is given a stage graph through `AIDLC_STAGE_GRAPH`, compiled by the fork's `compileStageGraph()`. This is needed because `bun scripts/package.ts` fails on Bun 1.3.8, and the fork's CI pins 1.4.2. (2) `AIDLC_ALLOW_DIRECT_STATE_TRANSITIONS=1` is set. (3) The stage row is at `[-]` and `engine state gate-start <slug>` runs. (4) The state file holds `- **Review Override**: none`. (5) A `HUMAN_TURN` row (`Timestamp` and `Event` only) follows gate-start. (6) For `code-generation`, the one stage with `workspace_requires`, an uncommitted change or the last commit touches a path outside `aidlc/` and the other harness directories; otherwise gate-start and approve refuse with `REQUIRED_SOURCE_WORK_MISSING`. The approval lands in `audit/<hostname>-<clone id>.md`, and `aidlc/.aidlc-clone-id` pins the clone id. These runs used a scratch clone that had `bun install --frozen-lockfile`. | `core/tools/aidlc-graph.ts:2513`; `core/tools/aidlc-state.ts:867`, `:5892-5905`; `core/tools/aidlc-lib.ts:38409-38421`; `.github/workflows/ci.yml:59`; condition 6: `core/tools/aidlc-state.ts:4361`, `:4249-4281`, `:279` |
 | F16 | The team per-unit gate stops at "no current `UNIT_COMPLETED` receipt", after it has also demanded `runtime-graph.json` and stub artifacts. `unit-merge` needs a pinned merge transaction. Solo approve on the units variant, with `Unit Ownership: team` removed, is accepted. It approves the stage's single row and writes no `Unit`. | feasibility run; `core/tools/aidlc-unit.ts:2098-2175` |
 | F17 | The fork's rows carry wall-clock timestamps. A call to the fork rewrites `aidlc-state.md` and adds untracked files: `<record>/.aidlc-engine/`, the shard, and `aidlc/.aidlc-clone-id`. An unscrubbed run also bound the caller's own session, in `aidlc/.aidlc-sessions/<session>.binding.json`. | `core/tools/aidlc-lib.ts:40105`; feasibility run |
 | F18 | `make test` runs every test (`testpaths = ["tests"]`, no markers). CI `test-python` has no fork and no Bun. A module that fails without the fork would turn both red. | `packages/earnest/pyproject.toml:78-88`; `.github/workflows/ci.yml:34-40` |
@@ -310,6 +310,7 @@ The calls, in order:
 3. **Open the gate** (upstream, plus the delta's added fields): `bun <fork>/core/tools/aidlc.ts engine state gate-start <slug> [--unit <unit name>]`, with `AIDLC_ALLOW_DIRECT_STATE_TRANSITIONS=1`.
    - It exits 0 once the `earnest` sensor has fired and passed. That sensor's run writes the stage's run header.
    - Its `STAGE_AWAITING_APPROVAL` row carries `Assessment Hash` (answer 2).
+   - Upstream already parses `--unit` on gate-start and approve. Without `Unit Ownership: team` it refuses the flag with `--unit gate decisions require Unit Ownership: team.` (`teamGateContext`, `core/tools/aidlc-state.ts:5919-5923`). For answer 17A, the delta lifts that refusal on the solo path; it adds no new argument.
 4. **Approve** (upstream, plus the delta's added fields): `bun <fork>/core/tools/aidlc.ts engine state approve <slug> [--unit <unit name>] --user-input Approve`, with the same variable. It exits 0 and appends one `GATE_APPROVED` block to `<record dir>/audit/<hostname>-<clone id>.md`. The block holds:
    - `Stage: <slug>`;
    - `Assessment Hash`: the run header's `hash`, verbatim;
@@ -391,7 +392,7 @@ The guard "fails rather than skips" is tested at the unit tier, in `tests/unit/t
 | `packages/earnest/tests/fixtures/seeded-change/units/` (the audit shard `fixture-a1b2c3d4.md`, `FUTURE-FORMAT.md`) | `**Unit**: u1-limiter` in place of `**Unit**: u1`; the value described as the construction directory | 2 |
 | `packages/earnest/tests/unit/test_plan.py`, `tests/integration/test_task_change.py`, `tests/integration/test_seeded_change.py`, `tests/features/unit_status.feature` | gate rows name the unit's directory; `UNITS_SHA` moves | 2 |
 | `packages/earnest/tests/steps/test_unit_status.py` | the guard at line 49 and the assertion at line 124 name `u1-limiter` and `u2-notice` (Task 2); `define_twice` moves to `conftest.py` (Task 3) | 2, 3 |
-| `packages/earnest/tests/fixtures/seeded-change/fork/` | the solo gate overlay: the intent's `aidlc-state.md`, with `code-generation` at `[-]`, `build-and-test` at `[ ]` and `- **Review Override**: none`, plus `aidlc/.aidlc-clone-id` | 3 |
+| `packages/earnest/tests/fixtures/seeded-change/fork/` | the solo gate overlay: the intent's `aidlc-state.md`, with `code-generation` at `[-]`, `build-and-test` at `[ ]` and `- **Review Override**: none`, plus `aidlc/.aidlc-clone-id` and an empty `src/checkout/__init__.py` | 3 |
 | `packages/earnest/tests/fixtures/seeded-change/fork-units/` | the units gate overlay: the units variant's `aidlc-state.md` without `Unit Ownership: team`, with `- **Review Override**: none` and `functional-design` reopened for `u2-notice` (Task 3 Step 2), plus `aidlc/.aidlc-clone-id` | 3 |
 | `packages/earnest/tests/sarif.py` | `ISOLATED_GIT`, the Git isolation values shared by `_isolated_git` and the fork's environment | 1 |
 | `packages/earnest/tests/conftest.py` | `_isolated_git` sets `ISOLATED_GIT` (Task 1); `fork` and `fork-units` added to `_OVERLAYS`; `define_twice` moved here from `test_unit_status.py` (Task 3) | 1, 3 |
@@ -439,7 +440,7 @@ Outside the package, only Task 0's docs, the Makefiles, `ci.yml` and `CLAUDE.md`
   - in `02`'s Fork delta, the base commit and the tree (answer 15), and the approve check in the `aidlc-state.ts` bullet (answer 3);
   - if answer 13 is option (c), the new row in `01`'s Open questions;
   - a link to this plan from M7's entry in `03`.
-- [ ] **Step 4:** Deferred on 2026-11-21, because the fork's plan does not exist yet. Task 3 is written against the Interface contract above. Once the fork's plan exists, and before Task 5 starts, compare its interface with the Interface contract. Record any difference in this plan: the `--unit` form, the sensor's JSON, and the shard name.
+- [ ] **Step 4:** Deferred on 2026-11-21, because the fork's plan does not exist yet. Task 3 is written against the Interface contract above. Once the fork's plan exists, and before Task 5 starts, compare its interface with the Interface contract. Record any difference in this plan: the `--unit` form, the sensor's JSON, and the shard name. One difference is known (2026-11-22), and the fork's plan must carry it: upstream's gate-start and approve already take `--unit`, but refuse it without `Unit Ownership: team` (`aidlc-state.ts:5922`). Answer 17A therefore needs the delta to lift that check on the solo path, not to add `--unit`.
 - [x] **Step 5:** Run `LINT_FILE=<path> make lint-file` on each changed file and check the exit code with `rtk proxy`. Commit `docs: M7 aidlc_fork plan and gating answers`.
 
 The Gherkin for `04`, PROPOSED. Every finding count comes from Earnest's side of the Fork facts. The two last lines of each approve scenario reuse the shared steps `the coding agent runs earnest plan` and `"{stage}" has the approval "{approval}"` from `tests/conftest.py`.
@@ -723,7 +724,7 @@ def gate_approvals(repo: Path) -> list[Event]:
   - Run `uv run python -c 'from pathlib import Path; import tempfile; from tests.fork import compile_graph, fork_checkout; r, b = fork_checkout(); print(compile_graph(r, b, Path(tempfile.mkdtemp())).graph.stat().st_size)'` from `packages/earnest/`.
   - Expected: a size above zero, and a second `git status --short --ignored` identical to the first.
   - If the compile fails on a missing module, stop. Ask the maintainer to run `bun install --frozen-lockfile` in the checkout, which is answer 12's precondition. The agent does not run it. Then run the compile again.
-- [ ] **Step 7:** Commit `test: aidlc_fork gate helper that fails without a fork checkout`.
+- [x] **Step 7:** Commit `test: aidlc_fork gate helper that fails without a fork checkout`.
 
 ### Task 2: `Unit` joins by unit directory
 
@@ -805,6 +806,7 @@ The Files list missed no test or fixture. Outside `tests/` and `04`, `.claude/sk
 - [x] **Step 1:** Write the solo overlay `fork/`:
   - `fork/aidlc/spaces/default/intents/260926-checkout/aidlc-state.md` is the base state file with three changes: `- [x] code-generation` becomes `- [-] code-generation`, `- [x] build-and-test` becomes `- [ ] build-and-test`, and `- **Review Override**: none` goes on the line after `- **Start Date**: 2026-09-26`.
   - `fork/aidlc/.aidlc-clone-id` holds the line `fixturecloneid01`.
+  - `fork/src/checkout/__init__.py` is empty. It makes the overlay's commit touch a path outside `aidlc/`, which upstream requires before `code-generation`'s gate opens (F15, condition 6).
 - [x] **Step 2:** Write the units overlay `fork-units/`:
   - `fork-units/aidlc/spaces/default/intents/260926-checkout/aidlc-state.md` is the units variant's state file with these changes: the `- **Unit Ownership**: team` line removed; `- **Review Override**: none` added on the line after `- **Start Date**: 2026-09-26`; `- [x] functional-design` becomes `- [-] functional-design` and `- [x] code-generation` becomes `- [ ] code-generation`, while the three `[S]` rows and `build-and-test` stay; and in Unit Progress, `| u2 | - | [x] | [-] | [ ] |` becomes `| u2 | - | [-] | [ ] | [ ] |`, which reopens `functional-design` for `u2-notice`. The `u1` row stays. The readings in the Fork facts were taken on the units variant before these edits, so Step 5 measures them again.
   - `fork-units/aidlc/.aidlc-clone-id` holds `fixturecloneid01`.
@@ -932,18 +934,22 @@ def unit_approval_row(repo, slug, unit, stage, by):
 
   The `Items` comparison relies on the run header's `items` being sorted (`plan.header`, `plan.py:1362-1378`) and on the fork writing them in that order, joined by `", "`, as the fixture rows are. If the fork's plan settles a different order, compare sorted lists, and record that in Task 0 Step 4.
 
-- [ ] **Step 8:** With `EARNEST_AIDLC_FORK` pointing at a checkout that has no delta (the maintainer's `earnest/m7-base`), run `rtk proxy uv run pytest tests/steps/test_aidlc_fork.py; echo $?`. Expected: a non-zero code; all 5 scenarios fail on `engine sensor-earnest` or on the missing fields, and none is skipped. Then run it once with `EARNEST_AIDLC_FORK` unset. Expected: a non-zero code, and all 5 failed, each with the message naming `EARNEST_AIDLC_FORK`. pytest-bdd resolves the `fork` fixture inside each scenario's call, so none is an error or a skip. The regression run, which `addopts` now keeps this module out of, is green at Task 2's count.
+- [x] **Step 8:** With `EARNEST_AIDLC_FORK` pointing at a checkout that has no delta (the maintainer's `earnest/m7-base`), run `rtk proxy uv run pytest tests/steps/test_aidlc_fork.py; echo $?`. Expected: a non-zero code; all 5 scenarios fail on `engine sensor-earnest` or on the missing fields, and none is skipped. Then run it once with `EARNEST_AIDLC_FORK` unset. Expected: a non-zero code, and all 5 failed, each with the message naming `EARNEST_AIDLC_FORK`. pytest-bdd resolves the `fork` fixture inside each scenario's call, so none is an error or a skip. The regression run, which `addopts` now keeps this module out of, is green at Task 2's count.
 - [x] **Step 9:** Commit `test: RED aidlc_fork behavior gate`.
 
-**Record (2026-11-22).** Step 8 stays open: two scenarios fail at the fork's own guards, not on the sensor or the missing fields.
+**Record (2026-11-22).** Every scenario fails for a reason the delta explains. Scenario 5's reason is the fork-side difference that the Interface contract records.
 
 - Step 5, on the built overlays: `fork`, `check --stage requirements-analysis` exits 0 with 0 results, and 1 with 1 result (`earnest/duplicate`, error, behind) after `define_twice`; `check --stage code-generation` exits 0 with 1 result (`earnest/unplanned`, warning, current). `fork-units`, `check --stage construction/u2-notice/functional-design` exits 0 with 0 results. Every count matches.
 - Step 7: `ruff format` splits the long `parsers.parse` decorators onto their own lines.
 - Step 8, `EARNEST_AIDLC_FORK` unset: `1`, 5 failed, each with the helper's `set EARNEST_AIDLC_FORK ...` message. No error, no skip.
 - Step 8, against `/Users/rc/Projects/workspace/aidlc-workflows` at `f2acb53d3`, Bun 1.3.8: `1`, 5 failed, and `git status --short --ignored` is the same before and after.
   - Scenarios 1, 2 and 4 fail at `the sensor prints`: `unknown command or noun 'engine sensor-earnest'`, exit 2.
-  - Scenario 3 fails at `AI-DLC opens the gate of "code-generation"`: gate-start refuses with `REQUIRED_SOURCE_WORK_MISSING`. `code-generation` is a code-producing stage (`workspace_requires`), and the repository's last commit, the `fork` overlay, touches only `aidlc/`, with no uncommitted change outside it. Nothing in the Interface contract has the delta touch this guard, so this scenario would stay red after Task 5 unless the overlay or the steps change; F15's five conditions miss it for a repository built with `commit_on_main`. That is for the maintainer.
-  - Scenario 5 fails at `AI-DLC opens the gate of unit "u2-notice"`: upstream's gate-start already takes `--unit`, and refuses it with `--unit gate decisions require Unit Ownership: team.` The delta's solo `--unit` (answer 17A) has to lift that check. Task 0 Step 4 compares it.
+  - Scenario 3 first failed at `AI-DLC opens the gate of "code-generation"`: gate-start refused with `REQUIRED_SOURCE_WORK_MISSING` (F15, condition 6). With the `fork` overlay's `src/checkout/__init__.py`, gate-start and approve exit 0. The scenario now fails at `the fork's audit holds one approval`: `.earnest/assessment.json` does not exist, because no `earnest` sensor ran at gate-start. The fork's `GATE_APPROVED` row holds `Stage`, `User Input` and `Brief Digest`, and no `Assessment Hash`, `Items` or `Approved By`.
+  - Scenario 5 fails at `AI-DLC opens the gate of unit "u2-notice"`: upstream's gate-start already takes `--unit`, and refuses it with `--unit gate decisions require Unit Ownership: team.` The Interface contract and Task 0 Step 4 record that the delta must lift this check.
+- Two fixes for scenario 3 were tried. Each passed gate-start, failed scenario 3 at the same later step, and left Step 5's readings and the `base` and `units` shas unchanged.
+  - A, kept: the `fork` overlay adds an empty `src/checkout/__init__.py`, so the overlay's commit touches a path outside `aidlc/`. The work tree stays clean, and no step changes.
+  - B, dropped: the solo Given step writes the same file after `commit_on_main` and leaves it untracked. Every solo scenario's run header would then read `dirty` true, and a shared step would hide the write.
+  - Upstream's bypass `AIDLC_SKIP_ARTIFACT_GUARD=1` was not used. It also turns off the artifact check, and it would widen the scrubbed environment.
   - The fork wrote its shard as `audit/<host>-fixturecloneid01.md`, so `fork_shard` finds it, and it appended the host name as a second line of `aidlc/.aidlc-clone-id`.
 - The regression run: `0`, 1066 passed, Task 2's count; `--collect-only` lists 1066 tests and none from `test_aidlc_fork.py`, and lists 5 when the path is named.
 - `.claude/skills/verify-earnest/scripts/build-fixture.sh` excludes `/fork` and `/fork-units` as it excludes the other overlays; its Doctor still reads `89f3937` for `base` and `1a0748e` for `units`, each with a clean tree.
@@ -952,7 +958,7 @@ def unit_approval_row(repo, slug, unit, stage, by):
 
 **Files:** Modify `packages/earnest/Makefile`, `Makefile`, `.github/workflows/ci.yml`, `CLAUDE.md`, and this plan, where the task records its counts.
 
-- [ ] **Step 1:** Change the two Makefiles. In each recipe line below, the leading space stands for a tab; the Markdown linter rewrites tabs in this plan, but make needs them.
+- [x] **Step 1:** Change the two Makefiles. In each recipe line below, the leading space stands for a tab; the Markdown linter rewrites tabs in this plan, but make needs them.
 
   - In `packages/earnest/Makefile`, add `test-aidlc-fork` to `.PHONY`. Add this target after `test`:
 
@@ -968,7 +974,7 @@ test-aidlc-fork:
  $(MAKE) -C packages/earnest test-aidlc-fork
 ```
 
-- [ ] **Step 2:** Add a job to `ci.yml` after `test-python`. It follows the existing jobs' style, including their tag pins (`actions/checkout@v4`, `astral-sh/setup-uv@v5`), and pins `oven-sh/setup-bun` by the sha the fork's CI uses (answer 15):
+- [x] **Step 2:** Add a job to `ci.yml` after `test-python`. It follows the existing jobs' style, including their tag pins (`actions/checkout@v4`, `astral-sh/setup-uv@v5`), and pins `oven-sh/setup-bun` by the sha the fork's CI uses (answer 15):
 
 ```yaml
   test-aidlc-fork:
@@ -1000,16 +1006,16 @@ test-aidlc-fork:
 
   Until Task 5, the all-zero `AIDLC_FORK_REF` makes the checkout fail. The job therefore stays red until the delta exists, and it cannot pass by accident.
 
-- [ ] **Step 3:** In `CLAUDE.md`'s Build section, add one line: `make test-aidlc-fork` runs the M7 gate. It needs `EARNEST_AIDLC_FORK` set to a fork checkout and `bun` on `PATH`, and it fails, never skips, without them.
-- [ ] **Step 4:** Run `rtk proxy make test; echo $?` from the repository root. Expected: `0`, with the module not collected. Run `LINT_FILE=.github/workflows/ci.yml make lint-file` and check its exit code with `rtk proxy`.
-- [ ] **Step 5:** Commit `ci: aidlc_fork gate job against a pinned fork checkout`.
+- [x] **Step 3:** In `CLAUDE.md`'s Build section, add one line: `make test-aidlc-fork` runs the M7 gate. It needs `EARNEST_AIDLC_FORK` set to a fork checkout and `bun` on `PATH`, and it fails, never skips, without them.
+- [x] **Step 4:** Run `rtk proxy make test; echo $?` from the repository root. Expected: `0`, with the module not collected. Run `LINT_FILE=.github/workflows/ci.yml make lint-file` and check its exit code with `rtk proxy`.
+- [x] **Step 5:** Commit `ci: aidlc_fork gate job against a pinned fork checkout`.
 
 **Recorded (2026-11-22, branch `m7/task-4` at `ae4136c`, without Task 3):**
 
 - `AIDLC_FORK_REPO` is `nullrul/aidlc-earnest` (answer 4B). The `oven-sh/setup-bun` sha is the `v2.2.0` tag's commit (`gh api repos/oven-sh/setup-bun/git/ref/tags/v2.2.0`).
 - `rtk proxy make test; echo $?` from the root: `0`, 1054 passed.
 - `LINT_FILE=.github/workflows/ci.yml make lint-file`: `0`.
-- `rtk proxy make test-aidlc-fork; echo $?`: `2`. pytest exits 4, file not found, because Task 3's module is not on this branch. Its scenario counts are deferred to integration.
+- Integrated with Task 3 on `feat/m7-aidlc-fork`: `rtk proxy make test; echo $?` from the root is `0`, with 1066 passed and `test_aidlc_fork.py` not collected. `rtk proxy make test-aidlc-fork; echo $?` without a fork is `2`, with 5 failed.
 
 ### Task 5: Pin the fork, and turn the gate green
 
