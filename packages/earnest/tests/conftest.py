@@ -13,6 +13,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 
 from tests.sarif import (
+    ISOLATED_GIT,
     RECORD,
     append_block,
     approval_text,
@@ -77,10 +78,8 @@ def _isolated_git(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
         if name.startswith("GIT_") and name != "GIT_EXEC_PATH":
             monkeypatch.delenv(name)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("XDG_CONFIG_HOME", os.devnull)  # keeps the default core.excludesFile and core.attributesFile out
-    monkeypatch.setenv("GIT_ATTR_NOSYSTEM", "1")
+    for name, value in ISOLATED_GIT.items():
+        monkeypatch.setenv(name, value)
 
 
 def _git(repo: Path, *args: str) -> None:

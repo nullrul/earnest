@@ -512,8 +512,8 @@ Feature: AI-DLC fork
   - `def human_turn(repo: Path) -> None`;
   - `def gate_approvals(repo: Path) -> list[Event]`.
 
-- [ ] **Step 1:** Record the regression count: run `rtk proxy uv run pytest -q; echo $?` in `packages/earnest/`, and write the passed count into this task.
-- [ ] **Step 2:** Write the failing tests in `tests/unit/test_fork.py`:
+- [x] **Step 1:** Record the regression count: run `rtk proxy uv run pytest -q; echo $?` in `packages/earnest/`, and write the passed count into this task. Recorded at `ae4136c`: 1054 passed, `0`.
+- [x] **Step 2:** Write the failing tests in `tests/unit/test_fork.py`:
 
 ```python
 """The aidlc_fork gate's helper fails, never skips, and runs the fork in a scrubbed environment."""
@@ -597,8 +597,8 @@ def test_run_fork_scrubs_and_names_the_repo(monkeypatch, tmp_path):
 
   `test_the_gate_never_skips` looks for skip calls, skip and xfail marks, and `@skip` tags, not the word, because the helper's docstrings say "never skip".
 
-- [ ] **Step 3:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?`. Expected: a non-zero code; collection fails with `ModuleNotFoundError: tests.fork`.
-- [ ] **Step 4:** Share the Git isolation values. Add `import os` to the imports of `tests/sarif.py`, and this constant after them:
+- [x] **Step 3:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?`. Expected: a non-zero code; collection fails with `ModuleNotFoundError: tests.fork`. Recorded: `2`, `ModuleNotFoundError: No module named 'tests.fork'`.
+- [x] **Step 4:** Share the Git isolation values. Add `import os` to the imports of `tests/sarif.py`, and this constant after them:
 
 ```python
 ISOLATED_GIT = {
@@ -717,8 +717,8 @@ def gate_approvals(repo: Path) -> list[Event]:
     return [event for event in parse_audit(shard.read_text(), shard.name) if event.fields["Event"] == "GATE_APPROVED"]
 ```
 
-- [ ] **Step 5:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?` and the regression run. Expected: 8 passed and `0`, and the regression run is green at Step 1's count plus 8.
-- [ ] **Step 6:** Check the graph compile against the real checkout, without changing it:
+- [x] **Step 5:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?` and the regression run. Expected: 8 passed and `0`, and the regression run is green at Step 1's count plus 8. Recorded: 8 passed, `0`; the regression run 1062 passed, `0`. `ruff format` splits the two `subprocess.run` calls in `tests/fork.py` onto one argument per line.
+- [ ] **Step 6:** Check the graph compile against the real checkout, without changing it. Not run on `m7/task-1`: `EARNEST_AIDLC_FORK` is unset there, and that run's brief kept Bun and Git out of the fork checkout. It stays open for the maintainer or Task 5.
   - Run `git -C "$EARNEST_AIDLC_FORK" status --short --ignored` and save the output.
   - Run `uv run python -c 'from pathlib import Path; import tempfile; from tests.fork import compile_graph, fork_checkout; r, b = fork_checkout(); print(compile_graph(r, b, Path(tempfile.mkdtemp())).graph.stat().st_size)'` from `packages/earnest/`.
   - Expected: a size above zero, and a second `git status --short --ignored` identical to the first.
