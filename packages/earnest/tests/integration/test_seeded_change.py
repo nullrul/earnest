@@ -212,7 +212,7 @@ def test_units_fixture_lines_sit_where_the_scenarios_read_them(units_repo):
     shard = (repo / SHARD).read_text(encoding="utf-8")
     assert shard.count("**Event**: GATE_APPROVED") == 3
     assert (
-        "**Unit**: u1\n**Gate Scope**: per-stage\n**Gate Stages**: functional-design\n**Attempt Generation**: 1\n"
+        "**Unit**: u1-limiter\n**Gate Scope**: per-stage\n**Gate Stages**: functional-design\n**Attempt Generation**: 1\n"
         in shard
     )
 
@@ -284,7 +284,7 @@ def test_canned_verdicts_answer_the_three_questions():
 
 # The M5 overlays: `evidence/` on main over the base commit, `evidence-units/` on main over the units variant.
 
-UNITS_SHA = "4cdc2f5"  # the units variant's commit, so a change to a units fixture file shows here
+UNITS_SHA = "1a0748e"  # the units variant's commit, moved by any units fixture edit (last: Unit became u1-limiter)
 EVIDENCE_FILES = ["src/checkout/auth.py", "tests/test_auth.py"]
 EVIDENCE_TESTS = {
     2: "from checkout.auth import audit_lockout, count_failed_logins, lockout_message",

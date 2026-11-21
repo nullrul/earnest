@@ -46,7 +46,7 @@ def units(run):
 def maintainer_units_repository(units_repo, name):
     assert name == "seeded-change", name
     repo = units_repo()
-    assert "**Unit**: u1" in read(repo, SHARD)
+    assert "**Unit**: u1-limiter\n" in read(repo, SHARD)
     return repo
 
 
@@ -121,7 +121,7 @@ def approve_per_stage(repo, stage, unit):
 
 @given(parsers.parse('the repo maintainer approves unit "{unit}" at its unit-end gate, reported against "{slug}"'))
 def approve_unit_end(repo, unit, slug):
-    assert (unit, slug) == ("u2", "code-generation"), (unit, slug)
+    assert (unit, slug) == ("u2-notice", "code-generation"), (unit, slug)
     stages = ("construction/u2-notice/functional-design", "construction/u2-notice/code-generation")
     items = sorted({item for stage in stages for item in header(repo, stage)["items"]})
     fields = [

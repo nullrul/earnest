@@ -775,6 +775,15 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
 - [ ] **Step 6:** Run `rtk proxy uv run pytest tests/unit/test_plan.py tests/steps/test_unit_status.py tests/steps/test_evidence_check.py tests/integration/test_seeded_change.py tests/integration/test_task_change.py; echo $?`, `rtk proxy uv run mypy --strict src/; echo $?` and the regression run. Expected: `0` from each, all pass, at Task 1's count plus 4.
 - [ ] **Step 7:** Commit `fix: a gate row's Unit names the unit's construction directory, as upstream writes it`.
 
+**Record (2026-11-22).** Step 1's hits that read or write a gate row's `Unit`, by current line:
+
+- `plan.py`: the reads at 674, 694 and 715, through the keys of `stage_ids` and `lanes` (637-645). No other module reads `Unit`.
+- the fixture shard, line 30; `FUTURE-FORMAT.md`, line 4; `test_seeded_change.py`, line 215; `test_task_change.py`, line 121.
+- `unit_status.feature`: lines 166, 182-190, 195, 202 and 221-224. `test_unit_status.py`: lines 49 and 124; the steps at 111, 129, 146, 160 and 172 write `Unit` as the Gherkin gives it, and stay.
+- `test_plan.py`: 57 lines of rows joined through `TABLE`, `FALLBACK_TABLE` or the table at line 2515, from `test_unit_end_needs_every_listed_stage_on_the_units_lane_and_is_current_on_the_union` on. These stay: the `keys()` tests (own `LANES`), the solo-route rows at 662-716 (no unit table), and the skip rows of `test_unit_scoped_skip_skips_nothing` (not gate rows).
+
+The Files list missed no test or fixture. Outside `tests/` and `04`, `.claude/skills/verify-earnest/` pins the units sha in `SKILL.md` (the Doctor table) and `features/check-stage.md` (the Ambiguous slug bullet); both moved with `UNITS_SHA`. Before the repin, only `test_units_variant_has_its_pinned_sha` and `test_units_evidence_overlay_adds_the_design_tag_over_a_function_of_its_own` failed. `UNITS_SHA` moved from `4cdc2f5` to `1a0748e`. Counts: Step 6's modules 353 passed; the regression run 1058 passed, the base's 1054 plus 4 (Task 1's tests land on their own branch).
+
 ### Task 3: The `aidlc_fork` behavior gate, red
 
 **Files:**

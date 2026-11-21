@@ -163,7 +163,7 @@ Feature: Unit status
 
   Scenario: A team's per-stage gate approves its own unit's stage and moves that unit's frontier (SC8, SC9)
     Given the coding agent has run earnest check --stage "construction/u2-notice/functional-design"
-    And the repo maintainer approves "construction/u2-notice/functional-design" at the per-stage gate of unit "u2"
+    And the repo maintainer approves "construction/u2-notice/functional-design" at the per-stage gate of unit "u2-notice"
     When the coding agent runs earnest plan
     Then "construction/u2-notice/functional-design" has the approval "current, human"
     And the plan lists these units:
@@ -179,27 +179,27 @@ Feature: Unit status
 
     Examples:
       | unit | scope | stages | approval |
-      | u2 | per-stage | functional-design | current, human |
-      | u2 | - | - | current, human |
+      | u2-notice | per-stage | functional-design | current, human |
+      | u2-notice | - | - | current, human |
       | - | - | - | none |
-      | u2-notice | per-stage | functional-design | none |
-      | U2 | per-stage | functional-design | none |
+      | u2 | per-stage | functional-design | none |
+      | U2-notice | per-stage | functional-design | none |
       | u9 | per-stage | functional-design | none |
-      | u2 | per-stage | functional-design,code-generation | none |
-      | u2 | unit-end | code-generation | none |
-      | u2 | unit-merge | functional-design | none |
+      | u2-notice | per-stage | functional-design,code-generation | none |
+      | u2-notice | unit-end | code-generation | none |
+      | u2-notice | unit-merge | functional-design | none |
 
   Scenario: A team's unit-end gate approves every stage it lists for its unit (SC8)
     Given the coding agent has run earnest check --stage "construction/u2-notice/functional-design"
     And the coding agent has run earnest check --stage "construction/u2-notice/code-generation"
-    And the repo maintainer approves unit "u2" at its unit-end gate, reported against "code-generation"
+    And the repo maintainer approves unit "u2-notice" at its unit-end gate, reported against "code-generation"
     When the coding agent runs earnest plan
     Then "construction/u2-notice/functional-design" has the approval "current, human"
     And "construction/u2-notice/code-generation" has the approval "current, human"
     And the frontier of unit "unit~u2~1" is "construction/build-and-test"
 
   Scenario Outline: Only a unit's latest Attempt Generation approves its stages (SC8)
-    Given the audit log gains a per-stage GATE_APPROVED row for "code-generation" of unit "u1" at Attempt Generation "<generation>"
+    Given the audit log gains a per-stage GATE_APPROVED row for "code-generation" of unit "u1-limiter" at Attempt Generation "<generation>"
     When the coding agent runs earnest plan
     Then "construction/u1-limiter/functional-design" has the approval "<approval>"
     And the frontier of unit "unit~u1~1" is "<frontier>"
@@ -218,7 +218,7 @@ Feature: Unit status
 
     Examples:
       | unit | approval | frontier |
-      | u1 | none | construction/u1-limiter/functional-design |
-      | u2 | current, human | construction/u1-limiter/code-generation |
+      | u1-limiter | none | construction/u1-limiter/functional-design |
+      | u2-notice | current, human | construction/u1-limiter/code-generation |
       | - | none | construction/u1-limiter/functional-design |
       | u9 | none | construction/u1-limiter/functional-design |
