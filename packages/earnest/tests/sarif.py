@@ -1,12 +1,19 @@
 """Helpers the tests share: SARIF runs, the earnest command, Git, data tables, the seeded paths, audit rows and the record."""
 
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 
+ISOLATED_GIT = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "XDG_CONFIG_HOME": os.devnull,  # keeps the default core.excludesFile and core.attributesFile out
+    "GIT_ATTR_NOSYSTEM": "1",
+}
 EARNEST = Path(sys.executable).with_name("earnest")
 RECORD = "aidlc/spaces/default/intents/260926-checkout"  # the intent directory of the seeded-change fixture
 SHARD = f"{RECORD}/audit/fixture-a1b2c3d4.md"
