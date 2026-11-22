@@ -18,7 +18,7 @@ Status: APPROVED, 2026-11-21. Written 2026-11-20. The maintainer adopted all sev
   - two fixture overlays, each of which puts one stage at its gate;
   - `aidlc_fork.feature` and its step module;
   - a make target and a CI job, which check out the pinned fork commit and install Bun;
-  - the change, if gating answer 14 is approved, that joins `Unit` by unit directory in `plan.py`.
+  - the change that joins `Unit` by unit directory in `plan.py`, which gating answer 14 approved on 2026-11-21.
 - The fork's repository holds the Fork delta of `02`, under the fork's own plan. This plan fixes only what the gate calls (Interface contract, below). No task here edits, commits or pushes a fork file.
 - The two meet at the Command surface of `01` (L3 of `02`). The fork's sensor runs `earnest check --stage`. Earnest reads the fork's `GATE_APPROVED` rows from the intent's `audit/*.md`, as it reads every shard.
 
@@ -280,7 +280,7 @@ The alternative is for the fork to map upstream's name to the id-rule name at it
 
 `02` and `01` (line 169) have the delta write `Unit` on the solo approve path. On the units variant with solo ownership, though, upstream's solo approve covers the stage's single row, such as `functional-design — EXECUTE: per unit`, and knows no unit (F16). Upstream can also approve several per-unit stages at one solo gate (`Approves Together`, `audit-format.md:73`).
 
-**Decided 2026-11-21: option A.** The options were:
+**Decided 2026-11-21: option A.** Refined 2026-11-22: upstream already accepts `--unit` on gate-start and approve but refuses it without `Unit Ownership: team`, so the delta lifts that refusal on the solo path and adds no argument (Interface contract step 3). The options were:
 
 - **A. `--unit <unit name>`.** The delta adds this argument to gate-start and approve on the solo path. A solo gate for a per-unit stage then speaks for one unit, and writes one `GATE_APPROVED` with that `Unit`. When upstream approves per-unit stages together, the delta writes one `GATE_APPROVED` per unit stage, each with its own `Unit`, `Assessment Hash` and `Items`. That keeps `01`'s rule that one row speaks for one unit's stage.
 - **B. No `Unit` on the solo path.** Per-unit approvals come only from team gates, and on a solo intent Earnest approves no per-unit stage, as `01` (lines 684-685) says holds before M7. Scenario 5 is dropped, and clause (d)'s "approve writes `Unit`" is met only by the fork's tests of the team gate.
@@ -294,7 +294,7 @@ This is what the gate calls. `<fork>` is `$EARNEST_AIDLC_FORK`. Every call excep
 - the working directory is the built fixture repository;
 - the environment holds only:
   - `HOME`, set to an empty directory in pytest's temporary space, so no per-user configuration under `~` reaches the fork;
-  - `PATH`, set to `<venv bin>:<bun dir>:/usr/bin:/bin`;
+  - `PATH`, set to `<venv bin>:<bun dir>:<git dir>:/usr/bin:/bin`;
   - `ISOLATED_GIT` from `tests/sarif.py`: the `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `XDG_CONFIG_HOME` and `GIT_ATTR_NOSYSTEM` values, which `_isolated_git` in `tests/conftest.py` also sets from it;
   - `AIDLC_PROJECT_DIR=<repo>` and `AIDLC_RUNTIME_PROJECT_DIR=<repo>`. Without the second, a write the fork marks mutable falls back to `<fork>/core` when the fork runs from source (`core/tools/aidlc-runtime-paths.ts:352-360`, `:515-523`, `:697-705`);
   - `AIDLC_STAGE_GRAPH=<graph>`.
@@ -391,7 +391,7 @@ The guard "fails rather than skips" is tested at the unit tier, in `tests/unit/t
 | `packages/earnest/tests/unit/test_plan.py` | the join tests | 2 |
 | `packages/earnest/tests/fixtures/seeded-change/units/` (the audit shard `fixture-a1b2c3d4.md`, `FUTURE-FORMAT.md`) | `**Unit**: u1-limiter` in place of `**Unit**: u1`; the value described as the construction directory | 2 |
 | `packages/earnest/tests/unit/test_plan.py`, `tests/integration/test_task_change.py`, `tests/integration/test_seeded_change.py`, `tests/features/unit_status.feature` | gate rows name the unit's directory; `UNITS_SHA` moves | 2 |
-| `packages/earnest/tests/steps/test_unit_status.py` | the guard at line 49 and the assertion at line 124 name `u1-limiter` and `u2-notice` (Task 2); `define_twice` moves to `conftest.py` (Task 3) | 2, 3 |
+| `packages/earnest/tests/steps/test_unit_status.py` | the guard at line 48 and the assertion at line 124 name `u1-limiter` and `u2-notice` (Task 2); `define_twice` moves to `conftest.py` (Task 3) | 2, 3 |
 | `packages/earnest/tests/fixtures/seeded-change/fork/` | the solo gate overlay: the intent's `aidlc-state.md`, with `code-generation` at `[-]`, `build-and-test` at `[ ]` and `- **Review Override**: none`, plus `aidlc/.aidlc-clone-id` and an empty `src/checkout/__init__.py` | 3 |
 | `packages/earnest/tests/fixtures/seeded-change/fork-units/` | the units gate overlay: the units variant's `aidlc-state.md` without `Unit Ownership: team`, with `- **Review Override**: none` and `functional-design` reopened for `u2-notice` (Task 3 Step 2), plus `aidlc/.aidlc-clone-id` | 3 |
 | `packages/earnest/tests/sarif.py` | `ISOLATED_GIT`, the Git isolation values shared by `_isolated_git` and the fork's environment | 1 |
@@ -419,6 +419,8 @@ Outside the package, only Task 0's docs, the Makefiles, `ci.yml` and `CLAUDE.md`
 ---
 
 ## Tasks
+
+Tasks 0-4 are done. Their code blocks show the code as first planned, and the committed files are authoritative. The review round (`e81fd3f`) changed `tests/fork.py` in three ways: `PATH` gains git's directory after Bun's, `Fork` has no `home` field, and each `run_fork` call makes a fresh HOME beside the repo. For `plan.py`, see the "Review round (`e81fd3f`)" note in Task 2, which covers `_expand`.
 
 ### Task 0: The docs commit
 
@@ -504,11 +506,11 @@ Feature: AI-DLC fork
   - `parse_audit(text: str, shard: str) -> list[Event]` from `earnest.plan`, where `Event.fields` is a `dict[str, str]`.
 - Produces, all in `tests/fork.py`:
   - `FORK_ENV = "EARNEST_AIDLC_FORK"`, `ENTRY = "core/tools/aidlc.ts"`, and `CLONE_ID = "fixturecloneid01"`;
-  - `@dataclass(frozen=True) class Fork: root: Path; bun: Path; graph: Path; home: Path`;
+  - `@dataclass(frozen=True) class Fork: root: Path; bun: Path; graph: Path`;
   - `def fork_checkout() -> tuple[Path, Path]`;
   - `def fork_env(bun: Path, home: Path, **extra: str) -> dict[str, str]`;
   - `def compile_graph(root: Path, bun: Path, out: Path) -> Fork`;
-  - `def run_fork(repo: Path, fork: Fork, *args: str, direct: bool = False) -> subprocess.CompletedProcess[str]`;
+  - `def run_fork(repo: Path, fork: Fork, *args: str, direct: bool = False) -> subprocess.CompletedProcess[str]`, which makes a fresh empty HOME beside the repo for each call, so `Fork` carries none;
   - `def fork_shard(repo: Path) -> Path`;
   - `def human_turn(repo: Path) -> None`;
   - `def gate_approvals(repo: Path) -> list[Event]`.
@@ -737,7 +739,7 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
 - `packages/earnest/tests/fixtures/seeded-change/units/aidlc/spaces/default/intents/260926-checkout/audit/fixture-a1b2c3d4.md` (line 30);
 - `packages/earnest/tests/fixtures/seeded-change/units/FUTURE-FORMAT.md`;
 - `packages/earnest/tests/features/unit_status.feature`: lines 166, 195 and 202, SC8's Examples (lines 182-190) and the rejection outline's Examples (lines 221-224), so they read as `04` does after Task 0 Step 3. Line 100's `unit "u1"` is a unit-table id and stays;
-- `packages/earnest/tests/steps/test_unit_status.py`: the guard at line 49 becomes the exact field `"**Unit**: u1-limiter\n"`, so a substring cannot pass it, and the assertion at line 124 becomes `(unit, slug) == ("u2-notice", "code-generation")`. The other steps write `Unit` as the Gherkin gives it, so they stay;
+- `packages/earnest/tests/steps/test_unit_status.py`: the guard at line 48 becomes the exact field `"**Unit**: u1-limiter\n"`, so a substring cannot pass it, and the assertion at line 124 becomes `(unit, slug) == ("u2-notice", "code-generation")`. The other steps write `Unit` as the Gherkin gives it, so they stay;
 - `packages/earnest/tests/unit/test_plan.py`: every gate row that `units_plan` (line 1632) joins through a unit table takes that unit's directory from the table it joins: `TABLE` (lines 1616-1618: `A` to `a-dir`, `B` to `b-dir`), `FALLBACK_TABLE` (line 2367) or the table at line 2479. For example `Unit="a"` becomes `Unit="a-dir"`. That includes unit names fed in as data: the parametrize list at lines 2055-2058 and the enumerated list at lines 2331-2334. The direct `_gate_keys` tests through `keys()` (line 1861) pass their own `LANES` and stay;
 - `packages/earnest/tests/integration/test_task_change.py` (line 121): `("Unit", "u1")` becomes `("Unit", "u1-limiter")`, since the test runs on `units_repo()`;
 - `packages/earnest/tests/integration/test_seeded_change.py`: the shard literal at line 215, whose `**Unit**: u1\n` becomes `**Unit**: u1-limiter\n`, and `UNITS_SHA = "4cdc2f5"` at line 287. That constant pins the units variant's commit, which moves when the overlay's audit shard changes.
@@ -783,7 +785,7 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
 
 - `plan.py`: the reads at 674, 694 and 715, through the keys of `stage_ids` and `lanes` (637-645). No other module reads `Unit`.
 - the fixture shard, line 30; `FUTURE-FORMAT.md`, line 4; `test_seeded_change.py`, line 215; `test_task_change.py`, line 121.
-- `unit_status.feature`: lines 166, 182-190, 195, 202 and 221-224. `test_unit_status.py`: lines 49 and 124; the steps at 111, 129, 146, 160 and 172 write `Unit` as the Gherkin gives it, and stay.
+- `unit_status.feature`: lines 166, 182-190, 195, 202 and 221-224. `test_unit_status.py`: lines 48 and 124; the steps at 111, 129, 146, 160 and 172 write `Unit` as the Gherkin gives it, and stay.
 - `test_plan.py`: 57 lines of rows joined through `TABLE`, `FALLBACK_TABLE` or the table at line 2515, from `test_unit_end_needs_every_listed_stage_on_the_units_lane_and_is_current_on_the_union` on. These stay: the `keys()` tests (own `LANES`), the solo-route rows at 662-716 (no unit table), and the skip rows of `test_unit_scoped_skip_skips_nothing` (not gate rows).
 
 The Files list missed no test or fixture. Outside `tests/` and `04`, `.claude/skills/verify-earnest/` pins the units sha in `SKILL.md` (the Doctor table) and `features/check-stage.md` (the Ambiguous slug bullet); both moved with `UNITS_SHA`. Before the repin, only `test_units_variant_has_its_pinned_sha` and `test_units_evidence_overlay_adds_the_design_tag_over_a_function_of_its_own` failed. `UNITS_SHA` moved from `4cdc2f5` to `1a0748e`. Counts: Step 6's modules 353 passed; the regression run 1058 passed, the base's 1054 plus 4 (Task 1's tests land on their own branch).
@@ -1019,7 +1021,7 @@ test-aidlc-fork:
 - `rtk proxy make test; echo $?` from the root: `0`, 1054 passed.
 - `LINT_FILE=.github/workflows/ci.yml make lint-file`: `0`.
 - Integrated with Task 3 on `feat/m7-aidlc-fork`: `rtk proxy make test; echo $?` from the root is `0`, with 1066 passed and `test_aidlc_fork.py` not collected. `rtk proxy make test-aidlc-fork; echo $?` without a fork is `2`, with 5 failed.
-- Pre-PR review of `origin/main...898be42`, findings applied after Task 4: security 0 findings; ponytail Ship with 1 nice; simplify 12 (6 fixed, 6 declined); code-review 5 low (5 fixed), plus 1 base gap fixed. Final head `3d54209`: `make` exit 0, 1062 passed (1066 minus the 4 tests the review round folded or deleted); `test_fork.py` 7 passed; full collection 1062 with no `test_aidlc_fork` item; `make test-aidlc-fork` without a fork exit 2 with 5 failed; the with-fork run's per-scenario reasons unchanged.
+- Pre-PR review of `origin/main...898be42`, findings applied after Task 4: security 0 findings; ponytail Ship with 1 nice; simplify 12 (6 fixed, 6 declined); code-review 5 low (5 fixed), plus 1 base gap fixed. Final code head `3d54209` (later commits change only docs): `make` exit 0, 1062 passed (1066 minus the 4 tests the review round folded or deleted); `test_fork.py` 7 passed; full collection 1062 with no `test_aidlc_fork` item; `make test-aidlc-fork` without a fork exit 2 with 5 failed; the with-fork run's per-scenario reasons unchanged.
 
 ### Task 5: Pin the fork, and turn the gate green
 
