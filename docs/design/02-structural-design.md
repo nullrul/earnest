@@ -403,8 +403,14 @@ its line says "Owns", and each such rule has exactly one owner.
   commit.
 - `sarif.py`: the plain helpers shared by the step modules and the unit and
   integration tests.
+- `fork.py`: the M7 gate's helper. It finds the fork checkout (`EARNEST_AIDLC_FORK`)
+  and Bun, compiles the stage graph with the fork's own `compileStageGraph`, runs
+  the fork with a scrubbed environment, and reads the fork's audit shard. It fails
+  the test, never skips it, when either is missing.
 - `unit/test_<module>.py`: one test module per module of `src/earnest/`.
 - `unit/test_conftest.py`: tests for the fixture builders in `conftest.py`.
+- `unit/test_fork.py`: tests for `fork.py`: it fails and never skips, and it
+  runs the fork in a scrubbed environment.
 - `unit/adapters/test_<language>.py`: one per host adapter.
 - `integration/test_<flow>.py`: two or more modules wired over a fixture
   repository, with real files and `git`.
@@ -413,6 +419,9 @@ its line says "Owns", and each such rule has exactly one owner.
 - `steps/test_<milestone>.py`: pytest-bdd steps binding the feature of the same
   snake_case slug. `uv run pytest tests/steps/test_<milestone>.py` is that
   milestone's exit command.
+- `features/aidlc_fork.feature` and `steps/test_aidlc_fork.py`: M7's feature
+  and its step module, which drive the fork's earnest sensor and approve
+  transition through `fork.py`.
 - `fixtures/broken-links/`: SC2 and SC1. One commit with seeded missing links,
   orphaned items, stale revisions, malformed ids and near-misses across
   Markdown, Python, TypeScript and Gherkin.
@@ -466,6 +475,15 @@ its line says "Owns", and each such rule has exactly one owner.
   tag over a function of its own.
 - `fixtures/seeded-change/evidence-verdicts.json`: the stub model's canned
   verdicts for M5; no commit holds it, as for `judge-verdicts.json`.
+- `fixtures/seeded-change/fork/`: M7's seeded-change overlay, which puts
+  `code-generation` at the fork's gate: a state file with the stage in progress
+  and the pinned `aidlc/.aidlc-clone-id`. It also adds an empty
+  `src/checkout/__init__.py`, so upstream's source-work guard lets
+  `code-generation`'s gate open.
+- `fixtures/seeded-change/fork-units/`: M7's overlay for the units variant,
+  which puts the `functional-design` stage of unit `u2-notice` at the fork's
+  gate: a state file with `u1-limiter` done and `u2-notice` in progress, and
+  the pinned `aidlc/.aidlc-clone-id`.
 - `fixtures/calibration/`: SC4. The existing repository with ten hand-written
   requirements, hand-linked code and tests, and the maintainer's verdicts, read
   by `earnest calibrate`; its format is gating answer 1 of the
