@@ -387,7 +387,7 @@ The guard "fails rather than skips" is tested at the unit tier, in `tests/unit/t
 | `docs/design/01-logic-design.md`, `02-structural-design.md`, `03-implementation-plan.md`, `04-bdd-test-plan.md` | the decisions, the resolved rows, `04`'s M7 section, the link | 0 |
 | `packages/earnest/tests/fork.py` | `Fork`, `fork_checkout`, `compile_graph`, `run_fork`, `fork_shard`, `human_turn`, `gate_approvals` | 1 |
 | `packages/earnest/tests/unit/test_fork.py` | fail-not-skip and scrubbed-environment tests | 1 |
-| `packages/earnest/src/earnest/plan.py` | `Unit` joined by unit directory through one helper | 2 |
+| `packages/earnest/src/earnest/plan.py` | `Unit` joined by unit directory, in `_expand`'s one `directories` list | 2 |
 | `packages/earnest/tests/unit/test_plan.py` | the join tests | 2 |
 | `packages/earnest/tests/fixtures/seeded-change/units/` (the audit shard `fixture-a1b2c3d4.md`, `FUTURE-FORMAT.md`) | `**Unit**: u1-limiter` in place of `**Unit**: u1`; the value described as the construction directory | 2 |
 | `packages/earnest/tests/unit/test_plan.py`, `tests/integration/test_task_change.py`, `tests/integration/test_seeded_change.py`, `tests/features/unit_status.feature` | gate rows name the unit's directory; `UNITS_SHA` moves | 2 |
@@ -718,7 +718,7 @@ def gate_approvals(repo: Path) -> list[Event]:
     return [event for event in parse_audit(shard.read_text(), shard.name) if event.fields["Event"] == "GATE_APPROVED"]
 ```
 
-- [x] **Step 5:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?` and the regression run. Expected: 8 passed and `0`, and the regression run is green at Step 1's count plus 8. Recorded: 8 passed, `0`; the regression run 1062 passed, `0`. `ruff format` splits the two `subprocess.run` calls in `tests/fork.py` onto one argument per line.
+- [x] **Step 5:** Run `rtk proxy uv run pytest tests/unit/test_fork.py; echo $?` and the regression run. Expected: 8 passed and `0`, and the regression run is green at Step 1's count plus 8. Recorded: 8 passed, `0` (7 at the final head: the review round folded one test); the regression run 1062 passed, `0`. `ruff format` splits the two `subprocess.run` calls in `tests/fork.py` onto one argument per line.
 - [x] **Step 6:** Check the graph compile against the real checkout, without changing it. Not run on `m7/task-1`: `EARNEST_AIDLC_FORK` is unset there, and that run's brief kept Bun and Git out of the fork checkout. Run by the orchestrator before Task 3, with `EARNEST_AIDLC_FORK=/Users/rc/Projects/workspace/aidlc-workflows` at `f2acb53d3` and Bun 1.3.8: `compile_graph` exited 0 and wrote a 77993-byte graph, and `git status --short --ignored` was identical before and after.
   - Run `git -C "$EARNEST_AIDLC_FORK" status --short --ignored` and save the output.
   - Run `uv run python -c 'from pathlib import Path; import tempfile; from tests.fork import compile_graph, fork_checkout; r, b = fork_checkout(); print(compile_graph(r, b, Path(tempfile.mkdtemp())).graph.stat().st_size)'` from `packages/earnest/`.
@@ -745,7 +745,7 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
 **Interfaces:**
 
 - Consumes: the unit table's join, which gives each unit's name and directory (`01`, lines 640-647).
-- Produces: no new function or parameter. `stage_ids` and `lanes` (`plan.py:637-642`) key by `unit.directory` instead of `unit.name`, and `floors` follows `lanes`. `_gate_keys`, `_generation`, `_voids`, `_unit_approval` and `_unit_named` then compare a row's `Unit` with a directory, unchanged. No signature grows: `_unit_approval` already takes five parameters, the `max-args` ruff allows in `src/`. `_gate_keys`, `_generation` and `_voids` name the key `directory`, and all five docstrings say unit directory.
+- Produces: no new function or parameter. `_expand` builds one `directories` list and one shared `lane` frozenset, and `stage_ids`, `lanes` and `floors` key by those directories instead of `unit.name`. `_gate_keys`, `_generation`, `_voids`, `_unit_approval` and `_unit_named` then compare a row's `Unit` with a directory, unchanged. No signature grows: `_unit_approval` already takes five parameters, the `max-args` ruff allows in `src/`. `_gate_keys`, `_generation` and `_voids` name the key `directory`, and all five docstrings say unit directory.
 
 - [x] **Step 1:** From `packages/earnest/`, run `grep -rn 'Unit' src/earnest/plan.py tests/ --include='*.py' --include='*.md' --include='*.feature'`. List in this task every hit that reads or writes a gate row's `Unit`; skip `Unit Progress`, `Unit Ownership` and unit-table ids. Correct the Files list if it misses one.
 - [x] **Step 2:** Write the failing tests in `test_plan.py`:
@@ -753,6 +753,7 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
   - `test_gate_row_with_the_id_rule_name_approves_nothing`: the same row with `Unit: u1` approves nothing.
   - `test_attempt_generation_counts_by_directory`: a generation-1 row with `Unit: u1-limiter` approves `u1-limiter`'s stage, and once a row with `Unit: u1-limiter` and `Attempt Generation: 2` follows, that approval no longer counts. The first half fails before Step 4.
   - `test_rejection_voids_by_directory`: a `GATE_REJECTED` row with `Unit: u2-notice` voids only `u2-notice`'s stage.
+  - Review round (`e81fd3f`): only `test_gate_row_with_the_id_rule_name_approves_nothing` stayed as a new test. The other three were deleted because the retargeted tests already cover them, so the "plus 4" in Step 6 and in the Record below counts the tests as first written.
 - [x] **Step 3:** Run `rtk proxy uv run pytest tests/unit/test_plan.py -k "directory or id_rule"; echo $?`. Expected: the four tests fail, and a non-zero code.
 - [x] **Step 4:** In `plan.py`, change the keys at lines 638 and 642 from `unit.name` to `unit.directory`, and add `if unit.directory` to both comprehensions: `Unit.directory` is typed `str | None`, and `joined`'s filter at line 628 does not narrow it for `mypy --strict`. The two become:
 
@@ -765,6 +766,8 @@ Run this task only if answer 14 is approved as proposed. If the maintainer choos
     }
     lanes = {unit.directory: frozenset(_slug(stage) for stage in per_unit) for unit in joined if unit.directory}
 ```
+
+  Review round (`e81fd3f`): the snippet above is the first form. `_expand` in `plan.py` now builds `directories = [unit.directory for unit in units if unit.directory]` and `lane = frozenset(_slug(stage) for stage in per_unit)` once, takes `stage_ids` and `floors` over `directories`, and sets `lanes = dict.fromkeys(directories, lane)`, so no `joined` filter remains.
 
   Rename `name` to `directory` in the `floors` comprehension (line 644) and in the parameters and locals of `_gate_keys`, `_generation` and `_voids`. Make their docstrings, and those of `_unit_approval` and `_unit_named`, say unit directory where they say unit name (for example `_gate_keys`, line 667). `Unit.name`'s docstring (line 343) drops the gate row's `Unit`, and the `directory` field gets the comment `# the unit table's directory, which a gate row's Unit carries`. No logic changes beyond the two comprehensions.
 
@@ -951,7 +954,7 @@ def unit_approval_row(repo, slug, unit, stage, by):
   - B, dropped: the solo Given step writes the same file after `commit_on_main` and leaves it untracked. Every solo scenario's run header would then read `dirty` true, and a shared step would hide the write.
   - Upstream's bypass `AIDLC_SKIP_ARTIFACT_GUARD=1` was not used. It also turns off the artifact check, and it would widen the scrubbed environment.
   - The fork wrote its shard as `audit/<host>-fixturecloneid01.md`, so `fork_shard` finds it, and it appended the host name as a second line of `aidlc/.aidlc-clone-id`.
-- The regression run: `0`, 1066 passed, Task 2's count; `--collect-only` lists 1066 tests and none from `test_aidlc_fork.py`, and lists 5 when the path is named.
+- The regression run: `0`, 1066 passed, the integrated count after Tasks 1 and 2; `--collect-only` lists 1066 tests and none from `test_aidlc_fork.py`, and lists 5 when the path is named.
 - `.claude/skills/verify-earnest/scripts/build-fixture.sh` excludes `/fork` and `/fork-units` as it excludes the other overlays; its Doctor still reads `89f3937` for `base` and `1a0748e` for `units`, each with a clean tree.
 
 ### Task 4: Make and CI
@@ -1016,7 +1019,7 @@ test-aidlc-fork:
 - `rtk proxy make test; echo $?` from the root: `0`, 1054 passed.
 - `LINT_FILE=.github/workflows/ci.yml make lint-file`: `0`.
 - Integrated with Task 3 on `feat/m7-aidlc-fork`: `rtk proxy make test; echo $?` from the root is `0`, with 1066 passed and `test_aidlc_fork.py` not collected. `rtk proxy make test-aidlc-fork; echo $?` without a fork is `2`, with 5 failed.
-- Pre-PR review of `origin/main...898be42`, findings applied after Task 4: security 0 findings; ponytail Ship with 1 nice; simplify 12 (6 fixed, 6 declined); code-review 5 low (5 fixed), plus 1 base gap fixed.
+- Pre-PR review of `origin/main...898be42`, findings applied after Task 4: security 0 findings; ponytail Ship with 1 nice; simplify 12 (6 fixed, 6 declined); code-review 5 low (5 fixed), plus 1 base gap fixed. Final head `3d54209`: `make` exit 0, 1062 passed (1066 minus the 4 tests the review round folded or deleted); `test_fork.py` 7 passed; full collection 1062 with no `test_aidlc_fork` item; `make test-aidlc-fork` without a fork exit 2 with 5 failed; the with-fork run's per-scenario reasons unchanged.
 
 ### Task 5: Pin the fork, and turn the gate green
 

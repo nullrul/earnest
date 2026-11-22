@@ -208,8 +208,9 @@ tests/
   run header's `hash` equals that `Assessment Hash`. Otherwise it exits
   non-zero, writes no `GATE_APPROVED`, and names the stage whose gate must be
   reopened. The unit gate's emit site (`core/tools/aidlc-unit.ts`) and the team
-  gates of `aidlc-state.ts` join this delta with M7 of `03`. M7 also adds
-  `--unit <unit name>` to gate-start and approve on the solo path, and writes
+  gates of `aidlc-state.ts` join this delta with M7 of `03`. M7 also lifts
+  the refusal of `--unit <unit name>` on gate-start and approve without
+  `Unit Ownership: team` (`teamGateContext`) on the solo path, and writes
   `Unit`, the unit's construction directory, on that path's `GATE_APPROVED`
   row.
 - `core/tools/data/templates/<artifact>.md`: one template per artifact that the
