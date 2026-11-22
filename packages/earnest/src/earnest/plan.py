@@ -625,31 +625,32 @@ def _expand(intent: Intent, units: Sequence[Unit]) -> Intent:
     Its approvals add those of the per-unit stages, which only unit-scoped gate rows give, and its named items add the
     items those rows froze.
     """
-    joined = [unit for unit in units if unit.directory]
+    directories = [unit.directory for unit in units if unit.directory]
     per_unit = [stage for stage in intent.executed if _slug(stage) in FOR_EACH]
+    lane = frozenset(_slug(stage) for stage in per_unit)
     route = tuple(
         expanded
         for stage in intent.executed
         for expanded in (
-            [f"{_phase_of(stage)}/{unit.directory}/{_slug(stage)}" for unit in joined] if stage in per_unit else [stage]
+            [f"{_phase_of(stage)}/{directory}/{_slug(stage)}" for directory in directories]
+            if stage in per_unit
+            else [stage]
         )
     )
     stage_ids = {
-        (unit.directory, _slug(stage)): f"{_phase_of(stage)}/{unit.directory}/{_slug(stage)}"
-        for unit in joined
-        if unit.directory  # narrows the type; joined already holds only units with one
+        (directory, _slug(stage)): f"{_phase_of(stage)}/{directory}/{_slug(stage)}"
+        for directory in directories
         for stage in per_unit
     }
-    lanes = {unit.directory: frozenset(_slug(stage) for stage in per_unit) for unit in joined if unit.directory}
+    lanes = dict.fromkeys(directories, lane)
     gates = [event for event in intent.events if event.name in {"GATE_APPROVED", "GATE_REJECTED"}]
-    floors = {directory: _generation(gates, directory) for directory in lanes}
+    floors = {directory: _generation(gates, directory) for directory in directories}
     approvals = {stage: approval for stage, approval in intent.approvals.items() if stage in route}
     for key, stage in stage_ids.items():
         found = _unit_approval(key, gates, lanes, floors, stage_ids)
         if found is not None:
             approvals[stage] = found
-    slugs = {_slug(stage) for stage in per_unit}
-    plain = [event for event in gates if not _team(event) and event.fields.get("Stage") not in slugs]
+    plain = [event for event in gates if not _team(event) and event.fields.get("Stage") not in lane]
     return replace(
         intent, route=route, approvals=approvals, named_items=_named(plain) | _unit_named(gates, lanes, floors)
     )

@@ -68,8 +68,8 @@ def block(event, timestamp, fields=()):
     return "\n".join([*lines, "---"]) + "\n"
 
 
-def append_block(repo, event, timestamp, fields=()):
-    write(repo, SHARD, read(repo, SHARD) + block(event, timestamp, fields))
+def append_block(repo, event, timestamp, fields=(), shard=SHARD):
+    write(repo, shard, read(repo, shard) + block(event, timestamp, fields))
 
 
 def intent_plan(run):

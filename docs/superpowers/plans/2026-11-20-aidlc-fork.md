@@ -1016,6 +1016,7 @@ test-aidlc-fork:
 - `rtk proxy make test; echo $?` from the root: `0`, 1054 passed.
 - `LINT_FILE=.github/workflows/ci.yml make lint-file`: `0`.
 - Integrated with Task 3 on `feat/m7-aidlc-fork`: `rtk proxy make test; echo $?` from the root is `0`, with 1066 passed and `test_aidlc_fork.py` not collected. `rtk proxy make test-aidlc-fork; echo $?` without a fork is `2`, with 5 failed.
+- Pre-PR review of `origin/main...898be42`, findings applied after Task 4: security 0 findings; ponytail Ship with 1 nice; simplify 12 (6 fixed, 6 declined); code-review 5 low (5 fixed), plus 1 base gap fixed.
 
 ### Task 5: Pin the fork, and turn the gate green
 

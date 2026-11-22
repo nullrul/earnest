@@ -2285,38 +2285,9 @@ def test_rejection_voids_its_key_else_its_slug_for_its_unit_or_every_unit():
     assert approvals_of(before, *approved)[0][A_FD] == "current"  # a rejection before the approval is history
 
 
-# A gate row's Unit carries the unit's construction directory (upstream's unit name), not its id-rule name.
-DIRECTORY_TABLE = "| Unit ID | Directory |\n| --- | --- |\n| U1 | u1-limiter |\n| U2 | u2-notice |\n"
-U1_FD, U2_FD = "construction/u1-limiter/functional-design", "construction/u2-notice/functional-design"
-
-
-def directory_states(*blocks):
-    built, _ = units_plan(*blocks, items=(unit("u1"), unit("u2", 11)), table=DIRECTORY_TABLE)
-    return {state.stage: state.state for state in built.stages if state.stage in {U1_FD, U2_FD}}
-
-
-def test_gate_row_joins_unit_by_directory():
-    assert directory_states(unit_gate(10, "functional-design", Unit="u1-limiter")) == {U1_FD: "current", U2_FD: "none"}
-
-
 def test_gate_row_with_the_id_rule_name_approves_nothing():
-    assert directory_states(unit_gate(10, "functional-design", Unit="u1")) == {U1_FD: "none", U2_FD: "none"}
-
-
-def test_attempt_generation_counts_by_directory():
-    first = unit_gate(10, "functional-design", Unit="u1-limiter", Attempt_Generation="1")
-    assert directory_states(first)[U1_FD] == "current"
-    later = unit_gate(20, "code-generation", Unit="u1-limiter", Attempt_Generation="2")
-    assert directory_states(first, later)[U1_FD] == "none"
-
-
-def test_rejection_voids_by_directory():
-    approved = (
-        unit_gate(10, "functional-design", Unit="u1-limiter"),
-        unit_gate(11, "functional-design", Unit="u2-notice"),
-    )
-    rejected = unit_gate(20, "functional-design", "GATE_REJECTED", Unit="u2-notice")
-    assert directory_states(*approved, rejected) == {U1_FD: "current", U2_FD: "none"}
+    # a gate row's Unit carries the unit's construction directory (upstream's unit name), not its id-rule name
+    assert approvals_of(unit_gate(10, "functional-design", Unit="a", Items="dsn~a~1"))[0][A_FD] == "none"
 
 
 def test_restart_and_jump_void_per_unit_rows_for_every_unit():

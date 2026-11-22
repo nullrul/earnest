@@ -30,5 +30,5 @@
 ## Unit Progress
 | unit | owner | functional-design | code-generation | gate |
 | --- | --- | --- | --- | --- |
-| u1 | - | [x] | [x] | [x] |
-| u2 | - | [-] | [ ] | [ ] |
+| u1-limiter | - | [x] | [x] | [x] |
+| u2-notice | - | [-] | [ ] | [ ] |

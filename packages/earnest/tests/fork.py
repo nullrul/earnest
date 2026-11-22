@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from earnest.plan import Event, parse_audit
-from tests.sarif import EARNEST, ISOLATED_GIT, RECORD, block
+from tests.sarif import EARNEST, ISOLATED_GIT, RECORD, append_block
 
 
 FORK_ENV = "EARNEST_AIDLC_FORK"
@@ -26,12 +27,11 @@ writeFileSync(out, compileStageGraph().json);
 
 @dataclass(frozen=True)
 class Fork:
-    """A fork checkout, the bun that runs it, the stage graph compiled from it, and the empty HOME its calls see."""
+    """A fork checkout, the bun that runs it, and the stage graph compiled from it."""
 
     root: Path
     bun: Path
     graph: Path
-    home: Path
 
 
 def fork_checkout() -> tuple[Path, Path]:
@@ -50,7 +50,8 @@ def fork_checkout() -> tuple[Path, Path]:
 
 def fork_env(bun: Path, home: Path, **extra: str) -> dict[str, str]:
     """Return the only environment a fork call sees: no session, host setting or Git configuration leaks in."""
-    path = os.pathsep.join([str(EARNEST.parent), str(bun.parent), "/usr/bin", "/bin"])
+    git = Path(shutil.which("git") or "/usr/bin/git")  # a git that only Homebrew or Nix installs is found too
+    path = os.pathsep.join([str(EARNEST.parent), str(bun.parent), str(git.parent), "/usr/bin", "/bin"])
     return {"HOME": str(home), "PATH": path, **ISOLATED_GIT, **extra}
 
 
@@ -69,11 +70,15 @@ def compile_graph(root: Path, bun: Path, out: Path) -> Fork:
     )
     if done.returncode != 0 or not graph.is_file():
         pytest.fail(f"the fork's stage graph did not compile: {done.stderr.strip()}", pytrace=False)
-    return Fork(root, bun, graph, home)
+    return Fork(root, bun, graph)
 
 
 def run_fork(repo: Path, fork: Fork, *args: str, direct: bool = False) -> subprocess.CompletedProcess[str]:
-    """Run `bun <fork>/core/tools/aidlc.ts <args>` in repo; direct allows the gate-start and approve transitions."""
+    """Run `bun <fork>/core/tools/aidlc.ts <args>` in repo, with a fresh empty HOME beside it.
+
+    direct allows the gate-start and approve transitions.
+    """
+    home = tempfile.mkdtemp(dir=repo.parent)  # beside the repo, never in it, so its tree stays clean
     extra = {
         "AIDLC_PROJECT_DIR": str(repo),
         "AIDLC_RUNTIME_PROJECT_DIR": str(repo),  # else mutable writes land in <fork>/core
@@ -84,7 +89,7 @@ def run_fork(repo: Path, fork: Fork, *args: str, direct: bool = False) -> subpro
     return subprocess.run(
         [str(fork.bun), str(fork.root / ENTRY), *args],
         cwd=repo,
-        env=fork_env(fork.bun, fork.home, **extra),
+        env=fork_env(fork.bun, Path(home), **extra),
         capture_output=True,
         text=True,
         check=False,
@@ -101,11 +106,10 @@ def fork_shard(repo: Path) -> Path:
 def human_turn(repo: Path) -> None:
     """Append the human's answer at the open gate: a HUMAN_TURN row after gate-start's rows."""
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with fork_shard(repo).open("a") as shard:
-        shard.write("\n" + block("HUMAN_TURN", stamp))
+    append_block(repo, "HUMAN_TURN", stamp, shard=fork_shard(repo).relative_to(repo))
 
 
 def gate_approvals(repo: Path) -> list[Event]:
     """Return the GATE_APPROVED rows of the fork's shard, read as Earnest reads every shard."""
     shard = fork_shard(repo)
-    return [event for event in parse_audit(shard.read_text(), shard.name) if event.fields["Event"] == "GATE_APPROVED"]
+    return [event for event in parse_audit(shard.read_text(), shard.name) if event.name == "GATE_APPROVED"]

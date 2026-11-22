@@ -1,11 +1,12 @@
 """The aidlc_fork gate's helper fails, never skips, and runs the fork in a scrubbed environment."""
 
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 
-from tests.fork import ENTRY, FORK_ENV, Fork, fork_checkout, fork_env, run_fork
+from tests.fork import ENTRY, FORK_ENV, Fork, fork_checkout, run_fork
 from tests.sarif import EARNEST, ISOLATED_GIT
 
 
@@ -53,25 +54,25 @@ def test_found_checkout_and_bun(monkeypatch, tmp_path):
 def test_the_gate_never_skips():
     tests = Path(__file__).resolve().parents[1]
     for path in (tests / "fork.py", tests / "steps" / "test_aidlc_fork.py", tests / "features" / "aidlc_fork.feature"):
-        if path.exists():  # a Gherkin @skip tag becomes a skip mark, so the feature is scanned too
-            assert not re.search(r"\.skip\b|skipif|importorskip|xfail|@skip\b", path.read_text()), path
-
-
-def test_environment_is_scrubbed(monkeypatch):
-    monkeypatch.setenv("CLAUDE_SESSION_ID", "leak")
-    env = fork_env(Path("/opt/bun/bin/bun"), Path("/tmp/home"), AIDLC_PROJECT_DIR="/repo")
-    assert set(env) == {"HOME", "PATH", "AIDLC_PROJECT_DIR", *ISOLATED_GIT}
-    assert env["PATH"].split(":")[:2] == [str(EARNEST.parent), "/opt/bun/bin"]
-    assert env["HOME"] == "/tmp/home"
+        assert path.exists(), path  # a Gherkin @skip tag becomes a skip mark, so the feature is scanned too
+        assert not re.search(r"\.skip\b|skipif|importorskip|xfail|@skip\b", path.read_text()), path
 
 
 def test_run_fork_scrubs_and_names_the_repo(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_SESSION_ID", "leak")
+    repo = tmp_path / "repo"
+    repo.mkdir()
     bun = tmp_path / "bun"
     bun.write_text("#!/bin/sh\nenv\n")
     bun.chmod(0o755)
-    fork = Fork(tmp_path, bun, tmp_path / "stage-graph.json", tmp_path / "home")
-    seen = dict(line.split("=", 1) for line in run_fork(tmp_path, fork, "engine").stdout.splitlines())
-    assert seen["AIDLC_PROJECT_DIR"] == seen["AIDLC_RUNTIME_PROJECT_DIR"] == str(tmp_path)
-    assert seen["HOME"] == str(tmp_path / "home")
-    assert "CLAUDE_SESSION_ID" not in seen
+    fork = Fork(tmp_path, bun, tmp_path / "stage-graph.json")
+    first, second = (
+        dict(line.split("=", 1) for line in run_fork(repo, fork, "engine").stdout.splitlines()) for _ in range(2)
+    )
+    expected = {"HOME", "PATH", "AIDLC_PROJECT_DIR", "AIDLC_RUNTIME_PROJECT_DIR", "AIDLC_STAGE_GRAPH", *ISOLATED_GIT}
+    assert set(first) - {"PWD", "SHLVL", "_"} == expected  # the shell standing in for bun adds those three
+    git = Path(shutil.which("git") or "/usr/bin/git")
+    assert first["PATH"].split(":")[:3] == [str(EARNEST.parent), str(tmp_path), str(git.parent)]
+    assert first["AIDLC_PROJECT_DIR"] == first["AIDLC_RUNTIME_PROJECT_DIR"] == str(repo)
+    assert Path(first["HOME"]).parent == Path(second["HOME"]).parent == tmp_path  # a fresh HOME per call
+    assert first["HOME"] != second["HOME"]

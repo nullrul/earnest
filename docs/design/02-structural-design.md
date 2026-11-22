@@ -74,9 +74,11 @@ earnest/
       __init__.py
       conftest.py
       sarif.py
+      fork.py
       unit/
         __init__.py
         test_<module>.py
+        test_fork.py
         stryker-report.json
         adapters/
           __init__.py
@@ -86,9 +88,11 @@ earnest/
         test_<flow>.py
       features/
         <milestone>.feature
+        aidlc_fork.feature
       steps/
         __init__.py
         test_<milestone>.py
+        test_aidlc_fork.py
       fixtures/
         broken-links/
         seeded-change/
@@ -97,6 +101,8 @@ earnest/
           units/
           override/
           override-change/
+          fork/
+          fork-units/
           judge-verdicts.json
           evidence/
           evidence-units/
