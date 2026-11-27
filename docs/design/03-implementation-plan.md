@@ -355,47 +355,77 @@ gains the `done` class, and the graph doubles as the loop's progress board.
 
 ### M9 `openspec_host`
 
-- Status: DECIDED (user, 2026-11-25): OpenSpec is ratified as a second host
-  method (`00`, T8 and Scope; #19), and M9 is OUTSIDE v1, so `04` stays "nine in
-  all". The edits to `00`, `01` and `02` are written by Task 0 of the plan.
-- Goal: run earnest over an OpenSpec repository. Requirements in its specs
-  carry earnest ids and the `SHALL` keyword, a change in flight is an intent
-  with a route and stage checks, the main, delta and archived copies of a
-  requirement resolve to one definition, a ticked box in `tasks.md` is checked
-  against the evidence below it, and OpenSpec's own apply and archive steps
-  carry earnest's guidance.
-- Depends on: M5. It shares one Node toolchain with M8 and waits on neither.
-- Exit behavior: on the synthetic `openspec-change` fixture, `openspec validate
---all --strict` passes and two `check` runs give identical SARIF. Each
-  requirement lands at exactly one level, with a located reason for every level
-  it missed. A tag naming a missing requirement and a requirement no tag
-  reaches both appear at file and line. A MODIFIED requirement changed without
-  a new revision raises `unbumped-change` once its stage's items are approved
-  at the gate by name, a requirement of several sentences
-  raises `req-not-ears`, and a change in flight overlays its main copy while
-  the archived copy is not read. A missing `openspec` CLI or Node fails the
-  feature rather than skips it.
-- Exit command: `uv run pytest tests/steps/test_openspec_host.py`.
-- Deliverable: `SHALL` in `ears.py` (#21); the id syntax and the fixture (#20);
-  the archive skip, the layer overlay and the stacked-change rule in
-  `adapters/`, `index.py` and `structural.py` (#23); `openspec.py` with
-  the change loader, and the stage-to-glob mapping in `plan.py` (#22); the box
-  reader and the rules `earnest/checked-unevidenced` and
-  `earnest/untracked-box` (#24); `integrations/openspec/` (#25); the shared
-  Node toolchain with the pinned `openspec` CLI, and the `tests/node.py` helper
-  (#26, with M8); `tests/fixtures/openspec-change/`, `openspec_host.feature` and its
-  step module (#27).
-- Spec coverage: SC1, SC2, SC3, SC5, SC8 (task status), SC9 (stage run
-  header), SC10 (messages); the Trace, Revision propagation and Plan and stage
-  status capabilities.
-- Context to load: `00`: T8 and Scope. `01`: Adopting OpenSpec (added through
-  #19), Grammar, D2, Findings, Stages, Frontier and position, Revision
-  lifecycle, Command surface. `02`: `ears.py`, `adapters/`, `index.py`,
-  `structural.py`, `plan.py`, `reporter.py` and the OpenSpec rows (added through
-  #19); L4, L5, L6.
-- Gating open questions: all fourteen DECIDED (user, 2026-11-25); see the task
-  plan. M9 is outside v1.
+- Status: REPLANNED, DECIDED (user, 2026-11-27); the 2026-11-25 plan is
+  superseded. M9 stays OUTSIDE v1. The decisions, each DECIDED (user,
+  2026-11-27):
+  1. Transparent to OpenSpec users: their workflow and spec files stay
+     unchanged and they learn no new concept in specs. No earnest ids,
+     `Covers:` or `Delivers:` lines, `docs/intent.md`, stages, approvals,
+     routes or frontier, revisions, `unbumped-change`, `untracked-box`, or
+     `Host` abstraction.
+  2. LOBSTER-like traceability with no tags anywhere, in code or tests:
+     requirement to test by BDD binding (the `.feature`'s nearest ancestor
+     folder named for a capability gives its capability, else it is an
+     `unscoped-binding` error; its `Feature:` title equals a `### Requirement:`
+     header of that capability, a `Scenario:` title equals the `####
+     Scenario:` title, per scenario), test to implementation by per-test line
+     coverage (`impact.take_map`, `impact.read_map`). Python and pytest-bdd
+     only.
+  3. A deterministic completion check for one OpenSpec change, exiting 1 when a
+     scenario of an ADDED or MODIFIED requirement has no bound, passing BDD
+     scenario, a changed line is covered by no bound BDD scenario, a `.feature`
+     binds to nothing, to a REMOVED requirement or by a RENAMED requirement's
+     old header, `tasks.md` is not fully ticked, or `openspec validate` fails;
+     the same inputs give byte-identical
+     SARIF. Keywords are what OpenSpec accepts (`SHALL`, `MUST`). Spec Markdown
+     is parsed in Python; the pinned `@fission-ai/openspec` 2.1.1 CLI runs
+     `validate` and is a test-tier oracle.
+  4. Three packages: `earnest`, the spec-harness-agnostic core; `ai-dlc`, which
+     takes today's AI-DLC-specific code; a separate OpenSpec package. Reuse only
+     where it falls out naturally.
+  5. The plan opens with a high-level design task (interfaces, cross-cutting
+     concerns, call sequences, module dependency graph; diagrams in `01`,
+     layout in `02`) that ends at a user review gate.
+  6. The OpenSpec package is `earnest-openspec` (import `earnest_openspec`).
+  7. One command, `earnest`, owned by the core, detects the method
+     (`openspec/` at the root, or an `aidlc-state.md`; both exit 2) and hands
+     over to that package, with no `Host` framework.
+  8. `ai-dlc` also derives its code regions from coverage; its `[impl->...]`
+     tags go away. A `dsn`'s region is the union of the regions of the `req`s
+     its `Drivers:` line names.
+  9. With no coverage map of the commit, `earnest check` takes one by running
+     the test suite, then checks; it never takes one of a dirty tree, which
+     exits 2 naming the dirty paths.
+  10. Both methods in one repository exit 2, with no `--method` flag.
+  11. `ai-dlc` requirements link to tests through BDD scenarios too, replacing
+      their `[utest->...]`, `[itest->...]` and `@stest:...` tags, through the
+      core's binding that the OpenSpec package also uses.
+  12. A dirty tree with a cached map of `HEAD` checks, for both methods, by one
+      core rule: `HEAD`'s map, each edited line followed back through
+      `git.old_line`, and the summary note "coverage map of HEAD, the work tree
+      differs".
+  13. An AI-DLC `Feature:` title is the item's full id
+      (`Feature: req~rate-limit~1`).
+  14. A bound scenario of a `req` gives one link of each test tier its `Needs:`
+      names (`utest` by default); one of a `feat` gives an `stest` link.
+  15. The comment-tag grammar and the comment scanners are deleted; a tag left
+      in code or a `.feature` is silently ignored.
+- Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
+  whether a change is complete, with no change to their specs.
+- Depends on: M5 (the per-test coverage map). It shares the root `package.json`
+  and its pinned `openspec` CLI with M8 and waits on neither.
+- Exit behavior: on the committed `openspec-repo` fixture of the OpenSpec
+  package, each seeded-defect case gives its exit code and exactly its results,
+  two runs give byte-identical SARIF, and `make test` stays green through the
+  `ai-dlc` extraction.
+- Exit command: `uv run pytest tests/steps/test_openspec_check.py` in
+  `packages/earnest-openspec`, then `make test` after the `ai-dlc` region and
+  binding tasks.
+- Open questions: none; the four raised by decisions 9 and 11 are decisions 12
+  to 15.
 - Task plan:
+  [2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md),
+  superseding
   [2026-11-25-openspec-host.md](../superpowers/plans/2026-11-25-openspec-host.md).
 
 ## Critical path (2026-11-25)

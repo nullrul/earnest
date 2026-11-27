@@ -1,6 +1,10 @@
 # M9 `openspec_host` Implementation Plan
 
-Status: APPROVED-ready, 2026-11-25; M9 is OUTSIDE v1 (answer 14). All fourteen gating answers are DECIDED (user, 2026-11-25), recorded in Task 0 Step 1, and the plan executes from Task 0; its `04` scenarios stay PROPOSED text until the maintainer ratifies them.
+> **SUPERSEDED (user, 2026-11-27)** by [2026-11-27-openspec-package.md](2026-11-27-openspec-package.md): OpenSpec
+> support is now a separate package that adds nothing to OpenSpec's files. Do not execute this plan. Its "Spike
+> facts", "Real-world run" and "Interface contract with OpenSpec 2.1.1" sections stay as reference.
+
+Former status: APPROVED-ready, 2026-11-25; M9 is OUTSIDE v1 (answer 14). All fourteen gating answers are DECIDED (user, 2026-11-25), recorded in Task 0 Step 1, and the plan executes from Task 0; its `04` scenarios stay PROPOSED text until the maintainer ratifies them.
 The plan rests on five spikes of 2026-11-25 (A to E) and a read-only run on a private repository (Real-world run); M9 depends on M5, which is done, and shares M8's Node toolchain.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
