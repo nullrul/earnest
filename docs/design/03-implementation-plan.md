@@ -456,7 +456,9 @@ Scenario:` title, per scenario), test to implementation by per-test line
       `--stage` run of the stage that produces the skipped need
       (code-generation for `impl` and the test needs), so that stage's gate
       and its approve re-run exit 1 on a dirty tree with no map until the
-      tree is committed or a map exists; earlier stages' gates still pass.
+      tree is committed or a map exists. A result `_gap_stage` cannot place
+      is gated at the stage `plan._locate` then gives it (`_file_stage`, then
+      `_delivered_stage`), which can be an earlier stage.
       This is the one exception to M7's row 1.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.

@@ -258,8 +258,8 @@ task whose tests pin it.
    with no map of `HEAD` exits 2 naming the dirty paths and "commit or stash them first" (decision 13), and on
    `ai-dlc` it checks without coverage, with the note `coverage map: not taken, the work tree is dirty` (decision
    23), and raises no coverage-derived `earnest/gap`, only one `earnest/coverage-untaken` per skipped need,
-   note-level on a plain check and error-level (exit 1) under `--stage` of the stage that produces the skipped need
-   (decision 26, amended). With a map of `HEAD`
+   note-level on a plain check and error-level (exit 1) only in the `--stage` run of the stage that produces the skipped
+   need (decision 26, amended); other stages' gates, and results placed at no stage, stay note. With a map of `HEAD`
    cached, both methods check the work tree against it, each edited line followed back through `git.old_line`, and
    the summary says `coverage map of HEAD, the work tree differs` (decision 16); a line added since `HEAD` is no
    statement of that map, so no rule sees it until it is committed (Known costs). Pinned in Task 8
@@ -408,7 +408,8 @@ to `ai-dlc`, the rest stay.
   M7's sensor would fail: a refusal through false findings. Decision 26 skips them instead: `structural.check` does
   not check those needs while the coverage is untaken (Tasks 13 and 14) and raises one SARIF result per skipped
   need, rule `earnest/coverage-untaken`, so the gate's findings and approve name what went unchecked. It is
-  note-level on a plain `earnest check` and error-level under `earnest check --stage` (decision 26, amended), so the
+  note-level on a plain `earnest check` and error-level only in the `--stage` run of the stage that produces the skipped
+  need (decision 26, amended; other stages' gates, and results placed at no stage, stay note), so the
   `ai-dlc` stage that produces a skipped need, and its approve re-run, cannot pass with no evidence. The cost: that
   stage's gate on a dirty tree with no map now fails (exit 1) until the tree is committed or a map of `HEAD` exists,
   though AI-DLC writes a stage's artifacts before anything commits them (decision 23, where decision 26 supersedes M7's
@@ -2324,7 +2325,7 @@ into `error` at any position but `ahead`.
       `level` `note`, and the run exits 0), and `test_untaken_coverage_delivered_is_gated_at_task_stage` (the same
       unowned file, but a task's `Delivers:` names its requirement: `_delivered_stage` places the result at that
       task's stage, `code-generation`, so `--stage requirements-analysis` reports none and exits 0, and `--stage
-    code-generation` reports it at `level` `error` and exits 1), and
+  code-generation` reports it at `level` `error` and exits 1), and
       `test_untaken_coverage_ahead_is_note` (the same edit under `--stage code-generation` while the plan's frontier
       sits at an earlier stage: each result is present with `level` `note`, position `ahead`, and the run exits 0));
       in `packages/earnest/tests/unit/test_reporter.py`, `test_escalate_level` (an `earnest/coverage-untaken`
@@ -2499,12 +2500,15 @@ Model: `haiku` for the commands; the pre-PR review per its skill.
   `earnest` command and its method detection, one on the BDD binding both methods share, and the note that
   `earnest check` takes a coverage map when none is cached; on a dirty tree without one it exits 2 for OpenSpec and
   checks without coverage, with a summary note and one `earnest/coverage-untaken` result per skipped need, for
-  `ai-dlc`, note-level on a plain check and error-level (exit 1) under `--stage`; and it checks a dirty tree against `HEAD`'s map with the summary note),
+  `ai-dlc`, note-level on a plain check and error-level (exit 1) only in the `--stage` run of the stage that produces
+  the skipped need; and it checks a dirty tree against `HEAD`'s map with the summary note),
   `docs/superpowers/plans/2026-11-20-aidlc-fork.md` (row 1 and its Known limits: a dirty tree with no map fails the
   gate of the stage that produces a skipped need, decision 26 amended; every other gate still passes),
-  `docs/design/03-implementation-plan.md` (M9 status; item 9 already states that an `ai-dlc` dirty tree with no map
-  skips its coverage-derived needs with one `earnest/coverage-untaken` result each, error-level under `--stage`,
-  decision 26 amended), this plan (status
+  `docs/design/03-implementation-plan.md` (M9 status; item 9 states that an `ai-dlc` dirty tree with no map
+  skips its coverage-derived needs with one `earnest/coverage-untaken` result each, and its tail "error-level under
+  `earnest check --stage` (item 19)" is unqualified: reword it to "error-level only in the `--stage` run of the stage
+  that produces the skipped need (code-generation), so that stage's gate and its approve re-run cannot pass without
+  coverage; other stages' gates, and results placed at no stage, stay note (item 19)"), this plan (status
   line).
 
 - [ ] **Step 1: Check the dependency graph, that no tag reaches OpenSpec and that the warning filter is in every
