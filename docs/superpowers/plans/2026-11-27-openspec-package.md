@@ -188,8 +188,11 @@ HEAD: <path>, ...: commit or stash them first`); for `ai-dlc` it checks without 
     skipped need would have raised (the stage that produces its child type), so "a stage or approve gate" is the gate
     of that stage: `plan.scoped` drops it from every `--stage` run but the producing stage's, so any other stage's gate
     on the same dirty tree, earlier or later (an inception gate, build-and-test), does not see it and exits 0 on it.
-    A result `_gap_stage` cannot place (the requirement's file is owned by no intent, or no route stage produces its
-    child) has no stage, so `plan.scoped` keeps it in every `--stage` run; no stage's gate answers for it, so it stays
+    A result `_gap_stage` cannot place falls through `plan._locate` as any finding does: the stage of the file it is in
+    (`_file_stage`), then the stage of the task that delivers its requirement (`_delivered_stage`), and takes the
+    first it finds; it is then escalated and fails that stage's gate, and `plan.scoped` drops it from other stages'
+    runs. Only a result every step leaves without a stage (its file owned by no intent and its requirement delivered by
+    no task) has none, so `plan.scoped` keeps it in every `--stage` run; no stage's gate answers for it, so it stays
     note-level and fails none.
     In the producing stage's own gate, its position comes from the plan's frontier (`plan._position`): `ahead` when
     the frontier has not yet reached that stage, so note-level, else `current` or `behind`, so error. The level is not in
@@ -412,7 +415,8 @@ to `ai-dlc`, the rest stay.
   row 1 for this case). Every coverage-derived need comes from `code-generation` (`plan.PRODUCES`), so `plan.scoped`
   drops its results from every other stage's gate: the gates of stages before and after it, such as build-and-test,
   pass on such a tree with no coverage evidence, and a `ahead` position (the frontier not yet at `code-generation`)
-  keeps its own gate note-level. A result `_gap_stage` cannot place has no stage, stays note-level, and fails no gate.
+  keeps its own gate note-level. A result `plan._locate` cannot place at all (its file owned by no intent, its requirement delivered by no task) has
+  no stage, stays note-level, and fails no gate; one it places through `_file_stage` or `_delivered_stage` is gated there.
 - **v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it** (decision 24). M8 is part of v1 and its Tasks 2 to 7 build on
   Task 8's core coverage, Task 12's covered regions and Task 14's BDD binding, and Task 12 runs after Task 11, so the
   core extraction, the `ai-dlc` package and Tasks 4 to 11 all land before M8's exit command can turn green.
@@ -2285,8 +2289,10 @@ While the coverage is untaken (decision 23: a dirty tree with no map), the `impl
 raises one `earnest/coverage-untaken` result per skipped need instead, a new rule in `reporter.RULES` at level
 `note` on a plain check and `error` under `earnest check --stage`, so the gate of the stage that produces the skipped
 need exits 1 (decision 26, amended). Placement: `plan._gap_stage` places an `earnest/coverage-untaken` result as it
-places the gap the skipped need would have raised, so its position is that stage's; a result it cannot place has no
-stage, `plan.scoped` keeps it in every `--stage` run, and it stays `note`, so no other gate fails on it.
+places the gap the skipped need would have raised, so its position is that stage's; a result it cannot place falls
+through `plan._locate`'s other steps (`_file_stage`, `_delivered_stage`) and is gated at the stage they give; only a
+result `_locate` leaves with no stage (file owned by no intent, requirement delivered by no task) is kept by
+`plan.scoped` in every `--stage` run, and it stays `note`, so no gate fails on it.
 `reporter.RULES` keeps the rule at `note`. `cli._analyse` takes a `gate` flag, which `_check` sets when `--stage` is
 given, and with it sets a new `Finding.escalate` flag on each such result that has a stage, before `plan.statuses`
 runs, so the stage's recorded status, `reasons.errors` and run header count the error. `Finding.level` turns the flag
@@ -2312,9 +2318,13 @@ into `error` at any position but `ahead`.
       amended; and `test_untaken_coverage_scoped_to_producing_stage` (the
       same edit under `earnest check --stage requirements-analysis`: no `earnest/coverage-untaken` result is
       reported, `plan.scoped` having dropped it, and the run exits 0), and
-      `test_untaken_coverage_unplaced_is_note` (an uncommitted edit of a requirement file no intent owns, no map,
-      under `--stage requirements-analysis`: the `earnest/coverage-untaken` result is present, `plan.scoped` keeping
-      a result with no stage, at `level` `note`, and the run exits 0), and
+      `test_untaken_coverage_unplaced_is_note` (an uncommitted edit of a requirement file no intent owns, whose
+      requirement no task delivers, no map, under `--stage requirements-analysis`: `plan._locate` gives the
+      `earnest/coverage-untaken` result no stage, so it is present, `plan.scoped` keeping a result with no stage, at
+      `level` `note`, and the run exits 0), and `test_untaken_coverage_delivered_is_gated_at_task_stage` (the same
+      unowned file, but a task's `Delivers:` names its requirement: `_delivered_stage` places the result at that
+      task's stage, `code-generation`, so `--stage requirements-analysis` reports none and exits 0, and `--stage
+    code-generation` reports it at `level` `error` and exits 1), and
       `test_untaken_coverage_ahead_is_note` (the same edit under `--stage code-generation` while the plan's frontier
       sits at an earlier stage: each result is present with `level` `note`, position `ahead`, and the run exits 0));
       in `packages/earnest/tests/unit/test_reporter.py`, `test_escalate_level` (an `earnest/coverage-untaken`
