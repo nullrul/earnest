@@ -47,7 +47,7 @@ milestone in `03`.
 | M6 `calibration_gate`    | `calibration_gate.feature`    | `test_calibration_gate.py`    | `calibration-dev`                      | SC4                                                                  |
 | M7 `aidlc_fork`          | `aidlc_fork.feature`          | `test_aidlc_fork.py`          | `seeded-change`, with a fork checkout  | SC9                                                                  |
 | M8 `typescript_evidence` | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence`                          | SC3 for TypeScript                                                   |
-| M9 `openspec_host`       | `openspec_check.feature`      | `test_openspec_check.py`      | `openspec-repo`                        | v1 prerequisite (Tasks 1 to 14): its change completion check         |
+| M9 `openspec_host`       | `openspec_check.feature`      | `test_openspec_check.py`      | `openspec-repo`                        | change completion check; its v1 scope is in Scope (v1)               |
 
 M7's scenarios are PROPOSED in its plan (merged in PR #18); the maintainer decided that plan's answers on 2026-11-25, so its Task 0 Step 2 can add them here; the sections of M6 and M8 follow, M8's PROPOSED, and M9's scenarios stay in its plan.
 
@@ -1955,10 +1955,10 @@ Feature: TypeScript evidence
 
 ## M9 `openspec_host`
 
-Status: REPLANNED (DECIDED, user, 2026-11-27; Q14 to Q16 DECIDED, user,
+Status: REPLANNED (DECIDED, user, 2026-11-27; Q14 to Q17 DECIDED, user,
 2026-11-28). M9 is the `earnest-openspec` package of
-[2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md),
-its Tasks 1 to 14 (including Task 11, which creates the feature below) are v1 prerequisites and its Task 15 onward stays outside v1. Its feature is `packages/earnest-openspec/tests/features/openspec_check.feature`,
+[2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md).
+v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it. Task 11 creates the feature below. Its feature is `packages/earnest-openspec/tests/features/openspec_check.feature`,
 bound by `tests/steps/test_openspec_check.py`, on the `openspec-repo` fixture
 of that package, and it has no stage run headers. Its scenarios are a
 seeded-defect Scenario Outline whose rows are that plan's Task 11 table, and
@@ -1970,17 +1970,15 @@ keeps its own scenarios for history.
 
 - One behavior feature per milestone of `03`, nine in all, with the scenarios
   of M1, M2, M2b, M3, M4, M5 and M6 in full, those of M8 PROPOSED, and those of
-  M7 held PROPOSED in its plan until its Task 0 writes them here. M9
-  `openspec_host`'s Tasks 1 to 14 are v1 prerequisites (v1 waits on them, per
-  `03`) and its Task 15 onward stays outside v1. Its `openspec_check.feature`
-  is one of those prerequisites, not a tenth v1 behavior feature, so the count
-  stays nine, and its scenarios stay in that plan.
+  M7 held PROPOSED in its plan until its Task 0 writes them here. v1
+  includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
+  M9's `openspec_check.feature` is therefore not a tenth v1 behavior feature,
+  so the count stays nine, and its scenarios stay in that plan.
 - Three test tiers under one runner, pytest, with pytest-bdd for the features.
 - Four fixture repositories, `broken-links`, `seeded-change`, `calibration`
   and `calibration-dev` (synthetic), each plain files with its history built
   at test time, and `ts-evidence` at M8, in `packages/ai-dlc`. M9's fixture is
-  `openspec-repo` in `packages/earnest-openspec`, a v1 prerequisite with its
-  Tasks 1 to 14.
+  `openspec-repo` in `packages/earnest-openspec`, built by its Task 11.
 
 ## Future directions
 

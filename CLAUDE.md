@@ -100,7 +100,7 @@ block into `scope.paths` when you start the run, and keep that block in the plan
 one; the M7 and M8 plans do not yet. The unfinished milestones' plans, in
 `docs/superpowers/plans/`, are M6 `2026-10-25-calibration-gate.md`, M7 `2026-11-20-aidlc-fork.md`,
 M8 `2026-11-25-typescript-evidence.md` and M9 `2026-11-27-openspec-package.md`. Decisions are recorded
-as `DECIDED (user, 2026-11-25)`. The order is in `03`'s "Critical path (2026-11-28)"; v1 waits on M9's Tasks 1 to 14, and M9's remaining tasks stay outside v1.
+as `DECIDED (user, 2026-11-25)`. The order is in `03`'s "Critical path (2026-11-28)". v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
 
 ## CI/CD
 

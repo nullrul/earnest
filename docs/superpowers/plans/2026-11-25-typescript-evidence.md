@@ -31,7 +31,7 @@ The exit command turns green at Task 6.
 **Tech Stack:**
 
 - Python 3.12 standard library at runtime (L4), unchanged. Nothing new is imported.
-- Node tools, as dev tooling only, run as subprocesses: StrykerJS 10.1.1 (`@stryker-mutator/core` and `jest-runner`), Jest 30.5.2, ts-jest 29.4.15, TypeScript 6.0.3, `@types/jest` 30.0.0. These are the exact pins of spike E, all DECIDED (user, 2026-11-25) with questions 1 to 5 below. jest-cucumber joins them at the exact version Task 2 Step 2 pins, (Q1, DECIDED (user, 2026-11-28)).
+- Node tools, as dev tooling only, run as subprocesses: StrykerJS 10.1.1 (`@stryker-mutator/core` and `jest-runner`), Jest 30.5.2, ts-jest 29.4.15, TypeScript 6.0.3, `@types/jest` 30.0.0. These are the exact pins of spike E, all DECIDED (user, 2026-11-25) with questions 1 to 5 below. jest-cucumber joins them at the exact version Task 2 Step 2 pins (Q1, DECIDED (user, 2026-11-28)).
 
 **Spec:**
 
@@ -881,7 +881,7 @@ The commands below are for pnpm (question 1, decided).
 
 ### Task 2: The `ts-evidence` fixture, the jest-cucumber pin, the spike, and the feature, red
 
-Starts after the OpenSpec plan's Task 14 (its covered regions and BDD binding exist) (Q1 is decided: jest-cucumber, 2026-11-28).
+Starts after the OpenSpec plan's Task 14 (its covered regions and BDD binding exist). Q1 is decided: jest-cucumber, 2026-11-28.
 
 **Files:**
 
