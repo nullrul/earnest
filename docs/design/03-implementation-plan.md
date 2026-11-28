@@ -44,10 +44,10 @@ M6 continues the judge branch. Evidence has its own milestone so that M6 waits
 on the judge alone, and the out-of-task check and impact have theirs so that M2
 carries only the record, the stage engine and the Region rule. M8 follows M5
 and adds TypeScript evidence through StrykerJS and Jest; it is part of v1.
-M9 follows M5 too. It hosts OpenSpec as a second delivery method, ratified on 2026-11-25 through #19,
+M9 follows M5 too. Replanned on 2026-11-27, it adds `earnest-openspec`, a package that checks an
+OpenSpec change for completion with no change to the user's specs, beside `earnest` and `ai-dlc`,
 and stays outside v1. M8 and M9 depend on each other for
-nothing but one Node toolchain (#36 and #26), which lands once, in whichever milestone
-goes first.
+nothing but one Node toolchain, which M8 creates once under `packages/earnest/` (M8's decision 2).
 
 M1 is the first runnable milestone, and no open question gates it or M2. The
 rows of the Open questions sections that gate later milestones are named in
@@ -368,7 +368,7 @@ gains the `done` class, and the graph doubles as the loop's progress board.
      folder named for a capability gives its capability, else it is an
      `unscoped-binding` error; its `Feature:` title equals a `### Requirement:`
      header of that capability, a `Scenario:` title equals the `####
-     Scenario:` title, per scenario), test to implementation by per-test line
+Scenario:` title, per scenario), test to implementation by per-test line
      coverage (`impact.take_map`, `impact.read_map`). Python and pytest-bdd
      only.
   3. A deterministic completion check for one OpenSpec change, exiting 1 when a
@@ -412,8 +412,11 @@ gains the `done` class, and the graph doubles as the loop's progress board.
       in code or a `.feature` is silently ignored.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.
-- Depends on: M5 (the per-test coverage map). It shares the root `package.json`
-  and its pinned `openspec` CLI with M8 and waits on neither.
+- Depends on: M5 (the per-test coverage map). It uses the `openspec` CLI pinned
+  at 2.1.1 in the manifest M8 creates under `packages/earnest/` (M8's decision 2,
+  DECIDED (user, 2026-11-25)), and waits on neither milestone. Task 4 of its task
+  plan still names the root `package.json`; it must follow M8's decision, or the
+  user amends that decision.
 - Exit behavior: on the committed `openspec-repo` fixture of the OpenSpec
   package, each seeded-defect case gives its exit code and exactly its results,
   two runs give byte-identical SARIF, and `make test` stays green through the
@@ -435,7 +438,7 @@ maintainer's SC4 fixture) and #29 (the real-model run), which gate nothing
 else in the graph. Every gating question was answered on 2026-11-25: M6's #29
 is approved on this host's Claude Code, logged in to Amazon Bedrock (no API
 key), through a new `claude-code:` judge backend, Task 7b; M7's seventeen,
-M8's six and M9's fourteen are all DECIDED (see each plan). M7 row 4 keeps
+M8's six and M9's fifteen (2026-11-27) are all DECIDED (see each plan). M7 row 4 keeps
 `nullrul/aidlc-workflows`, so the fork needs an upstream sync before its
 delta, and M7 still waits on fork work outside this repository; M9 stays
 outside v1. What is left is by hand: the user's twenty verdicts for #28 and
@@ -445,27 +448,22 @@ In the order of how much each item unblocks:
 
 1. The shared Node toolchain (#36 and #26): one decision, made once and now
    made (2026-11-25; see M8's plan). It
-   unblocks all of M8 after its docs commit, and M9's pin, which in turn gates
-   the route of #22, the guidance of #25 and the exit gate of #27. Two
-   milestones: the largest fan-out on the list.
-2. #19, the ratification: decided 2026-11-25 (OpenSpec is the second host,
-   outside v1). What is left is paper: Task 0 of M9 records the answers, and
-   Tasks 3 to 9 of M9 wait for it.
-3. #21, accepting `SHALL`: DECIDED 2026-11-25 (scope in the plan), one task, no
-   dependency. It makes OpenSpec specs parse and is the first code of M9.
-4. Inside M9, the chain #20, then the archive skip of #23, then #22: each
-   makes the next readable. Ids give earnest something to read, the skip turns
-   a spec-plus-archive repository from 393 duplicates to none, and intents are
-   what #24 and #25 read. #23's overlay (Task 6) and then #24 (Task 7) run in sequence, because both edit `index.py`, and #25 (Task 8) runs beside them.
-5. M7's seventeen answers, all DECIDED 2026-11-25 (see its plan). They blocked
+   unblocks all of M8 after its docs commit, and the OpenSpec CLI pin M9's
+   Tasks 4 and 9 use. Two milestones: the largest fan-out on the list.
+2. M9, in the order of the 2026-11-27 plan (Tasks 1 to 16). Task 1, the
+   high-level design, ends at a user review gate, and the rest waits for it.
+   Then the core extraction (Tasks 2 and 3), the `earnest-openspec` package
+   (Tasks 4 to 11), the `ai-dlc` region and binding work (Tasks 12 to 15), and
+   the exit gate (Task 16).
+3. M7's seventeen answers, all DECIDED 2026-11-25 (see its plan). They blocked
    all of M7 and nothing else in v1; row 4 adds the fork's upstream sync as the
    first fork-side step.
 
 What to defer:
 
-- M9, deferred by the 2026-11-25 decisions (see its plan): the id-drift check,
-  REMOVED and RENAMED (its Task 10), a bump to OpenSpec 2.2.0, and a ramp that
-  softens `req-not-ears`, until a real repository's count says they matter.
+- M9, outside its 2026-11-27 plan: JavaScript test runners (Jest, Cucumber.js,
+  which give no per-test coverage) and a bump of the OpenSpec CLI past 2.1.1,
+  until a real repository needs them.
 - M8: a TypeScript counterpart of M5's failing-test finding (its choice P4).
 - M7: the per-unit fork work behind row 17, until the fork has its plan.
 - M6: #29, until the fixture (#28) and the Claude Code judge backend (Task 7b)

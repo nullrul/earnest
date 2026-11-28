@@ -36,18 +36,18 @@ Each milestone of `03` exits on one feature, and each feature reads one fixture
 repository. The success criteria column copies the Spec coverage line of each
 milestone in `03`.
 
-| Milestone                                            | Feature                       | Step module                   | Fixture                                | Success criteria                                                               |
-| ---------------------------------------------------- | ----------------------------- | ----------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| M1 `trace_check`                                     | `trace_check.feature`         | `test_trace_check.py`         | `broken-links`                         | SC1, SC2, SC3 (untraced and traced), SC10 (message text)                       |
-| M2 `stage_status`                                    | `stage_status.feature`        | `test_stage_status.py`        | `seeded-change`                        | SC1, SC5, SC8 (stage and task status), SC9 (run header)                        |
-| M2b `unit_status`                                    | `unit_status.feature`         | `test_unit_status.py`         | `seeded-change` (units variant)        | SC1, SC8 (unit and per-unit stage status), SC9 (per-unit run header)           |
-| M3 `task_change`                                     | `task_change.feature`         | `test_task_change.py`         | `seeded-change`                        | SC6, SC7                                                                       |
-| M4 `judge_check`                                     | `judge_check.feature`         | `test_judge_check.py`         | `seeded-change`                        | SC3 (judged), SC4 (warning), SC11                                              |
-| M5 `evidence_check`                                  | `evidence_check.feature`      | `test_evidence_check.py`      | `seeded-change`, and its units variant | SC3 (in full), SC8 (done)                                                      |
-| M6 `calibration_gate`                                | `calibration_gate.feature`    | `test_calibration_gate.py`    | `calibration-dev`                      | SC4                                                                            |
-| M7 `aidlc_fork`                                      | `aidlc_fork.feature`          | `test_aidlc_fork.py`          | `seeded-change`, with a fork checkout  | SC9                                                                            |
-| M8 `typescript_evidence`                             | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence`                          | SC3 for TypeScript                                                             |
-| M9 `openspec_host` (ratified 2026-11-25, outside v1) | `openspec_host.feature`       | `test_openspec_host.py`       | `openspec-change`                      | SC1, SC2, SC3, SC5, SC8 (task status), SC9 (stage run header), SC10 (messages) |
+| Milestone                                  | Feature                       | Step module                   | Fixture                                | Success criteria                                                               |
+| ------------------------------------------ | ----------------------------- | ----------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
+| M1 `trace_check`                           | `trace_check.feature`         | `test_trace_check.py`         | `broken-links`                         | SC1, SC2, SC3 (untraced and traced), SC10 (message text)                       |
+| M2 `stage_status`                          | `stage_status.feature`        | `test_stage_status.py`        | `seeded-change`                        | SC1, SC5, SC8 (stage and task status), SC9 (run header)                        |
+| M2b `unit_status`                          | `unit_status.feature`         | `test_unit_status.py`         | `seeded-change` (units variant)        | SC1, SC8 (unit and per-unit stage status), SC9 (per-unit run header)           |
+| M3 `task_change`                           | `task_change.feature`         | `test_task_change.py`         | `seeded-change`                        | SC6, SC7                                                                       |
+| M4 `judge_check`                           | `judge_check.feature`         | `test_judge_check.py`         | `seeded-change`                        | SC3 (judged), SC4 (warning), SC11                                              |
+| M5 `evidence_check`                        | `evidence_check.feature`      | `test_evidence_check.py`      | `seeded-change`, and its units variant | SC3 (in full), SC8 (done)                                                      |
+| M6 `calibration_gate`                      | `calibration_gate.feature`    | `test_calibration_gate.py`    | `calibration-dev`                      | SC4                                                                            |
+| M7 `aidlc_fork`                            | `aidlc_fork.feature`          | `test_aidlc_fork.py`          | `seeded-change`, with a fork checkout  | SC9                                                                            |
+| M8 `typescript_evidence`                   | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence`                          | SC3 for TypeScript                                                             |
+| M9 `openspec_host` (SUPERSEDED 2026-11-27) | `openspec_host.feature`       | `test_openspec_host.py`       | `openspec-change`                      | SC1, SC2, SC3, SC5, SC8 (task status), SC9 (stage run header), SC10 (messages) |
 
 M7's scenarios are PROPOSED in its plan (merged in PR #18); the maintainer decided that plan's answers on 2026-11-25, so its Task 0 Step 2 can add them here; the sections of M6, M8 and M9 follow, those of M8 and M9 PROPOSED.
 
@@ -1936,7 +1936,17 @@ Feature: TypeScript evidence
 
 ## M9 `openspec_host`
 
-Status: the scenarios are PROPOSED. M9 is ratified as a second host and is OUTSIDE v1 (the maintainer's decision of 2026-11-25), so this file's count stays "nine in all". They rest on the gating answers of the
+Status: SUPERSEDED (DECIDED, user, 2026-11-27). M9 is replanned as the
+`earnest-openspec` package by
+[2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md).
+Its exit command is `uv run pytest tests/steps/test_openspec_check.py` in
+`packages/earnest-openspec`, on the `openspec-repo` fixture, and it has no
+stage run headers. The feature, step module and fixture named below
+(`openspec_host.feature`, `test_openspec_host.py`, `openspec-change`) describe
+the withdrawn 2026-11-25 plan, kept for history only. The new package's
+scenarios are not yet written here; its plan owns them until they are.
+
+Superseded status of the 2026-11-25 text: the scenarios are PROPOSED. M9 is ratified as a second host and is OUTSIDE v1 (the maintainer's decision of 2026-11-25), so this file's count stays "nine in all". They rest on the gating answers of the
 task plan
 [2026-11-25-openspec-host.md](../superpowers/plans/2026-11-25-openspec-host.md),
 which the maintainer decided on 2026-11-25, including `SHALL` read as the exact
@@ -2173,8 +2183,9 @@ Feature: OpenSpec host
 - Three test tiers under one runner, pytest, with pytest-bdd for the features.
 - Four fixture repositories, `broken-links`, `seeded-change`, `calibration`
   and `calibration-dev` (synthetic), each plain files with its history built
-  at test time, and `ts-evidence` at M8. The synthetic `openspec-change` of M9
-  is a fifth, outside v1 with its milestone.
+  at test time, and `ts-evidence` at M8. M9's fixture is `openspec-repo` in
+  `packages/earnest-openspec` (the withdrawn plan's synthetic `openspec-change`
+  is superseded), outside v1 with its milestone.
 
 ## Future directions
 

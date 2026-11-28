@@ -92,11 +92,10 @@ DECIDED (user, 2026-11-27). These are not reopened here; the open questions furt
     map under `.earnest/coverage/`, the check runs the test suite through the existing `impact.take_map` machinery
     (core `coverage.collect`, Task 8), then checks. It never takes a map of a dirty tree: a dirty tree with no map of
     `HEAD` exits 2 with one stderr line naming the dirty paths, sorted (`the work tree differs from HEAD: <path>,
-    ...: commit or stash them first`). "Dirty" is the definition each method already has: for `ai-dlc`,
+...: commit or stash them first`). "Dirty" is the definition each method already has: for `ai-dlc`,
     `plan.dirty(changes, intents)` (`plan.py:1357`: a changed path in the evaluated tree, AI-DLC's bookkeeping
     excluded), the rule today's post-check map already follows (`cli.py:424`, "coverage map: not taken, the work
-    tree is dirty"); for OpenSpec, `git.changes(root) != []`. A dirty tree with a cached map of `HEAD` is decision
-    16. Task 8 (the core rule), Task 12 (`ai-dlc`), Task 10 (OpenSpec).
+    tree is dirty"); for OpenSpec, `git.changes(root) != []`. A dirty tree with a cached map of `HEAD` is decision 16. Task 8 (the core rule), Task 12 (`ai-dlc`), Task 10 (OpenSpec).
 14. **Q8, DECIDED (user, 2026-11-27): both methods in one repository exit 2**, with no `--method` flag. Task 3.
 15. **Q9, DECIDED (user, 2026-11-27): `ai-dlc` requirements link to tests through BDD scenarios too**, replacing
     `[utest->...]`, `[itest->...]` and `@stest:...`. The mechanism is the core's: `features.scan` gives the
@@ -155,7 +154,7 @@ DECIDED (user, 2026-11-27). These are not reopened here; the open questions furt
 - Python `>=3.12`; every package is a uv project with its own `pyproject.toml`, `uv.lock` and `Makefile` exposing
   `install`, `build`, `lint`, `test`, `package`, `clean`, listed in the root `Makefile`'s `SUBPROJECTS`.
 - Lint and test only through `make` targets: `make lint`, `make test`, `make build`, `LINT_FILE=<path> make
-  lint-file`. A target that fails on a missing tool stops the task; no `npx` or direct tool fallback.
+lint-file`. A target that fails on a missing tool stops the task; no `npx` or direct tool fallback.
 - `make test` stays green after every task. A test moves with the code it exercises; no test is deleted to make a
   move pass.
 - `earnest` (the core) has no `import` or `from` statement naming `ai_dlc` or `earnest_openspec`; its one reach
@@ -225,13 +224,13 @@ not inputs to this plan; each fact is restated here.
 - **Determinism.** 56 command pairs ran twice: 44 byte-identical, the other 12 differ only in `durationMs`, which
   every `validate --json` carries. Across machines, every JSON output carries absolute paths (`root.path`,
   `sourcePath`, `changeRoot`), `list --json` carries `lastModified` (file mtime), and the default `list --sort
-  recent` orders by mtime (backdating one change's files flipped the order); `--sort name` fixes it.
+recent` orders by mtime (backdating one change's files flipped the order); `--sort name` fixes it.
 - **Requirement extraction.** `show <spec> --type spec --json` gives `requirements[].name`, `.text` and
   `.scenarios[].rawText`, no file line for any item, and its `text` loses blank lines. `requirementCount` matched
   (fixture 2; apartment-twin 125 main requirements over 7 specs, 2 changes).
 - **Deltas.** `show <change> --json` gives `deltas[]` with `spec`, `operation`, `requirements[]`, REMOVED `text`
   and RENAMED `rename.{from,to}`, in the fixed order ADDED, MODIFIED, REMOVED, RENAMED, not file order; no line
-  numbers. RENAMED is written `- FROM: \`### Requirement: Old\`` and `- TO: \`### Requirement: New\``.
+  numbers. RENAMED is written `- FROM: \`### Requirement: Old\``and`- TO: \`### Requirement: New\``.
 - **Validation.** `validate --all --strict --json` gives `items[].{id,type,valid,issues[].{level,message,path}}`;
   `path` is a file (`lockout/spec.md`) or a JSON path (`requirements[1]`), never a line. A requirement without
   `SHALL`/`MUST` is a WARNING that fails `--strict` (rc 1; rc 0 without `--strict`); a requirement without a
@@ -269,25 +268,25 @@ not inputs to this plan; each fact is restated here.
 
 Input to Task 1, which may move a row; line counts from `wc -l` on 2026-11-27.
 
-| Module (`packages/earnest/src/earnest/`) | Lines | Goes to | Why (evidence) |
-| --- | --- | --- | --- |
-| `git.py` | 223 | core | repository root, listed files, `changes`, `changed_lines` with `Hunk`; no AI-DLC concept |
-| `adapters/python.py`, `typescript.py`, `gherkin.py` | 42, 77, 59 | core, then deleted (Task 15) | comment and `@` tag scanners and their `code_lines`, read only by the tag grammar and its Region rule (`index._tags`, `index._regions`; decision 19) |
-| `adapters/markdown.py` | 29 | core | Markdown lines with fences marked; generic |
-| `adapters/__init__.py` `scan`, `source`, `reads` | 107 | core | suffix dispatch; `scan` gains a `skip` predicate (Task 2) |
-| `adapters/__init__.py` `STATE`, `record_directories`, `skipped`, `_is_bookkeeping`, `_STAGE_DEPTH` | (lines 10-63) | `ai-dlc` | `aidlc-state.md`, `audit/`, `.aidlc-*` bookkeeping (docstring, line 45) |
-| `index.py` | 466 | core | the id grammar, `Item`, `Link`, `Region`, `build_index`; read by `judge` and `structural`, both core; its tag grammar is deleted in Task 15 |
-| `ears.py` | 75 | core | the EARS parse of a `req` body (D2); the OpenSpec package does not use it (decision 3 leaves keywords to OpenSpec) |
-| `structural.py` | 171 | core | trace levels and link findings over the index; `produces` is a parameter, supplied by `ai_dlc.plan` |
-| `impact.py` | 794 | core | `take_map`, `read_map`, `select`, test node ids, mutmut evidence; `select`'s task-change use stays a core function called by `ai-dlc` |
-| `judge/__init__.py` | 728 | core | judge questions, cache in the record, calibration |
-| `reporter.py` `Finding`, `sarif`, `summary`, `location`, `uri`, `Record`, `read_record`, `write_record`, `canonical` | 512 | core | SARIF and the assessment record, read by `judge` |
-| `reporter.py` `RuleId` members `route-mismatch`, `unbumped-change`, `unplanned`, `predated`; `Position`; `RunHeader`, `run_key` | (in 512) | core for now | they are data in one dict and one record slot; moving them buys nothing until a second harness needs them (decision 4: reuse where it falls out) |
-| `plan.py` | 1597 | `ai-dlc` | the state file's Stage Progress, audit shards, stages, approvals, frontier (docstring, line 1) |
-| `cli.py` | 432 | `ai-dlc` | `earnest check`/`plan`/`calibrate`: reads intents through `plan.load` (line 161) and places findings on the plan |
-| `__init__.py` | 3 | core | `__version__` |
-| `command.py` (new, Task 3) | - | core | the `earnest` console script: method detection and dispatch (decision 10) |
-| `features.py`, `bdd_items.py`, `coverage.py` (new, Tasks 7 and 8) | - | core | the `.feature` scan, the pytest-bdd item map and the per-test coverage collection both methods bind through (decision 15) |
+| Module (`packages/earnest/src/earnest/`)                                                                                        | Lines         | Goes to                      | Why (evidence)                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git.py`                                                                                                                        | 223           | core                         | repository root, listed files, `changes`, `changed_lines` with `Hunk`; no AI-DLC concept                                                             |
+| `adapters/python.py`, `typescript.py`, `gherkin.py`                                                                             | 42, 77, 59    | core, then deleted (Task 15) | comment and `@` tag scanners and their `code_lines`, read only by the tag grammar and its Region rule (`index._tags`, `index._regions`; decision 19) |
+| `adapters/markdown.py`                                                                                                          | 29            | core                         | Markdown lines with fences marked; generic                                                                                                           |
+| `adapters/__init__.py` `scan`, `source`, `reads`                                                                                | 107           | core                         | suffix dispatch; `scan` gains a `skip` predicate (Task 2)                                                                                            |
+| `adapters/__init__.py` `STATE`, `record_directories`, `skipped`, `_is_bookkeeping`, `_STAGE_DEPTH`                              | (lines 10-63) | `ai-dlc`                     | `aidlc-state.md`, `audit/`, `.aidlc-*` bookkeeping (docstring, line 45)                                                                              |
+| `index.py`                                                                                                                      | 466           | core                         | the id grammar, `Item`, `Link`, `Region`, `build_index`; read by `judge` and `structural`, both core; its tag grammar is deleted in Task 15          |
+| `ears.py`                                                                                                                       | 75            | core                         | the EARS parse of a `req` body (D2); the OpenSpec package does not use it (decision 3 leaves keywords to OpenSpec)                                   |
+| `structural.py`                                                                                                                 | 171           | core                         | trace levels and link findings over the index; `produces` is a parameter, supplied by `ai_dlc.plan`                                                  |
+| `impact.py`                                                                                                                     | 794           | core                         | `take_map`, `read_map`, `select`, test node ids, mutmut evidence; `select`'s task-change use stays a core function called by `ai-dlc`                |
+| `judge/__init__.py`                                                                                                             | 728           | core                         | judge questions, cache in the record, calibration                                                                                                    |
+| `reporter.py` `Finding`, `sarif`, `summary`, `location`, `uri`, `Record`, `read_record`, `write_record`, `canonical`            | 512           | core                         | SARIF and the assessment record, read by `judge`                                                                                                     |
+| `reporter.py` `RuleId` members `route-mismatch`, `unbumped-change`, `unplanned`, `predated`; `Position`; `RunHeader`, `run_key` | (in 512)      | core for now                 | they are data in one dict and one record slot; moving them buys nothing until a second harness needs them (decision 4: reuse where it falls out)     |
+| `plan.py`                                                                                                                       | 1597          | `ai-dlc`                     | the state file's Stage Progress, audit shards, stages, approvals, frontier (docstring, line 1)                                                       |
+| `cli.py`                                                                                                                        | 432           | `ai-dlc`                     | `earnest check`/`plan`/`calibrate`: reads intents through `plan.load` (line 161) and places findings on the plan                                     |
+| `__init__.py`                                                                                                                   | 3             | core                         | `__version__`                                                                                                                                        |
+| `command.py` (new, Task 3)                                                                                                      | -             | core                         | the `earnest` console script: method detection and dispatch (decision 10)                                                                            |
+| `features.py`, `bdd_items.py`, `coverage.py` (new, Tasks 7 and 8)                                                               | -             | core                         | the `.feature` scan, the pytest-bdd item map and the per-test coverage collection both methods bind through (decision 15)                            |
 
 Tests move with their code (Task 2): `tests/unit/test_plan.py`, `test_cli.py`, every `tests/steps/*`,
 `tests/features/*`, `tests/integration/*` and the fixtures `seeded-change`, `broken-links`, `calibration-dev` go to
@@ -328,6 +327,20 @@ to `ai-dlc`, the rest stay.
   reads the cache under `.earnest/coverage/<commit>` and runs no test. A dirty tree with no map exits 2 where today
   it checks. `make test` slows by one fixture-suite run per fixture commit its `ai-dlc` integration and step tests
   check.
+- **Decision 13 collides with M7's row 1.** `2026-11-20-aidlc-fork.md` row 1 is DECIDED (user, 2026-11-25): neither the
+  gate nor approve refuses a dirty tree, because AI-DLC writes a stage's artifacts (scanned `.md` files outside the
+  bookkeeping `plan.dirty` skips) before anything commits them. Under decision 13 a gate on such an uncommitted stage,
+  with no map of `HEAD`, exits 2, and the M7 sensor turns any non-zero exit into `pass: false`, so M7's gates would be
+  held until someone commits. Both rows are user decisions and this plan reverts neither; Q14 asks which one gives way.
+  Until it is answered, Task 12's dirty-tree rule for `ai-dlc` is blocked, and `03`'s M7 and critical-path text, which
+  this plan does not edit, still describe the 2026-11-25 behaviour.
+- **Decision 19 collides with M8.** `2026-11-25-typescript-evidence.md` is part of v1 (`03`: M8 "is part of v1") and
+  raises `evidence-failed` for a surviving StrykerJS mutant "in a tagged region"; its fixture tags `src/limits.ts` with
+  `// [impl->req~limit-boundary~1]`. Task 15 deletes `adapters/typescript.py` and the tag grammar, and this plan's
+  coverage regions are Python and pytest-bdd only, so M8's exit behaviour has no region to test once Task 15 lands.
+  Both are DECIDED and this plan reverts neither; Q15 asks whether M8 runs before Task 15 with the TypeScript tag path
+  kept until M8 is replanned, or is replanned now. `03`'s M8 entry and critical path, not edited here, still describe
+  tagged TypeScript regions.
 - **`ai-dlc` tests must be BDD scenarios** (decision 15). A plain pytest test, tagged today, earns no credit once the
   tags go: each requirement needs a `.feature` titled with its id and step definitions. The test tiers no longer
   tell tests apart: one bound scenario meets every test tier a `req` needs (decision 18), so `Needs: utest, itest` asks for
@@ -358,7 +371,13 @@ to `ai-dlc`, the rest stay.
 
 ## Open questions for the user
 
-None. Q1 to Q13 are answered (decisions 8 to 19), and the three Task 1 gate items are decisions 20 to 22.
+Q1 to Q13 are answered (decisions 8 to 19), and the three Task 1 gate items are decisions 20 to 22. Two are open,
+each a collision between this plan and a decided plan (Known costs):
+
+- **Q14.** For `ai-dlc`, does decision 13 (a dirty tree with no map of `HEAD` exits 2) give way to M7's row 1 (no gate
+  refuses a dirty tree), so that case checks without a map as `cli.py:424` does today, or does M7's row 1 reopen?
+- **Q15.** Does M8 run before Task 15, with `adapters/typescript.py` and its tag path kept until M8 is replanned, or is
+  M8 replanned onto coverage regions in this change?
 
 ## File Structure
 
@@ -640,22 +659,22 @@ results. Paths are relative to the fixture repository; `D` is
 scenario line 7, ADDED header line 14, its scenario line 18), `FM` is `tests/features/lockout/lockout_message.feature` and
 `FR` is `tests/features/lockout/lockout_reset.feature`.
 
-| Case | Overlay | Exit | Results |
-| --- | --- | --- | --- |
-| `c0-clean` | none (the head commit itself) | 0 | none |
-| `c1-no-keyword` | `D`: line 16 reads `When the lockout window ends, the system unlocks the account.` | 1 | `openspec/invalid` for the strict WARNING "should contain SHALL or MUST", at the location Task 9 pins |
-| `c2-no-scenario` | `D`: lines 17 to 21 (the blank line and the `Window ends` scenario) removed | 1 | `openspec/invalid` for the ERROR "must include at least one scenario", at the location Task 9 pins; `openspec/unbound-binding` at `FR:3` (`Lockout reset` has no scenario `Window ends`) |
-| `c3-modified-missing` | `D`: after line 10, a blank line and the block `### Requirement: Lockout audit` / blank / `When an account is locked, the system SHALL record the lock in the audit log.` / blank / `#### Scenario: Lock recorded` / blank / `- **WHEN** an account is locked` / `- **THEN** the audit log holds the lock`, so its header is line 12, its scenario line 16, and `## ADDED Requirements` moves to line 21 | 1 | `openspec/missing-target` at `D:12`; `openspec/untested-scenario` at `D:16` |
-| `c4-removed-bound` | `D`: appended, a blank line, `## REMOVED Requirements` (line 23), blank, `### Requirement: Lockout message` (line 25), blank, `**Reason**: the window replaces the notice`, blank, `**Migration**: none` | 1 | `openspec/removed-binding` at `FM:1` |
-| `c5-open-task` | `openspec/changes/lockout-window/tasks.md`: line 6 reads `- [ ] 1.2 Unlock the account when the window ends` | 1 | `openspec/open-task` at `openspec/changes/lockout-window/tasks.md:6` |
-| `c6-archived` | adds `openspec/changes/archive/2026-11-20-lockout-intro/` with `.openspec.yaml` (`schema: spec-driven`), a `proposal.md` like the change's, a `tasks.md` holding `- [ ] 1.1 Write the audit`, and `specs/lockout/spec.md` holding `## ADDED Requirements` with `Lock after failures` (as in main) and `Lockout audit` (as in `c3`) | 0 | none; and `check 2026-11-20-lockout-intro` exits 2 naming no active change |
-| `c7-stacked` | adds `openspec/changes/lockout-email/` with `.openspec.yaml`, a `proposal.md` (Why: members want an email when locked out; What Changes: the lock also emails the member), a `tasks.md` holding `- [x] 1.1 Email the member`, and `specs/lockout/spec.md` holding `## MODIFIED Requirements` with `### Requirement: Lock after failures`, the body `When a member fails to log in three times, the system SHALL lock the account and email the member.` and the scenario `Third failure` | 0 | none, for `check lockout-window` and for `check lockout-email`; one header of one capability across main and two changes binds the one `.feature` in `tests/features/lockout/` |
-| `c8-untested-scenario` | `D`: appended, a blank line (22), `#### Scenario: Failures reset` (23), blank, `- **WHEN** the lockout window ends`, `- **THEN** the member may fail three more times before the next lock` | 1 | `openspec/untested-scenario` at `D:23` (no `.feature` scenario binds it) |
-| `c9-uncovered-line` | `src/lockout.py`: appended, a blank line (23), `def reset(self) -> None:` (24), `self.failures = 0` (25), `self.locked_at = None` (26) | 1 | `openspec/uncovered-line` at `src/lockout.py:25` and at `src/lockout.py:26` (line 24 runs only at import) |
-| `c10-renamed-old-header` | `D`: appended, a blank line, `## RENAMED Requirements` (line 23), blank, ``- FROM: `### Requirement: Lockout message` ``, ``- TO: `### Requirement: Lockout notice` `` | 1 | `openspec/renamed-binding` at `FM:1`, message naming `Lockout notice` |
-| `c10b-renamed-new-header` | `c10`'s `D`, and `FM` with line 1 reading `Feature: Lockout notice` | 0 | none |
-| `c11-unit-only` | `c9`'s `src/lockout.py`, and a new `tests/test_reset_unit.py`: `from lockout import Account`, two blank lines, `def test_reset():`, `account = Account()`, `account.reset()`, `assert account.failures == 0` (it passes and runs lines 25 and 26, but binds to no OpenSpec scenario) | 1 | `openspec/uncovered-line` at `src/lockout.py:25` and at `src/lockout.py:26` |
-| `c12-no-capability-folder` | adds `tests/features/session/lockout_reset.feature`, a copy of `FR` (`Feature: Lockout reset` at line 1, `Scenario: Window ends` at line 3) in a folder that names no capability: neither `tests`, `features` nor `session` is a directory under `openspec/specs/` or a change's `specs/`; pytest-bdd collects it as `test_window_ends_1`, which passes | 1 | `openspec/unscoped-binding` at `tests/features/session/lockout_reset.feature:1`, message naming the capability `lockout`; `FR` still binds, so no `untested-scenario` |
+| Case                       | Overlay                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Exit | Results                                                                                                                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `c0-clean`                 | none (the head commit itself)                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 0    | none                                                                                                                                                                                     |
+| `c1-no-keyword`            | `D`: line 16 reads `When the lockout window ends, the system unlocks the account.`                                                                                                                                                                                                                                                                                                                                                                                                       | 1    | `openspec/invalid` for the strict WARNING "should contain SHALL or MUST", at the location Task 9 pins                                                                                    |
+| `c2-no-scenario`           | `D`: lines 17 to 21 (the blank line and the `Window ends` scenario) removed                                                                                                                                                                                                                                                                                                                                                                                                              | 1    | `openspec/invalid` for the ERROR "must include at least one scenario", at the location Task 9 pins; `openspec/unbound-binding` at `FR:3` (`Lockout reset` has no scenario `Window ends`) |
+| `c3-modified-missing`      | `D`: after line 10, a blank line and the block `### Requirement: Lockout audit` / blank / `When an account is locked, the system SHALL record the lock in the audit log.` / blank / `#### Scenario: Lock recorded` / blank / `- **WHEN** an account is locked` / `- **THEN** the audit log holds the lock`, so its header is line 12, its scenario line 16, and `## ADDED Requirements` moves to line 21                                                                                 | 1    | `openspec/missing-target` at `D:12`; `openspec/untested-scenario` at `D:16`                                                                                                              |
+| `c4-removed-bound`         | `D`: appended, a blank line, `## REMOVED Requirements` (line 23), blank, `### Requirement: Lockout message` (line 25), blank, `**Reason**: the window replaces the notice`, blank, `**Migration**: none`                                                                                                                                                                                                                                                                                 | 1    | `openspec/removed-binding` at `FM:1`                                                                                                                                                     |
+| `c5-open-task`             | `openspec/changes/lockout-window/tasks.md`: line 6 reads `- [ ] 1.2 Unlock the account when the window ends`                                                                                                                                                                                                                                                                                                                                                                             | 1    | `openspec/open-task` at `openspec/changes/lockout-window/tasks.md:6`                                                                                                                     |
+| `c6-archived`              | adds `openspec/changes/archive/2026-11-20-lockout-intro/` with `.openspec.yaml` (`schema: spec-driven`), a `proposal.md` like the change's, a `tasks.md` holding `- [ ] 1.1 Write the audit`, and `specs/lockout/spec.md` holding `## ADDED Requirements` with `Lock after failures` (as in main) and `Lockout audit` (as in `c3`)                                                                                                                                                       | 0    | none; and `check 2026-11-20-lockout-intro` exits 2 naming no active change                                                                                                               |
+| `c7-stacked`               | adds `openspec/changes/lockout-email/` with `.openspec.yaml`, a `proposal.md` (Why: members want an email when locked out; What Changes: the lock also emails the member), a `tasks.md` holding `- [x] 1.1 Email the member`, and `specs/lockout/spec.md` holding `## MODIFIED Requirements` with `### Requirement: Lock after failures`, the body `When a member fails to log in three times, the system SHALL lock the account and email the member.` and the scenario `Third failure` | 0    | none, for `check lockout-window` and for `check lockout-email`; one header of one capability across main and two changes binds the one `.feature` in `tests/features/lockout/`           |
+| `c8-untested-scenario`     | `D`: appended, a blank line (22), `#### Scenario: Failures reset` (23), blank, `- **WHEN** the lockout window ends`, `- **THEN** the member may fail three more times before the next lock`                                                                                                                                                                                                                                                                                              | 1    | `openspec/untested-scenario` at `D:23` (no `.feature` scenario binds it)                                                                                                                 |
+| `c9-uncovered-line`        | `src/lockout.py`: appended, a blank line (23), `def reset(self) -> None:` (24), `self.failures = 0` (25), `self.locked_at = None` (26)                                                                                                                                                                                                                                                                                                                                                   | 1    | `openspec/uncovered-line` at `src/lockout.py:25` and at `src/lockout.py:26` (line 24 runs only at import)                                                                                |
+| `c10-renamed-old-header`   | `D`: appended, a blank line, `## RENAMED Requirements` (line 23), blank, ``- FROM: `### Requirement: Lockout message` ``, ``- TO: `### Requirement: Lockout notice` ``                                                                                                                                                                                                                                                                                                                   | 1    | `openspec/renamed-binding` at `FM:1`, message naming `Lockout notice`                                                                                                                    |
+| `c10b-renamed-new-header`  | `c10`'s `D`, and `FM` with line 1 reading `Feature: Lockout notice`                                                                                                                                                                                                                                                                                                                                                                                                                      | 0    | none                                                                                                                                                                                     |
+| `c11-unit-only`            | `c9`'s `src/lockout.py`, and a new `tests/test_reset_unit.py`: `from lockout import Account`, two blank lines, `def test_reset():`, `account = Account()`, `account.reset()`, `assert account.failures == 0` (it passes and runs lines 25 and 26, but binds to no OpenSpec scenario)                                                                                                                                                                                                     | 1    | `openspec/uncovered-line` at `src/lockout.py:25` and at `src/lockout.py:26`                                                                                                              |
+| `c12-no-capability-folder` | adds `tests/features/session/lockout_reset.feature`, a copy of `FR` (`Feature: Lockout reset` at line 1, `Scenario: Window ends` at line 3) in a folder that names no capability: neither `tests`, `features` nor `session` is a directory under `openspec/specs/` or a change's `specs/`; pytest-bdd collects it as `test_window_ends_1`, which passes                                                                                                                                  | 1    | `openspec/unscoped-binding` at `tests/features/session/lockout_reset.feature:1`, message naming the capability `lockout`; `FR` still binds, so no `untested-scenario`                    |
 
 Two runs of every case give byte-identical stdout (decision 3).
 
@@ -716,7 +735,7 @@ The design must define, and the doc text must state:
      (decision 14);
      neither gives `ai-dlc`, whose no-intent path is today's behaviour. It then calls
      `importlib.import_module(METHODS[method]).main(argv)`, `METHODS = {"openspec": "earnest_openspec.cli",
-     "ai-dlc": "ai_dlc.cli"}`, and returns its exit code unchanged; a `ModuleNotFoundError` for that module exits 2
+"ai-dlc": "ai_dlc.cli"}`, and returns its exit code unchanged; a `ModuleNotFoundError` for that module exits 2
      with "this is an `{method}` repository: install the `{dist}` package". Discovery is that fixed import, not an
      entry-point group (decision 22): two names, no registry, and the core names its method packages only as
      strings, so no import edge and no cycle; a third method edits `METHODS`. `argv` passes through untouched, so `earnest check <change> [--base REF]` reaches
@@ -739,33 +758,33 @@ The design must define, and the doc text must state:
    - The OpenSpec package does not use `reporter.Finding` or `reporter.sarif`: their `stage`, `position`, plan,
      assessment and trace-level properties are AI-DLC's run model, and an OpenSpec finding would print as
      `in scope: ...`. It writes its own 2.1.0 log with the same serialization (`json.dumps(..., sort_keys=True,
-     separators=(",", ":"))` plus a newline). This is the reuse line of decision 4: share what fits unchanged.
+separators=(",", ":"))` plus a newline). This is the reuse line of decision 4: share what fits unchanged.
 2. **Cross-cutting concerns**, one paragraph each:
-   - *Determinism*: inputs are the work tree, the commit's map, the base commit and the pinned CLI version; results sorted by
+   - _Determinism_: inputs are the work tree, the commit's map, the base commit and the pinned CLI version; results sorted by
      `(path, line, rule, message)`; no timestamp, duration, absolute path or mtime in the log; CLI JSON normalized
      before use.
-   - *Git access*: only through `earnest.git`; on both methods only a missing map makes a dirty tree exit 2
+   - _Git access_: only through `earnest.git`; on both methods only a missing map makes a dirty tree exit 2
      (decision 13), and a dirty tree with a cached map of `HEAD` is checked by the core's rule (decision 16); the
      base is `git merge-base <--base> HEAD`, `--base` defaulting to `origin/HEAD`.
-   - *SARIF, summary and exit codes*: SARIF on stdout, summary on stderr; 0, 1, 2 as in Global Constraints; every
+   - _SARIF, summary and exit codes_: SARIF on stdout, summary on stderr; 0, 1, 2 as in Global Constraints; every
      rule is `error` level.
-   - *Errors*: each module raises one exception type (`specs.SpecError`, `openspec_cli.CliError`,
+   - _Errors_: each module raises one exception type (`specs.SpecError`, `openspec_cli.CliError`,
      `coverage.CoverageError`) plus `git.GitError` and `OSError`; `cli.main` maps all of them to exit 2 with one
      stderr line.
-   - *Config discovery*: none. The root is the Git root; `openspec/` is at the root; the test interpreter is the
+   - _Config discovery_: none. The root is the Git root; `openspec/` is at the root; the test interpreter is the
      one that runs the check (`sys.executable`, as `take_map` does today); `openspec` is found on `PATH`.
-   - *Caching*: the map, report, JUnit file and BDD item map of a commit under
+   - _Caching_: the map, report, JUnit file and BDD item map of a commit under
      `.earnest/coverage/<commit>{,.json,.xml,.bdd.json}` are reused when all four exist; nothing else is cached.
-   - *Coverage-map lifecycle and the dirty-tree rule* (decision 13): both methods' `earnest check` take the map of
+   - _Coverage-map lifecycle and the dirty-tree rule_ (decision 13): both methods' `earnest check` take the map of
      `HEAD` when none is cached, through `coverage.collect` and so `take_map`, before checking; taken only of a clean
      tree at `HEAD` (each method's own "dirty", decision 13), so a dirty tree with no map exits 2 naming the dirty
      paths; a dirty tree with a cached map of `HEAD` reads it with each dirty path's lines followed back through
      `git.old_line`, and the summary carries `coverage.note`'s line (decision 16); a run that gives no map
      (timeout, pytest exit 2 to 5, no data) exits 2 with `take_map`'s reason; failing tests still give a map.
-   - *Node and CLI dependency*: `openspec --version` must print `2.1.1`, else exit 2 naming the found version; Node
+   - _Node and CLI dependency_: `openspec --version` must print `2.1.1`, else exit 2 naming the found version; Node
      22.20.0 or later is the CLI's own requirement; tests run the real CLI from the root `node_modules/.bin` and
      fail, not skip, when it is missing.
-   - *Logging*: none beyond the summary; no `logging` configuration.
+   - _Logging_: none beyond the summary; no `logging` configuration.
 3. **Call sequences** (Mermaid `sequenceDiagram`, in `01`): `earnest` detection and dispatch (`command.main`,
    `git.repo_root`, the two probes, `import_module`, the method's `main(argv)`); `earnest check <change>` on an
    OpenSpec repository end to end (git clean check, `specs.load`, `tasks.read`, `openspec_cli.validate`,
@@ -795,9 +814,9 @@ git commit -m "docs: design the earnest core, ai-dlc and OpenSpec packages"
 ```
 
 - [ ] **Step 4: USER REVIEW GATE.** Stop. Present `01`'s new section, `02`'s L8 and the one rule the decisions did
-  not list, `openspec/missing-target` (Self-review), to the user; the capability rule, the dirty-tree cost and
-  dispatch discovery are already decided (decisions 20 to 22). Record each answer in this plan as `DECIDED (user, <date>)` and update the task it names.
-  No later task starts until the user approves the design.
+      not list, `openspec/missing-target` (Self-review), to the user; the capability rule, the dirty-tree cost and
+      dispatch discovery are already decided (decisions 20 to 22). Record each answer in this plan as `DECIDED (user, <date>)` and update the task it names.
+      No later task starts until the user approves the design.
 
 Oracle: the user's approval. Exit command: `LINT_FILE=<each changed doc> make lint-file` exits 0.
 
@@ -822,12 +841,12 @@ Model: `sonnet`. Keep `make test` green; this task moves code and adds no behavi
 **Interfaces:**
 
 - Produces: `earnest.adapters.scan(root: Path, paths: Iterable[str], skip: Callable[[str], bool] | None = None) ->
-  list[Source]` (a path for which `skip` returns true is not read; `None` skips nothing);
+list[Source]` (a path for which `skip` returns true is not read; `None` skips nothing);
   `ai_dlc.bookkeeping.STATE`, `record_directories(paths: Iterable[str]) -> frozenset[str]`, `skipped(path: str,
-  directories: Collection[str]) -> bool`, unchanged from today; `ai_dlc.plan`, `ai_dlc.cli` with today's
+directories: Collection[str]) -> bool`, unchanged from today; `ai_dlc.plan`, `ai_dlc.cli` with today's
   contents, imports rewritten from `earnest.plan`/`earnest.cli` to `ai_dlc.plan`/`ai_dlc.cli`.
 - `ai_dlc.cli._read` calls `adapters.scan(root, files, skip=partial(bookkeeping.skipped,
-  directories=bookkeeping.record_directories(files)))`; `ai_dlc.plan` imports `STATE` and `record_directories`
+directories=bookkeeping.record_directories(files)))`; `ai_dlc.plan` imports `STATE` and `record_directories`
   from `ai_dlc.bookkeeping` wherever it reads them from `earnest.adapters` today.
 
 `packages/ai-dlc/pyproject.toml` keeps `packages/earnest/pyproject.toml`'s ruff, mypy, vulture, pytest and
@@ -867,8 +886,8 @@ CI's three Python jobs run their `make -C packages/<name> ...` step for each of 
 `strategy.matrix.package` list). `.pre-commit-config.yaml`'s Python hooks run once per package.
 
 - [ ] **Step 1: Record the baseline.** Run `rtk proxy make test; echo $?` at the repository root and
-  `cd packages/earnest && uv run pytest --collect-only -q | tail -1`. Expected: exit `0`; note the collected count
-  `N`.
+      `cd packages/earnest && uv run pytest --collect-only -q | tail -1`. Expected: exit `0`; note the collected count
+      `N`.
 - [ ] **Step 2: Write the failing seam test** in `packages/earnest/tests/unit/test_adapters.py`:
 
 ```python
@@ -888,20 +907,20 @@ Run: `cd packages/earnest && uv run pytest tests/unit/test_adapters.py -k "skip 
 Expected: FAIL (`unexpected keyword argument 'skip'`; the state file is skipped today).
 
 - [ ] **Step 3: Add `skip` to `adapters.scan`, move the bookkeeping functions to `ai_dlc/bookkeeping.py`** (their
-  tests in `test_adapters.py` move to `packages/ai-dlc/tests/unit/test_bookkeeping.py`), then `git mv` `plan.py`,
-  `cli.py` and the tests listed under Files, rewriting imports and `monkeypatch` target strings
-  (`"earnest.cli.` to `"ai_dlc.cli.`, `"earnest.plan.` to `"ai_dlc.plan.`). Each `tests/conftest.py` fixture goes to
-  the package whose tests use it; `_isolated_git` and the pinned identity are copied into both, since each package
-  runs its own pytest. Both callers of `adapters.scan` in the moved `cli.py` (`_read`, line 160, and `_calibrate`,
-  line 306) pass the bookkeeping `skip`, so no AI-DLC result changes.
+      tests in `test_adapters.py` move to `packages/ai-dlc/tests/unit/test_bookkeeping.py`), then `git mv` `plan.py`,
+      `cli.py` and the tests listed under Files, rewriting imports and `monkeypatch` target strings
+      (`"earnest.cli.` to `"ai_dlc.cli.`, `"earnest.plan.` to `"ai_dlc.plan.`). Each `tests/conftest.py` fixture goes to
+      the package whose tests use it; `_isolated_git` and the pinned identity are copied into both, since each package
+      runs its own pytest. Both callers of `adapters.scan` in the moved `cli.py` (`_read`, line 160, and `_calibrate`,
+      line 306) pass the bookkeeping `skip`, so no AI-DLC result changes.
 - [ ] **Step 4: Verify no core module imports a harness**
 
 Run: `grep -rnE "ai_dlc|earnest_openspec|from earnest import .*(plan|cli)" packages/earnest/src; echo $?`
 Expected: no output, `1`.
 
 - [ ] **Step 5: Run the gate.** `rtk proxy make install lint test build; echo $?` at the root, then the collected
-  counts of both packages (`uv run pytest --collect-only -q | tail -1` in each). Expected: exit `0`; the two counts
-  sum to `N + 2` (the two new seam tests).
+      counts of both packages (`uv run pytest --collect-only -q | tail -1` in each). Expected: exit `0`; the two counts
+      sum to `N + 2` (the two new seam tests).
 - [ ] **Step 6: Commit**
 
 ```bash
@@ -926,16 +945,16 @@ Model: `sonnet`; its review on `opus` (the core's only reach into the method pac
 **Interfaces:**
 
 - Produces: `earnest.command.METHODS: Mapping[str, str]` (`{"openspec": "earnest_openspec.cli", "ai-dlc":
-  "ai_dlc.cli"}`; a fixed import, no entry-point group, decision 22), `DISTRIBUTIONS` (`{"openspec": "earnest-openspec", "ai-dlc": "ai-dlc"}`), `detect(root: Path |
-  None) -> str` (raises `MethodError` for both), `main(argv: Sequence[str] | None = None) -> int`, exactly as Task 1
+"ai_dlc.cli"}`; a fixed import, no entry-point group, decision 22), `DISTRIBUTIONS` (`{"openspec": "earnest-openspec", "ai-dlc": "ai-dlc"}`), `detect(root: Path |
+None) -> str` (raises `MethodError` for both), `main(argv: Sequence[str] | None = None) -> int`, exactly as Task 1
   item 1 "The one command" defines them. A `ModuleNotFoundError` counts as a missing package only when its `name` is
   the method module's top-level package; any other one propagates (a bug inside the package is not "install it").
 - Consumes: `git.repo_root` (`GitError` outside a repository gives `root = None`, which detects `ai-dlc`),
   `git.work_tree_files`.
 
 - [ ] **Step 1: Write the failing tests** `packages/earnest/tests/unit/test_command.py`. A `committed(tmp_path,
-  *paths)` helper writes and commits empty files; a `methods` fixture monkeypatches `command.importlib.import_module`
-  to return a namespace whose `main` records `(name, argv)` and returns `7`:
+*paths)` helper writes and commits empty files; a `methods` fixture monkeypatches `command.importlib.import_module`
+      to return a namespace whose `main` records `(name, argv)` and returns `7`:
 
 ```python
 def test_openspec_directory_selects_openspec(tmp_path, monkeypatch, methods):
@@ -990,17 +1009,17 @@ def test_other_import_error_propagates(tmp_path, monkeypatch):
 ```
 
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_command.py -v`.
-  Expected: FAIL (`cannot import name 'command'`).
+      Expected: FAIL (`cannot import name 'command'`).
 - [ ] **Step 3: Implement `command.py`, move the script entry** from `ai-dlc` to the core, and update the skill's
-  paths.
+      paths.
 - [ ] **Step 4: Verify the core has no static import of a method package**
 
 Run: `grep -rnE "^\s*(from|import) (ai_dlc|earnest_openspec)" packages/earnest/src; echo $?`
 Expected: no output, `1`.
 
 - [ ] **Step 5: Run the gate and the real command.** `rtk proxy make install lint test build; echo $?` at the
-  root, then the `verify-earnest` skill's `check` feature from `packages/ai-dlc`. Expected: `0`; the skill's exit
-  code, SARIF and summary equal those it recorded before Task 2.
+      root, then the `verify-earnest` skill's `check` feature from `packages/ai-dlc`. Expected: `0`; the skill's exit
+      code, SARIF and summary equal those it recorded before Task 2.
 - [ ] **Step 6: Commit** with `feat: one earnest command that detects the method and dispatches to its package`.
 
 Oracle: the seven unit cases, and `earnest check` on the `seeded-change` fixture giving today's SARIF byte for
@@ -1017,7 +1036,7 @@ Model: `sonnet`.
   `packages/earnest-openspec/tests/integration/test_fixture_cli.py`, every file of the Fixture section under
   `packages/earnest-openspec/tests/fixtures/openspec-repo/`.
 - Modify: `package.json` and `pnpm-lock.yaml` (`"@fission-ai/openspec": "2.1.1"` in `devDependencies`, by `pnpm add
-  -D --save-exact @fission-ai/openspec@2.1.1` at the root; M8 adds the same line, and whichever lands first owns
+-D --save-exact @fission-ai/openspec@2.1.1` at the root; M8 adds the same line, and whichever lands first owns
   it), `mise.toml` (`mise use --path mise.toml node@22.20.0`, unless a later 22.x or 24.x is already pinned),
   `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
   `earnest-openspec`; its test job installs Node 22.20.0 and runs `pnpm install --frozen-lockfile` first),
@@ -1028,15 +1047,15 @@ Model: `sonnet`.
 - Produces, in `tests/conftest.py`: the `openspec_repo` fixture, `Callable[[str | None], Path]` (Fixture section;
   a case name or `None` for `c0-clean`); the `openspec_bin` fixture, `Path` to `<repo root>/node_modules/.bin/openspec`,
   which fails the test (never skips) when the file is missing, with the message `run make install at the
-  repository root`; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
+repository root`; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
 - The package's `pyproject.toml` is the core's with: `name = "earnest-openspec"`, `dependencies = ["earnest"]`
   (pytest, pytest-cov and pytest-bdd arrive through the core's runtime dependencies once Task 7 moves them there;
   until then this package lists `"pytest>=9,<10", "pytest-cov", "pytest-bdd>=8.1.0,<9"` itself, and Task 7 drops
   them), the core's `[tool.pytest.ini_options]` `filterwarnings` list verbatim, its pytest-bdd ignore line included
   (Global Constraints), no `[project.scripts]` (the core's
   `earnest` dispatches here, Task 3), `[tool.uv.sources] earnest = { path =
-  "../earnest", editable = true }`, wheel `packages = ["src/earnest_openspec"]`, isort `known-first-party =
-  ["earnest_openspec", "earnest"]`, coverage `source = ["earnest_openspec"]`, `mutmut` and `anthropic` not listed.
+"../earnest", editable = true }`, wheel `packages = ["src/earnest_openspec"]`, isort `known-first-party =
+["earnest_openspec", "earnest"]`, coverage `source = ["earnest_openspec"]`, `mutmut` and `anthropic` not listed.
   Its `Makefile` is the core's with `install: uv sync && pnpm --dir ../.. install --frozen-lockfile`.
 
 - [ ] **Step 1: Write the fixture oracle test** `tests/integration/test_fixture_cli.py`:
@@ -1088,15 +1107,15 @@ def test_fixture_suite_passes(openspec_repo):
 ```
 
 - [ ] **Step 2: Run it to see it fail.** `cd packages/earnest-openspec && uv run pytest tests/integration -v`.
-  Expected: FAIL (`fixture 'openspec_repo' not found`).
+      Expected: FAIL (`fixture 'openspec_repo' not found`).
 - [ ] **Step 3: Write the fixture files, the conftest builder and the package scaffold.** If OpenSpec rejects the
-  fixture's `proposal.md` or `.openspec.yaml` for `c0-clean`, fix those
-  files, never a case's defect; record the fix in this plan's Fixture section.
+      fixture's `proposal.md` or `.openspec.yaml` for `c0-clean`, fix those
+      files, never a case's defect; record the fix in this plan's Fixture section.
 - [ ] **Step 4: Run it to see it pass.** Same command. Expected: PASS, 16 tests (14 cases, the commit and the
-  fixture's own BDD suite, whose three scenarios pass).
+      fixture's own BDD suite, whose three scenarios pass).
 - [ ] **Step 5: Run the gate.** `rtk proxy make install lint test; echo $?` at the root. Expected: `0`.
 - [ ] **Step 6: Commit** (`git add` the paths under Files) with `feat: scaffold earnest-openspec with its fixture and
-  the pinned openspec CLI`.
+the pinned openspec CLI`.
 
 Oracle: `c0-clean` validates (rc 0); `c1` and `c2` fail validation (rc 1), as measured for d1 and d2; `c3` stays rc 0,
 as measured for d3. Exit command: `uv run pytest tests/integration/test_fixture_cli.py` in `packages/earnest-openspec`.
@@ -1183,9 +1202,9 @@ both lines and the name. Two scenarios of one requirement with one title are bot
 (Task 10).
 
 - [ ] **Step 1: Write the failing unit tests** (`tests/unit/test_specs.py`; `FIXTURE` is the fixture directory, and
-  `D`, `MAIN` the delta and main spec paths):
+      `D`, `MAIN` the delta and main spec paths):
 
-```python
+````python
 def test_main_requirements():
     text = (FIXTURE / "main" / MAIN).read_text()
     assert parse_spec(MAIN, text) == (
@@ -1255,17 +1274,17 @@ def test_second_capability_is_read(tmp_path):
     (tmp_path / spec).parent.mkdir(parents=True)
     (tmp_path / spec).write_text("## Requirements\n\n### Requirement: Lockout reset\n\n#### Scenario: Window ends\n")
     assert ("session", "Lockout reset") in load(tmp_path, [spec]).main
-```
+````
 
 - [ ] **Step 2: Write the CLI oracle test** `tests/integration/test_specs_oracle.py`, parametrized over every case
-  that `test_fixture_cli.py` validates with rc 0: for each main spec, the `(name, len(scenarios))` pairs of
-  `openspec show <capability> --type spec --json` `requirements[]`, in order, equal `[(r.name, len(r.scenarios))
-  for r in parse_spec(...)]`; for each active change, the sorted `(operation, name)` pairs of `openspec show
-  <change> --type change --json` `deltas[]` (RENAMED as `rename.from`) equal the sorted pairs from
-  `store.changes[change].deltas`; the names of `openspec list --sort name --json` `changes[]` equal
-  `list(store.changes)`.
+      that `test_fixture_cli.py` validates with rc 0: for each main spec, the `(name, len(scenarios))` pairs of
+      `openspec show <capability> --type spec --json` `requirements[]`, in order, equal `[(r.name, len(r.scenarios))
+for r in parse_spec(...)]`; for each active change, the sorted `(operation, name)` pairs of `openspec show
+<change> --type change --json` `deltas[]` (RENAMED as `rename.from`) equal the sorted pairs from
+      `store.changes[change].deltas`; the names of `openspec list --sort name --json` `changes[]` equal
+      `list(store.changes)`.
 - [ ] **Step 3: Run both to see them fail.** `uv run pytest tests/unit/test_specs.py
-  tests/integration/test_specs_oracle.py -v`. Expected: FAIL (`No module named 'earnest_openspec.specs'`).
+tests/integration/test_specs_oracle.py -v`. Expected: FAIL (`No module named 'earnest_openspec.specs'`).
 - [ ] **Step 4: Implement `specs.py`.**
 - [ ] **Step 5: Run both to see them pass.** Same command. Expected: PASS.
 - [ ] **Step 6: Commit** with `feat: parse OpenSpec specs and deltas into requirements and scenarios`.
@@ -1308,9 +1327,9 @@ _BOX = re.compile(r"[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+\[([^\]])\](?![(\[])[ \t]*(.
 ```
 
 - [ ] **Step 1: Write the failing unit tests** (`read` over a `Change("x", "c", ())` whose `c/tasks.md` is written in
-  `tmp_path`):
+      `tmp_path`):
 
-```python
+````python
 @pytest.mark.parametrize(
     ("line", "done"),
     [("- [x] a", True), ("- [X] a", True), ("- [ ] a", False), ("- [~] a", False), ("* [x] a", True), ("1. [ ] a", False)],
@@ -1330,14 +1349,14 @@ def test_fenced_box_is_not_read(tmp_path):
 
 def test_missing_tasks_file(tmp_path):
     assert read(tmp_path, Change("x", "c", ())) == ()
-```
+````
 
 - [ ] **Step 2: Write the CLI oracle test** `tests/integration/test_tasks_oracle.py`: for `c0-clean` and
-  `c5-open-task`, `[(t["line"], t["done"]) for t in tasks]` of `openspec instructions apply --change
-  lockout-window --json` equals `[(b.line, b.done) for b in read(...)]`, which is `[(5, True), (6, True)]` and
-  `[(5, True), (6, False)]`.
+      `c5-open-task`, `[(t["line"], t["done"]) for t in tasks]` of `openspec instructions apply --change
+lockout-window --json` equals `[(b.line, b.done) for b in read(...)]`, which is `[(5, True), (6, True)]` and
+      `[(5, True), (6, False)]`.
 - [ ] **Step 3: Run both to see them fail**, then **Step 4: implement `tasks.py`**, then **Step 5: run both to see
-  them pass**: `uv run pytest tests/unit/test_tasks.py tests/integration/test_tasks_oracle.py -v`.
+      them pass**: `uv run pytest tests/unit/test_tasks.py tests/integration/test_tasks_oracle.py -v`.
 - [ ] **Step 6: Commit** with `feat: read OpenSpec task boxes`.
 
 Oracle: `c5-open-task` and the CLI's `instructions apply --json` `tasks[]`. Exit command: `uv run pytest
@@ -1443,10 +1462,10 @@ def test_suggest():
 `test_suggest` included, to `packages/earnest/tests/unit/test_features.py`.
 
 - [ ] **Step 2: Run to see them fail**, **Step 3: implement `features.py` and move the three dependencies**,
-  **Step 4: run to see them pass**: `uv run pytest tests/unit/test_features.py -v` in `packages/earnest` and `uv
-  run pytest tests/integration/test_features.py -v` in `packages/earnest-openspec`, then `rtk proxy make test; echo
-  $?` at the root prints `0` (the moved dependencies change no other package's run). If `FeatureParser` accepts the
-  `test_unparsable_feature_raises` input, replace it with an input it rejects and record which in this plan.
+      **Step 4: run to see them pass**: `uv run pytest tests/unit/test_features.py -v` in `packages/earnest` and `uv
+run pytest tests/integration/test_features.py -v` in `packages/earnest-openspec`, then `rtk proxy make test; echo
+$?` at the root prints `0` (the moved dependencies change no other package's run). If `FeatureParser` accepts the
+      `test_unparsable_feature_raises` input, replace it with an input it rejects and record which in this plan.
 - [ ] **Step 5: Commit** with `feat: scan pytest-bdd feature files in the core for BDD binding`.
 
 Oracle: the head fixture's three feature scenarios, keyed by `(path, line)` exactly as Task 8's BDD item map keys
@@ -1472,8 +1491,8 @@ Model: `sonnet`.
   - `impact.report_file(root: Path, commit: str) -> Path`, today's `_report`, renamed with its callers.
   - `impact.junit_file(root: Path, commit: str) -> Path`: `root / COVERAGE / f"{commit}.xml"`.
   - `impact.take_map(root: Path, commit: str, python: str = sys.executable, *, junit: bool = False, options:
-    Sequence[str] = ()) -> str | None`: with `junit`, the map run adds `--junitxml=<tmp>` and `-o
-    junit_family=xunit1` (the format `failures` reads), and the report moves into place with the map and the JSON
+Sequence[str] = ()) -> str | None`: with `junit`, the map run adds `--junitxml=<tmp>` and `-o
+junit_family=xunit1` (the format `failures` reads), and the report moves into place with the map and the JSON
     report, or not at all; `options` are appended to the pytest arguments verbatim (the core gives them no meaning).
     With neither, unchanged.
   - `impact.covered(contexts: CoverageMap, tests: Collection[str]) -> dict[str, frozenset[int]]`: per file, the
@@ -1490,7 +1509,7 @@ Model: `sonnet`.
   strips the phase, so a context id is `item.nodeid`. A context id is a BDD scenario run exactly when it is a key of
   the plugin's map, and its value `(path, line)` equals the `FeatureScenario.path` and `.line` Task 7's scan gives
   for that scenario. No title is matched here. `features.tests_of(coverage: Coverage, scenario: FeatureScenario) ->
-  tuple[str, ...]` is that lookup, the one both methods call.
+tuple[str, ...]` is that lookup, the one both methods call.
 - Produces in `earnest.coverage` (core, decision 15):
 
 ```python
@@ -1537,17 +1556,17 @@ a file of `statements` that is not in `test_files`, whose line is a statement, n
 line (Known costs).
 
 - [ ] **Step 1: Write the failing core tests**: in `test_impact.py`, `test_take_map_writes_junit_when_asked` (beside
-  the existing `take_map` tests and with their repository helper: a suite of one passing and one failing test;
-  after `take_map(root, sha, junit=True)`, `failures(junit_file(root, sha))` is the failing node id, and
-  `report_file(root, sha)` exists), `test_take_map_without_junit_writes_no_xml`,
-  `test_take_map_passes_options` (`options=("-k", "passing")` gives a map whose contexts hold only the passing
-  test) and `test_covered` (a hand-built `CoverageMap`); in `test_git.py`, `test_merge_base` (a branch off a
-  two-commit history gives the first commit's full sha) and `test_merge_base_unknown_ref` (`GitError` matching
-  `nope`); in `test_features.py`, `test_tests_of` (a hand-built `Coverage` whose `bdd` maps two Outline rows and one
-  other node id to two `(path, line)` pairs: `tests_of` gives the two rows, sorted, for the Outline's scenario and
-  `()` for a scenario no key names).
+      the existing `take_map` tests and with their repository helper: a suite of one passing and one failing test;
+      after `take_map(root, sha, junit=True)`, `failures(junit_file(root, sha))` is the failing node id, and
+      `report_file(root, sha)` exists), `test_take_map_without_junit_writes_no_xml`,
+      `test_take_map_passes_options` (`options=("-k", "passing")` gives a map whose contexts hold only the passing
+      test) and `test_covered` (a hand-built `CoverageMap`); in `test_git.py`, `test_merge_base` (a branch off a
+      two-commit history gives the first commit's full sha) and `test_merge_base_unknown_ref` (`GitError` matching
+      `nope`); in `test_features.py`, `test_tests_of` (a hand-built `Coverage` whose `bdd` maps two Outline rows and one
+      other node id to two `(path, line)` pairs: `tests_of` gives the two rows, sorted, for the Outline's scenario and
+      `()` for a scenario no key names).
 - [ ] **Step 2: Write the failing package tests** `packages/earnest-openspec/tests/integration/test_coverage.py`
-  (imports `from earnest import git, impact` and `from earnest.coverage import CoverageError, collect, note, uncovered`):
+      (imports `from earnest import git, impact` and `from earnest.coverage import CoverageError, collect, note, uncovered`):
 
 ```python
 SRC, STEPS = "src/lockout.py", "tests/test_lockout.py"
@@ -1633,13 +1652,13 @@ def test_no_tests_is_an_error(tmp_path):
 ```
 
 - [ ] **Step 3: Measure the context mapping before relying on it.** With the plugin written first, run the
-  fixture's map once by hand (`openspec_repo(None)`, then `collect`) and print `sorted(found.ran)` and `found.bdd`.
-  Expected: the three node ids above, each a key of `found.bdd` with the pairs above. If pytest-bdd names the items
-  otherwise, or a context id is not a plugin key, record the observed values in this plan's Fixture section and
-  change `THIRD`, `NOTICE`, `WINDOW` (or the mapping rule above) before Step 4; never edit an expectation to pass.
+      fixture's map once by hand (`openspec_repo(None)`, then `collect`) and print `sorted(found.ran)` and `found.bdd`.
+      Expected: the three node ids above, each a key of `found.bdd` with the pairs above. If pytest-bdd names the items
+      otherwise, or a context id is not a plugin key, record the observed values in this plan's Fixture section and
+      change `THIRD`, `NOTICE`, `WINDOW` (or the mapping rule above) before Step 4; never edit an expectation to pass.
 - [ ] **Step 4: Run to see the tests fail**, **Step 5: implement**, **Step 6: run to see them pass**:
-  `rtk proxy make -C packages/earnest test; echo $?` prints `0`, and `uv run pytest
-  tests/integration/test_coverage.py -v` in `packages/earnest-openspec` passes.
+      `rtk proxy make -C packages/earnest test; echo $?` prints `0`, and `uv run pytest
+tests/integration/test_coverage.py -v` in `packages/earnest-openspec` passes.
 - [ ] **Step 7: Commit** with `feat: per-test coverage with the pytest-bdd item map`.
 
 Oracle: the measured mapping of Step 3, `c9-uncovered-line` and `c11-unit-only` (lines 25 and 26), `c0-clean`
@@ -1716,13 +1735,13 @@ def test_wrong_version(tmp_path, monkeypatch):
 ```
 
 - [ ] **Step 2: Write the integration tests** `tests/integration/test_validate.py` (the real CLI, `openspec_bin`'s
-  directory prepended to `PATH`): `validate` of `c0-clean` is `()`; of `c1-no-keyword` is one WARNING whose
-  message contains `SHALL or MUST`; of `c2-no-scenario` holds one ERROR whose message contains `scenario`; two
-  `run(repo, "validate", "--all", "--strict", "--json")` calls on `c1` return equal values. Write the observed
-  `item`, `kind` and `path` of the `c1` and `c2` issues into these tests as literals: they pin the location rule of
-  Task 10.
+      directory prepended to `PATH`): `validate` of `c0-clean` is `()`; of `c1-no-keyword` is one WARNING whose
+      message contains `SHALL or MUST`; of `c2-no-scenario` holds one ERROR whose message contains `scenario`; two
+      `run(repo, "validate", "--all", "--strict", "--json")` calls on `c1` return equal values. Write the observed
+      `item`, `kind` and `path` of the `c1` and `c2` issues into these tests as literals: they pin the location rule of
+      Task 10.
 - [ ] **Step 3: Run to see them fail**, **Step 4: implement**, **Step 5: run to see them pass**: `uv run pytest
-  tests/unit/test_openspec_cli.py tests/integration/test_validate.py -v`.
+tests/unit/test_openspec_cli.py tests/integration/test_validate.py -v`.
 - [ ] **Step 6: Commit** with `feat: run the pinned openspec validate with normalized JSON`.
 
 Oracle: `c1-no-keyword` (strict WARNING), `c2-no-scenario` (ERROR), measured as d1 and d2; determinism after
@@ -1825,7 +1844,7 @@ to their `renamed_to`. `R` and `N` are tested before `K`, since main still holds
    with `T` its title, every test is against `P` only: `(P, T)` is in `R`, `removed-binding`, "`Feature: T` binds
    requirement `T` of `P`, which `<C>` REMOVES: delete the feature or retitle it to the requirement that replaces
    it"; `(P, T)` is in `N`, `renamed-binding`, "`<C>` renames `T` to `<new>`: retitle the feature `Feature:
-   <new>`"; `(P, T)` is not in `K`, `unbound-binding`, "`Feature: T` names no requirement of `P`", plus " (did you
+<new>`"; `(P, T)` is not in `K`, `unbound-binding`, "`Feature: T` names no requirement of `P`", plus " (did you
    mean `<m>`?)" when `features.suggest(T, headers of P in K)` gives `m`. A header another capability holds never
    binds. A feature with such a finding binds none of its scenarios. Otherwise it binds requirement `(P, T)`, and
    each of its scenarios, title `S`, at its `line`: `S` is a title the requirement holds once in every copy, a
@@ -1872,45 +1891,45 @@ stdout, `sarif.summary(outcome, change, note(coverage))` (`note` from `earnest.c
 stderr.
 
 - [ ] **Step 1: Write the failing unit tests** `tests/unit/test_check.py`, over hand-built `Inputs` (a local
-  `inputs(**overrides)` helper builds the head fixture's store, two done boxes, no issues, the three head
-  `FeatureScenario`s, a `Coverage` whose `bdd` maps each of the three node ids to its `(path, 3)`, in which all three
-  ran and passed and line 22 is run by them, and no changed line): `test_clean_inputs_give_nothing` (`findings ==
-  ()`, `tested` maps `lockout/Lock after failures/Third failure` and `lockout/Lockout reset/Window ends` to one node
-  id each); `test_removed_binding`, `test_renamed_binding`, `test_capability_is_the_folder` (a second capability `session`
-  holding `Lockout reset`: `FR` binds `lockout`'s, and a copy at `tests/features/session/lockout_reset.feature`
-  binds `session`'s), `test_nearest_capability_folder_wins` (`tests/lockout/session/a.feature` binds `session`),
-  `test_feature_outside_capability_folder` (`tests/features/lockout_reset.feature` is `unscoped-binding` at line
-  1), `test_other_capability_header_is_unbound` (a capability `session` holding only `Session end`: `Feature:
-  Lockout reset` under `tests/features/session/` is `unbound-binding`, though `lockout` holds that header), `test_duplicate_scenario_title_is_ambiguous`, `test_unbound_feature_suggests` (`Feature:
-  Lockout rest`: message ends ``did you mean `Lockout reset`?``), `test_unbound_scenario`,
-  `test_title_match_is_exact` (`Feature: lockout reset` is `unbound-binding`), `test_change_copy_titles_win` (a
-  `.feature` scenario naming a title main holds but `C`'s MODIFIED copy dropped is `unbound-binding`),
-  `test_other_changes_bind` (a feature for another active change's ADDED requirement gives no finding),
-  `test_missing_target`, `test_untested_without_binding`, `test_failing_bound_scenario_is_untested` (the reset
-  node id in `coverage.failed`: message "its bound BDD scenarios do not pass:
-  tests/test_lockout.py::test_window_ends"), `test_uncollected_feature_is_untested` (a binding with no `bdd` key),
-  `test_outline_rows_must_all_pass`, `test_open_task`, `test_issue_is_located`, `test_only_bound_scenarios_cover` (a
-  changed line run only by a node id that is no `bdd` key is `uncovered-line`), `test_findings_are_sorted`. Each
-  asserts the exact `Finding`.
+      `inputs(**overrides)` helper builds the head fixture's store, two done boxes, no issues, the three head
+      `FeatureScenario`s, a `Coverage` whose `bdd` maps each of the three node ids to its `(path, 3)`, in which all three
+      ran and passed and line 22 is run by them, and no changed line): `test_clean_inputs_give_nothing` (`findings ==
+()`, `tested` maps `lockout/Lock after failures/Third failure` and `lockout/Lockout reset/Window ends` to one node
+      id each); `test_removed_binding`, `test_renamed_binding`, `test_capability_is_the_folder` (a second capability `session`
+      holding `Lockout reset`: `FR` binds `lockout`'s, and a copy at `tests/features/session/lockout_reset.feature`
+      binds `session`'s), `test_nearest_capability_folder_wins` (`tests/lockout/session/a.feature` binds `session`),
+      `test_feature_outside_capability_folder` (`tests/features/lockout_reset.feature` is `unscoped-binding` at line
+      1), `test_other_capability_header_is_unbound` (a capability `session` holding only `Session end`: `Feature:
+Lockout reset` under `tests/features/session/` is `unbound-binding`, though `lockout` holds that header), `test_duplicate_scenario_title_is_ambiguous`, `test_unbound_feature_suggests` (`Feature:
+Lockout rest`: message ends ``did you mean `Lockout reset`?``), `test_unbound_scenario`,
+      `test_title_match_is_exact` (`Feature: lockout reset` is `unbound-binding`), `test_change_copy_titles_win` (a
+      `.feature` scenario naming a title main holds but `C`'s MODIFIED copy dropped is `unbound-binding`),
+      `test_other_changes_bind` (a feature for another active change's ADDED requirement gives no finding),
+      `test_missing_target`, `test_untested_without_binding`, `test_failing_bound_scenario_is_untested` (the reset
+      node id in `coverage.failed`: message "its bound BDD scenarios do not pass:
+      tests/test_lockout.py::test_window_ends"), `test_uncollected_feature_is_untested` (a binding with no `bdd` key),
+      `test_outline_rows_must_all_pass`, `test_open_task`, `test_issue_is_located`, `test_only_bound_scenarios_cover` (a
+      changed line run only by a node id that is no `bdd` key is `uncovered-line`), `test_findings_are_sorted`. Each
+      asserts the exact `Finding`.
 - [ ] **Step 2: Write the failing SARIF tests** `tests/unit/test_sarif.py`: `test_log_is_valid_shape` (keys
-  `$schema`, `version == "2.1.0"`, one run, driver name `earnest`, ten rules); `test_log_has_no_volatile_field` (no
-  `timestamp`, `durationMs` or `/` at the start of any `uri`); `test_log_bytes_are_stable` (two calls equal).
+      `$schema`, `version == "2.1.0"`, one run, driver name `earnest`, ten rules); `test_log_has_no_volatile_field` (no
+      `timestamp`, `durationMs` or `/` at the start of any `uri`); `test_log_bytes_are_stable` (two calls equal).
 - [ ] **Step 3: Write the failing command tests** `tests/integration/test_cli.py`: `test_clean_exits_0`
-  (`c0-clean`); `test_dispatch_reaches_openspec` (`earnest.command.main(["check", "lockout-window", "--base",
-  "base"])` in `c0-clean` returns `0` with the same stdout as `cli.main`); `test_dirty_tree_without_map_exits_2` (no
-  `.earnest/coverage/` and an untracked file `notes.txt` in the fixture: exit 2, stderr contains "differs from HEAD:
-  notes.txt: commit or stash them first", nothing on stdout, and no file under `.earnest/coverage/`);
-  `test_dirty_tree_with_cached_map_checks` (`c0-clean` checked once, then an untracked `notes.txt` and one blank line
-  added above `src/lockout.py`'s first line, uncommitted, `take_map` monkeypatched to fail the test: exit 0, no
-  SARIF result, stderr's second line `coverage map of HEAD, the work tree differs`);
-  `test_dirty_added_lines_wait_for_the_commit` (`c0-clean` checked once, then `c9-uncovered-line`'s three lines
-  appended to `src/lockout.py`, uncommitted: exit 0 with the note, where the committed `c9` exits 1, pinning Known
-  costs' dirty-tree row); `test_missing_map_is_taken` (`c0-clean`
-  with no `.earnest/coverage/`: exit 0, and afterwards the map, report, JUnit and BDD item files of `HEAD` exist);
-  `test_unknown_change_exits_2`; `test_missing_cli_exits_2` (`PATH` without `openspec`); `test_bad_base_exits_2`
-  (`--base nope`); `test_ai_dlc_subcommand_exits_2` (`plan`).
+      (`c0-clean`); `test_dispatch_reaches_openspec` (`earnest.command.main(["check", "lockout-window", "--base",
+"base"])` in `c0-clean` returns `0` with the same stdout as `cli.main`); `test_dirty_tree_without_map_exits_2` (no
+      `.earnest/coverage/` and an untracked file `notes.txt` in the fixture: exit 2, stderr contains "differs from HEAD:
+      notes.txt: commit or stash them first", nothing on stdout, and no file under `.earnest/coverage/`);
+      `test_dirty_tree_with_cached_map_checks` (`c0-clean` checked once, then an untracked `notes.txt` and one blank line
+      added above `src/lockout.py`'s first line, uncommitted, `take_map` monkeypatched to fail the test: exit 0, no
+      SARIF result, stderr's second line `coverage map of HEAD, the work tree differs`);
+      `test_dirty_added_lines_wait_for_the_commit` (`c0-clean` checked once, then `c9-uncovered-line`'s three lines
+      appended to `src/lockout.py`, uncommitted: exit 0 with the note, where the committed `c9` exits 1, pinning Known
+      costs' dirty-tree row); `test_missing_map_is_taken` (`c0-clean`
+      with no `.earnest/coverage/`: exit 0, and afterwards the map, report, JUnit and BDD item files of `HEAD` exist);
+      `test_unknown_change_exits_2`; `test_missing_cli_exits_2` (`PATH` without `openspec`); `test_bad_base_exits_2`
+      (`--base nope`); `test_ai_dlc_subcommand_exits_2` (`plan`).
 - [ ] **Step 4: Run to see them fail**, **Step 5: implement**, **Step 6: run to see them pass**: `uv run pytest
-  tests/unit/test_check.py tests/unit/test_sarif.py tests/integration/test_cli.py -v`.
+tests/unit/test_check.py tests/unit/test_sarif.py tests/integration/test_cli.py -v`.
 - [ ] **Step 7: Commit** with `feat: the OpenSpec change completion check over pytest-bdd bindings`.
 
 Oracle: the unit table of rules above, `c0-clean` end to end through `earnest.command`. Exit command: `uv run pytest
@@ -1971,8 +1990,8 @@ results with the row; the Task 9 locations are written into the two `invalid` ro
 
 - [ ] **Step 1: Write the feature and the step module.**
 - [ ] **Step 2: Run it.** `uv run pytest tests/steps/test_openspec_check.py -v`. Expected: 16 scenarios pass. A
-  failing row is a bug in Tasks 5 to 10, fixed there with a unit test, never by editing the row; a row whose
-  expectation is wrong is a plan change, raised with the user.
+      failing row is a bug in Tasks 5 to 10, fixed there with a unit test, never by editing the row; a row whose
+      expectation is wrong is a plan change, raised with the user.
 - [ ] **Step 3: Commit** with `test: the OpenSpec seeded-defect feature`.
 
 Oracle: every row of the seeded-defect table. Exit command: `uv run pytest tests/steps/test_openspec_check.py`.
@@ -2004,15 +2023,15 @@ the `impl` tags and Task 14 the test tags. Decision 13: the map always exists wh
 **Interfaces:**
 
 - Produces: `impact.covered_regions(contexts: CoverageMap, tests: Collection[str], target: Id, test_files:
-  Collection[str]) -> tuple[Region, ...]`: Task 8's `impact.covered` over `tests`, less the files in `test_files`,
+Collection[str]) -> tuple[Region, ...]`: Task 8's `impact.covered` over `tests`, less the files in `test_files`,
   each file's lines merged into maximal runs of consecutive covered statement lines, as `index.Region(target, path,
-  first, last)`, sorted. A requirement's tests are the node ids of its `[utest->...]`, `[itest->...]` and
+first, last)`, sorted. A requirement's tests are the node ids of its `[utest->...]`, `[itest->...]` and
   `@stest:...` tags that resolve (the same tags `judge.KINDS["tested"]` reads), turned into node ids by today's
   `impact._node_ids`; Task 14 replaces that source with its bound scenarios' `features.tests_of`, and this signature
   does not change.
 - `judge.regions(index, item, KINDS["implemented"], coverage=...)` gains a required keyword `coverage: Coverage`
   (the core's `earnest.coverage.Coverage`): the `implemented` regions are `covered_regions(coverage.contexts, ...,
-  coverage.test_files)`. `_impl_regions` takes the same argument. No caller passes no map (decision 13).
+coverage.test_files)`. `_impl_regions` takes the same argument. No caller passes no map (decision 13).
 - `ai_dlc.cli._read` (shared by `check` and `calibrate`) calls `coverage.collect(root, head, dirty=dirty)`, where
   `dirty` is the changed paths `plan.dirty` counts (a changed path in the evaluated tree, bookkeeping excluded;
   `plan.py:1357`): a cached map of `HEAD` is read; none is taken now through `take_map` (with the `bdd_items`
@@ -2023,27 +2042,27 @@ the `impl` tags and Task 14 the test tags. Decision 13: the map always exists wh
   check's record keeps `coverage: {"commit": head}` whenever a map of `HEAD` exists.
 
 - [ ] **Step 1: Write the failing tests**: in `packages/earnest/tests/unit/test_impact.py`,
-  `test_covered_regions_merge_runs` (lines 3, 4, 5 and 9 of one file give two regions) and
-  `test_covered_regions_skip_test_files`; in `test_judge.py`, `test_implemented_regions_come_from_coverage` (an
-  index with an `[impl->...]` tag on lines the tests do not cover, and a map in which the req's tagged test covers
-  other lines: the regions are the covered lines, not the tag's); in `packages/ai-dlc/tests/unit/test_cli.py`,
-  `test_missing_map_is_taken_then_checked` (a committed `seeded-change` with no `.earnest/coverage/`: `take_map`
-  is called once, with `-p earnest.bdd_items` among its options, before any finding is computed, and the exit
-  code is today's), `test_cached_map_runs_no_test` (a second `check` of the same commit: `take_map` monkeypatched
-  to fail the test), `test_dirty_tree_without_map_exits_2` (an edited `src/checkout/auth.py`, no map: exit 2,
-  stderr "the work tree differs from HEAD: src/checkout/auth.py: commit or stash them first", empty stdout, no map
-  written), `test_bookkeeping_only_change_takes_the_map` (only `aidlc-state.md` changed: the map is taken, per
-  `plan.dirty`) and `test_dirty_tree_with_cached_map_checks` (decision 16: a committed `seeded-change` checked
-  once, then a blank line added above `src/checkout/auth.py`'s first line, uncommitted, `take_map` monkeypatched to
-  fail the test: the exit code and SARIF results of the clean check, with every `src/checkout/auth.py` line number,
-  in results and in `implemented` regions, one greater, and the summary line `coverage map of HEAD, the work tree differs`).
+      `test_covered_regions_merge_runs` (lines 3, 4, 5 and 9 of one file give two regions) and
+      `test_covered_regions_skip_test_files`; in `test_judge.py`, `test_implemented_regions_come_from_coverage` (an
+      index with an `[impl->...]` tag on lines the tests do not cover, and a map in which the req's tagged test covers
+      other lines: the regions are the covered lines, not the tag's); in `packages/ai-dlc/tests/unit/test_cli.py`,
+      `test_missing_map_is_taken_then_checked` (a committed `seeded-change` with no `.earnest/coverage/`: `take_map`
+      is called once, with `-p earnest.bdd_items` among its options, before any finding is computed, and the exit
+      code is today's), `test_cached_map_runs_no_test` (a second `check` of the same commit: `take_map` monkeypatched
+      to fail the test), `test_dirty_tree_without_map_exits_2` (an edited `src/checkout/auth.py`, no map: exit 2,
+      stderr "the work tree differs from HEAD: src/checkout/auth.py: commit or stash them first", empty stdout, no map
+      written), `test_bookkeeping_only_change_takes_the_map` (only `aidlc-state.md` changed: the map is taken, per
+      `plan.dirty`) and `test_dirty_tree_with_cached_map_checks` (decision 16: a committed `seeded-change` checked
+      once, then a blank line added above `src/checkout/auth.py`'s first line, uncommitted, `take_map` monkeypatched to
+      fail the test: the exit code and SARIF results of the clean check, with every `src/checkout/auth.py` line number,
+      in results and in `implemented` regions, one greater, and the summary line `coverage map of HEAD, the work tree differs`).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_impact.py
-  tests/unit/test_judge.py -k "covered_regions or implemented_regions" -v` and `cd packages/ai-dlc && uv run pytest
-  tests/unit/test_cli.py -k "map or dirty or bookkeeping" -v`. Expected: FAIL.
+tests/unit/test_judge.py -k "covered_regions or implemented_regions" -v` and `cd packages/ai-dlc && uv run pytest
+tests/unit/test_cli.py -k "map or dirty or bookkeeping" -v`. Expected: FAIL.
 - [ ] **Step 3: Implement, then re-derive the fixtures' expectations.** For each `ai-dlc` test whose expected SARIF,
-  judge cache key or evidence entry changes, take the map of the fixture commit, compute the covered regions, and
-  write the new expectation from that output with the reason in the commit body; a change the coverage cannot
-  explain is a bug, not a new expectation.
+      judge cache key or evidence entry changes, take the map of the fixture commit, compute the covered regions, and
+      write the new expectation from that output with the reason in the commit body; a change the coverage cannot
+      explain is a bug, not a new expectation.
 - [ ] **Step 4: Run the gate.** `rtk proxy make test; echo $?` at the root. Expected: `0`.
 - [ ] **Step 5: Commit** with `feat: derive ai-dlc implementation regions from per-test coverage`.
 
@@ -2057,16 +2076,16 @@ Model: `sonnet` for the code; its review on `opus` (it changes what "implemented
 
 What breaks when the tags go, and how each is re-derived from coverage (Task 12's `covered_regions`):
 
-| What reads `impl` today | Where | Re-derived as |
-| --- | --- | --- |
-| The `impl` need of `req` and `dsn` | `structural.DEFAULT_NEEDS`, `structural.py:13-14`; hint `_COVER_HINTS["impl"]`, line 24 | a `req` has `impl` when its `covered_regions` is non-empty; a `dsn` has the union of the regions of the `req`s its `Drivers:` line names (decision 12); the hint becomes "no test tagged for it runs any code: tag a test that exercises its code" (Task 14 rewords it for bound scenarios) |
-| Task done for a `dsn` | `plan.py:893-904` (`("impl", delivered) not in covers`) | the `dsn`'s derived region is non-empty |
-| Out-of-task check | `plan.out_of_task`, `plan.py:1488` (`changed_regions` and their tags) | a changed line lies inside the task when a requirement the task (or a proposed task) delivers has it in its `covered_regions`; a changed line no requirement covers is out of task with "no tag" as today |
-| Impact of the diff | `impact.select` over the map | unchanged: it already reads coverage |
-| Evidence regions (judge, mutmut) | Task 12 | already derived |
-| The `implemented at` override | `index._OVERRIDE`, `index.py:33` | kept: it names a requirement and a commit, not a code line |
-| Stage item types | `plan.py:831` (`code-generation` allows `impl`) | `impl` leaves the set; the tag grammar itself goes in Task 15 (decision 19) |
-| Fixtures | `[impl->...]` in `broken-links/src/auth.py`, `broken-links/web/login.ts`, `calibration-dev/src/meter.py`, and `seeded-change/{,evidence,evidence-units,override-change,task}/src/checkout/auth.py`; 56 lines under `tests/features` and `tests/unit` | the tags are deleted from code; each expectation that named an `impl` region names the covered region instead, re-derived as in Task 12 Step 3; `login.ts` keeps no region (Known costs: no TypeScript per-test coverage) |
+| What reads `impl` today            | Where                                                                                                                                                                                                                                                | Re-derived as                                                                                                                                                                                                                                                                               |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The `impl` need of `req` and `dsn` | `structural.DEFAULT_NEEDS`, `structural.py:13-14`; hint `_COVER_HINTS["impl"]`, line 24                                                                                                                                                              | a `req` has `impl` when its `covered_regions` is non-empty; a `dsn` has the union of the regions of the `req`s its `Drivers:` line names (decision 12); the hint becomes "no test tagged for it runs any code: tag a test that exercises its code" (Task 14 rewords it for bound scenarios) |
+| Task done for a `dsn`              | `plan.py:893-904` (`("impl", delivered) not in covers`)                                                                                                                                                                                              | the `dsn`'s derived region is non-empty                                                                                                                                                                                                                                                     |
+| Out-of-task check                  | `plan.out_of_task`, `plan.py:1488` (`changed_regions` and their tags)                                                                                                                                                                                | a changed line lies inside the task when a requirement the task (or a proposed task) delivers has it in its `covered_regions`; a changed line no requirement covers is out of task with "no tag" as today                                                                                   |
+| Impact of the diff                 | `impact.select` over the map                                                                                                                                                                                                                         | unchanged: it already reads coverage                                                                                                                                                                                                                                                        |
+| Evidence regions (judge, mutmut)   | Task 12                                                                                                                                                                                                                                              | already derived                                                                                                                                                                                                                                                                             |
+| The `implemented at` override      | `index._OVERRIDE`, `index.py:33`                                                                                                                                                                                                                     | kept: it names a requirement and a commit, not a code line                                                                                                                                                                                                                                  |
+| Stage item types                   | `plan.py:831` (`code-generation` allows `impl`)                                                                                                                                                                                                      | `impl` leaves the set; the tag grammar itself goes in Task 15 (decision 19)                                                                                                                                                                                                                 |
+| Fixtures                           | `[impl->...]` in `broken-links/src/auth.py`, `broken-links/web/login.ts`, `calibration-dev/src/meter.py`, and `seeded-change/{,evidence,evidence-units,override-change,task}/src/checkout/auth.py`; 56 lines under `tests/features` and `tests/unit` | the tags are deleted from code; each expectation that named an `impl` region names the covered region instead, re-derived as in Task 12 Step 3; `login.ts` keeps no region (Known costs: no TypeScript per-test coverage)                                                                   |
 
 **Files:**
 
@@ -2075,19 +2094,19 @@ What breaks when the tags go, and how each is re-derived from coverage (Task 12'
   (the `impl` edge and the Out-of-task rule), `.claude/skills/verify-earnest/` (any `impl` example).
 
 - [ ] **Step 1: Write the failing tests**: in `test_structural.py`, `test_req_implemented_by_coverage` and
-  `test_req_without_covered_code_lacks_impl`; in `packages/ai-dlc/tests/unit/test_plan.py`,
-  `test_dsn_done_by_driver_coverage` (decision 12) and `test_out_of_task_by_coverage` (a changed line covered by
-  a delivered requirement's test is in task; one covered only by another requirement's test is out of task).
+      `test_req_without_covered_code_lacks_impl`; in `packages/ai-dlc/tests/unit/test_plan.py`,
+      `test_dsn_done_by_driver_coverage` (decision 12) and `test_out_of_task_by_coverage` (a changed line covered by
+      a delivered requirement's test is in task; one covered only by another requirement's test is out of task).
 - [ ] **Step 2: Run to see them fail**: the two `uv run pytest ... -k` commands, one per package. Expected: FAIL.
 - [ ] **Step 3: Implement, delete the `[impl->...]` tags from the fixtures, and re-derive every changed
-  expectation** as in Task 12 Step 3.
+      expectation** as in Task 12 Step 3.
 - [ ] **Step 4: Verify no `impl` tag is left**
 
 Run: `grep -rn "impl->" packages/ai-dlc/tests/fixtures packages/earnest/src packages/ai-dlc/src; echo $?`
 Expected: no output, `1`.
 
 - [ ] **Step 5: Run the gate.** `rtk proxy make test; echo $?` at the root, and the `verify-earnest` skill's
-  `check` feature. Expected: `0`; the skill's results differ from Task 3's only where the table above says.
+      `check` feature. Expected: `0`; the skill's results differ from Task 3's only where the table above says.
 - [ ] **Step 6: Commit** with `refactor: ai-dlc derives implementation from coverage and drops impl tags`.
 
 Oracle: the four new unit cases; `seeded-change`'s SARIF re-derived from its coverage map. Exit command: `rtk proxy
@@ -2116,23 +2135,23 @@ goes in Task 15 (decision 19). `Needs:` keeps the names.
 
 What breaks when the test tags go, and how each is re-derived:
 
-| What reads a test tag today | Where | Re-derived as |
-| --- | --- | --- |
-| Test needs and trace levels | `structural.DEFAULT_NEEDS` (`req`: `utest`; `feat`: `stest`), `structural.needs`, the trace levels (`structural.py:68`) | unchanged code: the links now come from bound scenarios |
-| Cover hints | `structural._COVER_HINTS["utest"/"itest"/"stest"]`, `structural.py:23-28`, and Task 13's `impl` hint | "write a `.feature` titled `Feature: {id}` with a scenario that verifies it" for each test tier; `impl`: "no bound scenario of it runs any code: bind a scenario that exercises its code" |
-| The judge's `tested` question | `judge.KINDS["tested"]`, `judge.regions`, its cache key (`region_hash`) | the bound scenarios' blocks (Gherkin only; Known costs); every `tested` cache key changes |
-| Task 12's requirement tests | `impact.covered_regions` input: tag node ids by `impact._node_ids` | `features.tests_of` of the req's bound scenarios |
-| Evidence test selection | `impact.tagged_tests`, `_test_tags`, `_req_keys` (`impact.py:269-287`), mutmut's per-requirement tests | `_test_tags` yields each binding `Link` with `features.tests_of` of its scenario, so `impact.evidence` gains a `coverage: Coverage` argument; `_node_ids` and its `ast` scan go |
-| Evidence findings | `impact._test_findings` (failing tagged test at its tag), `evidence`'s "the untagged test ... fails" | at the failing scenario's `Scenario:` line; the message reads "the test ..., bound to no requirement, fails" |
-| Impact fallback | `impact.select`: a line the baseline map never saw selects the tests whose tags name what its tag region names | no tag region is left after Task 13, so a line the baseline map never saw selects the tests whose contexts in the map of `HEAD` (decision 13) cover it, and the requirements whose `covered_regions` hold it; a line neither map saw selects the full suite, degraded, as today |
-| Stage counting and placement | `plan.py:939-951` (`stest` links count as open tasks), `plan.py:1003` (`stest_lines` place a finding at Build and Test) | unchanged code: the `stest` links are the bound `feat` scenarios, at their `Scenario:` lines |
-| Stage item types | `plan.py:831` (`code-generation` allows `utest`, `itest`, `stest`) | the three leave the set with `impl` |
-| Tag grammar tests | `packages/earnest/tests/unit/test_index.py`, `test_impact.py`, `test_judge.py`, `test_structural.py`, `test_adapters.py`, `tests/unit/adapters/test_{python,typescript,gherkin}.py` (12 to 22 tag occurrences each, grep of 2026-11-27, the `impl` ones Task 13's) | a case that asserts only what a scanner extracts is unchanged; a case that builds a test link from a tag builds it from `scenarios=`; a case that tests the tag grammar itself stays until Task 15 deletes it |
-| `ai-dlc` tests | `tests/integration/test_seeded_change.py` (10), `test_check.py` (3), `tests/features/trace_check.feature` (3), `tests/unit/test_plan.py`, `test_cli.py`, `tests/steps/test_task_change.py`, `test_evidence_check.py` | each expectation at a tag line moves to the binding's `Feature:` or `Scenario:` line, re-derived as in Task 12 Step 3 |
-| Fixture `seeded-change` | `tests/test_auth.py` (3 `[utest->...]`), and the `evidence/` and `evidence-units/` overlays' `tests/test_auth.py` | `tests/features/{rate_limit,lockout_notice,audit_log}.feature` (`Feature: req~rate-limit~1`, ...), one scenario each, and `tests/test_auth_steps.py` (`scenarios("features")`, steps making today's three assertions); the overlays write their own step modules; `change/` and `override-change/` bump `req~rate-limit~2`, so `Feature: req~rate-limit~1` is `earnest/outdated` as its tag was |
-| Fixture `calibration-dev` | `tests/test_meter.py` (10 `[utest->...]`) | ten `tests/features/<name>.feature`, one per `req`, and `tests/test_meter_steps.py`; `stub-pass.json` and `stub-fail.json` re-keyed where the `tested` cache key changes; `verdicts.json` unchanged |
-| Fixture `broken-links` | `tests/test_auth.py` (`[utest->...]`, `[itest->...]` on `req~rate-limit~1`), `tests/sign_in.feature` (`@stest:feat~sign-in~1`, the malformed `@stest feat~sign-in~1`, `@stest:feat~Password-Reset~1`) | `tests/features/rate_limit.feature` (`Feature: req~rate-limit~1`, two scenarios) with a step module; `sign_in.feature` moves to `tests/features/`, retitled `Feature: feat~sign-in~1`, with no tag left; `password_reset.feature`, `Feature: feat~Password-Reset~1`, keeps the uppercase-name finding at its `Feature:` line; the malformed `@stest feat~sign-in~1` (`@` without `:`) has no title equivalent, so its near-miss expectation goes, the reason in the commit body (Task 15 adds the deliberate leftover tag that pins decision 19) |
-| Design docs and skill | `01`'s Item types rows `utest`/`itest`/`stest` ("tagged test", line 353), the Edges, D9; `.claude/skills/verify-earnest/` | `01`: a bound `.feature` scenario is the test artifact; `verify-earnest`: any test-tag example becomes a bound feature |
+| What reads a test tag today   | Where                                                                                                                                                                                                                                                              | Re-derived as                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Test needs and trace levels   | `structural.DEFAULT_NEEDS` (`req`: `utest`; `feat`: `stest`), `structural.needs`, the trace levels (`structural.py:68`)                                                                                                                                            | unchanged code: the links now come from bound scenarios                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Cover hints                   | `structural._COVER_HINTS["utest"/"itest"/"stest"]`, `structural.py:23-28`, and Task 13's `impl` hint                                                                                                                                                               | "write a `.feature` titled `Feature: {id}` with a scenario that verifies it" for each test tier; `impl`: "no bound scenario of it runs any code: bind a scenario that exercises its code"                                                                                                                                                                                                                                                                                                                                                        |
+| The judge's `tested` question | `judge.KINDS["tested"]`, `judge.regions`, its cache key (`region_hash`)                                                                                                                                                                                            | the bound scenarios' blocks (Gherkin only; Known costs); every `tested` cache key changes                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Task 12's requirement tests   | `impact.covered_regions` input: tag node ids by `impact._node_ids`                                                                                                                                                                                                 | `features.tests_of` of the req's bound scenarios                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Evidence test selection       | `impact.tagged_tests`, `_test_tags`, `_req_keys` (`impact.py:269-287`), mutmut's per-requirement tests                                                                                                                                                             | `_test_tags` yields each binding `Link` with `features.tests_of` of its scenario, so `impact.evidence` gains a `coverage: Coverage` argument; `_node_ids` and its `ast` scan go                                                                                                                                                                                                                                                                                                                                                                  |
+| Evidence findings             | `impact._test_findings` (failing tagged test at its tag), `evidence`'s "the untagged test ... fails"                                                                                                                                                               | at the failing scenario's `Scenario:` line; the message reads "the test ..., bound to no requirement, fails"                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Impact fallback               | `impact.select`: a line the baseline map never saw selects the tests whose tags name what its tag region names                                                                                                                                                     | no tag region is left after Task 13, so a line the baseline map never saw selects the tests whose contexts in the map of `HEAD` (decision 13) cover it, and the requirements whose `covered_regions` hold it; a line neither map saw selects the full suite, degraded, as today                                                                                                                                                                                                                                                                  |
+| Stage counting and placement  | `plan.py:939-951` (`stest` links count as open tasks), `plan.py:1003` (`stest_lines` place a finding at Build and Test)                                                                                                                                            | unchanged code: the `stest` links are the bound `feat` scenarios, at their `Scenario:` lines                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Stage item types              | `plan.py:831` (`code-generation` allows `utest`, `itest`, `stest`)                                                                                                                                                                                                 | the three leave the set with `impl`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Tag grammar tests             | `packages/earnest/tests/unit/test_index.py`, `test_impact.py`, `test_judge.py`, `test_structural.py`, `test_adapters.py`, `tests/unit/adapters/test_{python,typescript,gherkin}.py` (12 to 22 tag occurrences each, grep of 2026-11-27, the `impl` ones Task 13's) | a case that asserts only what a scanner extracts is unchanged; a case that builds a test link from a tag builds it from `scenarios=`; a case that tests the tag grammar itself stays until Task 15 deletes it                                                                                                                                                                                                                                                                                                                                    |
+| `ai-dlc` tests                | `tests/integration/test_seeded_change.py` (10), `test_check.py` (3), `tests/features/trace_check.feature` (3), `tests/unit/test_plan.py`, `test_cli.py`, `tests/steps/test_task_change.py`, `test_evidence_check.py`                                               | each expectation at a tag line moves to the binding's `Feature:` or `Scenario:` line, re-derived as in Task 12 Step 3                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Fixture `seeded-change`       | `tests/test_auth.py` (3 `[utest->...]`), and the `evidence/` and `evidence-units/` overlays' `tests/test_auth.py`                                                                                                                                                  | `tests/features/{rate_limit,lockout_notice,audit_log}.feature` (`Feature: req~rate-limit~1`, ...), one scenario each, and `tests/test_auth_steps.py` (`scenarios("features")`, steps making today's three assertions); the overlays write their own step modules; `change/` and `override-change/` bump `req~rate-limit~2`, so `Feature: req~rate-limit~1` is `earnest/outdated` as its tag was                                                                                                                                                  |
+| Fixture `calibration-dev`     | `tests/test_meter.py` (10 `[utest->...]`)                                                                                                                                                                                                                          | ten `tests/features/<name>.feature`, one per `req`, and `tests/test_meter_steps.py`; `stub-pass.json` and `stub-fail.json` re-keyed where the `tested` cache key changes; `verdicts.json` unchanged                                                                                                                                                                                                                                                                                                                                              |
+| Fixture `broken-links`        | `tests/test_auth.py` (`[utest->...]`, `[itest->...]` on `req~rate-limit~1`), `tests/sign_in.feature` (`@stest:feat~sign-in~1`, the malformed `@stest feat~sign-in~1`, `@stest:feat~Password-Reset~1`)                                                              | `tests/features/rate_limit.feature` (`Feature: req~rate-limit~1`, two scenarios) with a step module; `sign_in.feature` moves to `tests/features/`, retitled `Feature: feat~sign-in~1`, with no tag left; `password_reset.feature`, `Feature: feat~Password-Reset~1`, keeps the uppercase-name finding at its `Feature:` line; the malformed `@stest feat~sign-in~1` (`@` without `:`) has no title equivalent, so its near-miss expectation goes, the reason in the commit body (Task 15 adds the deliberate leftover tag that pins decision 19) |
+| Design docs and skill         | `01`'s Item types rows `utest`/`itest`/`stest` ("tagged test", line 353), the Edges, D9; `.claude/skills/verify-earnest/`                                                                                                                                          | `01`: a bound `.feature` scenario is the test artifact; `verify-earnest`: any test-tag example becomes a bound feature                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 **Files:**
 
@@ -2141,27 +2160,27 @@ What breaks when the test tags go, and how each is re-derived:
   fixtures of the table, `docs/design/01-logic-design.md`, `.claude/skills/verify-earnest/`.
 
 - [ ] **Step 1: Write the failing tests**: in `packages/earnest/tests/unit/test_index.py`,
-  `test_feature_title_binds_req` (`Feature: req~a~1` over two scenarios, `scenarios=` both: two `utest` links to
-  `req~a~1` at the two `Scenario:` lines, each region its scenario's block), `test_feat_title_gives_stest`,
-  `test_link_tiers_follow_needs` (`Needs: impl, utest, itest`: a `utest` and an `itest` link per scenario),
-  `test_old_revision_title_is_outdated`, `test_misspelt_title_is_near_miss`,
-  `test_uppercase_title_gets_id_format_finding` and `test_plain_title_binds_nothing`; in `test_impact.py`, `test_evidence_tests_are_bound_scenarios`,
-  `test_failing_bound_scenario_is_found_at_its_line` and `test_select_unseen_line_uses_head_map`; in
-  `packages/ai-dlc/tests/unit/test_cli.py`, `test_unrun_bound_scenario_leaves_the_need_unmet` (a `.feature` no step
-  module collects: `earnest/gap` with the new hint).
+      `test_feature_title_binds_req` (`Feature: req~a~1` over two scenarios, `scenarios=` both: two `utest` links to
+      `req~a~1` at the two `Scenario:` lines, each region its scenario's block), `test_feat_title_gives_stest`,
+      `test_link_tiers_follow_needs` (`Needs: impl, utest, itest`: a `utest` and an `itest` link per scenario),
+      `test_old_revision_title_is_outdated`, `test_misspelt_title_is_near_miss`,
+      `test_uppercase_title_gets_id_format_finding` and `test_plain_title_binds_nothing`; in `test_impact.py`, `test_evidence_tests_are_bound_scenarios`,
+      `test_failing_bound_scenario_is_found_at_its_line` and `test_select_unseen_line_uses_head_map`; in
+      `packages/ai-dlc/tests/unit/test_cli.py`, `test_unrun_bound_scenario_leaves_the_need_unmet` (a `.feature` no step
+      module collects: `earnest/gap` with the new hint).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_index.py
-  tests/unit/test_impact.py -k "title or tier or bound or unseen" -v` and `cd packages/ai-dlc && uv run
-  pytest tests/unit/test_cli.py -k "unrun" -v`. Expected: FAIL.
+tests/unit/test_impact.py -k "title or tier or bound or unseen" -v` and `cd packages/ai-dlc && uv run
+pytest tests/unit/test_cli.py -k "unrun" -v`. Expected: FAIL.
 - [ ] **Step 3: Implement, rewrite the fixtures as the table says, and re-derive every changed expectation** as in
-  Task 12 Step 3, from the map of each rewritten fixture commit; an expectation the bindings cannot explain is a
-  bug, not a new expectation.
+      Task 12 Step 3, from the map of each rewritten fixture commit; an expectation the bindings cannot explain is a
+      bug, not a new expectation.
 - [ ] **Step 4: Verify no tag is left in the fixtures**
 
 Run: `grep -rnE "\[(impl|utest|itest|stest)->|@stest" packages/ai-dlc/tests/fixtures packages/ai-dlc/src; echo $?`
 Expected: no output, `1`.
 
 - [ ] **Step 5: Run the gate.** `rtk proxy make test; echo $?` at the root, and the `verify-earnest` skill's
-  `check` feature. Expected: `0`; the skill's results differ from Task 13's only where the table above says.
+      `check` feature. Expected: `0`; the skill's results differ from Task 13's only where the table above says.
 - [ ] **Step 6: Commit** with `refactor: ai-dlc binds requirements to BDD scenarios and drops test tags`.
 
 Oracle: the eleven new unit cases; `seeded-change`'s and `broken-links`' SARIF re-derived from their bindings and
@@ -2176,11 +2195,11 @@ check that nothing still reads it).
 Decision 19. After Task 14 no method reads a tag: `ai-dlc` binds through coverage and `.feature` titles, and
 `earnest_openspec` reads none. What exists only to read tags, from a grep of `packages/earnest/src` (2026-11-27):
 
-| What goes | Where | Why only tags read it |
-| --- | --- | --- |
-| `adapters/python.py`, `typescript.py`, `gherkin.py`, whole (`scan`, `code_lines`, their tokenizers) | 42, 77 and 59 lines | `scan` gives the comment and `@` tag lines `index._tags` parses; `code_lines` feeds only `index._regions` (`index.py:293`), the tag Region rule; no other module imports them, so the adapters are empty once the grammar goes and are deleted, not left for vulture |
-| `adapters/__init__.py`: the `_SCANS` rows of `.feature`, `.py`, `.ts`, `.tsx`, `.mts`, `.cts`; `_unfenced`, `_Code`; the "code with no `~`" skip in `source` | lines 7 and 15 to 31, 95 | `adapters.scan` reads `.md` only; a `.feature` reaches both methods through `features.scan` (Task 7) |
-| `index.py`: `COMMENT`, `GHERKIN`, `MARKDOWN`, `_BRACKET`, `_TAG_FORMS`, `_TAG_CANDIDATES`, `_tags`, the tag `_regions`, the `GHERKIN` row of `_FIXES`, `_FORMS[COMMENT]` and `_FORMS[GHERKIN]`, `Source.surface`, `Source.code_lines`, `build_index`'s surface branch, and any helper vulture then reports unused | lines 12 to 14, 40 to 76, 92 to 104, 263 to 305, 455 to 466 | every source is Markdown; a `Region` comes only from `scenarios=` (Task 14); `TYPES`, `ID_ENTRY`, `_OVERRIDE` and the id-line and key-line grammar stay, since `Needs:`, overrides and Task 14's titles use them |
+| What goes                                                                                                                                                                                                                                                                                                         | Where                                                       | Why only tags read it                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adapters/python.py`, `typescript.py`, `gherkin.py`, whole (`scan`, `code_lines`, their tokenizers)                                                                                                                                                                                                               | 42, 77 and 59 lines                                         | `scan` gives the comment and `@` tag lines `index._tags` parses; `code_lines` feeds only `index._regions` (`index.py:293`), the tag Region rule; no other module imports them, so the adapters are empty once the grammar goes and are deleted, not left for vulture |
+| `adapters/__init__.py`: the `_SCANS` rows of `.feature`, `.py`, `.ts`, `.tsx`, `.mts`, `.cts`; `_unfenced`, `_Code`; the "code with no `~`" skip in `source`                                                                                                                                                      | lines 7 and 15 to 31, 95                                    | `adapters.scan` reads `.md` only; a `.feature` reaches both methods through `features.scan` (Task 7)                                                                                                                                                                 |
+| `index.py`: `COMMENT`, `GHERKIN`, `MARKDOWN`, `_BRACKET`, `_TAG_FORMS`, `_TAG_CANDIDATES`, `_tags`, the tag `_regions`, the `GHERKIN` row of `_FIXES`, `_FORMS[COMMENT]` and `_FORMS[GHERKIN]`, `Source.surface`, `Source.code_lines`, `build_index`'s surface branch, and any helper vulture then reports unused | lines 12 to 14, 40 to 76, 92 to 104, 263 to 305, 455 to 466 | every source is Markdown; a `Region` comes only from `scenarios=` (Task 14); `TYPES`, `ID_ENTRY`, `_OVERRIDE` and the id-line and key-line grammar stay, since `Needs:`, overrides and Task 14's titles use them                                                     |
 
 **Files:**
 
@@ -2196,19 +2215,19 @@ Decision 19. After Task 14 no method reads a tag: `ai-dlc` binds through coverag
   tag-surface rows, `@` tag without `:` among them; `### Region rule` and D10 give regions from bound scenarios'
   blocks and coverage; D1 is marked superseded by decision 19; UC2 and D4 stop naming tagged code),
   `docs/design/02-structural-design.md` (the three adapters leave the tree), `README.md` (today `grep -ci tag
-  README.md` gives `0`; re-grep, and edit any hit), `.claude/skills/verify-earnest/` (`SKILL.md`,
+README.md` gives `0`; re-grep, and edit any hit), `.claude/skills/verify-earnest/` (`SKILL.md`,
   `features/{README,check-stage,plan}.md` hold tag text today: each tag example goes or becomes a bound `.feature`).
 
 - [ ] **Step 1: Write the failing tests**: in `packages/earnest/tests/unit/test_adapters.py`,
-  `test_code_files_are_not_scanned` (`a.py` holding `# [impl->req~a~1]`, `b.ts` holding `// [utest->req~a~1]` and
-  `c.feature` holding `@stest:feat~b~1` above a scenario: `adapters.scan(tmp_path, ["a.py", "b.ts", "c.feature"]) ==
-  []`); in `packages/ai-dlc/tests/unit/test_cli.py`, `test_leftover_tag_is_ignored` (a committed `seeded-change`
-  plus a plain test `tests/test_extra.py` under `# [utest->req~no-such~1]`, whose orphaned id gives a result at that
-  line today: the SARIF results equal the clean check's and none is at `tests/test_extra.py`).
+      `test_code_files_are_not_scanned` (`a.py` holding `# [impl->req~a~1]`, `b.ts` holding `// [utest->req~a~1]` and
+      `c.feature` holding `@stest:feat~b~1` above a scenario: `adapters.scan(tmp_path, ["a.py", "b.ts", "c.feature"]) ==
+[]`); in `packages/ai-dlc/tests/unit/test_cli.py`, `test_leftover_tag_is_ignored` (a committed `seeded-change`
+      plus a plain test `tests/test_extra.py` under `# [utest->req~no-such~1]`, whose orphaned id gives a result at that
+      line today: the SARIF results equal the clean check's and none is at `tests/test_extra.py`).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_adapters.py -k
-  code_files -v` and `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k leftover_tag -v`. Expected: FAIL.
+code_files -v` and `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k leftover_tag -v`. Expected: FAIL.
 - [ ] **Step 3: Delete, then rewrite** the modules, tests, fixture and docs of Files. `broken-links`' expected SARIF
-  does not change from Task 14's: the leftover tag gives no result, which is what pins decision 19.
+      does not change from Task 14's: the leftover tag gives no result, which is what pins decision 19.
 - [ ] **Step 4: Verify no tag grammar is left**
 
 Run: `grep -rnE "_TAG_FORMS|_TAG_CANDIDATES|\b(COMMENT|GHERKIN)\b|code_lines|adapters import .*(python|typescript|gherkin)|adapters\.(python|typescript|gherkin)" packages/earnest/src packages/ai-dlc/src packages/earnest-openspec/src; grep -nE "comment_tag|gherkin_tag" docs/design/01-logic-design.md; ls packages/earnest/src/earnest/adapters/*.py; echo $?`
@@ -2216,8 +2235,8 @@ Expected: only `packages/earnest/src/earnest/adapters/__init__.py` and `packages
 then `0`.
 
 - [ ] **Step 5: Run the gate.** `rtk proxy make lint test; echo $?` at the root (vulture, in `make lint`, fails on any
-  helper the deletion left unused), and `LINT_FILE=<path> make lint-file; echo $?` for each changed `.md`.
-  Expected: `0` each.
+      helper the deletion left unused), and `LINT_FILE=<path> make lint-file; echo $?` for each changed `.md`.
+      Expected: `0` each.
 - [ ] **Step 6: Commit** with `refactor: delete the comment-tag grammar and the comment scanners`.
 
 Oracle: `test_code_files_are_not_scanned`, `test_leftover_tag_is_ignored` and `broken-links`' unchanged SARIF with
@@ -2236,18 +2255,18 @@ Model: `haiku` for the commands; the pre-PR review per its skill.
   `docs/design/03-implementation-plan.md` (M9 status), this plan (status line).
 
 - [ ] **Step 1: Check the dependency graph, that no tag reaches OpenSpec and that the warning filter is in every
-  package.**
+      package.**
 
 Run: `grep -rnE "^\s*(from|import) (ai_dlc|earnest_openspec)" packages/earnest/src; grep -rnE "^\s*(from|import) earnest_openspec" packages/ai-dlc/src; grep -rnE "^\s*(from|import) ai_dlc" packages/earnest-openspec/src; grep -rnE "trace:|->req~" packages/earnest-openspec/tests/fixtures; grep -LF "PytestRemovedIn10Warning" packages/*/pyproject.toml; echo done`
 Expected: only `done` (the `grep -L` lists any `pyproject.toml` without the pytest-bdd filter line).
 
 - [ ] **Step 2: Run the whole gate.** `rtk proxy make install lint test build; echo $?` at the root. Expected: `0`.
 - [ ] **Step 3: Lint the changed docs**: `LINT_FILE=<path> make lint-file; echo $?` for each changed `.md` and
-  `.yml`. Expected: `0` each.
+      `.yml`. Expected: `0` each.
 - [ ] **Step 4: Update `CLAUDE.md`, `03` (M9: DONE in code, with the date) and this plan's status line**, then
-  commit with `docs: the OpenSpec package is done`.
+      commit with `docs: the OpenSpec package is done`.
 - [ ] **Step 5: Run the `pre-pr-review` skill** on the branch, fix every critical and high finding, and report the
-  findings before any push.
+      findings before any push.
 
 Oracle: the commands above. Exit command: `rtk proxy make test; echo $?` prints `0`.
 
