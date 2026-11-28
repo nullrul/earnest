@@ -427,8 +427,9 @@ Scenario:` title, per scenario), test to implementation by per-test line
 - Exit command: `uv run pytest tests/steps/test_openspec_check.py` in
   `packages/earnest-openspec`, then `make test` after the `ai-dlc` region and
   binding tasks.
-- Open questions: Q14 (blocks Task 12's dirty-tree-with-no-map rule) and Q15
-  (blocks Tasks 15 and 16); see the task plan.
+- Open questions: Q14 (blocks Task 12's dirty-tree-with-no-map rule), Q15
+  (blocks Tasks 15 and 16) and Q16 (the CLI version block; blocks no task); see
+  the task plan.
 - Task plan:
   [2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md),
   superseding
@@ -441,7 +442,7 @@ maintainer's SC4 fixture) and #29 (the real-model run), which gate nothing
 else in the graph. Every gating question was answered on 2026-11-25: M6's #29
 is approved on this host's Claude Code, logged in to Amazon Bedrock (no API
 key), through a new `claude-code:` judge backend, Task 7b; M7's seventeen,
-M8's six are DECIDED and M9's fifteen (2026-11-27) are DECIDED except Q14 and Q15, which
+M8's six are DECIDED and M9's sixteen (2026-11-27) are DECIDED except Q14, Q15 and Q16, which
 stay open (see each plan). M7 row 4 keeps
 `nullrul/aidlc-workflows`, so the fork needs an upstream sync before its
 delta, and M7 still waits on fork work outside this repository; M9 stays
