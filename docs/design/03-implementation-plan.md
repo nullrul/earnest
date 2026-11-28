@@ -46,8 +46,8 @@ on the judge alone, and the out-of-task check and impact have theirs so that M2
 carries only the record, the stage engine and the Region rule. M8 follows M5
 and adds TypeScript evidence through StrykerJS and Jest; it is part of v1.
 M9 follows M5 too. Replanned on 2026-11-27, it adds `earnest-openspec`, a package that checks an
-OpenSpec change for completion with no change to the user's specs, beside `earnest` and `ai-dlc`,
-and stays outside v1. M8 and M9 share one Node toolchain, which M8 creates once under
+OpenSpec change for completion with no change to the user's specs, beside `earnest` and `ai-dlc`;
+only its Tasks 1 to 14 are in v1 (below), the rest stays outside v1. M8 and M9 share one Node toolchain, which M8 creates once under
 `packages/earnest/` (M8's decision 2), in `packages/earnest/package.json`. Replanned on
 2026-11-28 (M9 plan decision 24), M8 takes TypeScript regions from per-test Jest coverage of
 jest-cucumber scenarios bound by `.feature` title, with no tag, so it builds on M9's core
@@ -378,7 +378,7 @@ gains the `done` class, and the graph doubles as the loop's progress board.
 ### M9 `openspec_host`
 
 - Status: REPLANNED, DECIDED (user, 2026-11-27); the 2026-11-25 plan is
-  superseded. M9 stays OUTSIDE v1. The list below summarises the task plan's
+  superseded. M9's Tasks 1 to 14 are in v1; its Task 15 onward stay OUTSIDE v1. The list below summarises the task plan's
   decisions 1 to 25 under its own numbering; cite the plan's numbers (its
   "Decisions this plan implements"), not these. Each DECIDED (user,
   2026-11-27, or 2026-11-28 where marked):
@@ -480,8 +480,8 @@ M8's six are DECIDED and M9's sixteen are DECIDED (2026-11-27 and, for Q14 to Q1
 is open: Tasks 13 and 14 wait on it, and through Task 14 so do v1 and M8's Tasks 2 to 6; M8's replan of 2026-11-28 raised one, its Q1 (the TypeScript BDD runner),
 DECIDED (user, 2026-11-28): jest-cucumber. M7 row 4 keeps
 `nullrul/aidlc-workflows`, so the fork needs an upstream sync before its
-delta, and M7 still waits on fork work outside this repository; M9 stays
-outside v1. What is left is by hand: the user's twenty verdicts for #28 and
+delta, and M7 still waits on fork work outside this repository; M9's Tasks 15
+onward stay outside v1. What is left is by hand: the user's twenty verdicts for #28 and
 the logged-in Claude Code for #29, plus the work itself.
 
 In the order of how much each item unblocks:
