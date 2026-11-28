@@ -416,10 +416,11 @@ Scenario:` title, per scenario), test to implementation by per-test line
       in code or a `.feature` is silently ignored.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.
-- Depends on: M5 (the per-test coverage map) and M8 Task 1, which creates the
+- Depends on: M5 (the per-test coverage map) and M8 Tasks 1 and 2, which create the
   Node manifest, lockfile, `.nvmrc` and `.npmrc` under `packages/earnest/` (M8's
-  decision 2, DECIDED (user, 2026-11-25)). Task 4 pins the `openspec` CLI at 2.1.1
-  in that manifest and stops until M8 Task 1 has landed. Its Task 15
+  decision 2, DECIDED (user, 2026-11-25)). M8 Tasks 1 and 2 pin the `openspec` CLI
+  at 2.1.1 in that manifest and add the Node targets and helper; M9's Task 4 uses
+  them and stops until they have landed. Its Task 15
   still waits on Q15 (the TypeScript tag path M8 needs); see the critical path.
 - Exit behavior: on the committed `openspec-repo` fixture of the OpenSpec
   package, each seeded-defect case gives its exit code and exactly its results,

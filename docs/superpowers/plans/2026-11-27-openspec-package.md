@@ -2023,7 +2023,7 @@ module expands `D`, `FM` and `FR` (Fixture section) and compares the set of `rul
 results with the row; the Task 9 locations are written into the two `invalid` rows when Task 9 pins them.
 
 - [ ] **Step 1: Write the feature and the step module.**
-- [ ] **Step 2: Run it.** `uv run pytest tests/steps/test_openspec_check.py -v`. Expected: 16 scenarios pass. A
+- [ ] **Step 2: Run it.** `uv run pytest tests/steps/test_openspec_check.py -v`. Expected: 17 scenarios pass (16 Outline rows and the archived-change scenario). A
       failing row is a bug in Tasks 5 to 10, fixed there with a unit test, never by editing the row; a row whose
       expectation is wrong is a plan change, raised with the user.
 - [ ] **Step 3: Commit** with `test: the OpenSpec seeded-defect feature`.
