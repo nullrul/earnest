@@ -346,6 +346,10 @@ to `ai-dlc`, the rest stay.
 - **Titles are the link.** Editing an OpenSpec `### Requirement:` header or `#### Scenario:` title unbinds every
   `.feature` written against the old text (`unbound-binding`, with a suggestion), and a RENAMED requirement needs
   its `Feature:` line edited (`renamed-binding`). OpenSpec's own RENAMED delta is the only rename the check follows.
+- **The core's runtime is no longer the standard library alone (L4 amended, Tasks 1 and 7).** `pytest`,
+  `pytest-cov` and `pytest-bdd` are runtime dependencies, so installing `earnest` pins `pytest>=9,<10` and
+  `pytest-bdd>=8.1.0,<9` into the user's own environment. The alternative, an optional extra that keeps
+  `features.scan` off `pytest_bdd` at import time, was not taken: both methods bind through `features.scan`.
 - **Shared helpers are attributed to many requirements.** A line covered by several bound scenarios is in each of
   their regions; a utility every test runs is in every region. The check stays correct (the line is covered by some
   bound scenario) but region size is no signal of focus.
@@ -769,7 +773,15 @@ Model: `opus` (design; the only check before the code moves).
   (line 1426), and a container diagram added under `### Container` (line 1363).
 - Modify: `docs/design/02-structural-design.md`: `## File and directory tree` (line 21) and `## Module boundaries`
   (line 218) gain the three packages; a new decision `### L8 Three packages: a core and one per method` after L7
-  (line 628). File and module layout only, no diagrams.
+  (line 628). File and module layout only, no diagrams. `### L4 Standard library first` is amended in the same
+  edit: its Decision says the runtime is the standard library plus `anthropic`, `pytest`, `pytest-cov` and
+  `pytest-bdd`, with the reason (`features.scan` imports pytest-bdd's parser and `coverage.collect` runs pytest at
+  run time, decision 15, Task 7) and the cost (installing the core pins `pytest>=9,<10` and `pytest-bdd>=8.1.0,<9`
+  into the user's environment, Known costs).
+- Modify: `docs/superpowers/plans/2026-11-25-typescript-evidence.md`: its Tech Stack line 33 ("Python 3.12 standard
+  library at runtime (L4), unchanged. Nothing new is imported.") and its Layout line 486 ("The runtime is the
+  standard library alone (L4)") say the runtime is the standard library plus the L4 amendment above, since M8 now
+  builds on this core.
 - Modify: this plan, if the design moves an Inventory row or an interface; every changed signature is changed in
   the task that names it.
 
@@ -2337,7 +2349,7 @@ What breaks when the test tags go, and how each is re-derived:
       result per test need, and no exit 1).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_index.py
 tests/unit/test_impact.py tests/unit/test_structural.py -k "title or tier or bound or unseen or untaken" -v` and
-`cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k "unrun or untaken" -v`. Expected: FAIL.
+      `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k "unrun or untaken" -v`. Expected: FAIL.
 - [ ] **Step 3: Implement, rewrite the fixtures as the table says, and re-derive every changed expectation** as in
       Task 12 Step 3, from the map of each rewritten fixture commit; an expectation the bindings cannot explain is a
       bug, not a new expectation.
@@ -2466,6 +2478,7 @@ Copy into the milestone run's `scope.paths`:
   "docs/design/02-structural-design.md",
   "docs/design/03-implementation-plan.md",
   "docs/design/04-bdd-test-plan.md",
+  "docs/superpowers/plans/2026-11-25-typescript-evidence.md",
   "docs/superpowers/plans/2026-11-27-openspec-package.md"
 ]
 ```

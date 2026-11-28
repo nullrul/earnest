@@ -511,9 +511,9 @@ In the order of how much each item unblocks:
 
 What to defer:
 
-- Past v1: v1 includes M9's Tasks 1 to 14, which M8 builds on; the OpenSpec
-  package (M9 Tasks 15 and 16 and the `earnest-openspec` deliverable) stays
-  outside v1.
+- Past v1: M9's Tasks 15 and 16 (the tag-grammar deletion and M9's exit gate).
+  Tasks 1 to 14, including the `earnest-openspec` package of Tasks 4 to 11,
+  are in v1.
 - M9, outside its 2026-11-27 plan: JavaScript test runners for the OpenSpec
   package (M8 gives `ai-dlc` per-test Jest coverage; the OpenSpec package stays
   pytest-bdd only) and a bump of the OpenSpec CLI past 2.1.1, until a real

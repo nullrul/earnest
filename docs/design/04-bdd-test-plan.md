@@ -1968,12 +1968,12 @@ keeps its own scenarios for history.
 
 ## Scope (v1)
 
-- One behavior feature per milestone of `03`, nine in all, with the scenarios
+- One behavior feature per milestone of `03`, ten in all, with the scenarios
   of M1, M2, M2b, M3, M4, M5 and M6 in full, those of M8 PROPOSED, and those of
   M7 held PROPOSED in its plan until its Task 0 writes them here. v1
   includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
-  M9's `openspec_check.feature` is therefore not a tenth v1 behavior feature,
-  so the count stays nine, and its scenarios stay in that plan.
+  M9's `openspec_check.feature`, created by its Task 11, is the tenth v1
+  behavior feature; its scenarios stay in that plan until they are written here.
 - Three test tiers under one runner, pytest, with pytest-bdd for the features.
 - Four fixture repositories, `broken-links`, `seeded-change`, `calibration`
   and `calibration-dev` (synthetic), each plain files with its history built
