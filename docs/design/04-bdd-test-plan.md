@@ -36,18 +36,18 @@ Each milestone of `03` exits on one feature, and each feature reads one fixture
 repository. The success criteria column copies the Spec coverage line of each
 milestone in `03`.
 
-| Milestone                                  | Feature                       | Step module                   | Fixture                                | Success criteria                                                               |
-| ------------------------------------------ | ----------------------------- | ----------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| M1 `trace_check`                           | `trace_check.feature`         | `test_trace_check.py`         | `broken-links`                         | SC1, SC2, SC3 (untraced and traced), SC10 (message text)                       |
-| M2 `stage_status`                          | `stage_status.feature`        | `test_stage_status.py`        | `seeded-change`                        | SC1, SC5, SC8 (stage and task status), SC9 (run header)                        |
-| M2b `unit_status`                          | `unit_status.feature`         | `test_unit_status.py`         | `seeded-change` (units variant)        | SC1, SC8 (unit and per-unit stage status), SC9 (per-unit run header)           |
-| M3 `task_change`                           | `task_change.feature`         | `test_task_change.py`         | `seeded-change`                        | SC6, SC7                                                                       |
-| M4 `judge_check`                           | `judge_check.feature`         | `test_judge_check.py`         | `seeded-change`                        | SC3 (judged), SC4 (warning), SC11                                              |
-| M5 `evidence_check`                        | `evidence_check.feature`      | `test_evidence_check.py`      | `seeded-change`, and its units variant | SC3 (in full), SC8 (done)                                                      |
-| M6 `calibration_gate`                      | `calibration_gate.feature`    | `test_calibration_gate.py`    | `calibration-dev`                      | SC4                                                                            |
-| M7 `aidlc_fork`                            | `aidlc_fork.feature`          | `test_aidlc_fork.py`          | `seeded-change`, with a fork checkout  | SC9                                                                            |
-| M8 `typescript_evidence`                   | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence`                          | SC3 for TypeScript                                                             |
-| M9 `openspec_host` (outside v1)            | `openspec_check.feature`      | `test_openspec_check.py`      | `openspec-repo`                        | outside v1: the change completion check of its plan                            |
+| Milestone                       | Feature                       | Step module                   | Fixture                                | Success criteria                                                     |
+| ------------------------------- | ----------------------------- | ----------------------------- | -------------------------------------- | -------------------------------------------------------------------- |
+| M1 `trace_check`                | `trace_check.feature`         | `test_trace_check.py`         | `broken-links`                         | SC1, SC2, SC3 (untraced and traced), SC10 (message text)             |
+| M2 `stage_status`               | `stage_status.feature`        | `test_stage_status.py`        | `seeded-change`                        | SC1, SC5, SC8 (stage and task status), SC9 (run header)              |
+| M2b `unit_status`               | `unit_status.feature`         | `test_unit_status.py`         | `seeded-change` (units variant)        | SC1, SC8 (unit and per-unit stage status), SC9 (per-unit run header) |
+| M3 `task_change`                | `task_change.feature`         | `test_task_change.py`         | `seeded-change`                        | SC6, SC7                                                             |
+| M4 `judge_check`                | `judge_check.feature`         | `test_judge_check.py`         | `seeded-change`                        | SC3 (judged), SC4 (warning), SC11                                    |
+| M5 `evidence_check`             | `evidence_check.feature`      | `test_evidence_check.py`      | `seeded-change`, and its units variant | SC3 (in full), SC8 (done)                                            |
+| M6 `calibration_gate`           | `calibration_gate.feature`    | `test_calibration_gate.py`    | `calibration-dev`                      | SC4                                                                  |
+| M7 `aidlc_fork`                 | `aidlc_fork.feature`          | `test_aidlc_fork.py`          | `seeded-change`, with a fork checkout  | SC9                                                                  |
+| M8 `typescript_evidence`        | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence`                          | SC3 for TypeScript                                                   |
+| M9 `openspec_host` (outside v1) | `openspec_check.feature`      | `test_openspec_check.py`      | `openspec-repo`                        | outside v1: the change completion check of its plan                  |
 
 M7's scenarios are PROPOSED in its plan (merged in PR #18); the maintainer decided that plan's answers on 2026-11-25, so its Task 0 Step 2 can add them here; the sections of M6 and M8 follow, M8's PROPOSED, and M9's scenarios stay in its plan.
 
@@ -1842,7 +1842,7 @@ coverage-derived regions and BDD binding (decision 24 of the M9 plan, DECIDED
 fixture that Task 2 Step 3 of that plan makes. The `evidenced 50%` and
 `remaining` rows rest on DERIVED rows of that plan's coverage and mutant tables
 and are confirmed before the maintainer ratifies this text. The plan's Q1 (the
-TypeScript BDD runner, jest-cucumber recommended) is open.
+TypeScript BDD runner) is DECIDED (user, 2026-11-28): jest-cucumber.
 
 - Feature: `packages/ai-dlc/tests/features/typescript_evidence.feature`,
   bound by `tests/steps/test_typescript_evidence.py` in `packages/ai-dlc`.
