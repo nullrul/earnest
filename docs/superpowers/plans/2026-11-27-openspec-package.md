@@ -340,7 +340,9 @@ to `ai-dlc`, the rest stay.
   their regions; a utility every test runs is in every region. The check stays correct (the line is covered by some
   bound scenario) but region size is no signal of focus.
 - **The check runs the test suite** to collect per-test coverage: the suite's full wall time, capped at 900 s, once
-  per commit. The map, the JUnit report and the BDD item map are cached under `.earnest/coverage/<commit>`, so a
+  per commit. A map run that fails still exits 2 on both methods (a timeout, a pytest interruption, internal or usage
+  error, no coverage data), where today `ai-dlc` only adds a note; a suite with no tests (pytest exit 5) is an empty
+  map and does not. The map, the JUnit report and the BDD item map are cached under `.earnest/coverage/<commit>`, so a
   second check of the same commit runs no test.
 - **Coverage shows a test ran a line, not intent.** A bound scenario that runs the code but asserts nothing
   satisfies the check. Judge or mutation evidence on the covered regions (the core's `judge` and
@@ -849,7 +851,9 @@ separators=(",", ":"))` plus a newline). This is the reuse line of decision 4: s
      paths on OpenSpec and checks without coverage, with the note `coverage.NO_MAP`, on `ai-dlc` (the
      `refuse_dirty` parameter, decision 23); a dirty tree with a cached map of `HEAD` reads it with each dirty path's lines followed back through
      `git.old_line`, and the summary carries `coverage.note`'s line (decision 16); a run that gives no map
-     (timeout, pytest exit 2 to 5, no data) exits 2 with `take_map`'s reason; failing tests still give a map.
+     (timeout, pytest exit 2 to 4, no data) exits 2 with `take_map`'s reason; failing tests still give a map, and
+     pytest exit 5 (no tests collected, the state of every intent before its first test) gives the empty, taken map, so
+     the check reports its gaps instead of exiting 2.
    - _Node and CLI dependency_: `openspec --version` must print `2.1.1`, else exit 2 naming the found version; Node
      22.20.0 or later is the CLI's own requirement; tests run the real CLI from `packages/earnest/node_modules/.bin` and
      fail, not skip, when it is missing.
@@ -1636,7 +1640,9 @@ without it (`ai-dlc`) it returns a `Coverage` whose every mapping and set is emp
 and `taken=False`, so `note` gives `NO_MAP` and every reader sees no context. Otherwise it calls
 `take_map(root, commit, junit=True, options=("-p", "earnest.bdd_items",
 f"--earnest-bdd-items={tmp}"))`, `tmp` being `bdd_file` plus `.tmp`, moves `tmp` into place when it returns `None`,
-and raises `CoverageError(reason)` (removing `tmp`) when it returns a reason; it reads `executed_lines`,
+and raises `CoverageError(reason)` (removing `tmp`) when it returns a reason, except `impact.NO_TESTS` (the reason
+for pytest exit 5, no tests collected; `take_map` builds it from `_NO_MAP[5]`): that returns the empty `Coverage`
+with `taken=True`, nothing written or cached, so a repository with no tests yet is checked, not refused; it reads `executed_lines`,
 `missing_lines` and `contexts` from `report_file`'s JSON. `uncovered` returns, sorted, each new line of `changed` in
 a file that is not in `test_files`, whose line is a statement, not import-only, and run by none of `tests`. A file's
 statements are its entry in `statements`; a `.py` file with no entry (no test imported it, and coverage lists a file
@@ -1649,7 +1655,8 @@ line (Known costs).
       after `take_map(root, sha, junit=True)`, `failures(junit_file(root, sha))` is the failing node id, and
       `report_file(root, sha)` exists), `test_take_map_without_junit_writes_no_xml`,
       `test_take_map_passes_options` (`options=("-k", "passing")` gives a map whose contexts hold only the passing
-      test) and `test_covered` (a hand-built `CoverageMap`); in `test_git.py`, `test_merge_base` (a branch off a
+      test), `test_take_map_no_tests_reason` (a committed repository with one empty test file: the reason is
+      `impact.NO_TESTS`, which holds "pytest exited 5"; exit 4 gives another reason) and `test_covered` (a hand-built `CoverageMap`); in `test_git.py`, `test_merge_base` (a branch off a
       two-commit history gives the first commit's full sha) and `test_merge_base_unknown_ref` (`GitError` matching
       `nope`); in `test_features.py`, `test_tests_of` (a hand-built `Coverage` whose `bdd` maps two Outline rows and one
       other node id to two `(path, line)` pairs: `tests_of` gives the two rows, sorted, for the Outline's scenario and
@@ -1755,8 +1762,16 @@ def test_dirty_with_cached_map_reads_head(openspec_repo, monkeypatch):
     assert note(first) is None
 
 
-def test_no_tests_is_an_error(tmp_path):
-    ...  # a committed repository with one empty test file: CoverageError matching "pytest exited 5"
+def test_no_tests_is_an_empty_map(tmp_path):
+    ...  # a committed repository with one empty test file (pytest exit 5): collect returns taken=True with
+    # empty contexts, statements, bdd and ran, and writes nothing under impact.COVERAGE
+
+
+def test_failed_map_run_is_an_error(openspec_repo, monkeypatch):
+    repo = openspec_repo(None)
+    monkeypatch.setattr(impact, "take_map", lambda *a, **k: "the test run timed out after 900 s")
+    with pytest.raises(CoverageError, match="timed out after 900 s"):
+        collect(repo, git.head_commit(repo))
 ```
 
 - [ ] **Step 3: Measure the context mapping before relying on it.** With the plugin written first, run the
@@ -2035,7 +2050,8 @@ Lockout rest`: message ends ``did you mean `Lockout reset`?``), `test_unbound_sc
       SARIF result, stderr's second line `coverage map of HEAD, the work tree differs`);
       `test_dirty_added_lines_wait_for_the_commit` (`c0-clean` checked once, then `c9-uncovered-line`'s three lines
       appended to `src/lockout.py`, uncommitted: exit 0 with the note, where the committed `c9` exits 1, pinning Known
-      costs' dirty-tree row); `test_missing_map_is_taken` (`c0-clean`
+      costs' dirty-tree row); `test_no_tests_reports_untested_scenarios` (`c0-clean` with `tests/` removed and committed: pytest exits 5, the
+      exit code is 1, not 2, and every scenario is `untested-scenario`); `test_missing_map_is_taken` (`c0-clean`
       with no `.earnest/coverage/`: exit 0, and afterwards the map, report, JUnit and BDD item files of `HEAD` exist);
       `test_unknown_change_exits_2`; `test_missing_cli_exits_2` (`PATH` without `openspec`); `test_bad_base_exits_2`
       (`--base nope`); `test_ai_dlc_subcommand_exits_2` (`plan`).
@@ -2130,8 +2146,8 @@ coverage (M7's row 1: no gate refuses a dirty tree).
   `seeded-change`, `calibration-dev` and `evidence*` fixtures' expected SARIF and judge cache keys where the regions
   change; every `ai-dlc` integration and step test that runs `check` or `calibrate` on a fixture whose scanned
   paths are uncommitted now checks it without coverage (decision 23): it commits them first when the case under
-  test needs covered regions, else Step 3 re-derives its expectations; a fixture whose suite pytest cannot collect (exit 2 to 5, so no map and exit 2) gains what it needs
-  to collect, such as the `pytest.ini` with `pythonpath = src` that `seeded-change` has.
+  test needs covered regions, else Step 3 re-derives its expectations; a fixture whose suite pytest cannot collect (exit 2 to 4, so no map and exit 2; exit 5, no tests, is an empty map
+  and checks) gains what it needs to collect, such as the `pytest.ini` with `pythonpath = src` that `seeded-change` has.
 
 **Interfaces:**
 
@@ -2152,7 +2168,9 @@ refuse_dirty=False)`, where `dirty` is the changed paths `plan.dirty` counts (a 
   the `bdd_items` plugin, so Task 14 needs no second run); a dirty tree with none takes no map and gets the empty,
   untaken `Coverage` (decision 23), so the check runs without coverage and the summary prints `coverage.NO_MAP`,
   the text of today's post-check note; it never exits 2 for that case. `CoverageError` (a map run that fails:
-  timeout, pytest exit 2 to 5, no data) still exits 2 with its message on stderr and nothing on stdout. A dirty tree with a cached map of
+  timeout, pytest exit 2 to 4, no data) still exits 2 with its message on stderr and nothing on stdout; pytest exit 5
+  (no tests collected) is not one: `collect` returns the empty, taken `Coverage`, so a repository at a stage before its
+  first test checks and reports its gaps as it does today. A dirty tree with a cached map of
   `HEAD` checks through the core's rule (decision 16, Task 8): `_read` adds nothing of its own, and the summary
   (`reporter.summary`'s caller in `ai_dlc.cli`) prints `coverage.note(coverage)` when it is not None. The stage
   check's record keeps `coverage: {"commit": head}` whenever a map of `HEAD` exists.
@@ -2169,7 +2187,9 @@ refuse_dirty=False)`, where `dirty` is the changed paths `plan.dirty` counts (a 
       `src/checkout/auth.py`, no map, `take_map` monkeypatched to fail the test: the exit code is not 2, stdout is a
       SARIF log, the summary holds the line `coverage map: not taken, the work tree is dirty`, the `implemented`
       regions are empty, and no file is written under `.earnest/coverage/`), `test_bookkeeping_only_change_takes_the_map` (only `aidlc-state.md` changed: the map is taken, per
-      `plan.dirty`) and `test_dirty_tree_with_cached_map_checks` (decision 16: a committed `seeded-change` checked
+      `plan.dirty`) and `test_no_tests_checks_without_exit_2` (a committed `seeded-change` with its `tests/` removed, no map: pytest
+      exits 5, the exit code is not 2, stdout is a SARIF log and the gaps are reported as today),
+      `test_dirty_tree_with_cached_map_checks` (decision 16: a committed `seeded-change` checked
       once, then a blank line added above `src/checkout/auth.py`'s first line, uncommitted, `take_map` monkeypatched to
       fail the test: the exit code and SARIF results of the clean check, with every `src/checkout/auth.py` line number,
       in results and in `implemented` regions, one greater, and the summary line `coverage map of HEAD, the work tree differs`).
