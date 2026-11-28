@@ -2,7 +2,9 @@
 
 Status: DRAFT for user review, 2026-11-27, revised the same day with the user's answers to Q1 to Q5 (decisions 8 to
 11), to Q6 to Q9 (decisions 12 to 15), to Q10 to Q13 (decisions 16 to 19) and to the three Task 1 gate items
-(decisions 20 to 22). It supersedes
+(decisions 20 to 22), and revised on 2026-11-28 with the user's answers to Q14 to Q16 (decisions 23 to 25), the
+last of which replans M8 ([2026-11-25-typescript-evidence.md](2026-11-25-typescript-evidence.md)) into this plan's
+order. It supersedes
 [2026-11-25-openspec-host.md](2026-11-25-openspec-host.md), whose "Spike facts", "Real-world run" and
 "Interface contract with OpenSpec 2.1.1" sections stay as reference. Task 1 ends at a user review gate, and no
 implementation task starts before the gate passes.
@@ -34,8 +36,10 @@ reading a tag, Task 15 deletes the core's comment-tag grammar and the comment sc
 **Tech Stack:** Python 3.12+, uv (one project per package, path dependencies on `earnest`), pytest, pytest-cov
 `--cov-context=test`, coverage.py JSON reports, pytest-bdd 8.1 (its own Gherkin parser,
 `pytest_bdd.parser.FeatureParser`, over `gherkin-official` 29, both already locked in `packages/earnest/uv.lock`),
-Node 22.20.0 or later with `@fission-ai/openspec` 2.1.1 from `packages/earnest/package.json`. Python only: JavaScript test
-runners (Jest, Cucumber.js) are out of scope.
+Node 22.20.0 or later with `@fission-ai/openspec` 2.1.1 from `packages/earnest/package.json`. The OpenSpec package is
+Python only: JavaScript test runners (Jest, Cucumber.js) are out of its scope. `ai-dlc` gains per-test Jest coverage
+of TypeScript through the replanned M8 (decision 24), which adds a Jest half to the core's `coverage.collect` behind a
+`jest` flag only `ai-dlc` sets.
 
 **Spec:** the user decisions of 2026-11-27 recorded below; `docs/design/01-logic-design.md` (Impact rule,
 lines 903 to 964, the coverage map this plan reuses); `docs/design/03-implementation-plan.md` (M9).
@@ -90,9 +94,9 @@ DECIDED (user, 2026-11-27). These are not reopened here; the open questions furt
     the `req`s its `Drivers:` line names (a `dsn` has no tests of its own). Task 13.
 13. **Q7, DECIDED (user, 2026-11-27): no coverage map means `earnest check` takes one now.** When the commit has no
     map under `.earnest/coverage/`, the check runs the test suite through the existing `impact.take_map` machinery
-    (core `coverage.collect`, Task 8), then checks. It never takes a map of a dirty tree: a dirty tree with no map of
-    `HEAD` exits 2 with one stderr line naming the dirty paths, sorted (`the work tree differs from HEAD: <path>,
-...: commit or stash them first`). "Dirty" is the definition each method already has: for `ai-dlc`,
+    (core `coverage.collect`, Task 8), then checks. It never takes a map of a dirty tree. For OpenSpec, a dirty tree
+    with no map of `HEAD` exits 2 with one stderr line naming the dirty paths, sorted (`the work tree differs from
+HEAD: <path>, ...: commit or stash them first`); for `ai-dlc` it checks without coverage (decision 23). "Dirty" is the definition each method already has: for `ai-dlc`,
     `plan.dirty(changes, intents)` (`plan.py:1357`: a changed path in the evaluated tree, AI-DLC's bookkeeping
     excluded), the rule today's post-check map already follows (`cli.py:424`, "coverage map: not taken, the work
     tree is dirty"); for OpenSpec, `git.changes(root) != []`. A dirty tree with a cached map of `HEAD` is decision 16. Task 8 (the core rule), Task 12 (`ai-dlc`), Task 10 (OpenSpec).
@@ -116,7 +120,7 @@ DECIDED (user, 2026-11-27). These are not reopened here; the open questions furt
     `impact.select` already does for its baseline map, so every reader sees work-tree line numbers; a line added
     since `HEAD` carries no context and is no statement of the map. The summary of either method gains the line
     `coverage map of HEAD, the work tree differs` (`coverage.note`). A dirty tree with no map of `HEAD` still exits 2
-    naming the dirty paths (decision 13). The rule lives in the core once (Task 8); `ai_dlc.cli._read` (Task 12) and
+    naming the dirty paths for OpenSpec (decision 13) and checks without coverage for `ai-dlc` (decision 23). The rule lives in the core once (Task 8); `ai_dlc.cli._read` (Task 12) and
     `earnest_openspec.cli.main` (Task 10) only pass their own "dirty" paths.
 17. **Q11, DECIDED (user, 2026-11-27): an AI-DLC `Feature:` title is the item's full id**, as written in its spec
     (`Feature: req~rate-limit~1`, `Feature: feat~sign-in~1`), so the index's resolution gives `earnest/outdated` for
@@ -148,6 +152,23 @@ DECIDED (user, 2026-11-27). These are not reopened here; the open questions furt
 22. **Task 1 gate item, DECIDED (user, 2026-11-27): dispatch is a fixed import of the two known module names**, with
     no entry-point group: `earnest.command.METHODS` names `earnest_openspec.cli` and `ai_dlc.cli`, and a third method
     edits `METHODS`. Task 3.
+23. **Q14, DECIDED (user, 2026-11-28): for `ai-dlc`, M7's row 1 wins over decision 13.** `2026-11-20-aidlc-fork.md`
+    row 1 (DECIDED (user, 2026-11-25): neither the gate nor approve refuses a dirty tree, because AI-DLC writes a
+    stage's artifacts before anything commits them) stands. An `ai-dlc` check of a dirty tree with no map of `HEAD`
+    takes no map, does not exit 2, and checks without coverage: every coverage-derived input is empty (no covered
+    region, no bound scenario that ran), and the summary carries `coverage map: not taken, the work tree is dirty`,
+    the note `cli.py:424` prints today. OpenSpec keeps decision 13's exit 2. The method's choice is one parameter of
+    the core rule, `coverage.collect(..., refuse_dirty=...)`, `True` by default and `False` from `ai_dlc.cli._read`;
+    no `Host` framework (decision 1). A dirty tree with a cached map of `HEAD` is unchanged (decision 16, both
+    methods). Tasks 8 and 12.
+24. **Q15, DECIDED (user, 2026-11-28): M8 is replanned onto coverage-derived regions in this change.**
+    `2026-11-25-typescript-evidence.md` (part of v1) now takes a TypeScript requirement's implementation region from
+    per-test Jest coverage of its bound scenarios (a Jest half of `coverage.collect`, M8 Task 3) and binds
+    requirements to tests by decision 15's `.feature` titles, so no M8 task reads a tag. Order: M8 Task 1 (the shared
+    Node toolchain and test helpers) before Task 4 here; M8 Tasks 2 to 6 in one run after Task 14 here; Task 15 here
+    after M8 Task 6, when M8's feature is green. The Node manifest stays `packages/earnest/package.json` (M8's decision 2). Task order, Tasks 4 and 15.
+25. **Q16, DECIDED (user, 2026-11-28): the exact pin stays.** `openspec_cli.check_version` exits 2 unless `openspec
+--version` prints exactly `2.1.1` (`PIN`); no tested range, no warning path. Task 9, Known costs.
 
 ## Global Constraints
 
@@ -173,7 +194,7 @@ lint-file`. A target that fails on a missing tool stops the task; no `npx` or di
   `features.scan` and the map run need them at run time. The suites `take_map` runs (fixtures, a user's repository)
   run under their own configuration, not this filter: a fixture that sets `filterwarnings = error` and uses
   pytest-bdd carries the same `ignore` line in its own `pytest.ini` (Known costs).
-- The OpenSpec CLI is `@fission-ai/openspec` exactly `2.1.1`, from `packages/earnest/package.json` and its `pnpm-lock.yaml` (M8's decision 2);
+- The OpenSpec CLI is `@fission-ai/openspec` exactly `2.1.1` (exact at run time too, decision 25), from `packages/earnest/package.json` and its `pnpm-lock.yaml` (M8's decision 2);
   Node `22.20.0` or later (M8 spike S4: the package's `engines` field); every call sets `OPENSPEC_TELEMETRY=0` and
   `NO_COLOR=1`, runs with `cwd` at the repository root, and passes `--json` (and `--sort name` for `list`).
 - No raw CLI JSON reaches SARIF: `durationMs` and `lastModified` are dropped and absolute paths are relativized
@@ -201,13 +222,15 @@ task whose tests pin it.
    delta section. The first makes every `.feature` scenario of that title `ambiguous-binding`; the second makes the
    parse refuse the repository with exit 2, naming both lines. Pinned in Task 5 (`test_duplicate_header_refuses`)
    and Task 10 (`test_duplicate_scenario_title_is_ambiguous`).
-4. **A dirty work tree.** A coverage map is taken only of a commit (`01`, Impact rule), so a dirty tree with no map
-   of `HEAD` exits 2 naming the dirty paths and "commit or stash them first" (decision 13). With a map of `HEAD`
+4. **A dirty work tree.** A coverage map is taken only of a commit (`01`, Impact rule), so on OpenSpec a dirty tree
+   with no map of `HEAD` exits 2 naming the dirty paths and "commit or stash them first" (decision 13), and on
+   `ai-dlc` it checks without coverage, with the note `coverage map: not taken, the work tree is dirty` (decision
+   23). With a map of `HEAD`
    cached, both methods check the work tree against it, each edited line followed back through `git.old_line`, and
    the summary says `coverage map of HEAD, the work tree differs` (decision 16); a line added since `HEAD` is no
    statement of that map, so no rule sees it until it is committed (Known costs). Pinned in Task 8
    (`test_dirty_with_cached_map_reads_head`), Task 10 (`test_dirty_tree_without_map_exits_2`,
-   `test_dirty_tree_with_cached_map_checks`) and Task 12 (`test_dirty_tree_without_map_exits_2`,
+   `test_dirty_tree_with_cached_map_checks`) and Task 12 (`test_dirty_tree_without_map_checks_without_coverage`,
    `test_dirty_tree_with_cached_map_checks`).
 5. **Titles that differ only in spacing or case.** Binding compares the titles after `str.strip()` and nothing else:
    `Lock after failures` does not bind `lock after failures` or `Lock  after failures`; the miss is reported as
@@ -263,7 +286,8 @@ recent` orders by mtime (backdating one change's files flipped the order); `--so
   only from a clean tree (`01`, Impact rule). `read_map` drops the empty collection context and strips the phase
   suffix (`|run`, `|setup`) from every other one, so a context id is the pytest node id. Earnest has no Jest
   per-test context reader today: `grep -rni jest packages/earnest/src` gives 0 hits, so this plan's package reads
-  pytest coverage only.
+  pytest coverage only. M8's replan (decision 24) adds a Jest half to the core for `ai-dlc` only; none of it is
+  measured yet (M8 Task 2 Step 3 measures it).
 
 ## Inventory: today's `packages/earnest` modules, core or `ai-dlc`
 
@@ -320,32 +344,31 @@ to `ai-dlc`, the rest stay.
 - **Coverage shows a test ran a line, not intent.** A bound scenario that runs the code but asserts nothing
   satisfies the check. Judge or mutation evidence on the covered regions (the core's `judge` and
   `impact.evidence`) is a follow-up, out of this plan's scope.
-- **Python and pytest-bdd only.** JavaScript is out of scope: Jest and Cucumber.js give no per-test coverage
-  contexts that earnest reads, so an OpenSpec scenario whose only tests are JavaScript is untested by this check.
-- **`ai-dlc` loses implementation regions outside Python test reach** (Tasks 12 to 14). Code run by no bound
-  Python BDD scenario, including TypeScript code that had an `[impl->...]` tag (`broken-links/web/login.ts`), has no
-  region, so its requirement's `impl` need is unmet.
+- **The OpenSpec package is Python and pytest-bdd only.** JavaScript is out of its scope: `earnest_openspec.cli`
+  calls `coverage.collect` without the `jest` flag M8 adds (decision 24), so an OpenSpec scenario whose only tests
+  are JavaScript is untested by this check.
+- **`ai-dlc` loses implementation regions outside test reach** (Tasks 12 to 14). Code run by no bound BDD scenario
+  has no region, so its requirement's `impl` need is unmet. TypeScript code gets regions back once M8 Task 3 lands,
+  but only when run by a jest-cucumber scenario in a repository with a root `jest.config.*` (M8's plan);
+  `broken-links/web/login.ts` has neither, so it keeps no region.
 - **`ai-dlc`'s check now runs the test suite** (decision 13). Today it runs no test; it now needs a coverage map of
   `HEAD` for its `impl` needs, its judge's `implemented` question, its out-of-task check and its test bindings, so
   the first check of each commit pays the suite's full wall time under pytest-cov with `--cov-context=test` (capped
   at `impact.MAP_TIMEOUT`, 900 s), and every new commit, amend included, pays it again; a second check of one commit
-  reads the cache under `.earnest/coverage/<commit>` and runs no test. A dirty tree with no map exits 2 where today
-  it checks. `make test` slows by one fixture-suite run per fixture commit its `ai-dlc` integration and step tests
-  check.
-- **Decision 13 collides with M7's row 1.** `2026-11-20-aidlc-fork.md` row 1 is DECIDED (user, 2026-11-25): neither the
-  gate nor approve refuses a dirty tree, because AI-DLC writes a stage's artifacts (scanned `.md` files outside the
-  bookkeeping `plan.dirty` skips) before anything commits them. Under decision 13 a gate on such an uncommitted stage,
-  with no map of `HEAD`, exits 2, and the M7 sensor turns any non-zero exit into `pass: false`, so M7's gates would be
-  held until someone commits. Both rows are user decisions and this plan reverts neither; Q14 asks which one gives way.
-  Until it is answered, Task 12's dirty-tree rule for `ai-dlc` is blocked, and `03`'s M7 and critical-path text, which
-  this plan does not edit, still describe the 2026-11-25 behaviour.
-- **Decision 19 collides with M8.** `2026-11-25-typescript-evidence.md` is part of v1 (`03`: M8 "is part of v1") and
-  raises `evidence-failed` for a surviving StrykerJS mutant "in a tagged region"; its fixture tags `src/limits.ts` with
-  `// [impl->req~limit-boundary~1]`. Task 15 deletes `adapters/typescript.py` and the tag grammar, and this plan's
-  coverage regions are Python and pytest-bdd only, so M8's exit behaviour has no region to test once Task 15 lands.
-  Both are DECIDED and this plan reverts neither; Q15 asks whether M8 runs before Task 15 with the TypeScript tag path
-  kept until M8 is replanned, or is replanned now. `03`'s M8 entry and critical path, not edited here, still describe
-  tagged TypeScript regions.
+  reads the cache under `.earnest/coverage/<commit>` and runs no test. A dirty tree with no map checks, as today,
+  but without coverage (decision 23). `make test` slows by one fixture-suite run per fixture commit its `ai-dlc`
+  integration and step tests check.
+- **An `ai-dlc` check of a dirty tree with no map sees no coverage** (decision 23). Every coverage-derived input is
+  empty once Tasks 12 to 14 land: no `impl` region, so each `req`'s and `dsn`'s `impl` need is unmet and the judge's
+  `implemented` question has no region; no bound scenario ran, so every test need is unmet. Whether those
+  `earnest/gap` findings hold an M7 gate depends on the stage `plan` places each at (behind, current or ahead), which
+  this plan does not change and has not measured for this case; a check of uncommitted Construction work reports
+  them until it is committed. The summary note `coverage map: not taken, the work tree is dirty` is the only signal
+  of why.
+- **v1 now waits on this plan's Tasks 1 to 14** (decision 24). M8 is part of v1 and its Tasks 2 to 7 build on Task
+  8's core coverage, Task 12's covered regions and Task 14's BDD binding, and Task 12 runs after Task 11, so the core
+  extraction, the `ai-dlc` package and the OpenSpec package's tasks all land before M8's exit command can turn
+  green, though M9 itself stays outside v1.
 - **`ai-dlc` tests must be BDD scenarios** (decision 15). A plain pytest test, tagged today, earns no credit once the
   tags go: each requirement needs a `.feature` titled with its id and step definitions. The test tiers no longer
   tell tests apart: one bound scenario meets every test tier a `req` needs (decision 18), so `Needs: utest, itest` asks for
@@ -377,21 +400,14 @@ to `ai-dlc`, the rest stay.
 - **Exact CLI version at run time.** `check_version` (Task 9) raises `CliError`, which exits 2, unless `openspec
 --version` prints exactly `PIN` (2.1.1), and `main` calls it before any check. The pin is only a `devDependencies`
   entry in this repo, so a user must have Node and `@fission-ai/openspec` 2.1.1 on `PATH`; any other version, including
-  2.2.0, cannot run `earnest check`. 03 defers a bump past 2.1.1, so the block lasts until that lands. Q16 asks whether
-  to keep it.
+  2.2.0, cannot run `earnest check`. 03 defers a bump past 2.1.1, so the block lasts until that lands. Decision 25
+  keeps it.
 
 ## Open questions for the user
 
-Q1 to Q13 are answered (decisions 8 to 19), and the three Task 1 gate items are decisions 20 to 22. Three are open;
-Q14 and Q15 are each a collision between this plan and a decided plan (Known costs), and Q16 is the CLI version
-block (Known costs):
-
-- **Q14.** For `ai-dlc`, does decision 13 (a dirty tree with no map of `HEAD` exits 2) give way to M7's row 1 (no gate
-  refuses a dirty tree), so that case checks without a map as `cli.py:424` does today, or does M7's row 1 reopen?
-- **Q15.** Does M8 run before Task 15, with `adapters/typescript.py` and its tag path kept until M8 is replanned, or is
-  M8 replanned onto coverage regions in this change?
-- **Q16.** Keep the exact-version check (`check_version` exits 2 unless openspec is exactly 2.1.1), or accept any
-  version in a tested range and warn on others?
+None. Q1 to Q13 are decisions 8 to 19, the three Task 1 gate items are decisions 20 to 22, and Q14 to Q16 are
+decisions 23 to 25 (2026-11-28). The replanned M8's one question, its Q1 (the TypeScript BDD
+runner), is DECIDED (user, 2026-11-28): jest-cucumber. It holds nothing.
 
 ## File Structure
 
@@ -703,10 +719,27 @@ own one module and run in parallel after Task 4; Task 7 is the only one of them 
 Task 12 (core coverage regions for `ai-dlc`, and the map taken when missing) needs Task 8's core changes and runs
 after Task 11; Task 13 needs 12; Task 14 (`ai-dlc` BDD binding, test tags out) needs 13, since both rewrite the same
 fixtures and expectations and Task 14's `covered_regions` input is Task 12's. Task 15 (delete the tag grammar and
-the comment scanners) needs 14, since only then does no method read a tag. Task 16 is last.
+the comment scanners) needs 14, since only then does no method read a tag, and M8 Task 6 (decision 24): M8 Task 3
+makes TypeScript regions come from Jest coverage before `adapters/typescript.py` goes, and M8's feature, committed
+red in its Task 2 (fail, never skip), is green again only at its Task 6, so `make test` is green when Task 15 starts.
+Task 16 is last.
 
-Q16 (the CLI version block) blocks no task. Two other answers are still open (Open questions): Task 12's dirty-tree-with-no-map rule is blocked on Q14, and all of
-Task 15 (so Task 16) is blocked on Q15. Tasks 1 to 11, 13 and 14, and the rest of Task 12, do not wait for them.
+M8 interleaves (decision 24; its plan's Task order): M8 Task 1, the shared Node toolchain and the test helpers
+`tests/tools.py` and `tests/node.py` under `packages/earnest/`, lands before Task 4 here, which uses them; M8 Tasks 2
+to 6 run in one sequence after Task 14 here, with no task of this plan between them; Task 15 here waits for M8 Task
+6, and M8 Task 7 (its exit gate and pull request) may run before or after Task 15.
+The whole order:
+
+| Step | Work                                         | Needs                          |
+| ---- | -------------------------------------------- | ------------------------------ |
+| 1    | this plan's Task 1 and its user review gate  | -                              |
+| 2    | M8 Task 0 (docs) and Task 1 (toolchain)      | M8's decisions; may precede 1  |
+| 3    | this plan's Tasks 2 to 14                    | 1; Task 4 also needs M8 Task 1 |
+| 4    | M8 Tasks 2 to 6 (fixture to evidence keys)   | 3                              |
+| 5    | this plan's Task 15, then Task 16            | 4                              |
+| 6    | M8 Task 7 (M8's exit gate)                   | 4; independent of 5            |
+
+No task waits on an open question of this plan. M8's Q1 (the TypeScript BDD runner) is DECIDED (jest-cucumber, 2026-11-28) and holds nothing.
 
 ## Tasks
 
@@ -781,8 +814,8 @@ separators=(",", ":"))` plus a newline). This is the reuse line of decision 4: s
    - _Determinism_: inputs are the work tree, the commit's map, the base commit and the pinned CLI version; results sorted by
      `(path, line, rule, message)`; no timestamp, duration, absolute path or mtime in the log; CLI JSON normalized
      before use.
-   - _Git access_: only through `earnest.git`; on both methods only a missing map makes a dirty tree exit 2
-     (decision 13), and a dirty tree with a cached map of `HEAD` is checked by the core's rule (decision 16); the
+   - _Git access_: only through `earnest.git`; on OpenSpec only a missing map makes a dirty tree exit 2
+     (decision 13), on `ai-dlc` a missing map makes it check without coverage (decision 23), and a dirty tree with a cached map of `HEAD` is checked by the core's rule (decision 16); the
      base is `git merge-base <--base> HEAD`, `--base` defaulting to `origin/HEAD`.
    - _SARIF, summary and exit codes_: SARIF on stdout, summary on stderr; 0, 1, 2 as in Global Constraints; every
      rule is `error` level.
@@ -796,7 +829,8 @@ separators=(",", ":"))` plus a newline). This is the reuse line of decision 4: s
    - _Coverage-map lifecycle and the dirty-tree rule_ (decision 13): both methods' `earnest check` take the map of
      `HEAD` when none is cached, through `coverage.collect` and so `take_map`, before checking; taken only of a clean
      tree at `HEAD` (each method's own "dirty", decision 13), so a dirty tree with no map exits 2 naming the dirty
-     paths; a dirty tree with a cached map of `HEAD` reads it with each dirty path's lines followed back through
+     paths on OpenSpec and checks without coverage, with the note `coverage.NO_MAP`, on `ai-dlc` (the
+     `refuse_dirty` parameter, decision 23); a dirty tree with a cached map of `HEAD` reads it with each dirty path's lines followed back through
      `git.old_line`, and the summary carries `coverage.note`'s line (decision 16); a run that gives no map
      (timeout, pytest exit 2 to 5, no data) exits 2 with `take_map`'s reason; failing tests still give a map.
    - _Node and CLI dependency_: `openspec --version` must print `2.1.1`, else exit 2 naming the found version; Node
@@ -1053,8 +1087,8 @@ Model: `sonnet`.
   `packages/earnest-openspec/src/earnest_openspec/__init__.py`, `packages/earnest-openspec/tests/conftest.py`,
   `packages/earnest-openspec/tests/integration/test_fixture_cli.py`, every file of the Fixture section under
   `packages/earnest-openspec/tests/fixtures/openspec-repo/`.
-- Preconditions, all met by M8 Tasks 1 and 2 ("Shared with M9": M8 lands first and creates them; M9 edits none of
-  them, and this task creates none): `packages/earnest/package.json` with `"@fission-ai/openspec": "2.1.1"` in
+- Preconditions, all met by M8 Task 1 ("Shared with M9": M8 Task 1 lands before this task and creates them; M9
+  edits none of them, and this task creates none; decision 24): `packages/earnest/package.json` with `"@fission-ai/openspec": "2.1.1"` in
   `devDependencies`, its `pnpm-lock.yaml`, `.nvmrc` (24) and `.npmrc`, with `engines` in the manifest as the Node pin (M8 rules out mise for Node); the
   Node setup steps of the CI `test-python` job; the `node-install` and `node-check` targets of `packages/earnest/Makefile` (`node-check`
   covers `openspec` with no line of its own); `packages/earnest/tests/node.py`. If `packages/earnest/package.json` is
@@ -1063,7 +1097,7 @@ Model: `sonnet`.
 - Modify: `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
   `earnest-openspec`; its test job reuses M8's Node setup steps and `node-install`, adding no install line of its own),
   `.pre-commit-config.yaml`.
-- Modify `packages/earnest/tests/unit/test_tools.py`, as M8 Task 2 Step 3 directs ("Add this plan's files to its
+- Modify `packages/earnest/tests/unit/test_tools.py`, as M8 Task 1 Step 5 directs ("Add this plan's files to its
   list; do not write a second guard"): the one never-skips guard also scans this package's `tests/conftest.py`, step
   modules, `.feature` files and integration modules.
 
@@ -1556,15 +1590,17 @@ class Coverage:
     ran: frozenset[str]  # every node id in contexts
     test_files: frozenset[str]  # the file part of every node id in ran
     bdd: Mapping[str, tuple[str, int]]  # the plugin's map: BDD node id -> (feature path, scenario line)
-    dirty: tuple[str, ...] = ()  # sorted dirty paths when the map is HEAD's and the work tree differs (decision 16)
+    dirty: tuple[str, ...] = ()  # sorted dirty paths when the work tree differs from HEAD (decisions 16 and 23)
+    taken: bool = True  # False only for a dirty tree with no map and refuse_dirty=False: every mapping is empty
 
 
 NOTE = "coverage map of HEAD, the work tree differs"
+NO_MAP = "coverage map: not taken, the work tree is dirty"  # today's cli.py:424 note (decision 23)
 
 
 def bdd_file(root: Path, commit: str) -> Path: ...  # root / COVERAGE / f"{commit}.bdd.json"
-def collect(root: Path, commit: str, dirty: Sequence[str] = ()) -> Coverage: ...
-def note(coverage: Coverage) -> str | None: ...  # NOTE when coverage.dirty, else None; both methods' summaries print it
+def collect(root: Path, commit: str, dirty: Sequence[str] = (), *, refuse_dirty: bool = True) -> Coverage: ...
+def note(coverage: Coverage) -> str | None: ...  # NO_MAP when not taken, NOTE when dirty, else None; both summaries print it
 def uncovered(root: Path, coverage: Coverage, tests: Collection[str], changed: Mapping[str, Sequence[Hunk]]) -> list[tuple[str, int]]: ...
 ```
 
@@ -1576,8 +1612,11 @@ and each work-tree line `new` of it (none for a deleted file), `old = git.old_li
 new)`; a `new` whose `old` is None (added since `HEAD`) carries nothing, and a `HEAD` line no `new` maps to is
 dropped. Paths outside `since` keep their entries; `failed`, `ran` and `test_files` are `HEAD`'s as recorded; and
 `dirty` is set to the sorted paths, so every reader (`uncovered`, `impact.covered`, `features.tests_of`) sees
-work-tree lines with no second code path. Without a cached map, when `dirty` is non-empty (decision 13), it raises `CoverageError("the work tree differs from
-HEAD: <sorted paths, comma-separated>: commit or stash them first")` and runs nothing; else it calls
+work-tree lines with no second code path. Without a cached map, when `dirty` is non-empty, it runs nothing and
+follows the method's choice (decision 23): with `refuse_dirty` (the default, OpenSpec's decision 13) it raises
+`CoverageError("the work tree differs from HEAD: <sorted paths, comma-separated>: commit or stash them first")`;
+without it (`ai-dlc`) it returns a `Coverage` whose every mapping and set is empty, with `dirty` the sorted paths
+and `taken=False`, so `note` gives `NO_MAP` and every reader sees no context. Otherwise it calls
 `take_map(root, commit, junit=True, options=("-p", "earnest.bdd_items",
 f"--earnest-bdd-items={tmp}"))`, `tmp` being `bdd_file` plus `.tmp`, moves `tmp` into place when it returns `None`,
 and raises `CoverageError(reason)` (removing `tmp`) when it returns a reason; it reads `executed_lines`,
@@ -1678,6 +1717,15 @@ def test_dirty_without_map_refuses(openspec_repo, monkeypatch):
         collect(repo, git.head_commit(repo), dirty=["src/lockout.py", "b.txt"])
 
 
+def test_dirty_without_map_is_empty_when_not_refused(openspec_repo, monkeypatch):
+    repo = openspec_repo(None)
+    monkeypatch.setattr(impact, "take_map", lambda *a, **k: pytest.fail("took a map of a dirty tree"))
+    found = collect(repo, git.head_commit(repo), dirty=["src/lockout.py", "b.txt"], refuse_dirty=False)
+    assert not found.taken and not found.contexts and not found.bdd and not found.ran
+    assert found.dirty == ("b.txt", "src/lockout.py") and note(found) == "coverage map: not taken, the work tree is dirty"
+    assert not (repo / impact.COVERAGE).exists()
+
+
 def test_dirty_with_cached_map_reads_head(openspec_repo, monkeypatch):
     repo = openspec_repo(None)
     first = collect(repo, git.head_commit(repo))
@@ -1706,7 +1754,8 @@ tests/integration/test_coverage.py -v` in `packages/earnest-openspec` passes.
 
 Oracle: the measured mapping of Step 3, `c9-uncovered-line` and `c11-unit-only` (lines 25 and 26),
 `c13-unimported-module` (lines 1 and 2 of a file coverage never lists), `c0-clean`
-(line 4 import-only, line 22 covered), and `HEAD`'s line 22 read as work-tree line 23 on a dirty tree (decision 16). Exit command: `uv run pytest tests/integration/test_coverage.py`.
+(line 4 import-only, line 22 covered), `HEAD`'s line 22 read as work-tree line 23 on a dirty tree (decision 16), and
+the empty, untaken `Coverage` of a dirty tree with no map when `refuse_dirty` is off (decision 23). Exit command: `uv run pytest tests/integration/test_coverage.py`.
 
 ### Task 9: The pinned OpenSpec CLI: version, `validate`, normalized JSON
 
@@ -1927,7 +1976,8 @@ is an OpenSpec repository". Then: `git.repo_root(cwd)`; `dirty = git.changes(roo
 13), which this function only passes on: the dirty-tree rule is the core's (decision 16), with no check of its own
 here; `specs.load`; an unknown
 change exits 2 with "no active change `<x>` under openspec/changes/ (active: {names})"; `tasks.read`;
-`openspec_cli.check_version`, `validate`; `features.scan`; `coverage.collect(root, head, dirty=dirty)`, which takes
+`openspec_cli.check_version`, `validate`; `features.scan`; `coverage.collect(root, head, dirty=dirty)`, with
+`refuse_dirty` at its default `True` (decision 23 leaves OpenSpec's exit 2) and no `jest` flag (decision 24), which takes
 the map now when none is cached and the tree is clean, raises `CoverageError` naming the dirty paths when none is
 cached and the tree is dirty (decision 13), and reads `HEAD`'s map onto the work tree when one is cached (decision
 16); `git.changed_lines(root, merge, sorted(coverage.statements.keys() | {p for p in git.changed_files(root, merge) if p.endswith(".py")}))`, `merge` being `git.merge_base(root, base)`, so a changed `.py` file no test imported is asked for too; `check.findings`; SARIF to
@@ -2051,12 +2101,8 @@ its cache key (`region_hash`, line 131), and `impact._impl_regions` (`impact.py:
 (line 397), the evidence key (line 651) and killed-mutant attribution (lines 687, 696, 739). This task gives each of
 them one coverage-derived source instead, while the tags still exist, so `make test` stays green; Task 13 removes
 the `impl` tags and Task 14 the test tags. Decision 13: the map exists when the check analyses, because `_read`
-takes it when it is missing, except for a dirty tree with no map of `HEAD`.
-
-**Blocked on Q14 (Open questions): the dirty-tree-with-no-map rule.** Decision 13 makes that case exit 2
-(`CoverageError`, `test_dirty_tree_without_map_exits_2`), which collides with M7's row 1 (no gate refuses a dirty
-tree). Until Q14 is answered, a worker implements everything else in this task and leaves that case, its test and
-the matching exit-2 test changes of Step 3 unwritten; it does not pick a side.
+takes it when it is missing, except for a dirty tree with no map of `HEAD`, which decision 23 checks without
+coverage (M7's row 1: no gate refuses a dirty tree).
 
 **Files:**
 
@@ -2066,8 +2112,8 @@ the matching exit-2 test changes of Step 3 unwritten; it does not pick a side.
   `take_map` of a stage check, `cli.py:424`, goes, since the map already exists), the tests of each, and the
   `seeded-change`, `calibration-dev` and `evidence*` fixtures' expected SARIF and judge cache keys where the regions
   change; every `ai-dlc` integration and step test that runs `check` or `calibrate` on a fixture whose scanned
-  paths are uncommitted (it now exits 2) commits them first, or asserts the new exit 2 where the dirty tree is the
-  case under test; a fixture whose suite pytest cannot collect (exit 2 to 5, so no map and exit 2) gains what it needs
+  paths are uncommitted now checks it without coverage (decision 23): it commits them first when the case under
+  test needs covered regions, else Step 3 re-derives its expectations; a fixture whose suite pytest cannot collect (exit 2 to 5, so no map and exit 2) gains what it needs
   to collect, such as the `pytest.ini` with `pythonpath = src` that `seeded-change` has.
 
 **Interfaces:**
@@ -2081,12 +2127,15 @@ first, last)`, sorted. A requirement's tests are the node ids of its `[utest->..
   does not change.
 - `judge.regions(index, item, KINDS["implemented"], coverage=...)` gains a required keyword `coverage: Coverage`
   (the core's `earnest.coverage.Coverage`): the `implemented` regions are `covered_regions(coverage.contexts, ...,
-coverage.test_files)`. `_impl_regions` takes the same argument. No caller passes no map (decision 13).
-- `ai_dlc.cli._read` (shared by `check` and `calibrate`) calls `coverage.collect(root, head, dirty=dirty)`, where
-  `dirty` is the changed paths `plan.dirty` counts (a changed path in the evaluated tree, bookkeeping excluded;
-  `plan.py:1357`): a cached map of `HEAD` is read; none is taken now through `take_map` (with the `bdd_items`
-  plugin, so Task 14 needs no second run); a dirty tree with none raises `CoverageError`, which `cli.main` maps to
-  exit 2 with its message, naming the dirty paths, on stderr and nothing on stdout. A dirty tree with a cached map of
+coverage.test_files)`. `_impl_regions` takes the same argument. Every caller passes a `Coverage`; on a dirty tree
+  with no map it is the empty one (decision 23), so the regions are empty.
+- `ai_dlc.cli._read` (shared by `check` and `calibrate`) calls `coverage.collect(root, head, dirty=dirty,
+refuse_dirty=False)`, where `dirty` is the changed paths `plan.dirty` counts (a changed path in the evaluated tree,
+  bookkeeping excluded; `plan.py:1357`): a cached map of `HEAD` is read; none is taken now through `take_map` (with
+  the `bdd_items` plugin, so Task 14 needs no second run); a dirty tree with none takes no map and gets the empty,
+  untaken `Coverage` (decision 23), so the check runs without coverage and the summary prints `coverage.NO_MAP`,
+  the text of today's post-check note; it never exits 2 for that case. `CoverageError` (a map run that fails:
+  timeout, pytest exit 2 to 5, no data) still exits 2 with its message on stderr and nothing on stdout. A dirty tree with a cached map of
   `HEAD` checks through the core's rule (decision 16, Task 8): `_read` adds nothing of its own, and the summary
   (`reporter.summary`'s caller in `ai_dlc.cli`) prints `coverage.note(coverage)` when it is not None. The stage
   check's record keeps `coverage: {"commit": head}` whenever a map of `HEAD` exists.
@@ -2099,9 +2148,10 @@ coverage.test_files)`. `_impl_regions` takes the same argument. No caller passes
       `test_missing_map_is_taken_then_checked` (a committed `seeded-change` with no `.earnest/coverage/`: `take_map`
       is called once, with `-p earnest.bdd_items` among its options, before any finding is computed, and the exit
       code is today's), `test_cached_map_runs_no_test` (a second `check` of the same commit: `take_map` monkeypatched
-      to fail the test), `test_dirty_tree_without_map_exits_2` (an edited `src/checkout/auth.py`, no map: exit 2,
-      stderr "the work tree differs from HEAD: src/checkout/auth.py: commit or stash them first", empty stdout, no map
-      written), `test_bookkeeping_only_change_takes_the_map` (only `aidlc-state.md` changed: the map is taken, per
+      to fail the test), `test_dirty_tree_without_map_checks_without_coverage` (decision 23: an edited
+      `src/checkout/auth.py`, no map, `take_map` monkeypatched to fail the test: the exit code is not 2, stdout is a
+      SARIF log, the summary holds the line `coverage map: not taken, the work tree is dirty`, the `implemented`
+      regions are empty, and no file is written under `.earnest/coverage/`), `test_bookkeeping_only_change_takes_the_map` (only `aidlc-state.md` changed: the map is taken, per
       `plan.dirty`) and `test_dirty_tree_with_cached_map_checks` (decision 16: a committed `seeded-change` checked
       once, then a blank line added above `src/checkout/auth.py`'s first line, uncommitted, `take_map` monkeypatched to
       fail the test: the exit code and SARIF results of the clean check, with every `src/checkout/auth.py` line number,
@@ -2117,7 +2167,7 @@ tests/unit/test_cli.py -k "map or dirty or bookkeeping" -v`. Expected: FAIL.
 - [ ] **Step 5: Commit** with `feat: derive ai-dlc implementation regions from per-test coverage`.
 
 Oracle: `test_implemented_regions_come_from_coverage`; `test_missing_map_is_taken_then_checked` and
-`test_dirty_tree_without_map_exits_2` (decision 13); `test_dirty_tree_with_cached_map_checks` (decision 16); and the `evidence` fixture's mutmut run still attributing each
+`test_dirty_tree_without_map_checks_without_coverage` (decision 23); `test_dirty_tree_with_cached_map_checks` (decision 16); and the `evidence` fixture's mutmut run still attributing each
 killed mutant to its requirement. Exit command: `rtk proxy make test; echo $?` prints `0`.
 
 ### Task 13: `ai-dlc` without `[impl->...]` tags: needs, task-done, out-of-task, fixtures
@@ -2135,7 +2185,7 @@ What breaks when the tags go, and how each is re-derived from coverage (Task 12'
 | Evidence regions (judge, mutmut)   | Task 12                                                                                                                                                                                                                                              | already derived                                                                                                                                                                                                                                                                             |
 | The `implemented at` override      | `index._OVERRIDE`, `index.py:33`                                                                                                                                                                                                                     | kept: it names a requirement and a commit, not a code line                                                                                                                                                                                                                                  |
 | Stage item types                   | `plan.py:831` (`code-generation` allows `impl`)                                                                                                                                                                                                      | `impl` leaves the set; the tag grammar itself goes in Task 15 (decision 19)                                                                                                                                                                                                                 |
-| Fixtures                           | `[impl->...]` in `broken-links/src/auth.py`, `broken-links/web/login.ts`, `calibration-dev/src/meter.py`, and `seeded-change/{,evidence,evidence-units,override-change,task}/src/checkout/auth.py`; 56 lines under `tests/features` and `tests/unit` | the tags are deleted from code; each expectation that named an `impl` region names the covered region instead, re-derived as in Task 12 Step 3; `login.ts` keeps no region (Known costs: no TypeScript per-test coverage)                                                                   |
+| Fixtures                           | `[impl->...]` in `broken-links/src/auth.py`, `broken-links/web/login.ts`, `calibration-dev/src/meter.py`, and `seeded-change/{,evidence,evidence-units,override-change,task}/src/checkout/auth.py`; 56 lines under `tests/features` and `tests/unit` | the tags are deleted from code; each expectation that named an `impl` region names the covered region instead, re-derived as in Task 12 Step 3; `login.ts` keeps no region (Known costs: no `jest.config.*` in `broken-links`, so M8's Jest half never runs)                                |
 
 **Files:**
 
@@ -2242,9 +2292,11 @@ bound scenario. Exit command: `rtk proxy make test; echo $?` prints `0`.
 Model: `sonnet` for the code; its review on `opus` (it deletes a grammar users may still write, and it is the only
 check that nothing still reads it).
 
-**Blocked on Q15 (Open questions): the whole task.** It deletes `adapters/typescript.py` and the tag grammar, which
-M8 (part of v1) needs for its tagged TypeScript regions. Until Q15 is answered, a worker does not start this task
-and the `Task 16` gate does not run.
+**Needs M8 Task 6 as well as Task 14 (decision 24).** M8 (part of v1) no longer reads a tag: its TypeScript regions
+come from the Jest half of `coverage.collect` (M8 Task 3) and its requirement-to-test links from `.feature` titles
+(Task 14), so nothing reads `adapters/typescript.py` and this task deletes it with the rest; it waits for M8 Task 6
+because M8's feature is red from M8 Task 2 to Task 5 and this task's gate is `make test`. A worker checks first: `grep -rn "adapters.typescript\|adapters import .*typescript" packages/*/src; echo $?`
+prints only `1`.
 
 Decision 19. After Task 14 no method reads a tag: `ai-dlc` binds through coverage and `.feature` titles, and
 `earnest_openspec` reads none. What exists only to read tags, from a grep of `packages/earnest/src` (2026-11-27):
@@ -2304,8 +2356,9 @@ Model: `haiku` for the commands; the pre-PR review per its skill.
 
 - Modify: `CLAUDE.md` (Build: three sub-projects and their commands; Architecture: one paragraph on the one
   `earnest` command and its method detection, one on the BDD binding both methods share, and the note that
-  `earnest check` takes a coverage map when none is cached, exits 2 on a dirty tree without one, and checks a dirty
-  tree against `HEAD`'s map with the summary note),
+  `earnest check` takes a coverage map when none is cached; on a dirty tree without one it exits 2 for OpenSpec and
+  checks without coverage, with a summary note, for `ai-dlc`; and it checks a dirty tree against `HEAD`'s map with
+  the summary note),
   `docs/design/03-implementation-plan.md` (M9 status), this plan (status line).
 
 - [ ] **Step 1: Check the dependency graph, that no tag reaches OpenSpec and that the warning filter is in every
@@ -2347,7 +2400,7 @@ Copy into the milestone run's `scope.paths`:
 ]
 ```
 
-## Self-review (2026-11-27)
+## Self-review (2026-11-27, revised 2026-11-28)
 
 - Spec coverage: decision 1 (no new concept in specs; the fixture's specs carry none), 2 and 8 (Tasks 7, 8 and 10:
   binding by title, coverage by BDD item), 3 (Tasks 5, 6, 9, 10; determinism in Tasks 9 to 11), 4 (Tasks 2 and 4),
@@ -2355,7 +2408,7 @@ Copy into the milestone run's `scope.paths`:
   10's command tests and every Task 11 row run through `earnest.command`), 11 (Tasks 12 and 13), 12 (Task 13's
   `dsn` row and `test_dsn_done_by_driver_coverage`), 13 (`coverage.collect`'s `dirty` refusal, Task 8's
   `test_dirty_without_map_refuses`, Task 10's `test_dirty_tree_without_map_exits_2` and `test_missing_map_is_taken`,
-  Task 12's map tests; runtime cost in Known costs), 14 (Task 1's command definition, Task 3's `test_both_exit_2`), 15 (the
+  Task 12's map tests; runtime cost in Known costs; for `ai-dlc` narrowed by decision 23), 14 (Task 1's command definition, Task 3's `test_both_exit_2`), 15 (the
   core binding modules of Tasks 7 and 8, Task 14 and its breakage table), 16 (one rule in `coverage.collect`, Task
   8's `test_dirty_with_cached_map_reads_head`; Task 10 and Task 12 only pass their "dirty" paths and print
   `coverage.note`, pinned by each one's `test_dirty_tree_with_cached_map_checks`; Task 10's
@@ -2363,7 +2416,11 @@ Copy into the milestone run's `scope.paths`:
   unit cases), 19 (Task 15, its deletion table, `test_code_files_are_not_scanned`, `test_leftover_tag_is_ignored` and
   its grep exit check), 20 (Task 10's rule 1 and its capability-folder unit cases, the Fixture's
   `tests/features/lockout/` layout, `c12-no-capability-folder`, Known costs), 21 (Known costs' dirty-tree row, Task
-  10's `test_dirty_added_lines_wait_for_the_commit`), 22 (Task 1's command definition, Task 3's `METHODS`). Every seeded case
+  10's `test_dirty_added_lines_wait_for_the_commit`), 22 (Task 1's command definition, Task 3's `METHODS`), 23
+  (`collect`'s `refuse_dirty`, Task 8's `test_dirty_without_map_is_empty_when_not_refused`, Task 12's `_read`
+  passing `refuse_dirty=False` and `test_dirty_tree_without_map_checks_without_coverage`, Task 10 keeping the
+  default; Known costs), 24 (Task order's interleaved table, Task 4's precondition on M8 Task 1, Task 15's need of M8
+  Task 6, Known costs' v1 row; the M8 plan carries the rest), 25 (Task 9's `check_version`, Known costs). Every seeded case
   is a row of Task 11; the user's six replacement cases are `c8-untested-scenario`, `c4-removed-bound`,
   `c10-renamed-old-header`, `c12-no-capability-folder` (it replaced the ambiguous-header case, decision 20), `c11-unit-only` and the clean control `c0-clean`.
 - No tag anywhere: no rule, type or test of `earnest_openspec` reads a comment, marker or docstring; the
@@ -2388,8 +2445,9 @@ Copy into the milestone run's `scope.paths`:
   `packages/earnest-openspec/`); `README.md` added for Task 15; Tasks 3, 7, 8 and 12 to 15 otherwise touch only paths already listed
   (`packages/`, `.claude/skills/verify-earnest/`, `docs/design/01-logic-design.md`,
   `docs/design/02-structural-design.md`).
-- Open: Q14 (decision 13 against M7's row 1; blocks Task 12's dirty-tree-with-no-map rule) and Q15 (decision 19
-  against M8; blocks Task 15 and so Task 16). Q10 to Q13 are decisions 16 to 19 and the Task 1 gate items are
-  decisions 20 to 22 (2026-11-27); no other task carries an unconfirmed answer. Decision 20 retired the header-ambiguity use of `ambiguous-binding`, which now
+- Open: none in this plan. Q14 to Q16 are decisions 23 to 25 (2026-11-28), Q10 to Q13 decisions 16 to 19 and the
+  Task 1 gate items decisions 20 to 22 (2026-11-27); no task carries an unconfirmed answer. The one question
+  decision 24 raised, the TypeScript BDD runner, is the M8 plan's Q1, DECIDED (user, 2026-11-28): jest-cucumber; it
+  holds nothing. The pin location is one file in both plans and `03`: `packages/earnest/package.json`. Decision 20 retired the header-ambiguity use of `ambiguous-binding`, which now
   covers only two scenarios of one title in one requirement copy (Review Focus 3), and added `unscoped-binding`, so
   `RULES` has ten names.

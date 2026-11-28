@@ -26,6 +26,7 @@ flowchart LR
   M5 --> M8["M8 typescript_evidence"]
   M5 --> M9["M9 openspec_host"]
   M8 -. shared Node toolchain .- M9
+  M9 -. "Tasks 1 to 14 before M8 Tasks 2 to 6" .-> M8
   classDef done fill:#d4edda,stroke:#2e7d32
   class M1,M2,M2b,M3,M4,M5,M6 done
 ```
@@ -47,9 +48,13 @@ and adds TypeScript evidence through StrykerJS and Jest; it is part of v1.
 M9 follows M5 too. Replanned on 2026-11-27, it adds `earnest-openspec`, a package that checks an
 OpenSpec change for completion with no change to the user's specs, beside `earnest` and `ai-dlc`,
 and stays outside v1. M8 and M9 share one Node toolchain, which M8 creates once under
-`packages/earnest/` (M8's decision 2). They also conflict on order: M9's Task 15 deletes the
-TypeScript tag path that M8 needs, so Task 15 waits on Q15 of the M9 plan (M8 first, or M8
-replanned onto coverage regions).
+`packages/earnest/` (M8's decision 2), in `packages/earnest/package.json`. Replanned on
+2026-11-28 (M9 plan decision 24), M8 takes TypeScript regions from per-test Jest coverage of
+jest-cucumber scenarios bound by `.feature` title, with no tag, so it builds on M9's core
+coverage, covered regions and BDD binding: M8's Task 1 (the toolchain) lands before M9's Task 4,
+M8's Tasks 2 to 6 after M9's Task 14, and M9's Task 15, which deletes the tag grammar, after
+M8's Task 6. v1 therefore includes M9's Tasks 1 to 14, though the OpenSpec package stays outside
+it.
 
 M1 is the first runnable milestone, and no open question gates it or M2. The
 rows of the Open questions sections that gate later milestones are named in
@@ -335,23 +340,38 @@ gains the `done` class, and the graph doubles as the loop's progress board.
 ### M8 `typescript_evidence`
 
 - Goal: evidence for TypeScript through StrykerJS and Jest, end to end, in v1.
-- Depends on: M5.
-- Exit behavior: on a TypeScript fixture, `check --evidence` raises
-  `evidence-failed` for a surviving StrykerJS mutant in a tagged region and
-  none for one outside every region, and gives the requirement its level.
-- Exit command: `uv run pytest tests/steps/test_typescript_evidence.py`.
-- Deliverable: the StrykerJS run in `impact.py`, beside the report reader M5
-  writes; a TypeScript fixture with Jest and StrykerJS;
-  `typescript_evidence.feature` and its step module.
+- Status: REPLANNED 2026-11-28 onto coverage-derived regions and BDD binding
+  (M9 plan decision 24, DECIDED (user, 2026-11-28)): no tag anywhere.
+- Depends on: M5; M9 plan Tasks 8, 12 and 14 (the core coverage map, covered
+  regions, BDD binding), so M8's Tasks 2 to 6 run after M9's Task 14. M8's
+  Task 1 (the shared Node toolchain) has no such need and lands before M9's
+  Task 4.
+- Exit behavior: on a TypeScript fixture whose requirements bind to
+  jest-cucumber scenarios by `.feature` title, `check --evidence` raises
+  `evidence-failed` for a surviving StrykerJS mutant in a covered region (the
+  lines a requirement's bound scenarios run, one Jest run per scenario) and
+  none for one outside every region, and gives the requirement its level; a
+  check with a cached coverage map needs no Node tool, and one with no map and
+  no Jest exits 2 naming Jest.
+- Exit command: `uv run pytest tests/steps/test_typescript_evidence.py` in
+  `packages/ai-dlc`.
+- Deliverable: the Jest half of the core's `coverage.collect`; the StrykerJS
+  run in `impact.py`, beside the report reader M5 writes; the shared Node
+  toolchain under `packages/earnest/` with `tests/node.py` and `tests/tools.py`;
+  a TypeScript fixture with Jest, jest-cucumber and StrykerJS;
+  `typescript_evidence.feature` and its step module in `packages/ai-dlc`.
 - Spec coverage: SC3 for TypeScript; the Evidence capability.
-- Context to load: `01`: Evidence rule, D4. `02`: `impact.py`; L1, L4, L5.
+- Context to load: `01`: Evidence rule, D4, Region rule. `02`: `impact.py`;
+  L1, L4, L5. The M9 plan's decisions 13, 15 to 18, 23 and 24.
 - Gating open questions: where the fixture's Node, Jest and StrykerJS come
   from in `make test` and CI, which L5 of `02` kept out of the package's
-  tests. DECIDED (user, 2026-11-25), six answers in the task plan: pnpm with
-  `pnpm-lock.yaml`; the manifest in `packages/earnest/`; `.nvmrc` 24 with
-  `engines` `>=22.20.0` and `lint-docs` left on Node 20; the OpenSpec CLI pinned
-  at 2.1.1; ts-jest 29.4.15 with typescript 6.0.3; the feature fails, never
-  skips, when the Node tools are missing.
+  tests. DECIDED (user, 2026-11-25), six answers in the task plan, all kept by
+  the replan: pnpm with `pnpm-lock.yaml`; the manifest in `packages/earnest/`
+  (`packages/earnest/package.json`); `.nvmrc` 24 with `engines` `>=22.20.0`
+  and `lint-docs` left on Node 20; the OpenSpec CLI pinned at 2.1.1; ts-jest
+  29.4.15 with typescript 6.0.3; the feature fails, never skips, when the Node
+  tools are missing. The task plan's Q1, the TypeScript BDD runner, is DECIDED
+  (user, 2026-11-28): jest-cucumber.
 - Task plan:
   [2026-11-25-typescript-evidence.md](../superpowers/plans/2026-11-25-typescript-evidence.md).
 
@@ -359,9 +379,9 @@ gains the `done` class, and the graph doubles as the loop's progress board.
 
 - Status: REPLANNED, DECIDED (user, 2026-11-27); the 2026-11-25 plan is
   superseded. M9 stays OUTSIDE v1. The list below summarises the task plan's
-  decisions 1 to 22 under its own numbering; cite the plan's numbers (its
+  decisions 1 to 25 under its own numbering; cite the plan's numbers (its
   "Decisions this plan implements"), not these. Each DECIDED (user,
-  2026-11-27):
+  2026-11-27, or 2026-11-28 where marked):
   1. Transparent to OpenSpec users: their workflow and spec files stay
      unchanged and they learn no new concept in specs. No earnest ids,
      `Covers:` or `Delivers:` lines, `docs/intent.md`, stages, approvals,
@@ -398,8 +418,10 @@ Scenario:` title, per scenario), test to implementation by per-test line
      tags go away. A `dsn`'s region is the union of the regions of the `req`s
      its `Drivers:` line names.
   9. With no coverage map of the commit, `earnest check` takes one by running
-     the test suite, then checks; it never takes one of a dirty tree, which
-     exits 2 naming the dirty paths.
+     the test suite, then checks; it never takes one of a dirty tree. On
+     OpenSpec a dirty tree with no map exits 2 naming the dirty paths; on
+     `ai-dlc` it checks without coverage, with the note "coverage map: not
+     taken, the work tree is dirty" (item 16).
   10. Both methods in one repository exit 2, with no `--method` flag.
   11. `ai-dlc` requirements link to tests through BDD scenarios too, replacing
       their `[utest->...]`, `[itest->...]` and `@stest:...` tags, through the
@@ -414,14 +436,22 @@ Scenario:` title, per scenario), test to implementation by per-test line
       names (`utest` by default); one of a `feat` gives an `stest` link.
   15. The comment-tag grammar and the comment scanners are deleted; a tag left
       in code or a `.feature` is silently ignored.
+  16. (2026-11-28) For `ai-dlc`, M7's row 1 (no gate refuses a dirty tree)
+      wins over item 9's exit 2; the core rule takes the method's choice as a
+      parameter, with no `Host` framework.
+  17. (2026-11-28) M8 is replanned onto coverage-derived regions in this
+      change; the task order interleaves the two plans (see M8 and the
+      critical path).
+  18. (2026-11-28) The OpenSpec CLI pin is exact at run time: `earnest check`
+      exits 2 unless `openspec --version` prints 2.1.1.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.
-- Depends on: M5 (the per-test coverage map) and M8 Tasks 1 and 2, which create the
-  Node manifest, lockfile, `.nvmrc` and `.npmrc` under `packages/earnest/` (M8's
-  decision 2, DECIDED (user, 2026-11-25)). M8 Tasks 1 and 2 pin the `openspec` CLI
-  at 2.1.1 in that manifest and add the Node targets and helper; M9's Task 4 uses
-  them and stops until they have landed. Its Task 15
-  still waits on Q15 (the TypeScript tag path M8 needs); see the critical path.
+- Depends on: M5 (the per-test coverage map) and M8 Task 1, which creates the
+  Node manifest `packages/earnest/package.json`, its lockfile, `.nvmrc` and
+  `.npmrc` (M8's decision 2, DECIDED (user, 2026-11-25)), pins the `openspec`
+  CLI at 2.1.1 in that manifest and adds the Node targets and the helpers
+  `tests/tools.py` and `tests/node.py`; M9's Task 4 uses them and stops until
+  they have landed. Its Task 15 waits on M8's Task 6; see the critical path.
 - Exit behavior: on the committed `openspec-repo` fixture of the OpenSpec
   package, each seeded-defect case gives its exit code and exactly its results,
   two runs give byte-identical SARIF, and `make test` stays green through the
@@ -429,23 +459,23 @@ Scenario:` title, per scenario), test to implementation by per-test line
 - Exit command: `uv run pytest tests/steps/test_openspec_check.py` in
   `packages/earnest-openspec`, then `make test` after the `ai-dlc` region and
   binding tasks.
-- Open questions: Q14 (blocks Task 12's dirty-tree-with-no-map rule), Q15
-  (blocks Tasks 15 and 16) and Q16 (the CLI version block; blocks no task); see
-  the task plan.
+- Open questions: none; Q14 to Q16 are DECIDED (user, 2026-11-28) as the task
+  plan's decisions 23 to 25. M8's Q1 (the TypeScript BDD runner) is DECIDED (jest-cucumber, 2026-11-28) and holds nothing.
 - Task plan:
   [2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md),
   superseding
   [2026-11-25-openspec-host.md](../superpowers/plans/2026-11-25-openspec-host.md).
 
-## Critical path (2026-11-25)
+## Critical path (2026-11-28)
 
 State today. M1 to M6 are done in code. M6 keeps two open issues, #28 (the
 maintainer's SC4 fixture) and #29 (the real-model run), which gate nothing
 else in the graph. Every gating question was answered on 2026-11-25: M6's #29
 is approved on this host's Claude Code, logged in to Amazon Bedrock (no API
 key), through a new `claude-code:` judge backend, Task 7b; M7's seventeen,
-M8's six are DECIDED and M9's sixteen (2026-11-27) are DECIDED except Q14, Q15 and Q16, which
-stay open (see each plan). M7 row 4 keeps
+M8's six are DECIDED and M9's sixteen are DECIDED (2026-11-27 and, for Q14 to Q16,
+2026-11-28); M8's replan of 2026-11-28 raised one, its Q1 (the TypeScript BDD runner),
+DECIDED (user, 2026-11-28): jest-cucumber. M7 row 4 keeps
 `nullrul/aidlc-workflows`, so the fork needs an upstream sync before its
 delta, and M7 still waits on fork work outside this repository; M9 stays
 outside v1. What is left is by hand: the user's twenty verdicts for #28 and
@@ -454,24 +484,29 @@ the logged-in Claude Code for #29, plus the work itself.
 In the order of how much each item unblocks:
 
 1. The shared Node toolchain (#36 and #26): one decision, made once and now
-   made (2026-11-25; see M8's plan). It
-   unblocks all of M8 after its docs commit, and the OpenSpec CLI pin M9's
-   Tasks 4 and 9 use. Two milestones: the largest fan-out on the list.
-2. M9, in the order of the 2026-11-27 plan (Tasks 1 to 16). Task 12's
-   dirty-tree-with-no-map rule waits on Q14, and Tasks 15 and 16 wait on Q15. Task 1, the
+   made (2026-11-25; see M8's plan). M8's Task 1 builds it in
+   `packages/earnest/package.json`; it unblocks M8 and the OpenSpec CLI pin
+   M9's Tasks 4 and 9 use. Two milestones: the largest fan-out on the list.
+2. M9's Tasks 1 to 14, in the order of the 2026-11-27 plan. Task 1, the
    high-level design, ends at a user review gate, and the rest waits for it.
    Then the core extraction (Tasks 2 and 3), the `earnest-openspec` package
-   (Tasks 4 to 11), the `ai-dlc` region and binding work (Tasks 12 to 15), and
-   the exit gate (Task 16).
-3. M7's seventeen answers, all DECIDED 2026-11-25 (see its plan). They blocked
+   (Tasks 4 to 11, Task 4 after M8's Task 1), and the `ai-dlc` region and
+   binding work (Tasks 12 to 14). M8, in v1, builds on them.
+3. M8's Tasks 2 to 6, in one run after M9's Task 14, (M8's Q1 is
+   decided: jest-cucumber): the fixture and the red feature, the Jest half of the core's
+   coverage, the StrykerJS reader and run, and the evidence key. Then M9's
+   Tasks 15 (delete the tag grammar) and 16 (its exit gate), and M8's Task 7
+   (its exit gate), in either order.
+4. M7's seventeen answers, all DECIDED 2026-11-25 (see its plan). They blocked
    all of M7 and nothing else in v1; row 4 adds the fork's upstream sync as the
    first fork-side step.
 
 What to defer:
 
-- M9, outside its 2026-11-27 plan: JavaScript test runners (Jest, Cucumber.js,
-  which give no per-test coverage) and a bump of the OpenSpec CLI past 2.1.1,
-  until a real repository needs them.
+- M9, outside its 2026-11-27 plan: JavaScript test runners for the OpenSpec
+  package (M8 gives `ai-dlc` per-test Jest coverage; the OpenSpec package stays
+  pytest-bdd only) and a bump of the OpenSpec CLI past 2.1.1, until a real
+  repository needs them.
 - M8: a TypeScript counterpart of M5's failing-test finding (its choice P4).
 - M7: the per-unit fork work behind row 17, until the fork has its plan.
 - M6: #29, until the fixture (#28) and the Claude Code judge backend (Task 7b)
