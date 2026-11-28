@@ -46,8 +46,10 @@ carries only the record, the stage engine and the Region rule. M8 follows M5
 and adds TypeScript evidence through StrykerJS and Jest; it is part of v1.
 M9 follows M5 too. Replanned on 2026-11-27, it adds `earnest-openspec`, a package that checks an
 OpenSpec change for completion with no change to the user's specs, beside `earnest` and `ai-dlc`,
-and stays outside v1. M8 and M9 depend on each other for
-nothing but one Node toolchain, which M8 creates once under `packages/earnest/` (M8's decision 2).
+and stays outside v1. M8 and M9 share one Node toolchain, which M8 creates once under
+`packages/earnest/` (M8's decision 2). They also conflict on order: M9's Task 15 deletes the
+TypeScript tag path that M8 needs, so Task 15 waits on Q15 of the M9 plan (M8 first, or M8
+replanned onto coverage regions).
 
 M1 is the first runnable milestone, and no open question gates it or M2. The
 rows of the Open questions sections that gate later milestones are named in
@@ -414,7 +416,8 @@ Scenario:` title, per scenario), test to implementation by per-test line
   whether a change is complete, with no change to their specs.
 - Depends on: M5 (the per-test coverage map). It uses the `openspec` CLI pinned
   at 2.1.1 in the manifest M8 creates under `packages/earnest/` (M8's decision 2,
-  DECIDED (user, 2026-11-25)), and waits on neither milestone. Task 4 of its task
+  DECIDED (user, 2026-11-25)), and waits on neither milestone for that pin. Its Task 15
+  still waits on Q15 (the TypeScript tag path M8 needs); see the critical path. Task 4 of its task
   plan still names the root `package.json`; it must follow M8's decision, or the
   user amends that decision.
 - Exit behavior: on the committed `openspec-repo` fixture of the OpenSpec
@@ -438,7 +441,8 @@ maintainer's SC4 fixture) and #29 (the real-model run), which gate nothing
 else in the graph. Every gating question was answered on 2026-11-25: M6's #29
 is approved on this host's Claude Code, logged in to Amazon Bedrock (no API
 key), through a new `claude-code:` judge backend, Task 7b; M7's seventeen,
-M8's six and M9's fifteen (2026-11-27) are all DECIDED (see each plan). M7 row 4 keeps
+M8's six are DECIDED and M9's fifteen (2026-11-27) are DECIDED except Q14 and Q15, which
+stay open (see each plan). M7 row 4 keeps
 `nullrul/aidlc-workflows`, so the fork needs an upstream sync before its
 delta, and M7 still waits on fork work outside this repository; M9 stays
 outside v1. What is left is by hand: the user's twenty verdicts for #28 and
@@ -450,7 +454,8 @@ In the order of how much each item unblocks:
    made (2026-11-25; see M8's plan). It
    unblocks all of M8 after its docs commit, and the OpenSpec CLI pin M9's
    Tasks 4 and 9 use. Two milestones: the largest fan-out on the list.
-2. M9, in the order of the 2026-11-27 plan (Tasks 1 to 16). Task 1, the
+2. M9, in the order of the 2026-11-27 plan (Tasks 1 to 16). Task 12's
+   dirty-tree-with-no-map rule waits on Q14, and Tasks 15 and 16 wait on Q15. Task 1, the
    high-level design, ends at a user review gate, and the rest waits for it.
    Then the core extraction (Tasks 2 and 3), the `earnest-openspec` package
    (Tasks 4 to 11), the `ai-dlc` region and binding work (Tasks 12 to 15), and
