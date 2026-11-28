@@ -1048,9 +1048,15 @@ Model: `sonnet`.
   `packages/earnest-openspec/src/earnest_openspec/__init__.py`, `packages/earnest-openspec/tests/conftest.py`,
   `packages/earnest-openspec/tests/integration/test_fixture_cli.py`, every file of the Fixture section under
   `packages/earnest-openspec/tests/fixtures/openspec-repo/`.
+- Create, only when `packages/earnest/package.json` does not exist yet (M8 Task 1 not landed; `pnpm add` in a directory
+  without a manifest writes into the nearest ancestor one, the root `earnest-repo-tools`, outside `scope.paths`):
+  `packages/earnest/package.json` with M8's decided fields (`name` `earnest-node-tools`, `private` true, `version`
+  `0.0.0`, `engines.node` `>=22.20.0`, `packageManager` `pnpm@10.34.9`, no `devDependencies`), `packages/earnest/.nvmrc`
+  (`24`) and `packages/earnest/.npmrc` (`engine-strict=true`, `save-exact=true`, once each). Do this before the pnpm
+  command below; M8 Task 1 then modifies these files rather than creating them. When M8 Task 1 has landed, skip this bullet.
 - Modify: `packages/earnest/package.json` and its `pnpm-lock.yaml` (`"@fission-ai/openspec": "2.1.1"` in
-  `devDependencies`, by `pnpm add -D --save-exact @fission-ai/openspec@2.1.1` in `packages/earnest`; M8 adds the
-  same line to the same file, and whichever lands first owns it), `mise.toml` (`mise use --path mise.toml node@22.20.0`, unless a later 22.x or 24.x is already pinned),
+  `devDependencies`, by `pnpm add -D --save-exact @fission-ai/openspec@2.1.1` run in `packages/earnest` once the
+  manifest above exists; M8 keeps the same line when it adds its own), `mise.toml` (`mise use --path mise.toml node@22.20.0`, unless a later 22.x or 24.x is already pinned),
   `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
   `earnest-openspec`; its test job installs Node 22.20.0 and runs `pnpm install --frozen-lockfile` in `packages/earnest` first),
   `.pre-commit-config.yaml`.
