@@ -459,7 +459,9 @@ Scenario:` title, per scenario), test to implementation by per-test line
 - Exit command: `uv run pytest tests/steps/test_openspec_check.py` in
   `packages/earnest-openspec`, then `make test` after the `ai-dlc` region and
   binding tasks.
-- Open questions: none; Q14 to Q16 are DECIDED (user, 2026-11-28) as the task
+- Open questions: Q17 (the coverage-derived needs of an `ai-dlc` dirty tree
+  with no map) is open; Tasks 13 and 14 wait on it, and so do v1 and M8's
+  Tasks 2 to 6. Q14 to Q16 are DECIDED (user, 2026-11-28) as the task
   plan's decisions 23 to 25. M8's Q1 (the TypeScript BDD runner) is DECIDED (jest-cucumber, 2026-11-28) and holds nothing.
 - Task plan:
   [2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md),
@@ -470,11 +472,12 @@ Scenario:` title, per scenario), test to implementation by per-test line
 
 State today. M1 to M6 are done in code. M6 keeps two open issues, #28 (the
 maintainer's SC4 fixture) and #29 (the real-model run), which gate nothing
-else in the graph. Every gating question was answered on 2026-11-25: M6's #29
+else in the graph. Every gating question but one was answered on 2026-11-25: M6's #29
 is approved on this host's Claude Code, logged in to Amazon Bedrock (no API
 key), through a new `claude-code:` judge backend, Task 7b; M7's seventeen,
 M8's six are DECIDED and M9's sixteen are DECIDED (2026-11-27 and, for Q14 to Q16,
-2026-11-28); M8's replan of 2026-11-28 raised one, its Q1 (the TypeScript BDD runner),
+2026-11-28), but M9's Q17 (the coverage-derived needs of an `ai-dlc` dirty tree with no map)
+is open: Tasks 13 and 14 wait on it, and through Task 14 so do v1 and M8's Tasks 2 to 6; M8's replan of 2026-11-28 raised one, its Q1 (the TypeScript BDD runner),
 DECIDED (user, 2026-11-28): jest-cucumber. M7 row 4 keeps
 `nullrul/aidlc-workflows`, so the fork needs an upstream sync before its
 delta, and M7 still waits on fork work outside this repository; M9 stays
