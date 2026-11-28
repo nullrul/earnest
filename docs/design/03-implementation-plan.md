@@ -440,8 +440,9 @@ Scenario:` title, per scenario), test to implementation by per-test line
   15. The comment-tag grammar and the comment scanners are deleted; a tag left
       in code or a `.feature` is silently ignored.
   16. (2026-11-28) For `ai-dlc`, M7's row 1 (no gate refuses a dirty tree)
-      wins over item 9's exit 2; the core rule takes the method's choice as a
-      parameter, with no `Host` framework.
+      wins over item 9's exit 2, except for the case item 19 names; the core
+      rule takes the method's choice as a parameter, with no `Host`
+      framework.
   17. (2026-11-28) M8 is replanned onto coverage-derived regions in this
       change; the task order interleaves the two plans (see M8 and the
       critical path).
@@ -451,9 +452,12 @@ Scenario:` title, per scenario), test to implementation by per-test line
       coverage-derived `impl`, `utest`, `itest` and `stest` needs and raises
       one `earnest/coverage-untaken` result per skipped need, visible in the
       SARIF and to the gate and approve. Amended (2026-11-28): it is
-      note-level on a plain `earnest check` and error-level under
-      `earnest check --stage`, so a stage or approve gate on a dirty tree
-      with no map exits 1 until the tree is committed or a map exists.
+      note-level on a plain `earnest check` and error-level only in the
+      `--stage` run of the stage that produces the skipped need
+      (code-generation for `impl` and the test needs), so that stage's gate
+      and its approve re-run exit 1 on a dirty tree with no map until the
+      tree is committed or a map exists; earlier stages' gates still pass.
+      This is the one exception to M7's row 1.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.
 - Depends on: M5 (the per-test coverage map) and M8 Task 1, which creates the
