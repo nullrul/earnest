@@ -452,13 +452,14 @@ Scenario:` title, per scenario), test to implementation by per-test line
       coverage-derived `impl`, `utest`, `itest` and `stest` needs and raises
       one `earnest/coverage-untaken` result per skipped need, visible in the
       SARIF and to the gate and approve. Amended (2026-11-28): it is
-      note-level on a plain `earnest check` and error-level only in the
-      `--stage` run of the stage that produces the skipped need
-      (code-generation for `impl` and the test needs), so that stage's gate
+      note-level on a plain `earnest check` and error-level in the `--stage`
+      run of the stage `plan._locate` places it at: normally the stage that
+      produces the skipped need (code-generation for `impl` and the test
+      needs, via `_gap_stage`), otherwise the stage of the file it is in
+      (`_file_stage`) or of the task that delivers its requirement
+      (`_delivered_stage`), which can be an earlier stage. That stage's gate
       and its approve re-run exit 1 on a dirty tree with no map until the
-      tree is committed or a map exists. A result `_gap_stage` cannot place
-      is gated at the stage `plan._locate` then gives it (`_file_stage`, then
-      `_delivered_stage`), which can be an earlier stage.
+      tree is committed or a map exists.
       This is the one exception to M7's row 1.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.

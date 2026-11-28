@@ -2325,7 +2325,12 @@ into `error` at any position but `ahead`.
       `level` `note`, and the run exits 0), and `test_untaken_coverage_delivered_is_gated_at_task_stage` (the same
       unowned file, but a task's `Delivers:` names its requirement: `_delivered_stage` places the result at that
       task's stage, `code-generation`, so `--stage requirements-analysis` reports none and exits 0, and `--stage
-  code-generation` reports it at `level` `error` and exits 1), and
+code-generation` reports it at `level` `error` and exits 1), and
+      `test_untaken_coverage_file_stage_is_gated` (two intents, only one whose route has `code-generation`; an
+      uncommitted edit of a requirement in the other intent's `requirements-analysis` file, no map, no task delivering
+      it: `_gap_stage` finds no stage producing the child in that intent's route, so `_file_stage` places the
+      `earnest/coverage-untaken` result at that intent's `requirements-analysis`; `--stage requirements-analysis`
+      reports it at `level` `error` and exits 1, and `--stage code-generation` reports none), and
       `test_untaken_coverage_ahead_is_note` (the same edit under `--stage code-generation` while the plan's frontier
       sits at an earlier stage: each result is present with `level` `note`, position `ahead`, and the run exits 0));
       in `packages/earnest/tests/unit/test_reporter.py`, `test_escalate_level` (an `earnest/coverage-untaken`
