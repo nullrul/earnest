@@ -37,7 +37,7 @@ reading a tag, Task 15 deletes the core's comment-tag grammar and the comment sc
 Node 22.20.0 or later with `@fission-ai/openspec` 2.1.1 from `packages/earnest/package.json`. Python only: JavaScript test
 runners (Jest, Cucumber.js) are out of scope.
 
-**Spec:** the user decisions of 2026-11-26/27 recorded below; `docs/design/01-logic-design.md` (Impact rule,
+**Spec:** the user decisions of 2026-11-27 recorded below; `docs/design/01-logic-design.md` (Impact rule,
 lines 903 to 964, the coverage map this plan reuses); `docs/design/03-implementation-plan.md` (M9).
 
 ## Decisions this plan implements
@@ -240,7 +240,8 @@ recent` orders by mtime (backdating one change's files flipped the order); `--so
   rc stays 0 even under `--strict`; `archive` later refuses with rc 1 and writes nothing. So the completion check
   detects it from its own delta parse (`openspec/missing-target`), not from `validate`'s exit code.
 - **What the CLI never catches:** a REMOVED requirement a test still targets, two changes MODIFYing one requirement
-  (3 of 3 valid, no issue), a mistyped name in a test. Only the trace sees those.
+  (3 of 3 valid, no issue), a mistyped name in a test. The trace sees the first and third; it has no rule for the
+  second (Known costs, "Stacked MODIFIED").
 - **Scenario titles repeat.** On apartment-twin, 30 scenario titles repeat across origins (main and a change's
   MODIFIED copy) and one repeats inside a change, so a scenario title alone does not name a scenario; the
   `.feature`'s capability folder and the requirement header do the disambiguation (decisions 8 and 20).
@@ -303,6 +304,10 @@ to `ai-dlc`, the rest stay.
   `uncovered-line`, and a requirement scenario with only unit tests is `untested-scenario`. A team whose tests are
   plain pytest must write a `.feature` scenario per OpenSpec scenario, with step definitions, before the check
   passes; existing unit tests still run (and still fail the suite if red) but earn no credit.
+- **Stacked MODIFIED.** A MODIFIED requirement that keeps its scenario titles binds the tests written for the
+  previous body: the title is the only link, so `c7-stacked`'s `lockout-email` (a new body, "and email the member",
+  same `Third failure` title) passes with no email code or test, and no rule reports two active changes MODIFYing one
+  requirement. A reviewer reads the body change; the check cannot.
 - **Titles are the link.** Editing an OpenSpec `### Requirement:` header or `#### Scenario:` title unbinds every
   `.feature` written against the old text (`unbound-binding`, with a suggestion), and a RENAMED requirement needs
   its `Feature:` line edited (`renamed-binding`). OpenSpec's own RENAMED delta is the only rename the check follows.
@@ -1050,8 +1055,8 @@ Model: `sonnet`.
   `packages/earnest-openspec/tests/fixtures/openspec-repo/`.
 - Preconditions, all met by M8 Tasks 1 and 2 ("Shared with M9": M8 lands first and creates them; M9 edits none of
   them, and this task creates none): `packages/earnest/package.json` with `"@fission-ai/openspec": "2.1.1"` in
-  `devDependencies`, its `pnpm-lock.yaml`, `.nvmrc` and `.npmrc`; the Node pin in `mise.toml`; the Node setup steps of
-  the CI `test-python` job; the `node-install` and `node-check` targets of `packages/earnest/Makefile` (`node-check`
+  `devDependencies`, its `pnpm-lock.yaml`, `.nvmrc` (24) and `.npmrc`, with `engines` in the manifest as the Node pin (M8 rules out mise for Node); the
+  Node setup steps of the CI `test-python` job; the `node-install` and `node-check` targets of `packages/earnest/Makefile` (`node-check`
   covers `openspec` with no line of its own); `packages/earnest/tests/node.py`. If `packages/earnest/package.json` is
   missing, stop and wait for M8 Task 1: `pnpm add` in a directory without a manifest writes into the nearest ancestor
   one, the root `earnest-repo-tools`, outside `scope.paths`.
@@ -2323,7 +2328,6 @@ Copy into the milestone run's `scope.paths`:
   "packages/ai-dlc/",
   "packages/earnest-openspec/",
   "Makefile",
-  "mise.toml",
   ".github/workflows/ci.yml",
   ".pre-commit-config.yaml",
   ".markdownlint-cli2.jsonc",
