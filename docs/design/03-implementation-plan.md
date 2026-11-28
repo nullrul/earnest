@@ -53,8 +53,8 @@ and stays outside v1. M8 and M9 share one Node toolchain, which M8 creates once 
 jest-cucumber scenarios bound by `.feature` title, with no tag, so it builds on M9's core
 coverage, covered regions and BDD binding: M8's Task 1 (the toolchain) lands before M9's Task 4,
 M8's Tasks 2 to 6 after M9's Task 14, and M9's Task 15, which deletes the tag grammar, after
-M8's Task 6. v1 therefore includes M9's Tasks 1 to 14, though the OpenSpec package stays outside
-it.
+M8's Task 6. v1 therefore waits on M9's Tasks 1 to 14, which include the OpenSpec package's Tasks 4 to 11,
+because M9's Task 12 runs after Task 11; M9's remaining tasks stay outside v1.
 
 M1 is the first runnable milestone, and no open question gates it or M2. The
 rows of the Open questions sections that gate later milestones are named in
