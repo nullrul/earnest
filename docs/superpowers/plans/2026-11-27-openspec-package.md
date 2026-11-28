@@ -2336,8 +2336,10 @@ code-generation` reports it at `level` `error` and exits 1), and
       producing the child in B's route, so `_file_stage` places the `earnest/coverage-untaken` result at B's
       `requirements-analysis`. The runs name the intent, since `--stage` without `--intent` exits 2 with two intents:
       `--intent B --stage requirements-analysis` reports it at `level` `error` and exits 1, and `--intent A --stage
-    code-generation` exits 0 and reports no result of B's, `plan.scoped` dropping it, while a plain `earnest check`
-      reports it at `level` `note`, so the exit 0 is the scope, not an absent result), and
+  code-generation` reports no result with B's uri or subject, `plan.scoped` dropping it, while a plain `earnest
+    check` reports it at `level` `note`, so the absence is the scope, not an absent result. The untaken map applies
+      to the whole check, so A's own coverage-derived needs are skipped too; the fixture gives A no requirement with
+      a coverage-derived need, which makes A's run exit 0, and the test asserts that exit as well), and
       `test_untaken_coverage_ahead_is_note` (the same edit under `--stage code-generation` while the plan's frontier
       sits at an earlier stage: each result is present with `level` `note`, position `ahead`, and the run exits 0));
       in `packages/earnest/tests/unit/test_reporter.py`, `test_escalate_level` (an `earnest/coverage-untaken`
@@ -2561,6 +2563,7 @@ Copy into the milestone run's `scope.paths`:
   "docs/design/02-structural-design.md",
   "docs/design/03-implementation-plan.md",
   "docs/design/04-bdd-test-plan.md",
+  "docs/superpowers/plans/2026-11-20-aidlc-fork.md",
   "docs/superpowers/plans/2026-11-25-typescript-evidence.md",
   "docs/superpowers/plans/2026-11-27-openspec-package.md"
 ]
