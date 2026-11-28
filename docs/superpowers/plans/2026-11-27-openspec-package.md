@@ -155,12 +155,15 @@ HEAD: <path>, ...: commit or stash them first`); for `ai-dlc` it checks without 
     edits `METHODS`. Task 3.
 23. **Q14, DECIDED (user, 2026-11-28): for `ai-dlc`, M7's row 1 wins over decision 13.** `2026-11-20-aidlc-fork.md`
     row 1 (DECIDED (user, 2026-11-25): neither the gate nor approve refuses a dirty tree, because AI-DLC writes a
-    stage's artifacts before anything commits them) stands. An `ai-dlc` check of a dirty tree with no map of `HEAD`
+    stage's artifacts before anything commits them) stands, with one exception: the no-map result that decision 26
+    (amended) makes error-level under `--stage`, so the gate of the stage that produces a skipped need exits 1 on a
+    dirty tree with no map. Decision 26 supersedes row 1 for that case only, and Task 16 updates the M7 plan's row 1
+    and its Known limits to say so. An `ai-dlc` check of a dirty tree with no map of `HEAD`
     takes no map, does not exit 2, and checks without coverage: every coverage-derived input is empty (no covered
     region, no bound scenario that ran), and the summary carries `coverage map: not taken, the work tree is dirty`,
     the note `cli.py:424` prints today. Its coverage-derived needs are skipped, each with one
     `earnest/coverage-untaken` result, note-level on a plain check and error-level under `--stage` (decision 26,
-    amended). OpenSpec keeps decision 13's exit 2. The method's choice is one parameter of
+    amended, at the stage that produces the skipped need only). OpenSpec keeps decision 13's exit 2. The method's choice is one parameter of
     the core rule, `coverage.collect(..., refuse_dirty=...)`, `True` by default and `False` from `ai_dlc.cli._read`;
     no `Host` framework (decision 1). A dirty tree with a cached map of `HEAD` is unchanged (decision 16, both
     methods). Tasks 8 and 12.
@@ -179,6 +182,12 @@ HEAD: <path>, ...: commit or stash them first`); for `ai-dlc` it checks without 
     (user, 2026-11-28):** the result is note-level on a plain `earnest check` (exit 0), and error-level when the check
     runs as a stage or approve gate, `earnest check --stage` (M7's sensor run and its approve re-run), so it exits 1
     and an `ai-dlc` stage or approve cannot pass on a dirty tree with no coverage map. Tasks 13 and 14.
+    **Placement and level (Tasks 13 and 14):** each result is placed at the stage `_gap_stage` gives the gap the
+    skipped need would have raised (the stage that produces its child type), so "a stage or approve gate" is the gate
+    of that stage: an earlier stage's gate sees it at position `ahead`, so note-level, and a later stage's run scopes
+    it out (`plan.scoped`), so an inception gate on the same dirty tree exits 0. The level is not in
+    `reporter.RULES`, which stays `note`: `cli._stage` sets a new `Finding.escalate` flag on each such result, and
+    `Finding.level` returns `error` for a flagged one at any position but `ahead`.
 
 ## Global Constraints
 
@@ -237,7 +246,8 @@ task whose tests pin it.
    with no map of `HEAD` exits 2 naming the dirty paths and "commit or stash them first" (decision 13), and on
    `ai-dlc` it checks without coverage, with the note `coverage map: not taken, the work tree is dirty` (decision
    23), and raises no coverage-derived `earnest/gap`, only one `earnest/coverage-untaken` per skipped need,
-   note-level on a plain check and error-level (exit 1) under `--stage` (decision 26, amended). With a map of `HEAD`
+   note-level on a plain check and error-level (exit 1) under `--stage` of the stage that produces the skipped need
+   (decision 26, amended). With a map of `HEAD`
    cached, both methods check the work tree against it, each edited line followed back through `git.old_line`, and
    the summary says `coverage map of HEAD, the work tree differs` (decision 16); a line added since `HEAD` is no
    statement of that map, so no rule sees it until it is committed (Known costs). Pinned in Task 8
@@ -386,10 +396,11 @@ to `ai-dlc`, the rest stay.
   M7's sensor would fail: a refusal through false findings. Decision 26 skips them instead: `structural.check` does
   not check those needs while the coverage is untaken (Tasks 13 and 14) and raises one SARIF result per skipped
   need, rule `earnest/coverage-untaken`, so the gate's findings and approve name what went unchecked. It is
-  note-level on a plain `earnest check` and error-level under `earnest check --stage` (decision 26, amended), so an
-  `ai-dlc` stage, and its approve re-run, cannot pass with no evidence. The cost: a stage or approve gate on a dirty
-  tree with no map now fails (exit 1) until the tree is committed or a map of `HEAD` exists, though AI-DLC writes a
-  stage's artifacts before anything commits them (decision 23).
+  note-level on a plain `earnest check` and error-level under `earnest check --stage` (decision 26, amended), so the
+  `ai-dlc` stage that produces a skipped need, and its approve re-run, cannot pass with no evidence. The cost: that
+  stage's gate on a dirty tree with no map now fails (exit 1) until the tree is committed or a map of `HEAD` exists,
+  though AI-DLC writes a stage's artifacts before anything commits them (decision 23, where decision 26 supersedes M7's
+  row 1 for this case); earlier stages' gates still pass.
 - **v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it** (decision 24). M8 is part of v1 and its Tasks 2 to 7 build on
   Task 8's core coverage, Task 12's covered regions and Task 14's BDD binding, and Task 12 runs after Task 11, so the
   core extraction, the `ai-dlc` package and Tasks 4 to 11 all land before M8's exit command can turn green.
@@ -2260,14 +2271,19 @@ What breaks when the tags go, and how each is re-derived from coverage (Task 12'
 While the coverage is untaken (decision 23: a dirty tree with no map), the `impl` need is not checked (decision
 26): `structural.check(..., coverage_taken=False)` raises no `impl` gap, so that tree gets no false finding, and
 raises one `earnest/coverage-untaken` result per skipped need instead, a new rule in `reporter.RULES` at level
-`note` on a plain check and `error` under `earnest check --stage`, so a stage or approve gate exits 1 (decision 26,
-amended).
+`note` on a plain check and `error` under `earnest check --stage`, so the gate of the stage that produces the skipped
+need exits 1 (decision 26, amended). Placement: `plan._gap_stage` places an `earnest/coverage-untaken` result as it
+places the gap the skipped need would have raised, so its position is that stage's; `reporter.RULES` keeps the rule
+at `note`, and `cli._stage` sets a new `Finding.escalate` flag on each such result, which `Finding.level` turns into
+`error` at any position but `ahead`.
 
 **Files:**
 
 - Modify: `packages/earnest/src/earnest/structural.py` (a `Needs:` line still names `impl`; `index.py`'s tag
   grammar is left for Task 15 to delete whole), `packages/earnest/src/earnest/reporter.py` (the
-  `earnest/coverage-untaken` rule, level `note`, `error` under `--stage`), `packages/ai-dlc/src/ai_dlc/plan.py`, the fixtures and tests in the table, `docs/design/01-logic-design.md`
+  `earnest/coverage-untaken` rule, level `note`; `Finding.escalate`, `error` under `--stage`),
+  `packages/earnest/src/earnest/plan.py` (`_gap_stage` also places `earnest/coverage-untaken`),
+  `packages/earnest/src/earnest/cli.py` (`_stage` sets `escalate`), `packages/ai-dlc/src/ai_dlc/plan.py`, the fixtures and tests in the table, `docs/design/01-logic-design.md`
   (the `impl` edge and the Out-of-task rule), `.claude/skills/verify-earnest/` (any `impl` example).
 
 - [ ] **Step 1: Write the failing tests**: in `test_structural.py`, `test_req_implemented_by_coverage` and
@@ -2276,8 +2292,10 @@ amended).
       `test_untaken_coverage_raises_no_impl_gap` (an uncommitted `seeded-change` edit, no map: no `earnest/gap` result
       for an `impl` need, one SARIF result with `ruleId` `earnest/coverage-untaken` and `level` `note` per `impl`
       need, and exit 0 on a plain check) and `test_untaken_coverage_fails_under_stage` (the same edit under
-      `earnest check --stage`: each `earnest/coverage-untaken` result has `level` `error`, and the run exits 1,
-      decision 26 amended); in `packages/ai-dlc/tests/unit/test_plan.py`,
+      `earnest check --stage code-generation`, the stage that produces `impl`: each `earnest/coverage-untaken` result has
+      `level` `error`, and the run exits 1, decision 26 amended; and `test_untaken_coverage_passes_earlier_stage` (the
+      same edit under `earnest check --stage requirements-analysis`: no `earnest/coverage-untaken` result is
+      error-level and the run exits 0)); in `packages/ai-dlc/tests/unit/test_plan.py`,
       `test_dsn_done_by_driver_coverage` (decision 12) and `test_out_of_task_by_coverage` (a changed line covered by
       a delivered requirement's test is in task; one covered only by another requirement's test is out of task).
 - [ ] **Step 2: Run to see them fail**: the two `uv run pytest ... -k` commands, one per package. Expected: FAIL.
@@ -2355,7 +2373,8 @@ What breaks when the test tags go, and how each is re-derived:
       module collects: `earnest/gap` with the new hint) and `test_untaken_coverage_raises_no_test_gap` (decisions 23
       and 26: an uncommitted edit, no map: no test-need `earnest/gap`, one `earnest/coverage-untaken` SARIF
       result per test need, `level` `note` and exit 0 on a plain check, `level` `error` and exit 1 under
-      `earnest check --stage`, decision 26 amended).
+      `earnest check --stage` of the stage that produces that test need, decision 26 amended; and the same edit under
+      an earlier stage's `--stage` exits 0).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_index.py
 tests/unit/test_impact.py tests/unit/test_structural.py -k "title or tier or bound or unseen or untaken" -v` and
       `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k "unrun or untaken" -v`. Expected: FAIL.
@@ -2372,7 +2391,7 @@ Expected: no output, `1`.
 - [ ] **Step 6: Commit** with `refactor: ai-dlc binds requirements to BDD scenarios and drops test tags`.
 
 Oracle: the thirteen new unit cases, the two `untaken` ones asserting the `earnest/coverage-untaken` results (note on a plain check, error under
-`--stage`);
+`--stage` of the stage that produces the need, exit 0 under an earlier stage's);
 `seeded-change`'s and `broken-links`' SARIF re-derived from their bindings and coverage maps; the `evidence` fixture's mutmut run attributing each killed mutant to its requirement through its
 bound scenario. Exit command: `rtk proxy make test; echo $?` prints `0`.
 
@@ -2448,6 +2467,8 @@ Model: `haiku` for the commands; the pre-PR review per its skill.
   `earnest check` takes a coverage map when none is cached; on a dirty tree without one it exits 2 for OpenSpec and
   checks without coverage, with a summary note and one `earnest/coverage-untaken` result per skipped need, for
   `ai-dlc`, note-level on a plain check and error-level (exit 1) under `--stage`; and it checks a dirty tree against `HEAD`'s map with the summary note),
+  `docs/superpowers/plans/2026-11-20-aidlc-fork.md` (row 1 and its Known limits: a dirty tree with no map fails the
+  gate of the stage that produces a skipped need, decision 26 amended; every other gate still passes),
   `docs/design/03-implementation-plan.md` (M9 status; item 9 already states that an `ai-dlc` dirty tree with no map
   skips its coverage-derived needs with one `earnest/coverage-untaken` result each, error-level under `--stage`,
   decision 26 amended), this plan (status
