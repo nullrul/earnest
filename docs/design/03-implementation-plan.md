@@ -422,8 +422,9 @@ Scenario:` title, per scenario), test to implementation by per-test line
      OpenSpec a dirty tree with no map exits 2 naming the dirty paths; on
      `ai-dlc` it checks without coverage, with the note "coverage map: not
      taken, the work tree is dirty" (item 16), and skips its coverage-derived
-     `impl`, `utest`, `itest` and `stest` needs, each with one note-level
-     `earnest/coverage-untaken` result (item 19).
+     `impl`, `utest`, `itest` and `stest` needs, each with one
+     `earnest/coverage-untaken` result, note-level on a plain check and
+     error-level under `earnest check --stage` (item 19).
   10. Both methods in one repository exit 2, with no `--method` flag.
   11. `ai-dlc` requirements link to tests through BDD scenarios too, replacing
       their `[utest->...]`, `[itest->...]` and `@stest:...` tags, through the
@@ -448,8 +449,11 @@ Scenario:` title, per scenario), test to implementation by per-test line
       exits 2 unless `openspec --version` prints 2.1.1.
   19. (2026-11-28) An `ai-dlc` check of a dirty tree with no map skips the
       coverage-derived `impl`, `utest`, `itest` and `stest` needs and raises
-      one note-level `earnest/coverage-untaken` result per skipped need,
-      visible in the SARIF and to the gate and approve; a note never exits 1.
+      one `earnest/coverage-untaken` result per skipped need, visible in the
+      SARIF and to the gate and approve. Amended (2026-11-28): it is
+      note-level on a plain `earnest check` and error-level under
+      `earnest check --stage`, so a stage or approve gate on a dirty tree
+      with no map exits 1 until the tree is committed or a map exists.
 - Goal: an OpenSpec user runs one command, `earnest check <change>`, that says
   whether a change is complete, with no change to their specs.
 - Depends on: M5 (the per-test coverage map) and M8 Task 1, which creates the
