@@ -442,6 +442,7 @@ packages/
     src/earnest/adapters/{__init__,markdown}.py   python, typescript, gherkin deleted (Task 15, decision 19)
     src/earnest/judge/__init__.py
     src/earnest/py.typed            so the other packages type-check against the core
+    tests/sarif.py                  `sarif_run`, `git_output` only, for the core's unit tests
     tests/unit/...                  the core's unit tests (Inventory), plus test_command.py, test_features.py
   ai-dlc/                           dist `ai-dlc`, import `ai_dlc`, no console script
     pyproject.toml, uv.lock, Makefile
@@ -903,11 +904,17 @@ Model: `sonnet`. Keep `make test` green; this task moves code and adds no behavi
   `packages/ai-dlc/src/ai_dlc/bookkeeping.py`, `packages/earnest/src/earnest/py.typed`.
 - Move (`git mv`): `packages/earnest/src/earnest/plan.py` and `cli.py` to `packages/ai-dlc/src/ai_dlc/`;
   `packages/earnest/tests/{steps,features,integration,fixtures,sarif.py}` and `tests/unit/test_plan.py`,
-  `tests/unit/test_cli.py`, `tests/unit/test_conftest.py` to `packages/ai-dlc/tests/`.
+  `tests/unit/test_cli.py`, `tests/unit/test_conftest.py` to `packages/ai-dlc/tests/`. `tests/sarif.py` is split, not
+  only moved: the whole file goes to `ai-dlc`, and a new `packages/earnest/tests/sarif.py` keeps the two helpers the
+  core's remaining tests import, `sarif_run` and `git_output` (copied, as `_isolated_git` is in Step 3).
 - Modify: `packages/earnest/src/earnest/adapters/__init__.py` (bookkeeping out, `skip` in),
-  `packages/earnest/pyproject.toml` (no `[project.scripts]`), `packages/earnest/tests/conftest.py`,
+  `packages/earnest/pyproject.toml` (no `[project.scripts]`), `packages/earnest/tests/conftest.py` (its
+  `from tests.sarif import (...)` list shrinks to what its remaining fixtures use; the `earnest`-command, audit and
+  record helpers go with the steps),
   `packages/earnest/tests/unit/test_adapters.py`, `test_impact.py`, `test_reporter.py` (cases that use `plan` or
-  `cli` move to `packages/ai-dlc/tests/unit/`), `Makefile`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`,
+  `cli` move to `packages/ai-dlc/tests/unit/`), `test_git.py` and `test_judge.py` (their
+  `from tests.sarif import git_output` keeps resolving against the core's trimmed `tests/sarif.py`; check, change
+  nothing unless it fails), `Makefile`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`,
   `.markdownlint-cli2.jsonc`, `.claude/skills/verify-earnest/` (paths), `CLAUDE.md` (Build and Architecture
   paths).
 
@@ -983,8 +990,8 @@ Expected: FAIL (`unexpected keyword argument 'skip'`; the state file is skipped 
       tests in `test_adapters.py` move to `packages/ai-dlc/tests/unit/test_bookkeeping.py`), then `git mv` `plan.py`,
       `cli.py` and the tests listed under Files, rewriting imports and `monkeypatch` target strings
       (`"earnest.cli.` to `"ai_dlc.cli.`, `"earnest.plan.` to `"ai_dlc.plan.`). Each `tests/conftest.py` fixture goes to
-      the package whose tests use it; `_isolated_git` and the pinned identity are copied into both, since each package
-      runs its own pytest. Both callers of `adapters.scan` in the moved `cli.py` (`_read`, line 160, and `_calibrate`,
+      the package whose tests use it; `_isolated_git`, the pinned identity and `sarif.py`'s `sarif_run` and `git_output`
+      are copied into both, since each package runs its own pytest. Both callers of `adapters.scan` in the moved `cli.py` (`_read`, line 160, and `_calibrate`,
       line 306) pass the bookkeeping `skip`, so no AI-DLC result changes.
 - [ ] **Step 4: Verify no core module imports a harness**
 
@@ -2148,6 +2155,12 @@ coverage (M7's row 1: no gate refuses a dirty tree).
   paths are uncommitted now checks it without coverage (decision 23): it commits them first when the case under
   test needs covered regions, else Step 3 re-derives its expectations; a fixture whose suite pytest cannot collect (exit 2 to 4, so no map and exit 2; exit 5, no tests, is an empty map
   and checks) gains what it needs to collect, such as the `pytest.ini` with `pythonpath = src` that `seeded-change` has.
+- Modify (docs): `docs/design/01-logic-design.md` (the Impact rule, "A run that times out, that pytest ends with exit
+  code 2 to 5 ..." paragraph, line 916) and `docs/design/04-bdd-test-plan.md` (the table row at line 926 with the
+  same sentence). New text for both: a map run that fails exits the check 2, namely a timeout, pytest exit 2 to 4
+  (interrupted, internal error, usage error) or no or empty coverage data, and the summary names the cause; pytest
+  exit 5 (no tests collected) is an empty, taken map and checks; failing tests, exit 1, still give a map. The
+  dirty-tree sentence stays, per decision 23. Run `LINT_FILE=<each doc> make lint-file` on both.
 
 **Interfaces:**
 
