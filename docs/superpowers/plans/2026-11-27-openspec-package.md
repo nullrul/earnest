@@ -188,10 +188,15 @@ HEAD: <path>, ...: commit or stash them first`); for `ai-dlc` it checks without 
     skipped need would have raised (the stage that produces its child type), so "a stage or approve gate" is the gate
     of that stage: `plan.scoped` drops it from every `--stage` run but the producing stage's, so any other stage's gate
     on the same dirty tree, earlier or later (an inception gate, build-and-test), does not see it and exits 0 on it.
+    A result `_gap_stage` cannot place (the requirement's file is owned by no intent, or no route stage produces its
+    child) has no stage, so `plan.scoped` keeps it in every `--stage` run; no stage's gate answers for it, so it stays
+    note-level and fails none.
     In the producing stage's own gate, its position comes from the plan's frontier (`plan._position`): `ahead` when
     the frontier has not yet reached that stage, so note-level, else `current` or `behind`, so error. The level is not in
-    `reporter.RULES`, which stays `note`: `cli._stage` sets a new `Finding.escalate` flag on each such result, and
-    `Finding.level` returns `error` for a flagged one at any position but `ahead`.
+    `reporter.RULES`, which stays `note`: `cli._analyse`, when the check runs under `--stage`, sets a new
+    `Finding.escalate` flag on each such result that has a stage, before `plan.statuses` counts a stage's errors, so the
+    stage's status, `reasons.errors` and the run header count it. `Finding.level` returns `error` for a flagged one at
+    any position but `ahead`.
 
 ## Global Constraints
 
@@ -407,7 +412,7 @@ to `ai-dlc`, the rest stay.
   row 1 for this case). Every coverage-derived need comes from `code-generation` (`plan.PRODUCES`), so `plan.scoped`
   drops its results from every other stage's gate: the gates of stages before and after it, such as build-and-test,
   pass on such a tree with no coverage evidence, and a `ahead` position (the frontier not yet at `code-generation`)
-  keeps its own gate note-level.
+  keeps its own gate note-level. A result `_gap_stage` cannot place has no stage, stays note-level, and fails no gate.
 - **v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it** (decision 24). M8 is part of v1 and its Tasks 2 to 7 build on
   Task 8's core coverage, Task 12's covered regions and Task 14's BDD binding, and Task 12 runs after Task 11, so the
   core extraction, the `ai-dlc` package and Tasks 4 to 11 all land before M8's exit command can turn green.
@@ -2280,9 +2285,12 @@ While the coverage is untaken (decision 23: a dirty tree with no map), the `impl
 raises one `earnest/coverage-untaken` result per skipped need instead, a new rule in `reporter.RULES` at level
 `note` on a plain check and `error` under `earnest check --stage`, so the gate of the stage that produces the skipped
 need exits 1 (decision 26, amended). Placement: `plan._gap_stage` places an `earnest/coverage-untaken` result as it
-places the gap the skipped need would have raised, so its position is that stage's; `reporter.RULES` keeps the rule
-at `note`, and `cli._stage` sets a new `Finding.escalate` flag on each such result, which `Finding.level` turns into
-`error` at any position but `ahead`.
+places the gap the skipped need would have raised, so its position is that stage's; a result it cannot place has no
+stage, `plan.scoped` keeps it in every `--stage` run, and it stays `note`, so no other gate fails on it.
+`reporter.RULES` keeps the rule at `note`. `cli._analyse` takes a `gate` flag, which `_check` sets when `--stage` is
+given, and with it sets a new `Finding.escalate` flag on each such result that has a stage, before `plan.statuses`
+runs, so the stage's recorded status, `reasons.errors` and run header count the error. `Finding.level` turns the flag
+into `error` at any position but `ahead`.
 
 **Files:**
 
@@ -2290,7 +2298,7 @@ at `note`, and `cli._stage` sets a new `Finding.escalate` flag on each such resu
   grammar is left for Task 15 to delete whole), `packages/earnest/src/earnest/reporter.py` (the
   `earnest/coverage-untaken` rule, level `note`; `Finding.escalate`, `error` under `--stage`),
   `packages/earnest/src/earnest/plan.py` (`_gap_stage` also places `earnest/coverage-untaken`),
-  `packages/earnest/src/earnest/cli.py` (`_stage` sets `escalate`), `packages/ai-dlc/src/ai_dlc/plan.py`, the fixtures and tests in the table, `docs/design/01-logic-design.md`
+  `packages/earnest/src/earnest/cli.py` (`_analyse` takes a `gate` flag, set by `_check` under `--stage`, and sets `escalate` on each placed result before `plan.statuses`), `packages/ai-dlc/src/ai_dlc/plan.py`, the fixtures and tests in the table, `docs/design/01-logic-design.md`
   (the `impl` edge and the Out-of-task rule), `.claude/skills/verify-earnest/` (any `impl` example).
 
 - [ ] **Step 1: Write the failing tests**: in `test_structural.py`, `test_req_implemented_by_coverage` and
@@ -2300,14 +2308,17 @@ at `note`, and `cli._stage` sets a new `Finding.escalate` flag on each such resu
       for an `impl` need, one SARIF result with `ruleId` `earnest/coverage-untaken` and `level` `note` per `impl`
       need, and exit 0 on a plain check) and `test_untaken_coverage_fails_under_stage` (the same edit under
       `earnest check --stage code-generation`, the stage that produces `impl`: each `earnest/coverage-untaken` result has
-      `level` `error`, and the run exits 1, decision 26 amended; and `test_untaken_coverage_scoped_to_producing_stage` (the
+      `level` `error`, the run exits 1, and the assessment's `reasons.errors` in the run header is non-zero, decision 26
+      amended; and `test_untaken_coverage_scoped_to_producing_stage` (the
       same edit under `earnest check --stage requirements-analysis`: no `earnest/coverage-untaken` result is
       reported, `plan.scoped` having dropped it, and the run exits 0), and
+      `test_untaken_coverage_unplaced_is_note` (an uncommitted edit of a requirement file no intent owns, no map,
+      under `--stage requirements-analysis`: the `earnest/coverage-untaken` result is present, `plan.scoped` keeping
+      a result with no stage, at `level` `note`, and the run exits 0), and
       `test_untaken_coverage_ahead_is_note` (the same edit under `--stage code-generation` while the plan's frontier
       sits at an earlier stage: each result is present with `level` `note`, position `ahead`, and the run exits 0));
       in `packages/earnest/tests/unit/test_reporter.py`, `test_escalate_level` (an `earnest/coverage-untaken`
-      `Finding` with `escalate` and `stage` `None`, which every `--stage` run sees at `current`, has `level` `error`;
-      at `ahead` it is `note`; unflagged it is `note`); in `packages/ai-dlc/tests/unit/test_plan.py`,
+      `Finding` with `escalate` at position `current` has `level` `error`; at `ahead` it is `note`; unflagged it is `note`); in `packages/ai-dlc/tests/unit/test_plan.py`,
       `test_dsn_done_by_driver_coverage` (decision 12) and `test_out_of_task_by_coverage` (a changed line covered by
       a delivered requirement's test is in task; one covered only by another requirement's test is out of task).
 - [ ] **Step 2: Run to see them fail**: the two `uv run pytest ... -k` commands, one per package. Expected: FAIL.
