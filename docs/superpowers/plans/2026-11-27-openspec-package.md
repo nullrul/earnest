@@ -1063,15 +1063,21 @@ Model: `sonnet`.
 - Modify: `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
   `earnest-openspec`; its test job reuses M8's Node setup steps and `node-install`, adding no install line of its own),
   `.pre-commit-config.yaml`.
+- Modify `packages/earnest/tests/unit/test_tools.py`, as M8 Task 2 Step 3 directs ("Add this plan's files to its
+  list; do not write a second guard"): the one never-skips guard also scans this package's `tests/conftest.py`, step
+  modules, `.feature` files and integration modules.
 
 **Interfaces:**
 
 - Produces, in `tests/conftest.py`: the `openspec_repo` fixture, `Callable[[str | None], Path]` (Fixture section;
   a case name or `None` for `c0-clean`); the `openspec_bin` fixture, `Path` to `<repo root>/packages/earnest/node_modules/.bin/openspec`,
   which calls M8's `node.require_tools("openspec", package=<repo root>/packages/earnest)` first (it fails the test,
-  never skips, with `run make node-install`; the conftest loads `packages/earnest/tests/node.py` by path with
-  `importlib.util.spec_from_file_location`, since that directory is not an installed package) and defines no
-  missing-binary check of its own; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
+  never skips, with `run make node-install`) and defines no missing-binary check of its own. `node.py` begins with
+  `from tests.tools import require`, and in this package's pytest process `tests` is this package's own directory, not
+  the core's, so the conftest first loads `packages/earnest/tests/tools.py` by path with
+  `importlib.util.spec_from_file_location` and registers it as `sys.modules["tests.tools"]`, then loads `node.py` the
+  same way (the core's `tests` directory is not an installed package). Without the first load, `node.py` raises
+  `ModuleNotFoundError: No module named 'tests.tools'` and every `openspec_bin` test errors; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
 - The package's `pyproject.toml` is the core's with: `name = "earnest-openspec"`, `dependencies = ["earnest"]`
   (pytest, pytest-cov and pytest-bdd arrive through the core's runtime dependencies once Task 7 moves them there;
   until then this package lists `"pytest>=9,<10", "pytest-cov", "pytest-bdd>=8.1.0,<9"` itself, and Task 7 drops
