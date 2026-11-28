@@ -96,11 +96,11 @@ Never commit `.diff` or `.patch` files: a plan either has the change made or wri
 into its task steps. A milestone run's `scope.paths` input
 (`.pi/workflows/milestone.workflow.ts`) sets the allowed paths, and paths changed outside it end the
 run `needs_approval`; the workflow never opens the plan file. Copy the plan's `## Scope paths` JSON
-block into `scope.paths` when you start the run, and keep that block in the plan. The M6 plan has
-one; the M7, M8 and M9 plans do not yet. The unfinished milestones' plans, in
+block into `scope.paths` when you start the run, and keep that block in the plan. The M6 and M9 plans have
+one; the M7 and M8 plans do not yet. The unfinished milestones' plans, in
 `docs/superpowers/plans/`, are M6 `2026-10-25-calibration-gate.md`, M7 `2026-11-20-aidlc-fork.md`,
-M8 `2026-11-25-typescript-evidence.md` and M9 `2026-11-25-openspec-host.md`. Decisions are recorded
-as `DECIDED (user, 2026-11-25)`. The order is in `03`'s "Critical path (2026-11-25)"; M9 is outside v1.
+M8 `2026-11-25-typescript-evidence.md` and M9 `2026-11-27-openspec-package.md`. Decisions are recorded
+as `DECIDED (user, 2026-11-25)`. The order is in `03`'s "Critical path (2026-11-28)". v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
 
 ## CI/CD
 
