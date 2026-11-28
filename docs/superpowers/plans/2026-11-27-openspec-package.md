@@ -364,6 +364,9 @@ to `ai-dlc`, the rest stay.
   `[utest->...]`, `@stest:...` or a malformed tag in code or a `.feature` gives no link and no finding, where today
   it gives a link or a near-miss; a user who still writes tags gets no warning that they do nothing. TypeScript and
   Python files are no longer scanned at all.
+- **A new module is checked only once committed.** `uncovered` reads a changed `.py` file no test imported from the
+  work tree, but `git.changed_files` lists tracked paths only, so an untracked new module is not asked for when the
+  tree is dirty and `HEAD`'s map is cached (decision 16); committed, it is `uncovered-line`.
 - **One change per branch.** "Lines changed by the change" are the lines changed from the merge base with `--base`
   to `HEAD`; two changes on one branch share that diff.
 - **Node at run time.** `validate` needs Node and the pinned CLI on the user's machine, which an OpenSpec user
@@ -675,6 +678,7 @@ scenario line 7, ADDED header line 14, its scenario line 18), `FM` is `tests/fea
 | `c10b-renamed-new-header`  | `c10`'s `D`, and `FM` with line 1 reading `Feature: Lockout notice`                                                                                                                                                                                                                                                                                                                                                                                                                      | 0    | none                                                                                                                                                                                     |
 | `c11-unit-only`            | `c9`'s `src/lockout.py`, and a new `tests/test_reset_unit.py`: `from lockout import Account`, two blank lines, `def test_reset():`, `account = Account()`, `account.reset()`, `assert account.failures == 0` (it passes and runs lines 25 and 26, but binds to no OpenSpec scenario)                                                                                                                                                                                                     | 1    | `openspec/uncovered-line` at `src/lockout.py:25` and at `src/lockout.py:26`                                                                                                              |
 | `c12-no-capability-folder` | adds `tests/features/session/lockout_reset.feature`, a copy of `FR` (`Feature: Lockout reset` at line 1, `Scenario: Window ends` at line 3) in a folder that names no capability: neither `tests`, `features` nor `session` is a directory under `openspec/specs/` or a change's `specs/`; pytest-bdd collects it as `test_window_ends_1`, which passes                                                                                                                                  | 1    | `openspec/unscoped-binding` at `tests/features/session/lockout_reset.feature:1`, message naming the capability `lockout`; `FR` still binds, so no `untested-scenario`                    |
+| `c13-unimported-module`    | a new `src/reset.py`: `def reset(failures):` (1), `return 0` (2); no file imports it, so coverage never lists it                                                                                                                                                                                                                                                                                                                                                                         | 1    | `openspec/uncovered-line` at `src/reset.py:1` and at `src/reset.py:2`                                                                                                                    |
 
 Two runs of every case give byte-identical stdout (decision 3).
 
@@ -1085,6 +1089,7 @@ CASES = {
     "c10b-renamed-new-header": 0,
     "c11-unit-only": 0,
     "c12-no-capability-folder": 0,  # a .feature outside a capability folder; only the binding cares
+    "c13-unimported-module": 0,
 }
 
 
@@ -1114,7 +1119,7 @@ def test_fixture_suite_passes(openspec_repo):
 - [ ] **Step 3: Write the fixture files, the conftest builder and the package scaffold.** If OpenSpec rejects the
       fixture's `proposal.md` or `.openspec.yaml` for `c0-clean`, fix those
       files, never a case's defect; record the fix in this plan's Fixture section.
-- [ ] **Step 4: Run it to see it pass.** Same command. Expected: PASS, 16 tests (14 cases, the commit and the
+- [ ] **Step 4: Run it to see it pass.** Same command. Expected: PASS, 17 tests (15 cases, the commit and the
       fixture's own BDD suite, whose three scenarios pass).
 - [ ] **Step 5: Run the gate.** `rtk proxy make install lint test; echo $?` at the root. Expected: `0`.
 - [ ] **Step 6: Commit** (`git add` the paths under Files) with `feat: scaffold earnest-openspec with its fixture and
@@ -1537,7 +1542,7 @@ NOTE = "coverage map of HEAD, the work tree differs"
 def bdd_file(root: Path, commit: str) -> Path: ...  # root / COVERAGE / f"{commit}.bdd.json"
 def collect(root: Path, commit: str, dirty: Sequence[str] = ()) -> Coverage: ...
 def note(coverage: Coverage) -> str | None: ...  # NOTE when coverage.dirty, else None; both methods' summaries print it
-def uncovered(coverage: Coverage, tests: Collection[str], changed: Mapping[str, Sequence[Hunk]]) -> list[tuple[str, int]]: ...
+def uncovered(root: Path, coverage: Coverage, tests: Collection[str], changed: Mapping[str, Sequence[Hunk]]) -> list[tuple[str, int]]: ...
 ```
 
 `collect` reuses the commit's map when `map_file`, `report_file`, `junit_file` and `bdd_file` all exist. With a
@@ -1554,8 +1559,10 @@ HEAD: <sorted paths, comma-separated>: commit or stash them first")` and runs no
 f"--earnest-bdd-items={tmp}"))`, `tmp` being `bdd_file` plus `.tmp`, moves `tmp` into place when it returns `None`,
 and raises `CoverageError(reason)` (removing `tmp`) when it returns a reason; it reads `executed_lines`,
 `missing_lines` and `contexts` from `report_file`'s JSON. `uncovered` returns, sorted, each new line of `changed` in
-a file of `statements` that is not in `test_files`, whose line is a statement, not import-only, and run by none of
-`tests`. Task 10 passes as `tests` only the node ids of bound BDD scenarios, so a plain unit test never covers a
+a file that is not in `test_files`, whose line is a statement, not import-only, and run by none of `tests`. A file's
+statements are its entry in `statements`; a `.py` file with no entry (no test imported it, and coverage lists a file
+it never ran only inside a package directory) has as statements the first line of every `ast.stmt` of
+`root / path`, none of them import-only, and all of its changed lines when that file does not parse. Task 10 passes as `tests` only the node ids of bound BDD scenarios, so a plain unit test never covers a
 line (Known costs).
 
 - [ ] **Step 1: Write the failing core tests**: in `test_impact.py`, `test_take_map_writes_junit_when_asked` (beside
@@ -1577,8 +1584,11 @@ THIRD, NOTICE, WINDOW = (f"{STEPS}::test_{name}" for name in ("third_failure", "
 FL, FM, FR = (f"tests/features/lockout/{name}.feature" for name in ("lock_after_failures", "lockout_message", "lockout_reset"))
 
 
-def changed(repo):
-    return git.changed_lines(repo, git.merge_base(repo, "base"), [SRC])
+NEW = "src/reset.py"
+
+
+def changed(repo, path=SRC):
+    return git.changed_lines(repo, git.merge_base(repo, "base"), [path])
 
 
 def test_collect_head(openspec_repo):
@@ -1601,13 +1611,20 @@ def test_import_only_line_is_not_uncovered(openspec_repo):
     repo = openspec_repo(None)
     found = collect(repo, git.head_commit(repo))
     assert 4 in {line for hunk in changed(repo)[SRC] for line in hunk.new_lines}
-    assert uncovered(found, {THIRD, WINDOW}, changed(repo)) == []
+    assert uncovered(repo, found, {THIRD, WINDOW}, changed(repo)) == []
 
 
 def test_uncovered_lines(openspec_repo):
     repo = openspec_repo("c9-uncovered-line")
     found = collect(repo, git.head_commit(repo))
-    assert uncovered(found, set(found.bdd), changed(repo)) == [(SRC, 25), (SRC, 26)]
+    assert uncovered(repo, found, set(found.bdd), changed(repo)) == [(SRC, 25), (SRC, 26)]
+
+
+def test_unimported_module_is_uncovered(openspec_repo):
+    repo = openspec_repo("c13-unimported-module")
+    found = collect(repo, git.head_commit(repo))
+    assert NEW not in found.statements  # no test imports it, so coverage never lists it
+    assert uncovered(repo, found, set(found.bdd), changed(repo, NEW)) == [(NEW, 1), (NEW, 2)]
 
 
 def test_unbound_unit_test_does_not_cover(openspec_repo):
@@ -1615,7 +1632,7 @@ def test_unbound_unit_test_does_not_cover(openspec_repo):
     found = collect(repo, git.head_commit(repo))
     unit = "tests/test_reset_unit.py::test_reset"
     assert unit in found.ran and unit not in found.bdd
-    assert uncovered(found, set(found.bdd), changed(repo)) == [(SRC, 25), (SRC, 26)]
+    assert uncovered(repo, found, set(found.bdd), changed(repo)) == [(SRC, 25), (SRC, 26)]
 
 
 def test_region_of_a_scenario(openspec_repo):
@@ -1664,7 +1681,8 @@ def test_no_tests_is_an_error(tmp_path):
 tests/integration/test_coverage.py -v` in `packages/earnest-openspec` passes.
 - [ ] **Step 7: Commit** with `feat: per-test coverage with the pytest-bdd item map`.
 
-Oracle: the measured mapping of Step 3, `c9-uncovered-line` and `c11-unit-only` (lines 25 and 26), `c0-clean`
+Oracle: the measured mapping of Step 3, `c9-uncovered-line` and `c11-unit-only` (lines 25 and 26),
+`c13-unimported-module` (lines 1 and 2 of a file coverage never lists), `c0-clean`
 (line 4 import-only, line 22 covered), and `HEAD`'s line 22 read as work-tree line 23 on a dirty tree (decision 16). Exit command: `uv run pytest tests/integration/test_coverage.py`.
 
 ### Task 9: The pinned OpenSpec CLI: version, `validate`, normalized JSON
@@ -1863,7 +1881,7 @@ to their `renamed_to`. `R` and `N` are tested before `K`, since main still holds
 3. Each MODIFIED, REMOVED and RENAMED delta of `C` whose `(capability, name)` is not in `store.main` gives
    `missing-target` at its line: "`<name>` is not a requirement of the `<capability>` main spec, so archive would
    refuse this delta".
-4. `coverage.uncovered(coverage, {test for binding in bindings for test in binding.tests}, changed)` gives
+4. `coverage.uncovered(root, coverage, {test for binding in bindings for test in binding.tests}, changed)` gives
    `uncovered-line` per line: "no bound BDD scenario runs this changed line: run it from a `.feature` scenario
    bound to an OpenSpec scenario (plain unit tests do not count)".
 5. Each box not done gives `open-task` at its line: "task `<text>` is not ticked".
@@ -1889,7 +1907,7 @@ change exits 2 with "no active change `<x>` under openspec/changes/ (active: {na
 `openspec_cli.check_version`, `validate`; `features.scan`; `coverage.collect(root, head, dirty=dirty)`, which takes
 the map now when none is cached and the tree is clean, raises `CoverageError` naming the dirty paths when none is
 cached and the tree is dirty (decision 13), and reads `HEAD`'s map onto the work tree when one is cached (decision
-16); `git.changed_lines(root, git.merge_base(root, base), sorted(coverage.statements))`; `check.findings`; SARIF to
+16); `git.changed_lines(root, merge, sorted(coverage.statements | {p for p in git.changed_files(root, merge) if p.endswith(".py")}))`, `merge` being `git.merge_base(root, base)`, so a changed `.py` file no test imported is asked for too; `check.findings`; SARIF to
 stdout, `sarif.summary(outcome, change, note(coverage))` (`note` from `earnest.coverage`) to stderr; exit 1 when any finding, else 0. `SpecError`, `FeatureError`, `CliError`, `CoverageError`, `GitError` and `OSError` exit 2 with their message on
 stderr.
 
@@ -1979,6 +1997,7 @@ Feature: An OpenSpec change is complete
       | c10b-renamed-new-header | lockout-window | 0    |         |
       | c11-unit-only           | lockout-window | 1    | openspec/uncovered-line@src/lockout.py:25; openspec/uncovered-line@src/lockout.py:26 |
       | c12-no-capability-folder | lockout-window | 1   | openspec/unscoped-binding@tests/features/session/lockout_reset.feature:1 |
+      | c13-unimported-module   | lockout-window | 1    | openspec/uncovered-line@src/reset.py:1; openspec/uncovered-line@src/reset.py:2 |
 
   Scenario: An archived change cannot be checked
     Given the OpenSpec fixture with case "c6-archived"

@@ -358,7 +358,9 @@ gains the `done` class, and the graph doubles as the loop's progress board.
 ### M9 `openspec_host`
 
 - Status: REPLANNED, DECIDED (user, 2026-11-27); the 2026-11-25 plan is
-  superseded. M9 stays OUTSIDE v1. The decisions, each DECIDED (user,
+  superseded. M9 stays OUTSIDE v1. The list below summarises the task plan's
+  decisions 1 to 22 under its own numbering; cite the plan's numbers (its
+  "Decisions this plan implements"), not these. Each DECIDED (user,
   2026-11-27):
   1. Transparent to OpenSpec users: their workflow and spec files stay
      unchanged and they learn no new concept in specs. No earnest ids,
@@ -417,9 +419,7 @@ Scenario:` title, per scenario), test to implementation by per-test line
 - Depends on: M5 (the per-test coverage map). It uses the `openspec` CLI pinned
   at 2.1.1 in the manifest M8 creates under `packages/earnest/` (M8's decision 2,
   DECIDED (user, 2026-11-25)), and waits on neither milestone for that pin. Its Task 15
-  still waits on Q15 (the TypeScript tag path M8 needs); see the critical path. Task 4 of its task
-  plan still names the root `package.json`; it must follow M8's decision, or the
-  user amends that decision.
+  still waits on Q15 (the TypeScript tag path M8 needs); see the critical path.
 - Exit behavior: on the committed `openspec-repo` fixture of the OpenSpec
   package, each seeded-defect case gives its exit code and exactly its results,
   two runs give byte-identical SARIF, and `make test` stays green through the
@@ -427,8 +427,8 @@ Scenario:` title, per scenario), test to implementation by per-test line
 - Exit command: `uv run pytest tests/steps/test_openspec_check.py` in
   `packages/earnest-openspec`, then `make test` after the `ai-dlc` region and
   binding tasks.
-- Open questions: none; the four raised by decisions 9 and 11 are decisions 12
-  to 15.
+- Open questions: Q14 (blocks Task 12's dirty-tree-with-no-map rule) and Q15
+  (blocks Tasks 15 and 16); see the task plan.
 - Task plan:
   [2026-11-27-openspec-package.md](../superpowers/plans/2026-11-27-openspec-package.md),
   superseding
