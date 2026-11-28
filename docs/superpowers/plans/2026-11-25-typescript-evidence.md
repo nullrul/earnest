@@ -30,7 +30,7 @@ The exit command turns green at Task 6.
 
 **Tech Stack:**
 
-- Python 3.12 standard library at runtime (L4), unchanged. Nothing new is imported.
+- Python 3.12 at runtime, as L4 stands after the OpenSpec plan's Task 7 (pytest, pytest-cov and pytest-bdd). M8 adds no Python dependency.
 - Node tools, as dev tooling only, run as subprocesses: StrykerJS 10.1.1 (`@stryker-mutator/core` and `jest-runner`), Jest 30.5.2, ts-jest 29.4.15, TypeScript 6.0.3, `@types/jest` 30.0.0. These are the exact pins of spike E, all DECIDED (user, 2026-11-25) with questions 1 to 5 below. jest-cucumber joins them at the exact version Task 2 Step 2 pins (Q1, DECIDED (user, 2026-11-28)).
 
 **Spec:**
@@ -483,7 +483,7 @@ Expected levels, with the stub verdicts above: `req~limit-boundary~1` judged (it
 
 - **Layout and lint.**
   - Paths follow the File and directory tree of `02`, as Task 0 and the OpenSpec plan's Task 1 revise it.
-  - The runtime is the standard library alone (L4). No Node package is imported or required by `src/earnest` or `src/ai_dlc`.
+  - No Node package is imported or required by `src/earnest` or `src/ai_dlc`. M8 adds no Python dependency. The core's runtime is L4 as the OpenSpec plan's Task 7 amends it (pytest, pytest-cov and pytest-bdd).
   - The lint bar is M2's: ruff (line length 120, complexity 10, five arguments, Google docstrings), `ruff format`, `mypy --strict` and vulture at 80. `impact.py` and `coverage.py` keep their complexity and argument limits, so the new functions are small and few.
 - **No key, no network at test time.** The stub is the only model. The registry is reached once, by `make node-install`; after it, no test needs the network.
 - **Writes.** StrykerJS and the Jest map runs run on temporary copies, removed after, with Jest's outputs in a second temporary directory; their `.stryker-tmp/`, `reports/` and coverage directories stay inside them, and Jest runs with `--no-cache`. Earnest's only write stays `.earnest/` (`01`, Runtime and permission model).
@@ -921,7 +921,7 @@ Starts after the OpenSpec plan's Task 14 (its covered regions and BDD binding ex
   - `scenarios("typescript_evidence.feature")`;
   - rebind, as `test_evidence_check.py` does, the steps of other modules that M8 reuses: the stub verdicts, `the coding agent runs earnest check --evidence`, `the coding agent has run earnest check --evidence`, `finding_at`, `no_finding_at`, `trace_levels` and `summary_leads`;
   - new: the two `Given`s that build `fixture_repo(name)` and set the PATH with `monkeypatch.setenv` (the first through `node.tools_path` and `node.require_tools("stryker", "jest")`, the second through `node.without_node_tools`, given a directory in pytest's temporary space); `the coding agent has run earnest check` (if no module has it yet), which asserts exit 0; `no Node tool is on the path`, which sets the PATH through `node.without_node_tools`; the edit step, which inserts the line `# edited` after the `Scenario:` line of the `.feature` whose `Feature:` title is the id, uncommitted; and `the one line on stderr names "{text}"` (one line, begins with the word `earnest` and a colon, holds the text).
-- [ ] **Step 5:** Run the regression run, then the exit command. Expected: the regression run is green; the exit command fails all 8 scenarios, since with no Jest half every check of the fixture exits 2 with `take_map`'s pytest reason (no `.py` file, nothing collected), and scenario 8's stderr names pytest, not Jest. Record the counts and each failure's cause here.
+- [ ] **Step 5:** Run the regression run, then the exit command. Expected: the regression run is green; the exit command fails, since with no Jest half pytest collects nothing in the fixture (exit 5), so the map is empty and taken, and every check reports `impl` and test gaps (exit 1) instead of the expected findings; scenario 8 fails because the check does not exit 2. Record the counts and each failure's cause here.
 - [ ] **Step 6:** Commit `test: RED typescript_evidence behavior gate and the ts-evidence fixture`.
 
 ### Task 3: Per-test Jest coverage in the core

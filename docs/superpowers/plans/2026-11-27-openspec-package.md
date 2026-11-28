@@ -157,7 +157,7 @@ HEAD: <path>, ...: commit or stash them first`); for `ai-dlc` it checks without 
     row 1 (DECIDED (user, 2026-11-25): neither the gate nor approve refuses a dirty tree, because AI-DLC writes a
     stage's artifacts before anything commits them) stands, with one exception: the no-map result that decision 26
     (amended) makes error-level under `--stage`, so the gate of the stage `plan._locate` places that result at (normally
-    `code-generation`, the stage that produces a skipped need) exits 1 on a dirty tree with no map. Decision 26 supersedes row 1 for that case only, and Task 16 updates the M7 plan's row 1
+    `code-generation`, the stage that produces a skipped need) exits 1 on a dirty tree with no map. Decision 26 supersedes row 1 for that case only, and Task 13, which ships the behaviour, updates the M7 plan's row 1
     and its Known limits to say so. An `ai-dlc` check of a dirty tree with no map of `HEAD`
     takes no map, does not exit 2, and checks without coverage: every coverage-derived input is empty (no covered
     region, no bound scenario that ran), and the summary carries `coverage map: not taken, the work tree is dirty`,
@@ -444,10 +444,12 @@ to `ai-dlc`, the rest stay.
   change what runs it; a line added since `HEAD` is no statement of the map, so neither `uncovered-line` nor an
   `ai-dlc` region sees it until it is committed and the next check takes that commit's map; outcomes (`failed`,
   `ran`) are `HEAD`'s. The summary note `coverage map of HEAD, the work tree differs` is the only signal.
-- **A leftover tag is silently ignored** (decision 19). Once Task 15 deletes the tag grammar, `[impl->...]`,
-  `[utest->...]`, `@stest:...` or a malformed tag in code or a `.feature` gives no link and no finding, where today
-  it gives a link or a near-miss; a user who still writes tags gets no warning that they do nothing. TypeScript and
-  Python files are no longer scanned at all.
+- **A leftover tag is silently ignored** (decision 19). From Task 14, which is in v1, `ai_dlc.cli._read` hands
+  `adapters.scan` Markdown only, so `[impl->...]`, `[utest->...]`, `@stest:...` or a malformed tag in code or a
+  `.feature` gives no link and no finding, where today it gives a link or a near-miss (Task 14's
+  `test_leftover_tag_is_ignored`); a user who still writes tags gets no warning that they do nothing. Task 15
+  (outside v1) then deletes the dead grammar and scanners, changing no behaviour. TypeScript and Python files are no
+  longer scanned at all.
 - **A new module is checked only once committed.** `uncovered` reads a changed `.py` file no test imported from the
   work tree, but `git.changed_files` lists tracked paths only, so an untracked new module is not asked for when the
   tree is dirty and `HEAD`'s map is cached (decision 16); committed, it is `uncovered-line`.
@@ -2310,7 +2312,19 @@ into `error` at any position but `ahead`.
   `earnest/coverage-untaken` rule, level `note`; `Finding.escalate`, `error` under `--stage`),
   `packages/earnest/src/earnest/plan.py` (`_gap_stage` also places `earnest/coverage-untaken`),
   `packages/earnest/src/earnest/cli.py` (`_analyse` takes a `gate` flag, set by `_check` under `--stage`, and sets `escalate` on each placed result before `plan.statuses`), `packages/ai-dlc/src/ai_dlc/plan.py`, the fixtures and tests in the table, `docs/design/01-logic-design.md`
-  (the `impl` edge and the Out-of-task rule), `.claude/skills/verify-earnest/` (any `impl` example).
+  (the `impl` edge and the Out-of-task rule), `.claude/skills/verify-earnest/` (any `impl` example), and the three
+  documents that state the behaviour this task ships, so v1 never holds code its docs contradict (Task 16 is outside v1):
+  `docs/superpowers/plans/2026-11-20-aidlc-fork.md` (row 1 and its Known limits: a dirty tree with no map fails the
+  gate of the stage `plan._locate` places the result at, normally the stage that produces a skipped need, decision 26
+  amended; results placed at no stage stay note), `CLAUDE.md` (Architecture: for `ai-dlc`, a dirty tree with no map
+  checks without coverage, with a summary note and one `earnest/coverage-untaken` result per skipped need,
+  note-level on a plain check and error-level (exit 1) in the `--stage` run of the stage `plan._locate` places the
+  result at, normally the producing stage), and `docs/design/03-implementation-plan.md` (item 9 states that an
+  `ai-dlc` dirty tree with no map skips its coverage-derived needs with one `earnest/coverage-untaken` result each,
+  and its tail "error-level under `earnest check --stage` (item 19)" is unqualified: reword it to "error-level in
+  the `--stage` run of the stage `plan._locate` places the result at, normally the producing stage (code-generation)
+  through `_gap_stage`, otherwise the stage from `_file_stage` or `_delivered_stage`, so that stage's gate and its
+  approve re-run cannot pass without coverage; results placed at no stage stay note (item 19)").
 
 - [ ] **Step 1: Write the failing tests**: in `test_structural.py`, `test_req_implemented_by_coverage` and
       `test_req_without_covered_code_lacks_impl` and `test_untaken_coverage_raises_no_impl_gap` (the same index with
@@ -2336,8 +2350,8 @@ code-generation` reports it at `level` `error` and exits 1), and
       producing the child in B's route, so `_file_stage` places the `earnest/coverage-untaken` result at B's
       `requirements-analysis`. The runs name the intent, since `--stage` without `--intent` exits 2 with two intents:
       `--intent B --stage requirements-analysis` reports it at `level` `error` and exits 1, and `--intent A --stage
-  code-generation` reports no result with B's uri or subject, `plan.scoped` dropping it, while a plain `earnest
-    check` reports it at `level` `note`, so the absence is the scope, not an absent result. The untaken map applies
+code-generation` reports no result with B's uri or subject, `plan.scoped` dropping it, while a plain `earnest
+  check` reports it at `level` `note`, so the absence is the scope, not an absent result. The untaken map applies
       to the whole check, so A's own coverage-derived needs are skipped too; the fixture gives A no requirement with
       a coverage-derived need, which makes A's run exit 0, and the test asserts that exit as well), and
       `test_untaken_coverage_ahead_is_note` (the same edit under `--stage code-generation` while the plan's frontier
@@ -2356,7 +2370,9 @@ Expected: no output, `1`.
 
 - [ ] **Step 5: Run the gate.** `rtk proxy make test; echo $?` at the root, and the `verify-earnest` skill's
       `check` feature. Expected: `0`; the skill's results differ from Task 3's only where the table above says.
-- [ ] **Step 6: Commit** with `refactor: ai-dlc derives implementation from coverage and drops impl tags`.
+- [ ] **Step 6: Update the three documents of Files** (M7 row 1 and Known limits, the `CLAUDE.md` Architecture note,
+      `03` item 9), then run `LINT_FILE=<path> make lint-file; echo $?` for each. Expected: `0` each.
+- [ ] **Step 7: Commit** with `refactor: ai-dlc derives implementation from coverage and drops impl tags`.
 
 Oracle: the seven new unit cases; `seeded-change`'s SARIF re-derived from its coverage map. Exit command: `rtk proxy
 make test; echo $?` prints `0`.
@@ -2380,7 +2396,10 @@ line; a title that is no id binds nothing. `ai_dlc.cli._read` passes only scenar
 `[s for s in features.scan(root, files) if features.tests_of(coverage, s)]`, so a bound scenario no step module
 collects gives no link and its item's test need is unmet (OpenSpec's Review Focus 2, the same rule). `utest`,
 `itest` and `stest` tags are deleted from every fixture here, as `impl` tags were in Task 13; the tag grammar itself
-goes in Task 15 (decision 19). `Needs:` keeps the names.
+goes in Task 15 (decision 19), which is outside v1. So that v1 does not ship two binding paths, `ai_dlc.cli._read`
+also hands `adapters.scan` only the `.md` paths of `files`: no `.py`, `.ts` or `.feature` tag reaches the index, a
+leftover tag gives no link and no finding, and a tagged line that no bound scenario runs is not implemented.
+`Needs:` keeps the names.
 
 What breaks when the test tags go, and how each is re-derived:
 
@@ -2417,7 +2436,10 @@ What breaks when the test tags go, and how each is re-derived:
       `test_failing_bound_scenario_is_found_at_its_line` and `test_select_unseen_line_uses_head_map`; in
       `test_structural.py`, `test_untaken_coverage_raises_no_test_gap` (`coverage_taken=False`: no `earnest/gap` with
       `child` `utest`, `itest` or `stest`, Task 13's keyword now covering the test kinds too, and an `earnest/coverage-untaken` result for each, decision 26); in
-      `packages/ai-dlc/tests/unit/test_cli.py`, `test_unrun_bound_scenario_leaves_the_need_unmet` (a `.feature` no step
+      `packages/ai-dlc/tests/unit/test_cli.py`, `test_leftover_tag_is_ignored` (a committed `seeded-change`
+      plus a plain test `tests/test_extra.py` under `# [utest->req~no-such~1]`, whose orphaned id gives a result at that
+      line until `_read` filters: the SARIF results equal the clean check's and none is at `tests/test_extra.py`),
+      `test_unrun_bound_scenario_leaves_the_need_unmet` (a `.feature` no step
       module collects: `earnest/gap` with the new hint) and `test_untaken_coverage_raises_no_test_gap` (decisions 23
       and 26: an uncommitted edit, no map: no test-need `earnest/gap`, one `earnest/coverage-untaken` SARIF
       result per test need, `level` `note` and exit 0 on a plain check, `level` `error` and exit 1 under
@@ -2425,8 +2447,9 @@ What breaks when the test tags go, and how each is re-derived:
       an earlier stage's `--stage` exits 0).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_index.py
 tests/unit/test_impact.py tests/unit/test_structural.py -k "title or tier or bound or unseen or untaken" -v` and
-      `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k "unrun or untaken" -v`. Expected: FAIL.
-- [ ] **Step 3: Implement, rewrite the fixtures as the table says, and re-derive every changed expectation** as in
+      `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k "unrun or untaken or leftover_tag" -v`. Expected: FAIL.
+- [ ] **Step 3: Implement (`_read` passes `adapters.scan` only `.md` paths), rewrite the fixtures as the table says,
+      and re-derive every changed expectation** as in
       Task 12 Step 3, from the map of each rewritten fixture commit; an expectation the bindings cannot explain is a
       bug, not a new expectation.
 - [ ] **Step 4: Verify no tag is left in the fixtures**
@@ -2438,7 +2461,7 @@ Expected: no output, `1`.
       `check` feature. Expected: `0`; the skill's results differ from Task 13's only where the table above says.
 - [ ] **Step 6: Commit** with `refactor: ai-dlc binds requirements to BDD scenarios and drops test tags`.
 
-Oracle: the thirteen new unit cases, the two `untaken` ones asserting the `earnest/coverage-untaken` results (note on a plain check, error under
+Oracle: the fourteen new unit cases, `test_leftover_tag_is_ignored` pinning that v1 reads no tag, the two `untaken` ones asserting the `earnest/coverage-untaken` results (note on a plain check, error under
 `--stage` of the stage that produces the need, exit 0 under an earlier stage's);
 `seeded-change`'s and `broken-links`' SARIF re-derived from their bindings and coverage maps; the `evidence` fixture's mutmut run attributing each killed mutant to its requirement through its
 bound scenario. Exit command: `rtk proxy make test; echo $?` prints `0`.
@@ -2471,7 +2494,7 @@ Decision 19. After Task 14 no method reads a tag: `ai-dlc` binds through coverag
   `packages/earnest/tests/unit/test_adapters.py` (a case scanning a `.py`, `.ts` or `.feature` file asserts it gives
   no source; the Markdown cases are unchanged), `packages/earnest/tests/unit/test_index.py` (each tag-grammar case is
   deleted; one whose id-format assertion has no id-line, key-line or title twin is rewritten as one),
-  `packages/ai-dlc/tests/unit/test_cli.py`, `packages/ai-dlc/tests/fixtures/broken-links/tests/features/sign_in.feature`
+  `packages/ai-dlc/tests/fixtures/broken-links/tests/features/sign_in.feature`
   (one `@stest:feat~sign-in~1` above its first scenario: the deliberate leftover tag), `docs/design/01-logic-design.md`
   (`## Grammar` loses `comment_tag`, `gherkin_tag` and the Gherkin tag-line rules; `### Near-miss` loses its
   tag-surface rows, `@` tag without `:` among them; `### Region rule` and D10 give regions from bound scenarios'
@@ -2483,11 +2506,9 @@ README.md` gives `0`; re-grep, and edit any hit), `.claude/skills/verify-earnest
 - [ ] **Step 1: Write the failing tests**: in `packages/earnest/tests/unit/test_adapters.py`,
       `test_code_files_are_not_scanned` (`a.py` holding `# [impl->req~a~1]`, `b.ts` holding `// [utest->req~a~1]` and
       `c.feature` holding `@stest:feat~b~1` above a scenario: `adapters.scan(tmp_path, ["a.py", "b.ts", "c.feature"]) ==
-[]`); in `packages/ai-dlc/tests/unit/test_cli.py`, `test_leftover_tag_is_ignored` (a committed `seeded-change`
-      plus a plain test `tests/test_extra.py` under `# [utest->req~no-such~1]`, whose orphaned id gives a result at that
-      line today: the SARIF results equal the clean check's and none is at `tests/test_extra.py`).
+[]`). `ai-dlc`'s `test_leftover_tag_is_ignored` is Task 14's and stays green.
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_adapters.py -k
-code_files -v` and `cd packages/ai-dlc && uv run pytest tests/unit/test_cli.py -k leftover_tag -v`. Expected: FAIL.
+code_files -v`. Expected: FAIL.
 - [ ] **Step 3: Delete, then rewrite** the modules, tests, fixture and docs of Files. `broken-links`' expected SARIF
       does not change from Task 14's: the leftover tag gives no result, which is what pins decision 19.
 - [ ] **Step 4: Verify no tag grammar is left**
@@ -2501,7 +2522,7 @@ then `0`.
       Expected: `0` each.
 - [ ] **Step 6: Commit** with `refactor: delete the comment-tag grammar and the comment scanners`.
 
-Oracle: `test_code_files_are_not_scanned`, `test_leftover_tag_is_ignored` and `broken-links`' unchanged SARIF with
+Oracle: `test_code_files_are_not_scanned`, Task 14's `test_leftover_tag_is_ignored` still green and `broken-links`' unchanged SARIF with
 its leftover tag. Exit command: `rtk proxy make test; echo $?` prints `0`.
 
 ### Task 16: The exit gate
@@ -2512,20 +2533,10 @@ Model: `haiku` for the commands; the pre-PR review per its skill.
 
 - Modify: `CLAUDE.md` (Build: three sub-projects and their commands; Architecture: one paragraph on the one
   `earnest` command and its method detection, one on the BDD binding both methods share, and the note that
-  `earnest check` takes a coverage map when none is cached; on a dirty tree without one it exits 2 for OpenSpec and
-  checks without coverage, with a summary note and one `earnest/coverage-untaken` result per skipped need, for
-  `ai-dlc`, note-level on a plain check and error-level (exit 1) in the `--stage` run of the stage `plan._locate`
-  places the result at, normally the producing stage; and it checks a dirty tree against `HEAD`'s map with the summary note),
-  `docs/superpowers/plans/2026-11-20-aidlc-fork.md` (row 1 and its Known limits: a dirty tree with no map fails the
-  gate of the stage `plan._locate` places the result at, normally the stage that produces a skipped need, decision 26
-  amended; results placed at no stage stay note),
-  `docs/design/03-implementation-plan.md` (M9 status; item 9 states that an `ai-dlc` dirty tree with no map
-  skips its coverage-derived needs with one `earnest/coverage-untaken` result each, and its tail "error-level under
-  `earnest check --stage` (item 19)" is unqualified: reword it to "error-level in the `--stage` run of the stage
-  `plan._locate` places the result at, normally the producing stage (code-generation) through `_gap_stage`, otherwise
-  the stage from `_file_stage` or `_delivered_stage`, so that stage's gate and its approve re-run cannot pass without
-  coverage; results placed at no stage stay note (item 19)"), this plan (status
-  line).
+  `earnest check` takes a coverage map when none is cached; on a dirty tree without one it exits 2 for OpenSpec, and
+  it checks a dirty tree against `HEAD`'s map with the summary note; the `ai-dlc` no-map behaviour is already there
+  from Task 13), `docs/design/03-implementation-plan.md` (M9 status; item 9's `earnest/coverage-untaken` wording
+  is Task 13's), this plan (status line). The M7 plan's row 1 and Known limits are Task 13's too.
 
 - [ ] **Step 1: Check the dependency graph, that no tag reaches OpenSpec and that the warning filter is in every
       package.**
@@ -2582,8 +2593,8 @@ Copy into the milestone run's `scope.paths`:
   8's `test_dirty_with_cached_map_reads_head`; Task 10 and Task 12 only pass their "dirty" paths and print
   `coverage.note`, pinned by each one's `test_dirty_tree_with_cached_map_checks`; Task 10's
   `test_dirty_added_lines_wait_for_the_commit` pins its cost), 17 and 18 (Task 14's title and tier rules and their
-  unit cases), 19 (Task 15, its deletion table, `test_code_files_are_not_scanned`, `test_leftover_tag_is_ignored` and
-  its grep exit check), 20 (Task 10's rule 1 and its capability-folder unit cases, the Fixture's
+  unit cases), 19 (Task 14's `_read` filter and `test_leftover_tag_is_ignored`; Task 15, its deletion table,
+  `test_code_files_are_not_scanned` and its grep exit check), 20 (Task 10's rule 1 and its capability-folder unit cases, the Fixture's
   `tests/features/lockout/` layout, `c12-no-capability-folder`, Known costs), 21 (Known costs' dirty-tree row, Task
   10's `test_dirty_added_lines_wait_for_the_commit`), 22 (Task 1's command definition, Task 3's `METHODS`), 23
   (`collect`'s `refuse_dirty`, Task 8's `test_dirty_without_map_is_empty_when_not_refused`, Task 12's `_read`
@@ -2596,7 +2607,7 @@ Copy into the milestone run's `scope.paths`:
   `c10-renamed-old-header`, `c12-no-capability-folder` (it replaced the ambiguous-header case, decision 20), `c11-unit-only` and the clean control `c0-clean`.
 - No tag anywhere: no rule, type or test of `earnest_openspec` reads a comment, marker or docstring; the
   trace-comment grammar, `tags.py`, `Tag`, `unbound-tag` and the core's `node_ids` rename are gone; Task 16 Step 1
-  greps the fixture for any tag. `ai-dlc` keeps no tag after Task 14, and Task 15 deletes the core's tag grammar and
+  greps the fixture for any tag. `ai-dlc` reads no tag after Task 14 (its `_read` scans Markdown only, pinned by `test_leftover_tag_is_ignored`), and Task 15 deletes the core's tag grammar and
   the three comment scanners, so no tag is read anywhere; one deliberate leftover tag in `broken-links` pins that it
   is ignored (decision 19, Known costs).
 - One mechanism, two title rules: `features.scan`, `bdd_items`, `coverage.collect` and `features.tests_of` are the
