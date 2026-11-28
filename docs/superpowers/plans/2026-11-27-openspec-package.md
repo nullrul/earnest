@@ -34,7 +34,7 @@ reading a tag, Task 15 deletes the core's comment-tag grammar and the comment sc
 **Tech Stack:** Python 3.12+, uv (one project per package, path dependencies on `earnest`), pytest, pytest-cov
 `--cov-context=test`, coverage.py JSON reports, pytest-bdd 8.1 (its own Gherkin parser,
 `pytest_bdd.parser.FeatureParser`, over `gherkin-official` 29, both already locked in `packages/earnest/uv.lock`),
-Node 22.20.0 or later with `@fission-ai/openspec` 2.1.1 from the root `package.json`. Python only: JavaScript test
+Node 22.20.0 or later with `@fission-ai/openspec` 2.1.1 from `packages/earnest/package.json`. Python only: JavaScript test
 runners (Jest, Cucumber.js) are out of scope.
 
 **Spec:** the user decisions of 2026-11-26/27 recorded below; `docs/design/01-logic-design.md` (Impact rule,
@@ -173,7 +173,7 @@ lint-file`. A target that fails on a missing tool stops the task; no `npx` or di
   `features.scan` and the map run need them at run time. The suites `take_map` runs (fixtures, a user's repository)
   run under their own configuration, not this filter: a fixture that sets `filterwarnings = error` and uses
   pytest-bdd carries the same `ignore` line in its own `pytest.ini` (Known costs).
-- The OpenSpec CLI is `@fission-ai/openspec` exactly `2.1.1`, from the root `package.json` and `pnpm-lock.yaml`;
+- The OpenSpec CLI is `@fission-ai/openspec` exactly `2.1.1`, from `packages/earnest/package.json` and its `pnpm-lock.yaml` (M8's decision 2);
   Node `22.20.0` or later (M8 spike S4: the package's `engines` field); every call sets `OPENSPEC_TELEMETRY=0` and
   `NO_COLOR=1`, runs with `cwd` at the repository root, and passes `--json` (and `--sort name` for `list`).
 - No raw CLI JSON reaches SARIF: `durationMs` and `lastModified` are dropped and absolute paths are relativized
@@ -690,6 +690,9 @@ after Task 11; Task 13 needs 12; Task 14 (`ai-dlc` BDD binding, test tags out) n
 fixtures and expectations and Task 14's `covered_regions` input is Task 12's. Task 15 (delete the tag grammar and
 the comment scanners) needs 14, since only then does no method read a tag. Task 16 is last.
 
+Two answers are still open (Open questions): Task 12's dirty-tree-with-no-map rule is blocked on Q14, and all of
+Task 15 (so Task 16) is blocked on Q15. Tasks 1 to 11, 13 and 14, and the rest of Task 12, do not wait for them.
+
 ## Tasks
 
 ### Task 1: High-level design of the three packages, then the user review gate
@@ -782,7 +785,7 @@ separators=(",", ":"))` plus a newline). This is the reuse line of decision 4: s
      `git.old_line`, and the summary carries `coverage.note`'s line (decision 16); a run that gives no map
      (timeout, pytest exit 2 to 5, no data) exits 2 with `take_map`'s reason; failing tests still give a map.
    - _Node and CLI dependency_: `openspec --version` must print `2.1.1`, else exit 2 naming the found version; Node
-     22.20.0 or later is the CLI's own requirement; tests run the real CLI from the root `node_modules/.bin` and
+     22.20.0 or later is the CLI's own requirement; tests run the real CLI from `packages/earnest/node_modules/.bin` and
      fail, not skip, when it is missing.
    - _Logging_: none beyond the summary; no `logging` configuration.
 3. **Call sequences** (Mermaid `sequenceDiagram`, in `01`): `earnest` detection and dispatch (`command.main`,
@@ -1035,19 +1038,19 @@ Model: `sonnet`.
   `packages/earnest-openspec/src/earnest_openspec/__init__.py`, `packages/earnest-openspec/tests/conftest.py`,
   `packages/earnest-openspec/tests/integration/test_fixture_cli.py`, every file of the Fixture section under
   `packages/earnest-openspec/tests/fixtures/openspec-repo/`.
-- Modify: `package.json` and `pnpm-lock.yaml` (`"@fission-ai/openspec": "2.1.1"` in `devDependencies`, by `pnpm add
--D --save-exact @fission-ai/openspec@2.1.1` at the root; M8 adds the same line, and whichever lands first owns
-  it), `mise.toml` (`mise use --path mise.toml node@22.20.0`, unless a later 22.x or 24.x is already pinned),
+- Modify: `packages/earnest/package.json` and its `pnpm-lock.yaml` (`"@fission-ai/openspec": "2.1.1"` in
+  `devDependencies`, by `pnpm add -D --save-exact @fission-ai/openspec@2.1.1` in `packages/earnest`; M8 adds the
+  same line to the same file, and whichever lands first owns it), `mise.toml` (`mise use --path mise.toml node@22.20.0`, unless a later 22.x or 24.x is already pinned),
   `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
-  `earnest-openspec`; its test job installs Node 22.20.0 and runs `pnpm install --frozen-lockfile` first),
+  `earnest-openspec`; its test job installs Node 22.20.0 and runs `pnpm install --frozen-lockfile` in `packages/earnest` first),
   `.pre-commit-config.yaml`.
 
 **Interfaces:**
 
 - Produces, in `tests/conftest.py`: the `openspec_repo` fixture, `Callable[[str | None], Path]` (Fixture section;
-  a case name or `None` for `c0-clean`); the `openspec_bin` fixture, `Path` to `<repo root>/node_modules/.bin/openspec`,
-  which fails the test (never skips) when the file is missing, with the message `run make install at the
-repository root`; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
+  a case name or `None` for `c0-clean`); the `openspec_bin` fixture, `Path` to `<repo root>/packages/earnest/node_modules/.bin/openspec`,
+  which fails the test (never skips) when the file is missing, with the message `run make install in
+packages/earnest-openspec`; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
 - The package's `pyproject.toml` is the core's with: `name = "earnest-openspec"`, `dependencies = ["earnest"]`
   (pytest, pytest-cov and pytest-bdd arrive through the core's runtime dependencies once Task 7 moves them there;
   until then this package lists `"pytest>=9,<10", "pytest-cov", "pytest-bdd>=8.1.0,<9"` itself, and Task 7 drops
@@ -1056,7 +1059,7 @@ repository root`; the autouse `_isolated_git` copied from the core's conftest; `
   `earnest` dispatches here, Task 3), `[tool.uv.sources] earnest = { path =
 "../earnest", editable = true }`, wheel `packages = ["src/earnest_openspec"]`, isort `known-first-party =
 ["earnest_openspec", "earnest"]`, coverage `source = ["earnest_openspec"]`, `mutmut` and `anthropic` not listed.
-  Its `Makefile` is the core's with `install: uv sync && pnpm --dir ../.. install --frozen-lockfile`.
+  Its `Makefile` is the core's with `install: uv sync && pnpm --dir ../earnest install --frozen-lockfile`.
 
 - [ ] **Step 1: Write the fixture oracle test** `tests/integration/test_fixture_cli.py`:
 
@@ -2005,8 +2008,13 @@ KINDS["implemented"])` (`judge/__init__.py:388`, `KINDS` at line 25) feeds the j
 its cache key (`region_hash`, line 131), and `impact._impl_regions` (`impact.py:402`) feeds mutmut's file choice
 (line 397), the evidence key (line 651) and killed-mutant attribution (lines 687, 696, 739). This task gives each of
 them one coverage-derived source instead, while the tags still exist, so `make test` stays green; Task 13 removes
-the `impl` tags and Task 14 the test tags. Decision 13: the map always exists when the check analyses, because
-`_read` takes it when it is missing, so no path here runs without one.
+the `impl` tags and Task 14 the test tags. Decision 13: the map exists when the check analyses, because `_read`
+takes it when it is missing, except for a dirty tree with no map of `HEAD`.
+
+**Blocked on Q14 (Open questions): the dirty-tree-with-no-map rule.** Decision 13 makes that case exit 2
+(`CoverageError`, `test_dirty_tree_without_map_exits_2`), which collides with M7's row 1 (no gate refuses a dirty
+tree). Until Q14 is answered, a worker implements everything else in this task and leaves that case, its test and
+the matching exit-2 test changes of Step 3 unwritten; it does not pick a side.
 
 **Files:**
 
@@ -2192,6 +2200,10 @@ bound scenario. Exit command: `rtk proxy make test; echo $?` prints `0`.
 Model: `sonnet` for the code; its review on `opus` (it deletes a grammar users may still write, and it is the only
 check that nothing still reads it).
 
+**Blocked on Q15 (Open questions): the whole task.** It deletes `adapters/typescript.py` and the tag grammar, which
+M8 (part of v1) needs for its tagged TypeScript regions. Until Q15 is answered, a worker does not start this task
+and the `Task 16` gate does not run.
+
 Decision 19. After Task 14 no method reads a tag: `ai-dlc` binds through coverage and `.feature` titles, and
 `earnest_openspec` reads none. What exists only to read tags, from a grep of `packages/earnest/src` (2026-11-27):
 
@@ -2280,8 +2292,6 @@ Copy into the milestone run's `scope.paths`:
   "packages/ai-dlc/",
   "packages/earnest-openspec/",
   "Makefile",
-  "package.json",
-  "pnpm-lock.yaml",
   "mise.toml",
   ".github/workflows/ci.yml",
   ".pre-commit-config.yaml",
@@ -2337,7 +2347,8 @@ Copy into the milestone run's `scope.paths`:
   `packages/earnest-openspec/`); `README.md` added for Task 15; Tasks 3, 7, 8 and 12 to 15 otherwise touch only paths already listed
   (`packages/`, `.claude/skills/verify-earnest/`, `docs/design/01-logic-design.md`,
   `docs/design/02-structural-design.md`).
-- Open: none. Q10 to Q13 are decisions 16 to 19 and the Task 1 gate items are decisions 20 to 22 (2026-11-27); no
-  task carries an unconfirmed answer. Decision 20 retired the header-ambiguity use of `ambiguous-binding`, which now
+- Open: Q14 (decision 13 against M7's row 1; blocks Task 12's dirty-tree-with-no-map rule) and Q15 (decision 19
+  against M8; blocks Task 15 and so Task 16). Q10 to Q13 are decisions 16 to 19 and the Task 1 gate items are
+  decisions 20 to 22 (2026-11-27); no other task carries an unconfirmed answer. Decision 20 retired the header-ambiguity use of `ambiguous-binding`, which now
   covers only two scenarios of one title in one requirement copy (Review Focus 3), and added `unscoped-binding`, so
   `RULES` has ten names.
