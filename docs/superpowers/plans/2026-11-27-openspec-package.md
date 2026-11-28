@@ -211,7 +211,8 @@ task whose tests pin it.
 
 1. **Lines run only at import.** With `--cov-context=test`, module-level lines (imports, constants, `def` and
    `class` lines) run during collection under the empty context, which `read_map` drops. A changed constant or
-   signature must not be reported as covered by no test: such a line is excluded from the changed-line check.
+   signature must not be reported as covered by no test just because it ran at import: such a line counts as run when
+   some bound scenario ran another line of the same file, and is `uncovered-line` when none did.
    Pinned in Task 8 (`test_import_only_line_is_not_uncovered`).
 2. **A bound BDD scenario that fails, or one no step module loads.** A `.feature` scenario binds by title alone, so
    it binds even when no `scenarios(...)` call collects it; then it has no test context and the OpenSpec scenario is
@@ -442,7 +443,7 @@ packages/
     src/earnest/adapters/{__init__,markdown}.py   python, typescript, gherkin deleted (Task 15, decision 19)
     src/earnest/judge/__init__.py
     src/earnest/py.typed            so the other packages type-check against the core
-    tests/sarif.py                  `sarif_run`, `git_output` only, for the core's unit tests
+    tests/sarif.py                  `sarif_run`, `git_output`, `write` only, for the core's unit tests and `files_repo`
     tests/unit/...                  the core's unit tests (Inventory), plus test_command.py, test_features.py
   ai-dlc/                           dist `ai-dlc`, import `ai_dlc`, no console script
     pyproject.toml, uv.lock, Makefile
@@ -905,8 +906,9 @@ Model: `sonnet`. Keep `make test` green; this task moves code and adds no behavi
 - Move (`git mv`): `packages/earnest/src/earnest/plan.py` and `cli.py` to `packages/ai-dlc/src/ai_dlc/`;
   `packages/earnest/tests/{steps,features,integration,fixtures,sarif.py}` and `tests/unit/test_plan.py`,
   `tests/unit/test_cli.py`, `tests/unit/test_conftest.py` to `packages/ai-dlc/tests/`. `tests/sarif.py` is split, not
-  only moved: the whole file goes to `ai-dlc`, and a new `packages/earnest/tests/sarif.py` keeps the two helpers the
-  core's remaining tests import, `sarif_run` and `git_output` (copied, as `_isolated_git` is in Step 3).
+  only moved: the whole file goes to `ai-dlc`, and a new `packages/earnest/tests/sarif.py` keeps the three helpers the
+  core's remaining tests and `files_repo` (it calls `write`) import, `sarif_run`, `git_output` and `write` (copied, as
+  `_isolated_git` is in Step 3). `units_repo` (it uses `RECORD`) is used only by tests that move, so it goes to `ai-dlc`.
 - Modify: `packages/earnest/src/earnest/adapters/__init__.py` (bookkeeping out, `skip` in),
   `packages/earnest/pyproject.toml` (no `[project.scripts]`), `packages/earnest/tests/conftest.py` (its
   `from tests.sarif import (...)` list shrinks to what its remaining fixtures use; the `earnest`-command, audit and
@@ -990,7 +992,7 @@ Expected: FAIL (`unexpected keyword argument 'skip'`; the state file is skipped 
       tests in `test_adapters.py` move to `packages/ai-dlc/tests/unit/test_bookkeeping.py`), then `git mv` `plan.py`,
       `cli.py` and the tests listed under Files, rewriting imports and `monkeypatch` target strings
       (`"earnest.cli.` to `"ai_dlc.cli.`, `"earnest.plan.` to `"ai_dlc.plan.`). Each `tests/conftest.py` fixture goes to
-      the package whose tests use it; `_isolated_git`, the pinned identity and `sarif.py`'s `sarif_run` and `git_output`
+      the package whose tests use it; `_isolated_git`, the pinned identity and `sarif.py`'s `sarif_run`, `git_output` and `write`
       are copied into both, since each package runs its own pytest. Both callers of `adapters.scan` in the moved `cli.py` (`_read`, line 160, and `_calibrate`,
       line 306) pass the bookkeeping `skip`, so no AI-DLC result changes.
 - [ ] **Step 4: Verify no core module imports a harness**
@@ -1651,7 +1653,7 @@ and raises `CoverageError(reason)` (removing `tmp`) when it returns a reason, ex
 for pytest exit 5, no tests collected; `take_map` builds it from `_NO_MAP[5]`): that returns the empty `Coverage`
 with `taken=True`, nothing written or cached, so a repository with no tests yet is checked, not refused; it reads `executed_lines`,
 `missing_lines` and `contexts` from `report_file`'s JSON. `uncovered` returns, sorted, each new line of `changed` in
-a file that is not in `test_files`, whose line is a statement, not import-only, and run by none of `tests`. A file's
+a file that is not in `test_files`, whose line is a statement and is run by none of `tests`, where an import-only line counts as run when some of `tests` ran any other line of the same file. A file's
 statements are its entry in `statements`; a `.py` file with no entry (no test imported it, and coverage lists a file
 it never ran only inside a package directory) has as statements the first line of every `ast.stmt` of
 `root / path`, none of them import-only, and all of its changed lines when that file does not parse. Task 10 passes as `tests` only the node ids of bound BDD scenarios, so a plain unit test never covers a
@@ -1705,6 +1707,12 @@ def test_import_only_line_is_not_uncovered(openspec_repo):
     found = collect(repo, git.head_commit(repo))
     assert 4 in {line for hunk in changed(repo)[SRC] for line in hunk.new_lines}
     assert uncovered(repo, found, {THIRD, WINDOW}, changed(repo)) == []
+
+
+def test_import_only_line_is_uncovered_when_no_scenario_ran_its_file(openspec_repo):
+    repo = openspec_repo(None)
+    found = collect(repo, git.head_commit(repo))
+    assert (SRC, 4) in uncovered(repo, found, set(), changed(repo))  # no scenario ran the file
 
 
 def test_uncovered_lines(openspec_repo):
