@@ -2473,8 +2473,9 @@ Copy into the milestone run's `scope.paths`:
   `packages/earnest-openspec/`); `README.md` added for Task 15; Tasks 3, 7, 8 and 12 to 15 otherwise touch only paths already listed
   (`packages/`, `.claude/skills/verify-earnest/`, `docs/design/01-logic-design.md`,
   `docs/design/02-structural-design.md`).
-- Open: none in this plan. Q14 to Q16 are decisions 23 to 25 (2026-11-28), Q10 to Q13 decisions 16 to 19 and the
-  Task 1 gate items decisions 20 to 22 (2026-11-27); no task carries an unconfirmed answer. The one question
+- Open: Q17 only. Tasks 13 and 14 wait on it (the coverage-derived needs of an `ai-dlc` dirty tree with no map), so v1
+  waits on it too; no other task carries an unconfirmed answer. Q14 to Q16 are decisions 23 to 25 (2026-11-28), Q10 to
+  Q13 decisions 16 to 19 and the Task 1 gate items decisions 20 to 22 (2026-11-27). The one question
   decision 24 raised, the TypeScript BDD runner, is the M8 plan's Q1, DECIDED (user, 2026-11-28): jest-cucumber; it
   holds nothing. The pin location is one file in both plans and `03`: `packages/earnest/package.json`. Decision 20 retired the header-ambiguity use of `ambiguous-binding`, which now
   covers only two scenarios of one title in one requirement copy (Review Focus 3), and added `unscoped-binding`, so
