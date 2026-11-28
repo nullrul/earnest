@@ -369,18 +369,24 @@ to `ai-dlc`, the rest stay.
   tree is dirty and `HEAD`'s map is cached (decision 16); committed, it is `uncovered-line`.
 - **One change per branch.** "Lines changed by the change" are the lines changed from the merge base with `--base`
   to `HEAD`; two changes on one branch share that diff.
-- **Node at run time.** `validate` needs Node and the pinned CLI on the user's machine, which an OpenSpec user
-  already has.
+- **Exact CLI version at run time.** `check_version` (Task 9) raises `CliError`, which exits 2, unless `openspec
+--version` prints exactly `PIN` (2.1.1), and `main` calls it before any check. The pin is only a `devDependencies`
+  entry in this repo, so a user must have Node and `@fission-ai/openspec` 2.1.1 on `PATH`; any other version, including
+  2.2.0, cannot run `earnest check`. 03 defers a bump past 2.1.1, so the block lasts until that lands. Q16 asks whether
+  to keep it.
 
 ## Open questions for the user
 
-Q1 to Q13 are answered (decisions 8 to 19), and the three Task 1 gate items are decisions 20 to 22. Two are open,
-each a collision between this plan and a decided plan (Known costs):
+Q1 to Q13 are answered (decisions 8 to 19), and the three Task 1 gate items are decisions 20 to 22. Three are open;
+Q14 and Q15 are each a collision between this plan and a decided plan (Known costs), and Q16 is the CLI version
+block (Known costs):
 
 - **Q14.** For `ai-dlc`, does decision 13 (a dirty tree with no map of `HEAD` exits 2) give way to M7's row 1 (no gate
   refuses a dirty tree), so that case checks without a map as `cli.py:424` does today, or does M7's row 1 reopen?
 - **Q15.** Does M8 run before Task 15, with `adapters/typescript.py` and its tag path kept until M8 is replanned, or is
   M8 replanned onto coverage regions in this change?
+- **Q16.** Keep the exact-version check (`check_version` exits 2 unless openspec is exactly 2.1.1), or accept any
+  version in a tested range and warn on others?
 
 ## File Structure
 
@@ -694,7 +700,7 @@ after Task 11; Task 13 needs 12; Task 14 (`ai-dlc` BDD binding, test tags out) n
 fixtures and expectations and Task 14's `covered_regions` input is Task 12's. Task 15 (delete the tag grammar and
 the comment scanners) needs 14, since only then does no method read a tag. Task 16 is last.
 
-Two answers are still open (Open questions): Task 12's dirty-tree-with-no-map rule is blocked on Q14, and all of
+Q16 (the CLI version block) blocks no task. Two other answers are still open (Open questions): Task 12's dirty-tree-with-no-map rule is blocked on Q14, and all of
 Task 15 (so Task 16) is blocked on Q15. Tasks 1 to 11, 13 and 14, and the rest of Task 12, do not wait for them.
 
 ## Tasks
@@ -1907,7 +1913,7 @@ change exits 2 with "no active change `<x>` under openspec/changes/ (active: {na
 `openspec_cli.check_version`, `validate`; `features.scan`; `coverage.collect(root, head, dirty=dirty)`, which takes
 the map now when none is cached and the tree is clean, raises `CoverageError` naming the dirty paths when none is
 cached and the tree is dirty (decision 13), and reads `HEAD`'s map onto the work tree when one is cached (decision
-16); `git.changed_lines(root, merge, sorted(coverage.statements | {p for p in git.changed_files(root, merge) if p.endswith(".py")}))`, `merge` being `git.merge_base(root, base)`, so a changed `.py` file no test imported is asked for too; `check.findings`; SARIF to
+16); `git.changed_lines(root, merge, sorted(coverage.statements.keys() | {p for p in git.changed_files(root, merge) if p.endswith(".py")}))`, `merge` being `git.merge_base(root, base)`, so a changed `.py` file no test imported is asked for too; `check.findings`; SARIF to
 stdout, `sarif.summary(outcome, change, note(coverage))` (`note` from `earnest.coverage`) to stderr; exit 1 when any finding, else 0. `SpecError`, `FeatureError`, `CliError`, `CoverageError`, `GitError` and `OSError` exit 2 with their message on
 stderr.
 
