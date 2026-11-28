@@ -1038,7 +1038,7 @@ Expected: no output, `1`.
 Oracle: the seven unit cases, and `earnest check` on the `seeded-change` fixture giving today's SARIF byte for
 byte. Exit command: `rtk proxy make test; echo $?` prints `0`.
 
-### Task 4: Scaffold `earnest-openspec`, pin the CLI, commit the fixture
+### Task 4: Scaffold `earnest-openspec`, use the CLI M8 pinned, commit the fixture
 
 Model: `sonnet`.
 
@@ -1048,22 +1048,25 @@ Model: `sonnet`.
   `packages/earnest-openspec/src/earnest_openspec/__init__.py`, `packages/earnest-openspec/tests/conftest.py`,
   `packages/earnest-openspec/tests/integration/test_fixture_cli.py`, every file of the Fixture section under
   `packages/earnest-openspec/tests/fixtures/openspec-repo/`.
-- Precondition: M8 Task 1 has landed, so `packages/earnest/package.json`, its lockfile, `.nvmrc` and `.npmrc` already
-  exist (M8 "Shared with M9": M8 lands first and creates them; this task creates none of them). If
-  `packages/earnest/package.json` is missing, stop and wait for M8 Task 1: `pnpm add` in a directory without a manifest
-  writes into the nearest ancestor one, the root `earnest-repo-tools`, outside `scope.paths`.
-- Modify: `packages/earnest/package.json` and its `pnpm-lock.yaml` (`"@fission-ai/openspec": "2.1.1"` in
-  `devDependencies`, by `pnpm add -D --save-exact @fission-ai/openspec@2.1.1` run in `packages/earnest`), `mise.toml` (`mise use --path mise.toml node@22.20.0`, unless a later 22.x or 24.x is already pinned),
-  `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
-  `earnest-openspec`; its test job installs Node 22.20.0 and runs `pnpm install --frozen-lockfile` in `packages/earnest` first),
+- Preconditions, all met by M8 Tasks 1 and 2 ("Shared with M9": M8 lands first and creates them; M9 edits none of
+  them, and this task creates none): `packages/earnest/package.json` with `"@fission-ai/openspec": "2.1.1"` in
+  `devDependencies`, its `pnpm-lock.yaml`, `.nvmrc` and `.npmrc`; the Node pin in `mise.toml`; the Node setup steps of
+  the CI `test-python` job; the `node-install` and `node-check` targets of `packages/earnest/Makefile` (`node-check`
+  covers `openspec` with no line of its own); `packages/earnest/tests/node.py`. If `packages/earnest/package.json` is
+  missing, stop and wait for M8 Task 1: `pnpm add` in a directory without a manifest writes into the nearest ancestor
+  one, the root `earnest-repo-tools`, outside `scope.paths`.
+- Modify: `Makefile` (`SUBPROJECTS` gains `packages/earnest-openspec`), `.github/workflows/ci.yml` (the matrix gains
+  `earnest-openspec`; its test job reuses M8's Node setup steps and `node-install`, adding no install line of its own),
   `.pre-commit-config.yaml`.
 
 **Interfaces:**
 
 - Produces, in `tests/conftest.py`: the `openspec_repo` fixture, `Callable[[str | None], Path]` (Fixture section;
   a case name or `None` for `c0-clean`); the `openspec_bin` fixture, `Path` to `<repo root>/packages/earnest/node_modules/.bin/openspec`,
-  which fails the test (never skips) when the file is missing, with the message `run make install in
-packages/earnest-openspec`; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
+  which calls M8's `node.require_tools("openspec", package=<repo root>/packages/earnest)` first (it fails the test,
+  never skips, with `run make node-install`; the conftest loads `packages/earnest/tests/node.py` by path with
+  `importlib.util.spec_from_file_location`, since that directory is not an installed package) and defines no
+  missing-binary check of its own; the autouse `_isolated_git` copied from the core's conftest; `collect_ignore = ["fixtures"]`.
 - The package's `pyproject.toml` is the core's with: `name = "earnest-openspec"`, `dependencies = ["earnest"]`
   (pytest, pytest-cov and pytest-bdd arrive through the core's runtime dependencies once Task 7 moves them there;
   until then this package lists `"pytest>=9,<10", "pytest-cov", "pytest-bdd>=8.1.0,<9"` itself, and Task 7 drops
@@ -1072,7 +1075,7 @@ packages/earnest-openspec`; the autouse `_isolated_git` copied from the core's c
   `earnest` dispatches here, Task 3), `[tool.uv.sources] earnest = { path =
 "../earnest", editable = true }`, wheel `packages = ["src/earnest_openspec"]`, isort `known-first-party =
 ["earnest_openspec", "earnest"]`, coverage `source = ["earnest_openspec"]`, `mutmut` and `anthropic` not listed.
-  Its `Makefile` is the core's with `install: uv sync && pnpm --dir ../earnest install --frozen-lockfile`.
+  Its `Makefile` is the core's with `install: uv sync` unchanged and `test` gaining `$(MAKE) -C ../earnest node-install node-check` as a prerequisite: M8's stamp target is the one Node install path.
 
 - [ ] **Step 1: Write the fixture oracle test** `tests/integration/test_fixture_cli.py`:
 
@@ -1132,7 +1135,7 @@ def test_fixture_suite_passes(openspec_repo):
       fixture's own BDD suite, whose three scenarios pass).
 - [ ] **Step 5: Run the gate.** `rtk proxy make install lint test; echo $?` at the root. Expected: `0`.
 - [ ] **Step 6: Commit** (`git add` the paths under Files) with `feat: scaffold earnest-openspec with its fixture and
-the pinned openspec CLI`.
+M8's pinned openspec CLI`.
 
 Oracle: `c0-clean` validates (rc 0); `c1` and `c2` fail validation (rc 1), as measured for d1 and d2; `c3` stays rc 0,
 as measured for d3. Exit command: `uv run pytest tests/integration/test_fixture_cli.py` in `packages/earnest-openspec`.
