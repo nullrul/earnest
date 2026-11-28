@@ -225,13 +225,14 @@ task whose tests pin it.
 4. **A dirty work tree.** A coverage map is taken only of a commit (`01`, Impact rule), so on OpenSpec a dirty tree
    with no map of `HEAD` exits 2 naming the dirty paths and "commit or stash them first" (decision 13), and on
    `ai-dlc` it checks without coverage, with the note `coverage map: not taken, the work tree is dirty` (decision
-   23). With a map of `HEAD`
+   23), and raises no coverage-derived `earnest/gap` (Known costs). With a map of `HEAD`
    cached, both methods check the work tree against it, each edited line followed back through `git.old_line`, and
    the summary says `coverage map of HEAD, the work tree differs` (decision 16); a line added since `HEAD` is no
    statement of that map, so no rule sees it until it is committed (Known costs). Pinned in Task 8
    (`test_dirty_with_cached_map_reads_head`), Task 10 (`test_dirty_tree_without_map_exits_2`,
-   `test_dirty_tree_with_cached_map_checks`) and Task 12 (`test_dirty_tree_without_map_checks_without_coverage`,
-   `test_dirty_tree_with_cached_map_checks`).
+   `test_dirty_tree_with_cached_map_checks`), Task 12 (`test_dirty_tree_without_map_checks_without_coverage`,
+   `test_dirty_tree_with_cached_map_checks`) and Tasks 13 and 14 (`test_untaken_coverage_raises_no_impl_gap`,
+   `test_untaken_coverage_raises_no_test_gap`).
 5. **Titles that differ only in spacing or case.** Binding compares the titles after `str.strip()` and nothing else:
    `Lock after failures` does not bind `lock after failures` or `Lock  after failures`; the miss is reported as
    `unbound-binding` with a `did you mean` suggestion. Pinned in Task 10 (`test_title_match_is_exact`).
@@ -361,10 +362,12 @@ to `ai-dlc`, the rest stay.
 - **An `ai-dlc` check of a dirty tree with no map sees no coverage** (decision 23). Every coverage-derived input is
   empty once Tasks 12 to 14 land: no `impl` region, so each `req`'s and `dsn`'s `impl` need is unmet and the judge's
   `implemented` question has no region; no bound scenario ran, so every test need is unmet. Whether those
-  `earnest/gap` findings hold an M7 gate depends on the stage `plan` places each at (behind, current or ahead), which
-  this plan does not change and has not measured for this case; a check of uncommitted Construction work reports
-  them until it is committed. The summary note `coverage map: not taken, the work tree is dirty` is the only signal
-  of why.
+  `earnest/gap` findings would be error-level at the current stage (`plan._gap_stage` places a gap at the stage that
+  produces the missing child; `reporter.py` maps `earnest/gap` to error), so the run would exit 1 and M7's sensor
+  would fail: a refusal through false findings, which defeats decision 23. So `structural.check` skips the
+  coverage-derived needs while the coverage is untaken (Tasks 13 and 14): no `earnest/gap` for `impl` (Task 13) or for
+  `utest`, `itest` and `stest` (Task 14) is raised, and the rest of the check runs. The summary note `coverage map:
+not taken, the work tree is dirty` is the only signal that those needs went unchecked.
 - **v1 now waits on this plan's Tasks 1 to 14** (decision 24). M8 is part of v1 and its Tasks 2 to 7 build on Task
   8's core coverage, Task 12's covered regions and Task 14's BDD binding, and Task 12 runs after Task 11, so the core
   extraction, the `ai-dlc` package and the OpenSpec package's tasks all land before M8's exit command can turn
@@ -730,14 +733,14 @@ to 6 run in one sequence after Task 14 here, with no task of this plan between t
 6, and M8 Task 7 (its exit gate and pull request) may run before or after Task 15.
 The whole order:
 
-| Step | Work                                         | Needs                          |
-| ---- | -------------------------------------------- | ------------------------------ |
-| 1    | this plan's Task 1 and its user review gate  | -                              |
-| 2    | M8 Task 0 (docs) and Task 1 (toolchain)      | M8's decisions; may precede 1  |
-| 3    | this plan's Tasks 2 to 14                    | 1; Task 4 also needs M8 Task 1 |
-| 4    | M8 Tasks 2 to 6 (fixture to evidence keys)   | 3                              |
-| 5    | this plan's Task 15, then Task 16            | 4                              |
-| 6    | M8 Task 7 (M8's exit gate)                   | 4; independent of 5            |
+| Step | Work                                        | Needs                          |
+| ---- | ------------------------------------------- | ------------------------------ |
+| 1    | this plan's Task 1 and its user review gate | -                              |
+| 2    | M8 Task 0 (docs) and Task 1 (toolchain)     | M8's decisions; may precede 1  |
+| 3    | this plan's Tasks 2 to 14                   | 1; Task 4 also needs M8 Task 1 |
+| 4    | M8 Tasks 2 to 6 (fixture to evidence keys)  | 3                              |
+| 5    | this plan's Task 15, then Task 16           | 4                              |
+| 6    | M8 Task 7 (M8's exit gate)                  | 4; independent of 5            |
 
 No task waits on an open question of this plan. M8's Q1 (the TypeScript BDD runner) is DECIDED (jest-cucumber, 2026-11-28) and holds nothing.
 
@@ -2187,6 +2190,9 @@ What breaks when the tags go, and how each is re-derived from coverage (Task 12'
 | Stage item types                   | `plan.py:831` (`code-generation` allows `impl`)                                                                                                                                                                                                      | `impl` leaves the set; the tag grammar itself goes in Task 15 (decision 19)                                                                                                                                                                                                                 |
 | Fixtures                           | `[impl->...]` in `broken-links/src/auth.py`, `broken-links/web/login.ts`, `calibration-dev/src/meter.py`, and `seeded-change/{,evidence,evidence-units,override-change,task}/src/checkout/auth.py`; 56 lines under `tests/features` and `tests/unit` | the tags are deleted from code; each expectation that named an `impl` region names the covered region instead, re-derived as in Task 12 Step 3; `login.ts` keeps no region (Known costs: no `jest.config.*` in `broken-links`, so M8's Jest half never runs)                                |
 
+While the coverage is untaken (decision 23: a dirty tree with no map), the `impl` need is not checked:
+`structural.check(..., coverage_taken=False)` raises no `impl` gap, so that tree gets no false error-level finding.
+
 **Files:**
 
 - Modify: `packages/earnest/src/earnest/structural.py` (a `Needs:` line still names `impl`; `index.py`'s tag
@@ -2194,7 +2200,10 @@ What breaks when the tags go, and how each is re-derived from coverage (Task 12'
   (the `impl` edge and the Out-of-task rule), `.claude/skills/verify-earnest/` (any `impl` example).
 
 - [ ] **Step 1: Write the failing tests**: in `test_structural.py`, `test_req_implemented_by_coverage` and
-      `test_req_without_covered_code_lacks_impl`; in `packages/ai-dlc/tests/unit/test_plan.py`,
+      `test_req_without_covered_code_lacks_impl` and `test_untaken_coverage_raises_no_impl_gap` (the same index with
+      `coverage_taken=False`: no `earnest/gap` with `child == "impl"`); in `packages/ai-dlc/tests/unit/test_cli.py`,
+      `test_untaken_coverage_raises_no_impl_gap` (an uncommitted `seeded-change` edit, no map: no `earnest/gap` result
+      for an `impl` need, so no exit 1 comes from one); in `packages/ai-dlc/tests/unit/test_plan.py`,
       `test_dsn_done_by_driver_coverage` (decision 12) and `test_out_of_task_by_coverage` (a changed line covered by
       a delivered requirement's test is in task; one covered only by another requirement's test is out of task).
 - [ ] **Step 2: Run to see them fail**: the two `uv run pytest ... -k` commands, one per package. Expected: FAIL.
@@ -2209,7 +2218,7 @@ Expected: no output, `1`.
       `check` feature. Expected: `0`; the skill's results differ from Task 3's only where the table above says.
 - [ ] **Step 6: Commit** with `refactor: ai-dlc derives implementation from coverage and drops impl tags`.
 
-Oracle: the four new unit cases; `seeded-change`'s SARIF re-derived from its coverage map. Exit command: `rtk proxy
+Oracle: the six new unit cases; `seeded-change`'s SARIF re-derived from its coverage map. Exit command: `rtk proxy
 make test; echo $?` prints `0`.
 
 ### Task 14: `ai-dlc` requirements bind to BDD scenarios; the test tags go
@@ -2266,8 +2275,11 @@ What breaks when the test tags go, and how each is re-derived:
       `test_old_revision_title_is_outdated`, `test_misspelt_title_is_near_miss`,
       `test_uppercase_title_gets_id_format_finding` and `test_plain_title_binds_nothing`; in `test_impact.py`, `test_evidence_tests_are_bound_scenarios`,
       `test_failing_bound_scenario_is_found_at_its_line` and `test_select_unseen_line_uses_head_map`; in
+      `test_structural.py`, `test_untaken_coverage_raises_no_test_gap` (`coverage_taken=False`: no `earnest/gap` with
+      `child` `utest`, `itest` or `stest`, Task 13's keyword now covering the test kinds too); in
       `packages/ai-dlc/tests/unit/test_cli.py`, `test_unrun_bound_scenario_leaves_the_need_unmet` (a `.feature` no step
-      module collects: `earnest/gap` with the new hint).
+      module collects: `earnest/gap` with the new hint) and `test_untaken_coverage_raises_no_test_gap` (decision 23: an
+      uncommitted edit, no map: no test-need `earnest/gap`).
 - [ ] **Step 2: Run to see them fail**: `cd packages/earnest && uv run pytest tests/unit/test_index.py
 tests/unit/test_impact.py -k "title or tier or bound or unseen" -v` and `cd packages/ai-dlc && uv run
 pytest tests/unit/test_cli.py -k "unrun" -v`. Expected: FAIL.
@@ -2283,7 +2295,7 @@ Expected: no output, `1`.
       `check` feature. Expected: `0`; the skill's results differ from Task 13's only where the table above says.
 - [ ] **Step 6: Commit** with `refactor: ai-dlc binds requirements to BDD scenarios and drops test tags`.
 
-Oracle: the eleven new unit cases; `seeded-change`'s and `broken-links`' SARIF re-derived from their bindings and
+Oracle: the thirteen new unit cases; `seeded-change`'s and `broken-links`' SARIF re-derived from their bindings and
 coverage maps; the `evidence` fixture's mutmut run attributing each killed mutant to its requirement through its
 bound scenario. Exit command: `rtk proxy make test; echo $?` prints `0`.
 
