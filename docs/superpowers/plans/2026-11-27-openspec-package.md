@@ -377,7 +377,7 @@ map: not taken, the work tree is dirty` alone would reach no sensor that reads S
 - **v1 now waits on this plan's Tasks 1 to 14** (decision 24). M8 is part of v1 and its Tasks 2 to 7 build on Task
   8's core coverage, Task 12's covered regions and Task 14's BDD binding, and Task 12 runs after Task 11, so the core
   extraction, the `ai-dlc` package and the OpenSpec package's tasks all land before M8's exit command can turn
-  green, though M9 itself stays outside v1.
+  green, so Tasks 1 to 14 are in v1 and Task 15 onward stays outside v1.
 - **`ai-dlc` tests must be BDD scenarios** (decision 15). A plain pytest test, tagged today, earns no credit once the
   tags go: each requirement needs a `.feature` titled with its id and step definitions. The test tiers no longer
   tell tests apart: one bound scenario meets every test tier a `req` needs (decision 18), so `Needs: utest, itest` asks for
@@ -2363,8 +2363,8 @@ check that nothing still reads it).
 **Needs M8 Task 6 as well as Task 14 (decision 24).** M8 (part of v1) no longer reads a tag: its TypeScript regions
 come from the Jest half of `coverage.collect` (M8 Task 3) and its requirement-to-test links from `.feature` titles
 (Task 14), so nothing reads `adapters/typescript.py` and this task deletes it with the rest; it waits for M8 Task 6
-because M8's feature is red from M8 Task 2 to Task 5 and this task's gate is `make test`. A worker checks first: `grep -rn "adapters.typescript\|adapters import .*typescript" packages/*/src; echo $?`
-prints only `1`.
+because M8's feature is red from M8 Task 2 to Task 5 and this task's gate is `make test`. A worker checks first: `grep -rn "adapters.typescript\|adapters import .*typescript" packages/*/src`
+prints only the `packages/earnest/src/earnest/adapters/__init__.py` import line, which this task removes.
 
 Decision 19. After Task 14 no method reads a tag: `ai-dlc` binds through coverage and `.feature` titles, and
 `earnest_openspec` reads none. What exists only to read tags, from a grep of `packages/earnest/src` (2026-11-27):
@@ -2465,6 +2465,7 @@ Copy into the milestone run's `scope.paths`:
   "docs/design/01-logic-design.md",
   "docs/design/02-structural-design.md",
   "docs/design/03-implementation-plan.md",
+  "docs/design/04-bdd-test-plan.md",
   "docs/superpowers/plans/2026-11-27-openspec-package.md"
 ]
 ```
@@ -2513,7 +2514,7 @@ Copy into the milestone run's `scope.paths`:
 - Scope paths: unchanged by decisions 20 to 22 (the moved `.feature` files and `c12`'s overlay are under
   `packages/earnest-openspec/`); `README.md` added for Task 15; Tasks 3, 7, 8 and 12 to 15 otherwise touch only paths already listed
   (`packages/`, `.claude/skills/verify-earnest/`, `docs/design/01-logic-design.md`,
-  `docs/design/02-structural-design.md`).
+  `docs/design/02-structural-design.md`); Task 12 also edits `docs/design/04-bdd-test-plan.md`, now listed.
 - Open: Q17 only. Tasks 13 and 14 wait on it (the coverage-derived needs of an `ai-dlc` dirty tree with no map), so v1
   waits on it too; no other task carries an unconfirmed answer. Q14 to Q16 are decisions 23 to 25 (2026-11-28), Q10 to
   Q13 decisions 16 to 19 and the Task 1 gate items decisions 20 to 22 (2026-11-27). The one question
