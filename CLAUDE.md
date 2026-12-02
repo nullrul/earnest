@@ -43,8 +43,6 @@ root) writes SARIF to stdout and a summary to stderr. It exits 1 only for an
 error-level finding at plan position behind or current, and 2 when it cannot run. `cli.py` reads
 (git → adapters → intents), then analyses (index → trace levels → judge → plan stages →
 structural and EARS checks, placed on the plan), then reports.
-Module detail is in `docs/design/02-structural-design.md`, milestones in
-`docs/design/03-implementation-plan.md`.
 
 Non-obvious rules:
 
@@ -53,6 +51,15 @@ Non-obvious rules:
 - `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The judge's
   cache key includes the code and test regions, so editing either re-asks.
 - `tests/conftest.py` pins the git identity and dates so fixture commit shas stay stable.
+
+## Planning
+
+Plan work with OpenSpec. `openspec/config.yaml` holds the way of working: how a feature splits into changes,
+where to stop for the user's approval, and the definition of done. The CLI is pinned in `mise.toml`; run it as
+`mise exec -- openspec <command>`.
+
+`docs/design/` and `docs/superpowers/plans/` are stale history. Take no facts or tasks from them, and leave them
+unchanged. The code and `openspec/specs/` describe the system as it is.
 
 ## Project hooks
 
@@ -92,15 +99,10 @@ purpose; re-stage and commit again.
 Markdown is linted with `markdownlint-cli2` (MD013 off, config
 `.markdownlint-cli2.jsonc`), YAML with `yamllint` (config `.yamllint.yml`).
 
-Never commit `.diff` or `.patch` files: a plan either has the change made or writes the exact code
-into its task steps. A milestone run's `scope.paths` input
+Never commit `.diff` or `.patch` files. A milestone run's `scope.paths` input
 (`.pi/workflows/milestone.workflow.ts`) sets the allowed paths, and paths changed outside it end the
-run `needs_approval`; the workflow never opens the plan file. Copy the plan's `## Scope paths` JSON
-block into `scope.paths` when you start the run, and keep that block in the plan. The M6 and M9 plans have
-one; the M7 and M8 plans do not yet. The unfinished milestones' plans, in
-`docs/superpowers/plans/`, are M6 `2026-10-25-calibration-gate.md`, M7 `2026-11-20-aidlc-fork.md`,
-M8 `2026-11-25-typescript-evidence.md` and M9 `2026-11-27-openspec-package.md`. Decisions are recorded
-as `DECIDED (user, 2026-11-25)`. The order is in `03`'s "Critical path (2026-11-28)". v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
+run `needs_approval`; the workflow never opens the plan. Copy the `## Scope paths` JSON block from the
+change's `tasks.md` into `scope.paths` when you start the run.
 
 ## CI/CD
 
