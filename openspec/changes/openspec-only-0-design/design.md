@@ -10,7 +10,7 @@ mutation evidence are optional layers on top. Everything that reads AI-DLC recor
 | --- | --- | --- |
 | [proposal.md](proposal.md) | Why, for whom, and how success is measured | approved (user, 2026-12-02); Git and calibration removed and the ID form changed at the user's request the same day |
 | [design/architecture.md](design/architecture.md) | Which parts there are, what each one does and how data flows | approved (user, 2026-12-02), with calibration removed |
-| `design/structure.md` (new) | Where the code lives | draft |
+| [design/structure.md](design/structure.md) | Where the code lives | approved (user, 2026-12-02) |
 | [Change sequence](#change-sequence) | Which build changes there are, and in what order | draft |
 
 ## Key decisions
