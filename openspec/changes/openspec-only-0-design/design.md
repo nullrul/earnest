@@ -75,5 +75,5 @@ Source paths are below `packages/earnest/`.
 | 7 | The lint step in the Makefile, the pre-commit hook and CI ([D3](design/architecture.md#d3)). earnest's own code and tests carry the IDs of its specs. `README.md`, `CLAUDE.md` and the `verify-earnest` skill describe OpenSpec alone. | `Makefile`, `.pre-commit-config.yaml` and `.github/workflows/ci.yml` at the top level, `openspec/specs/` |
 
 Of the 21 BDD scenarios in the three feature files that stay, change 1 deletes two: the judge without a calibration, and
-the plan after an evidence run. Change 3 replaces one, the requirement that is not an EARS sentence. A change that edits
-one of the others also writes its spec scenario, and change 7 writes the ones still missing.
+the plan after an evidence run. Change 3 replaces one, the requirement that is not an EARS sentence. A change that
+alters what one of the others expects also writes its spec scenario, and change 7 writes the ones still missing.
