@@ -74,11 +74,6 @@ finds and cannot read, is reported with its file and line.
 
 In a folder with no OpenSpec specs or changes, earnest says so and exits with the code that means it could not run.
 
-### SC7
-
-Adding AI-DLC records to a repository leaves earnest's output and exit code the same, and its help describes
-OpenSpec alone.
-
 ### SC8
 
 Code or a test that points to an older revision of a requirement is reported.
@@ -92,10 +87,6 @@ with no ID, and a BDD scenario whose ID or revision matches no spec scenario are
 
 The ID checks ([SC5](#sc5), [SC8](#sc8) and [SC9](#sc9)) run as one lint step, without a model or a test run, and fail that step when
 they find a problem. This repository runs the step in its pre-commit hook and in CI.
-
-### SC11
-
-earnest gives the same findings and exit code in a project folder with or without Git.
 
 ## Scope
 

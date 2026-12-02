@@ -1,6 +1,6 @@
 # Architecture
 
-The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC11](../proposal.md#sc11)) are defined in [proposal.md](../proposal.md).
+The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC10](../proposal.md#sc10)) are defined in [proposal.md](../proposal.md).
 
 ## Use cases
 
@@ -8,7 +8,7 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC11](../prop
 | --- | --- | --- | --- |
 | Coding agent | Lint the IDs while building an open change, and fix what is reported | `earnest check` | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2), [SC5](../proposal.md#sc5), [SC8](../proposal.md#sc8), [SC9](../proposal.md#sc9) |
 | Repo maintainer | Decide whether a change is ready to archive | `earnest check --evidence` | [SC2](../proposal.md#sc2), [SC3](../proposal.md#sc3), [SC4](../proposal.md#sc4) |
-| CI pipeline | Block a merge that breaks the link between specs, code and tests | `earnest check` | [SC6](../proposal.md#sc6), [SC7](../proposal.md#sc7), [SC10](../proposal.md#sc10) |
+| CI pipeline | Block a merge that breaks the link between specs, code and tests | `earnest check` | [SC6](../proposal.md#sc6), [SC10](../proposal.md#sc10) |
 
 ## Domain terms
 
@@ -348,4 +348,4 @@ that runs only when the model or the prompt changes.
 
 | Question | Owner | Settled |
 | --- | --- | --- |
-| Which of the 21 remaining BDD scenarios need new wording? | User | In the specs of the build change that moves each one |
+| Which of the 19 remaining BDD scenarios need new wording? | User | In the specs of the build change that moves each one |
