@@ -25,9 +25,9 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - run: pip install yamllint
-      - run: pnpm dlx markdownlint-cli2 "**/*.md" --ignore node_modules --ignore dist
+      - run: scripts/markdownlint.sh "**/*.md" --ignore node_modules --ignore dist
       - run: yamllint -c .yamllint.yml .
       - run: make test-pre-pr-gate
 

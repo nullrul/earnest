@@ -32,15 +32,19 @@ context: |
   wanted later), and write a guarantee as a positive fact: "the scan is read-only; apply writes after
   confirmation". A decision may name the alternatives it beat.
   Name only files, functions and commands you have checked exist, and mark the ones a change adds as (new).
-  Each fact lives in one file; other files link to it. Link with relative paths inside a change folder. Cite
-  anything outside it by its path from the repository root and its section name, because archiving moves folders.
+  Each fact lives in one file; other files link to it. Link with relative paths inside a change folder. Link to
+  anything outside it by its path from the repository root, such as `/openspec/changes/<change>/proposal.md#sc1`,
+  because archiving moves folders.
+  Every ID is navigable. Where an ID such as SC1 or D1 is defined, it is a heading of its own holding only the ID.
+  Everywhere else, each mention is a link to that heading: `[SC1](proposal.md#sc1)`. A requirement or scenario ID
+  links to the heading it stands under in its spec. Text in code blocks and diagrams stays plain.
   Draw diagrams in fenced Mermaid blocks, after the structure is decided. Quote labels containing parentheses.
 
 rules:
   proposal:
     - >-
       After "What Changes", add "Who it is for" (the named actors), "Success criteria" (measurable or
-      observable, with ids SC1, SC2 and so on), "Scope" and
+      observable, each under its own heading SC1, SC2 and so on), "Scope" and
       "Future directions". A build change of a large feature cites the design change's actors and criteria
       instead of defining its own.
     - >-
@@ -211,4 +215,7 @@ operations:
       - >-
         Archive a design change last, when every checkbox in its tasks.md is ticked. Archiving moves its folder,
         and the build changes cite paths inside it.
+      - >-
+        Archiving moves the change's folder. Search the repository for links to its old path and point them to the
+        new one, except in docs/design/ and docs/superpowers/plans/.
       - Prepare a commit for the archive's own edits, under the same permission rule as in apply.

@@ -99,6 +99,15 @@ purpose; re-stage and commit again.
 Markdown is linted with `markdownlint-cli2` (MD013 off, config
 `.markdownlint-cli2.jsonc`), YAML with `yamllint` (config `.yamllint.yml`).
 
+Every Markdown run goes through `scripts/markdownlint.sh` (Makefile, pre-commit, CI), the one place that pins
+`markdownlint-cli2` and its two custom rules (needs Node >= 22): `relative-links` fails on a link to a missing file or
+heading, and `search-replace` fails on a plain ID such as `SC1` or `D1`. `docs/design/` and `docs/superpowers/plans/`
+switch only those two off, through a `.markdownlint-cli2.jsonc` in each folder.
+
+In every Markdown document we write, an ID that refers to another place (a success criterion, decision, requirement
+or scenario) is a link to the exact spot that defines it, such as `[SC1](proposal.md#sc1)`. Give each ID its own heading
+where it is defined, so that the link has a target.
+
 Never commit `.diff` or `.patch` files. A milestone run's `scope.paths` input
 (`.pi/workflows/milestone.workflow.ts`) sets the allowed paths, and paths changed outside it end the
 run `needs_approval`; the workflow never opens the plan. Copy the `## Scope paths` JSON block from the

@@ -2,7 +2,7 @@
 
 M6 adds `earnest calibrate <fixture>`, which runs the judge over ten requirements and compares its verdicts with the maintainer's, and the judge-uncalibrated gate: `earnest check --judge` raises `earnest/judge-uncalibrated` unless the record holds a passing calibration for the current model id and prompt hash.
 
-> **SYNTHETIC fixture.** This demo runs on `packages/earnest/tests/fixtures/calibration-dev/`, which an agent wrote. It is not the SC4 calibration set, and a pass here is no SC4 evidence. The SC4 real-model run (`EARNEST_JUDGE=anthropic:claude-opus-5-5 uv run earnest calibrate tests/fixtures/calibration`, from `packages/earnest/`) is the maintainer's and is unrun. The demo uses the stub model only and never calls a real model.
+> **SYNTHETIC fixture.** This demo runs on `packages/earnest/tests/fixtures/calibration-dev/`, which an agent wrote. It is not the [SC4](../design/00-project-intent.md#success-criteria) calibration set, and a pass here is no [SC4](../design/00-project-intent.md#success-criteria) evidence. The [SC4](../design/00-project-intent.md#success-criteria) real-model run (`EARNEST_JUDGE=anthropic:claude-opus-5-5 uv run earnest calibrate tests/fixtures/calibration`, from `packages/earnest/`) is the maintainer's and is unrun. The demo uses the stub model only and never calls a real model.
 
 ## How to run
 
@@ -53,7 +53,7 @@ calibration slot: {"matches": 8, "model": "stub:sha256:ab2a143ad3a33f00c283f730a
 
 ## 3. The judge run after a passing calibration
 
-The same judge run no longer raises `earnest/judge-uncalibrated`, since the record holds a pass for this model id and prompt hash (SC4 gate, UC8). The gate reads the record; it does not re-run the calibration.
+The same judge run no longer raises `earnest/judge-uncalibrated`, since the record holds a pass for this model id and prompt hash ([SC4](../design/00-project-intent.md#success-criteria) gate, UC8). The gate reads the record; it does not re-run the calibration.
 
 ```text
 == 3. The judge run after a passing calibration
@@ -120,4 +120,4 @@ calibrate exit: 2
 - The record is per repository: a calibration quiets `--judge` only in the repository whose record it was written to.
 - The slot holds one result, the latest. Calibrating a second model replaces the pass of the first.
 - The slot binds the model id and the prompt hash, not the fixture's content. Editing the fixture after a pass leaves the judge calibrated until `calibrate` runs again.
-- The match compares `result` alone, so a judge that is right for the wrong reason still matches. The SC4 gate stays unrun until the maintainer runs it on the real fixture.
+- The match compares `result` alone, so a judge that is right for the wrong reason still matches. The [SC4](../design/00-project-intent.md#success-criteria) gate stays unrun until the maintainer runs it on the real fixture.

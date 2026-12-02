@@ -1,4 +1,20 @@
 {
-  "config": { "MD013": false },
+  "config": {
+    "MD013": false,
+    // A relative or root-absolute link must point at an existing file and heading.
+    "relative-links": { "root_path": "." },
+    // An ID such as SC1 or D1 is a link, never plain text (headings that define it are exempt).
+    "search-replace": {
+      "rules": [
+        {
+          "name": "plain-id",
+          "message": "Link this ID to the heading that defines it, such as [SC1](proposal.md#sc1)",
+          "searchPattern": "/(?<!^#+ )(?<![\\w\\[~#])(?:SC|D)\\d+\\b/gm",
+          "searchScope": "text"
+        }
+      ]
+    }
+  },
+  "customRules": ["markdownlint-rule-relative-links", "markdownlint-rule-search-replace"],
   "ignores": [".claude/**", "node_modules/**", "**/.venv/**", "packages/earnest/tests/fixtures/**"]
 }
