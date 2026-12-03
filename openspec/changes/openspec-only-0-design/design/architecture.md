@@ -14,7 +14,7 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC10](../prop
 
 | Term | Meaning and rules |
 | --- | --- |
-| Requirement | A `### Requirement:` block in an OpenSpec spec: an ID line, a SHALL statement, then scenarios. |
+| Requirement | A `### Requirement:` block in an OpenSpec spec: an ID line, a SHALL statement, then scenarios. A SHALL statement is text with the word SHALL or MUST, as OpenSpec accepts both. |
 | Scenario | A `#### Scenario:` block inside a requirement: an ID line, then its steps. |
 | ID | `<project>-<kind>-<number>~<revision>`, such as `earnest-req-12~1`. The kind is `req` for a requirement and `scn` (new) for a scenario. Every ID in a project starts with the same project name, in lower-case letters, digits and hyphens. The number counts up from 1 for each kind and is used once; the revision counts up from 1. See [D2](#d2) and [D11](#d11). |
 | ID line | The ID in backticks, alone on the first non-blank line under the block's heading. |
