@@ -36,8 +36,8 @@ def test_write_overlays_copies_no_bytecode(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_leave_out_matches_a_nested_path(tmp_path: Path):
-    ignore = _leave_out(tmp_path, "units/aidlc")
-    assert ignore(str(tmp_path / "units"), ["aidlc", "other"]) == ["aidlc"]
+    ignore = _leave_out(tmp_path, "docs/draft")
+    assert ignore(str(tmp_path / "docs"), ["draft", "other"]) == ["draft"]
 
 
 def _tracked(repo: Path) -> list[str]:
@@ -52,18 +52,3 @@ def test_commit_overlay_tracks_no_bytecode(tmp_path: Path, monkeypatch: pytest.M
     assert "src/a.py" in tracked
     assert not [path for path in tracked if _is_bytecode(Path(path))]
     assert not (repo / "src" / "__pycache__").exists()
-
-
-def test_units_repo_tracks_no_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, units_repo):
-    fixtures = tmp_path / "fixtures"
-    aidlc = fixtures / "seeded-change" / "units" / "aidlc"
-    aidlc.mkdir(parents=True)
-    (aidlc / "state.md").write_text("state\n")
-    _plant_bytecode(aidlc)
-    (fixtures / "seeded-change" / "base.txt").write_text("base\n")
-    monkeypatch.setattr(tests.conftest, "FIXTURES", fixtures)
-    repo = units_repo()
-    tracked = _tracked(repo)
-    assert "aidlc/state.md" in tracked
-    assert not [path for path in tracked if _is_bytecode(Path(path))]
-    assert not (repo / "aidlc" / "__pycache__").exists()

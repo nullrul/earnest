@@ -8,11 +8,6 @@ from tests.sarif import located, rows, run_earnest, sarif_run
 scenarios("trace_check.feature")
 
 
-def run_check(repo):
-    """Run `earnest check` in repo, as the coding agent does."""
-    return run_earnest(repo, "check")
-
-
 @given(
     parsers.parse('the repo maintainer\'s "{name}" repository, with a broken link of every kind'),
     target_fixture="repo",
@@ -21,22 +16,9 @@ def maintainer_repository(fixture_repo, name):
     return fixture_repo(name)
 
 
-@when("the coding agent runs earnest check", target_fixture="run")
-def agent_runs_check(repo):
-    return run_check(repo)
-
-
 @when("the coding agent runs earnest check twice", target_fixture="runs")
 def agent_runs_check_twice(repo):
-    return [run_check(repo), run_check(repo)]
-
-
-@then("every finding is in scope at position current, with no stage")
-def all_current(run):
-    for result in sarif_run(run.stdout)["results"]:
-        assert result["properties"]["position"] == "current"
-        assert "stage" not in result["properties"]
-        assert result["message"]["text"].startswith("in scope: ")
+    return [run_earnest(repo, "check"), run_earnest(repo, "check")]
 
 
 @then("every finding carries the trace observation behind it")
@@ -57,12 +39,6 @@ def findings_name_fix(run, datatable):
         assert any(row["fix"] in text for text in texts), (row, texts)
 
 
-@then("the SARIF log gives each requirement one trace level:")
-def trace_levels(run, datatable):
-    expected = {row["requirement"]: row["level"] for row in rows(datatable)}
-    assert sarif_run(run.stdout)["properties"]["traceLevels"] == expected
-
-
 @then("each untraced requirement has a located finding that names it")
 def untraced_have_reasons(run):
     run_log = sarif_run(run.stdout)
@@ -76,12 +52,7 @@ def traced_percentage(run, percent):
     assert sarif_run(run.stdout)["properties"]["percentages"]["traced"] == percent
 
 
-@then(parsers.parse('the summary leads with "{text}"'))
-def summary_leads(run, text):
-    assert run.stderr.splitlines()[0] == text
-
-
-@then("the check exits non-zero, with the SARIF log on stdout")
-def exits_non_zero(run):
-    assert run.returncode != 0
+@then("the check exits with code 1, with the SARIF log on stdout")
+def exits_with_code_1(run):
+    assert run.returncode == 1, run.stderr
     assert sarif_run(run.stdout)["results"]

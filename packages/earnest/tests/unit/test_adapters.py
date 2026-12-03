@@ -6,9 +6,6 @@ from earnest import adapters
 from earnest.index import COMMENT, GHERKIN, MARKDOWN, Line
 
 
-RECORD = "aidlc/spaces/default/intents/260926-checkout"
-
-
 def test_each_suffix_gets_its_adapter_and_other_files_are_skipped(tmp_path):
     files = {
         "a.md": "`req~a~1`\n",
@@ -97,71 +94,3 @@ def test_source_code_lines_are_set_for_comment_surfaces_only(tmp_path):
 def test_reads_is_true_for_scanned_suffixes_only():
     assert all(adapters.reads(path) for path in ("a/b.py", "c.tsx", "d.mts", "e.cts", "f.feature", "g.md", "h.ts"))
     assert not any(adapters.reads(path) for path in ("a.txt", "b.json", "c.toml", "Makefile", "d/e.yml"))
-
-
-def test_scan_skips_the_state_file_and_the_audit_shards_of_a_record_directory(tmp_path):
-    paths = [f"{RECORD}/aidlc-state.md", f"{RECORD}/audit/a.md", f"{RECORD}/audit/b.md", f"{RECORD}/notes.md"]
-    assert scanned(tmp_path, paths) == [f"{RECORD}/notes.md"]
-
-
-def test_scan_skips_engine_files_and_the_legacy_aidlc_siblings(tmp_path):
-    paths = [
-        f"{RECORD}/aidlc-state.md",
-        f"{RECORD}/.aidlc-engine/sensors/earnest/detail.md",
-        f"{RECORD}/.aidlc-sensors/detail.md",
-        f"{RECORD}/.aidlc-reviews/review.md",
-        f"{RECORD}/inception/requirements-analysis/requirements.md",
-    ]
-    assert scanned(tmp_path, paths) == [f"{RECORD}/inception/requirements-analysis/requirements.md"]
-
-
-def test_scan_skips_memory_md_under_a_stage_directory_and_reads_other_markdown(tmp_path):
-    paths = [
-        f"{RECORD}/aidlc-state.md",
-        f"{RECORD}/inception/requirements-analysis/memory.md",
-        f"{RECORD}/inception/requirements-analysis/requirements.md",
-        f"{RECORD}/memory.md",
-        f"{RECORD}/inception/memory.md",
-    ]
-    assert scanned(tmp_path, paths) == [
-        f"{RECORD}/inception/requirements-analysis/requirements.md",
-        f"{RECORD}/memory.md",
-        f"{RECORD}/inception/memory.md",
-    ]
-
-
-def test_scan_reads_the_artifacts_of_a_record_directory(tmp_path):
-    paths = [
-        f"{RECORD}/aidlc-state.md",
-        f"{RECORD}/inception/requirements-analysis/requirements.md",
-        f"{RECORD}/construction/code-generation/code-generation-plan.md",
-        "src/checkout/auth.py",
-    ]
-    assert scanned(tmp_path, paths) == paths[1:]
-
-
-def test_scan_without_a_state_file_skips_nothing(tmp_path):
-    paths = ["audit/a.md", ".aidlc-engine/x.md", "x/inception/y/memory.md", "aidlc/spaces/default/intents/z/audit/b.md"]
-    assert scanned(tmp_path, paths) == paths
-
-
-def test_scan_applies_the_skips_to_each_record_directory_alone(tmp_path):
-    paths = ["one/aidlc-state.md", "one/audit/a.md", "one-b/audit/a.md", "two/audit/a.md", "two/notes.md"]
-    assert scanned(tmp_path, paths) == ["one-b/audit/a.md", "two/audit/a.md", "two/notes.md"]
-
-
-def test_skipped_is_the_one_predicate_scan_uses():
-    directories = {RECORD}
-    below = ("aidlc-state.md", "audit/a.md", ".aidlc-engine/x.md", ".aidlc-sensors/y.md", "inception/stage/memory.md")
-    assert all(adapters.skipped(f"{RECORD}/{path}", directories) for path in below)
-    other = (
-        f"{RECORD}/notes.md",
-        f"{RECORD}/inception/stage/requirements.md",
-        "docs/audit/a.md",
-        "other/aidlc-state.md",
-        f"{RECORD}-b/aidlc-state.md",
-    )
-    assert not any(adapters.skipped(path, directories) for path in other)
-    assert adapters.skipped("audit/a.md", {""})
-    paths = [f"{RECORD}/aidlc-state.md", "aidlc-state.md", "docs/a.md"]
-    assert adapters.record_directories(paths) == {RECORD, ""}

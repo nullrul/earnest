@@ -1,4 +1,4 @@
-"""Markdown host adapter: the lines of a stage artifact, with its code fences marked."""
+"""Markdown host adapter: the lines of a Markdown file, with its code fences marked."""
 
 import re
 

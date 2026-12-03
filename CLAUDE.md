@@ -31,23 +31,21 @@ Single test or scenario, from `packages/earnest`:
 
 ```bash
 uv run pytest tests/unit/test_ears.py::<test_name>
-uv run pytest tests/steps/test_judge_check.py -k "<scenario title>"
+uv run pytest tests/steps/test_trace_check.py -k every_seeded_broken_link
 ```
 
 Any warning fails a test (`filterwarnings = error`). Coverage runs only under `make test`.
 
 ## Architecture
 
-`uv run earnest check` (from `packages/earnest`, or `uv run --project packages/earnest` from the
-root) writes SARIF to stdout and a summary to stderr. It exits 1 only for an
-error-level finding at plan position behind or current, and 2 when it cannot run. `cli.py` reads
-(git → adapters → intents), then analyses (index → trace levels → judge → plan stages →
-structural and EARS checks, placed on the plan), then reports.
+`uv run earnest check [--judge] [--evidence]` (from `packages/earnest`, or
+`uv run --project packages/earnest` from the root) writes SARIF to stdout and a summary to stderr. It exits 1
+when any finding is error-level, and 2 when it cannot run. `cli.py` reads (git → adapters → record), then
+analyses (index → trace levels → judge → evidence → structural and EARS checks), then reports.
 
 Non-obvious rules:
 
 - An override sha resolves by object, never by ref (`git rev-parse --disambiguate`).
-- Any `aidlc-state.md` in the work tree marks an intent.
 - `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The judge's
   cache key includes the code and test regions, so editing either re-asks.
 - `tests/conftest.py` pins the git identity and dates so fixture commit shas stay stable.

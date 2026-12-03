@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from earnest import adapters, ears, git
 from earnest.index import Index, Item, Link, Override, Region, build_index, digest
-from earnest.reporter import RECORD, Finding, Record, canonical, location
+from earnest.reporter import Finding, Record, canonical, location
 
 
 if TYPE_CHECKING:
@@ -28,8 +28,6 @@ _PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()  # the bytes PR
 PROMPT_HASH = digest(_PROMPT)
 MAX_TOKENS = 16000  # room for the thinking Opus 5.5 always does, and the verdict after it
 _RESULTS = ("satisfied", "not-satisfied")
-PASS_MATCHES = 8  # SC4: the judge passes calibration when it matches the maintainer on eight of ten requirements
-TOTAL = 10
 
 
 class JudgeError(Exception):
@@ -74,7 +72,7 @@ class Model(Protocol):
 
     @property
     def id(self) -> str:
-        """Return the model's id, the key of its calibration."""
+        """Return the model's id, which its cached answers carry."""
 
     def ask(self, question: Question) -> Verdict:
         """Return the verdict of a question."""
@@ -119,11 +117,6 @@ class Cache:
     held: Mapping[str, object]
     used: dict[str, object] = field(default_factory=dict)
     hashes: dict[str, tuple[str, str]] = field(default_factory=dict)  # each item's code and test region hashes
-
-    @property
-    def id(self) -> str:
-        """Return the cached model's id."""
-        return self.model.id
 
     def ask(self, question: Question) -> Verdict:
         """Return the cached verdict of a question whose key is unchanged, else ask the model and cache its answer."""
@@ -195,7 +188,7 @@ def load_model(value: str | None, root: Path) -> Model:
     if kind != "stub" or not path:
         msg = f"EARNEST_JUDGE names no model Earnest knows: {value!r}; use anthropic:<model> or stub:<path>"
         raise JudgeError(msg)
-    data, answers = _read_answers(Path(path), "the stub model's file")
+    data, answers = _read_answers(Path(path))
     return Stub("stub:" + digest(data), answers)
 
 
@@ -267,7 +260,7 @@ class Claude:
             # non-streaming limit); its wording is not a contract, so every one of them cannot run
             msg = f"the model {self.id} cannot answer {asked}: {error}"
             raise JudgeError(msg) from error
-        if reply.model != name:  # an alias: bind the cache and calibration to the model that answers
+        if reply.model != name:  # an alias: bind the cache to the model that answers
             msg = f"the model {self.id} answered {asked} as {reply.model}: set EARNEST_JUDGE=anthropic:{reply.model}"
             raise JudgeError(msg)
         if reply.stop_reason != "end_turn":  # a refusal, or a reply cut off at max_tokens
@@ -311,8 +304,8 @@ def question_text(root: Path, question: Question) -> str:
     return _PROMPT.decode("utf-8") + "\n".join(lines) + "\n"
 
 
-def _read_answers(path: Path, name: str) -> tuple[bytes, dict[str, dict[str, Verdict]]]:
-    """Return the bytes of a file of canned verdicts and its answers; name is how the messages call the file.
+def _read_answers(path: Path) -> tuple[bytes, dict[str, dict[str, Verdict]]]:
+    """Return the bytes of a file of canned verdicts and its answers.
 
     Raises:
         JudgeError: the file cannot be read or is not the object of canned verdicts.
@@ -321,10 +314,10 @@ def _read_answers(path: Path, name: str) -> tuple[bytes, dict[str, dict[str, Ver
         data = path.read_bytes()
         return data, _answers(json.loads(data, object_pairs_hook=_unique))
     except OSError as error:
-        msg = f"{name} cannot be read: {error}"
+        msg = f"the stub model's file cannot be read: {error}"
         raise JudgeError(msg) from error
     except (ValueError, TypeError, KeyError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
-        msg = f"{name} {path} is not an object of canned verdicts: {error}"
+        msg = f"the stub model's file {path} is not an object of canned verdicts: {error}"
         raise JudgeError(msg) from error
 
 
@@ -334,15 +327,6 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
         msg = f"it names {', '.join(map(escaped, twice))} more than once"
         raise ValueError(msg)
     return dict(pairs)
-
-
-def load_verdicts(path: Path) -> dict[str, dict[str, Verdict]]:
-    """Return the maintainer's verdicts, keyed by requirement id and revision, then by question.
-
-    Raises:
-        JudgeError: the file cannot be read or is not the object of canned verdicts.
-    """
-    return _read_answers(path, "the maintainer's verdicts")[1]
 
 
 def _answers(data: object) -> dict[str, dict[str, Verdict]]:
@@ -411,8 +395,7 @@ def observation(question: Question, author: str, verdict: Verdict) -> dict[str, 
 def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, record: Record) -> Judgement:
     """Ask each question no standing override answers, and return the findings, observations, levels and cache.
 
-    The cache is the record's `judge` slot, read from root's work tree; a judge run that the record's `calibration`
-    slot does not cover for this model and prompt raises `judge-uncalibrated`; the questions this run asked or reused stay.
+    The cache is the record's `judge` slot, read from root's work tree; the questions this run asked or reused stay.
 
     Raises:
         JudgeError: the model cannot answer a question.
@@ -421,8 +404,6 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
     cache = Cache(root, model, held(record, "cache"))
     standing, found = overrides(index)
     past = Past(root)
-    if not calibrated(record.calibration, model):
-        found.insert(0, uncalibrated(model))
     observations: list[dict[str, object]] = []
     satisfied: dict[str, int] = {}
     for question in questions(index, levels):
@@ -443,7 +424,7 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
         satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
     levels = {req: "judged" if satisfied.get(req) == len(QUESTIONS) else level for req, level in levels.items()}
     observations.sort(key=lambda each: (str(each["subject"]), str(each["question"])))
-    return Judgement(found, observations, levels, {"cache": cache.used})  # cli's _write_check keeps calibrate's answers
+    return Judgement(found, observations, levels, {"cache": cache.used})
 
 
 def located(root: Path, question: Question, verdict: Verdict) -> Verdict:
@@ -549,7 +530,7 @@ def drifted(past: Past, index: Index, written: Override, found: Sequence[Region]
         return f"Git holds no single commit {written.commit}, so nothing shows the code held still since the override"
     hunks = git.changed_lines(root, commit, {region.path for region in found}, keep_deletions=True)
     # shortcut: a region's end replaced by a new tag line is not caught, as the hunks map no old line to the region;
-    # read old_line() against the region at the override's commit if such an edit must count as drift
+    # map the hunks' old lines onto the region at the override's commit if such an edit must count as drift
     if any(_touches(hunk, region) for region in found for hunk in hunks.get(region.path, ())):
         return f"its code changed since {written.commit}, the commit the override stands at"
     return _lost_tag(past, index, written, commit)
@@ -608,121 +589,3 @@ def escaped(text: str) -> str:
 
 def _holds(region: Region, path: str, line: int) -> bool:
     return region.path == path and region.first <= line <= region.last
-
-
-def uncalibrated(model: Model) -> Finding:
-    """Return the run's `judge-uncalibrated` finding, at line 1 of the record; it reaches no stage."""
-    message = (
-        f"no passing calibration exists for the model {model.id} and the prompt {PROMPT_HASH}:"
-        " run earnest calibrate <fixture> before relying on the judge's verdicts"
-    )
-    return Finding(RECORD, 1, "earnest/judge-uncalibrated", model.id, message)
-
-
-@dataclass(frozen=True)
-class Row:
-    """One requirement's calibration: the judge's and the maintainer's verdict on each question."""
-
-    subject: str
-    judge: Mapping[str, Verdict]
-    maintainer: Mapping[str, Verdict]
-
-    @property
-    def matched(self) -> bool:
-        """Return whether the judge and the maintainer agree on both questions."""
-        return all(self.judge[kind].result == self.maintainer[kind].result for kind in QUESTIONS)
-
-
-@dataclass(frozen=True)
-class Calibration:
-    """A model's calibration: one row per requirement of the fixture."""
-
-    model: str
-    rows: tuple[Row, ...]
-
-    @property
-    def matches(self) -> int:
-        """Return the count of requirements the judge matched."""
-        return sum(row.matched for row in self.rows)
-
-    @property
-    def passed(self) -> bool:
-        """Return whether the judge matched enough requirements (SC4)."""
-        return self.matches >= PASS_MATCHES
-
-
-def calibrate(
-    index: Index,
-    levels: Mapping[str, str],
-    model: Model,
-    root: Path,
-    maintainer: Mapping[str, Mapping[str, Verdict]],
-) -> Calibration:
-    """Ask the model both questions of the ten requirements and set its verdicts beside the maintainer's.
-
-    Overrides are ignored: every question is asked of the model, or of a Cache that holds its earlier answer. Each
-    verdict's location is held to root's work tree, as check's are.
-
-    Raises:
-        JudgeError: the index does not hold exactly ten traced EARS requirements, each defined once, or the maintainer's verdicts lack
-            an answer to one of their questions or answer a requirement it does not define.
-    """
-    reqs = [item for item in index.defined.values() if item.id.type == "req"]
-    subjects = {str(item.id) for item in reqs}
-    asked = [question for question in questions(index, levels) if question.subject in subjects]
-    posed = {question.subject for question in asked}  # questions() poses only traced EARS requirements
-    faulty = [str(item.id) for item in reqs if str(item.id) not in posed]
-    # index.defined keeps the first item per type and name, whatever its revision, and drops any later one unseen
-    twice = sorted(
-        {str(item.id) for item in index.items if item.id.type == "req" and index.defined[item.id.key] is not item}
-    )
-    if len(reqs) != TOTAL or faulty or twice:
-        parts = ["calibration needs exactly ten traced EARS requirements"]
-        if len(reqs) != TOTAL:
-            parts[0] += f", not {len(reqs)}"
-        if faulty:
-            parts.append(f"untraced or not EARS: {', '.join(faulty)}")
-        if twice:
-            parts.append(f"defined more than once: {', '.join(twice)}")
-        raise JudgeError("; ".join(parts))
-    if stale := sorted(set(maintainer) - subjects):
-        msg = f"the maintainer's verdicts answer no requirement here: {', '.join(map(escaped, stale))}"
-        raise JudgeError(msg)
-    for question in asked:
-        if question.kind not in maintainer.get(question.subject, {}):
-            msg = f"the maintainer's verdicts hold no answer to `{question.subject}` {question.kind}"
-            raise JudgeError(msg)
-    judged = {(question.subject, question.kind): located(root, question, model.ask(question)) for question in asked}
-    rows = tuple(
-        Row(
-            subject,
-            {kind: judged[subject, kind] for kind in QUESTIONS},
-            {kind: maintainer[subject][kind] for kind in QUESTIONS},
-        )
-        for subject in sorted(subjects)
-    )
-    return Calibration(model.id, rows)
-
-
-def slot(calibration: Calibration) -> dict[str, object]:
-    """Return the record's `calibration` value."""
-    return {
-        "model": calibration.model,
-        "prompt": PROMPT_HASH,
-        "matches": calibration.matches,
-        "total": TOTAL,
-        "pass": calibration.passed,
-    }
-
-
-def calibrated(held: Mapping[str, object] | None, model: Model) -> bool:
-    """Return whether the record's `calibration` slot holds a pass for this model id and the current prompt hash."""
-    return (
-        held is not None
-        and held.get("pass") is True
-        and isinstance(matches := held.get("matches"), int)
-        and matches >= PASS_MATCHES  # today's bar, not the one the slot was written under
-        and held.get("total") == TOTAL
-        and held.get("model") == model.id
-        and held.get("prompt") == PROMPT_HASH
-    )

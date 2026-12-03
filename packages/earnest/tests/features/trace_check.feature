@@ -1,7 +1,7 @@
 Feature: Trace check
-  Before it asks for approval, the coding agent runs earnest check and learns,
-  from the output alone, every broken link in the chain with its file and line,
-  and the trace level each requirement reached (UC1, UC2; SC1, SC2, SC3, SC10).
+  The coding agent runs earnest check and learns, from the output alone, every
+  broken link in the chain with its file and line, and the trace level each
+  requirement reached.
 
   Background:
     Given the repo maintainer's "broken-links" repository, with a broken link of every kind
@@ -10,7 +10,8 @@ Feature: Trace check
     When the coding agent runs earnest check twice
     Then both runs write the same SARIF log
 
-  Scenario: Every seeded broken link is a finding at its file and line (SC2)
+  @earnest-scn-1~1
+  Scenario: Every seeded broken link is a finding at its file and line
     When the coding agent runs earnest check
     Then the SARIF log holds exactly these findings:
       | rule              | file                  | line |
@@ -37,7 +38,6 @@ Feature: Trace check
       | earnest/unwanted  | tests/test_auth.py    | 13   |
       | earnest/outdated  | web/login.ts          | 3    |
       | earnest/near-miss | web/login.ts          | 13   |
-    And every finding is in scope at position current, with no stage
     And every finding carries the trace observation behind it
 
   Scenario: Every finding names the change that fixes it (SC10)
@@ -80,6 +80,7 @@ Feature: Trace check
     And the SARIF log gives the traced percentage as 50
     And the summary leads with "traced 50%, judged 0%, evidenced 0%; requirements: 4"
 
-  Scenario: An error-level finding in scope fails the check (SC2)
+  @earnest-scn-2~1
+  Scenario: An error-level finding fails the check
     When the coding agent runs earnest check
-    Then the check exits non-zero, with the SARIF log on stdout
+    Then the check exits with code 1, with the SARIF log on stdout

@@ -1,32 +1,17 @@
 """Shared fixtures: every test's Git shut off from the user's, and fixture repositories committed in tmp_path."""
 
-import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
-from importlib.resources import files
 from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from tests.sarif import (
-    RECORD,
-    append_block,
-    approval_text,
-    git_output,
-    header,
-    intent_plan,
-    located,
-    printed_hash,
-    record,
-    rows,
-    run_earnest,
-    sarif_run,
-    write,
-)
+from tests.sarif import located, rows, run_earnest, sarif_run, write
 
 
 collect_ignore = ["fixtures"]  # fixture repositories are data, and their tests are not this package's
@@ -39,24 +24,9 @@ def verdicts_file(name, file="judge-verdicts.json"):
     return FIXTURES / name / file
 
 
-def model_id(name, file="judge-verdicts.json"):
-    """Return the model id the stub judge records for a fixture's canned-verdicts file."""
-    return "stub:sha256:" + hashlib.sha256(verdicts_file(name, file).read_bytes()).hexdigest()
-
-
-def prompt_hash():
-    """Return the hash the judge records for its prompt."""
-    return "sha256:" + hashlib.sha256(files("earnest.judge").joinpath("prompt.txt").read_bytes()).hexdigest()
-
-
 @given(parsers.parse('the judge is the stub model with the canned verdicts of "{name}"'))
 def stub_judge(monkeypatch, name):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file(name)}")
-
-
-@given(parsers.parse('the judge is the stub model with the canned verdicts "{file}" of "{name}"'))
-def stub_judge_file(monkeypatch, file, name):
-    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file(name, file)}")
 
 
 # Pinned names and dates give a fixture commit the same sha on every run, and M4's overrides name that sha.
@@ -98,16 +68,11 @@ def _commit(repo: Path) -> Path:
 # the fixture paths that no base commit holds; the verdict files stay in the package, outside the repository
 _OVERLAYS = (
     "change",
-    "task",
-    "units",
     "override",
     "override-change",
     "evidence",
-    "evidence-units",
     "judge-verdicts.json",
     "evidence-verdicts.json",
-    "stub-pass.json",
-    "stub-fail.json",
 )
 
 
@@ -138,20 +103,6 @@ def fixture_repo(tmp_path: Path) -> Callable[[str], Path]:
     def build(name: str) -> Path:
         repo = tmp_path / name
         shutil.copytree(FIXTURES / name, repo, ignore=_leave_out(FIXTURES / name, *_OVERLAYS))
-        return _commit(repo)
-
-    return build
-
-
-@pytest.fixture
-def units_repo(tmp_path: Path) -> Callable[[], Path]:
-    """Return a builder of seeded-change's units variant: the base files with the record taken from `units/aidlc/`."""
-
-    def build() -> Path:
-        source = FIXTURES / "seeded-change"
-        repo = tmp_path / "seeded-change"
-        shutil.copytree(source, repo, ignore=_leave_out(source, *_OVERLAYS, RECORD))
-        shutil.copytree(source / "units" / "aidlc", repo / "aidlc", ignore=_bytecode, dirs_exist_ok=True)
         return _commit(repo)
 
     return build
@@ -209,18 +160,13 @@ def commit_on_main(repo: Path, name: str, overlay: str) -> Path:
     return repo
 
 
-@pytest.fixture
-def commit_task_change(commit_overlay) -> Callable[[Path, str], Path]:
-    """Return a builder that commits seeded-change's `change/` overlay, then its `task/` overlay, on a new branch."""
+# An ID tag such as `@earnest-scn-3~1` names a scenario in its spec; it is no pytest marker.
+_ID_TAG = re.compile(r"[a-z][a-z0-9-]*-(?:req|scn)-\d+~\d+")
 
-    def commit(repo: Path, branch: str) -> Path:
-        commit_overlay(repo, "seeded-change", branch)
-        files = write_overlays(repo, "seeded-change", "task")
-        _git(repo, "add", "--", *files)
-        _git(repo, "commit", "-q", "--no-verify", "-m", "task")
-        return repo
 
-    return commit
+def pytest_bdd_apply_tag(tag, function):
+    """Take the ID tags as names only, so that pytest-bdd makes no unknown marker for them; the other tags are its own."""
+    return True if _ID_TAG.fullmatch(tag) else None
 
 
 # What each column of a findings table reads from a SARIF result.
@@ -229,8 +175,6 @@ _COLUMNS = {
     "file": lambda result: located(result)[0],
     "line": lambda result: located(result)[1],
     "level": lambda result: result["level"],
-    "position": lambda result: result["properties"]["position"],
-    "stage": lambda result: result["properties"].get("stage"),
 }
 
 
@@ -239,33 +183,23 @@ def location_cell(location):
     return f"{location['artifactLocation']['uri']}:{location['region']['startLine']}"
 
 
-# The same, with the file relative to the intent's record; a result outside the record keeps its full path.
-_RECORD_COLUMNS = _COLUMNS | {"file": lambda result: located(result)[0].removeprefix(f"{RECORD}/")}
-
-
 def _cell(column, text):
-    """Return a table cell as the column reads it: a line as a number, and `-` in `stage` as no stage."""
-    if column == "line":
-        return int(text)
-    return None if column == "stage" and text == "-" else text
+    """Return a table cell as the column reads it: a line as a number."""
+    return int(text) if column == "line" else text
 
 
-def _exact(run, datatable, read_column):
-    table = rows(datatable)
-    columns = list(table[0])
-    expected = [tuple(_cell(c, row[c]) for c in columns) for row in table]
-    actual = [tuple(read_column[c](result) for c in columns) for result in sarif_run(run.stdout)["results"]]
-    assert sorted(actual, key=repr) == sorted(expected, key=repr)
+@when("the coding agent runs earnest check", target_fixture="run")
+def agent_runs_check(repo):
+    return run_earnest(repo, "check")
 
 
 @then("the SARIF log holds exactly these findings:")
 def exact_findings(run, datatable):
-    _exact(run, datatable, _COLUMNS)
-
-
-@then("the SARIF log holds exactly these findings in the intent's record:")
-def exact_findings_in_record(run, datatable):
-    _exact(run, datatable, _RECORD_COLUMNS)
+    table = rows(datatable)
+    columns = list(table[0])
+    expected = [tuple(_cell(c, row[c]) for c in columns) for row in table]
+    actual = [tuple(_COLUMNS[c](result) for c in columns) for result in sarif_run(run.stdout)["results"]]
+    assert sorted(actual, key=repr) == sorted(expected, key=repr)
 
 
 @then("both runs write the same SARIF log")
@@ -275,134 +209,23 @@ def same_log(runs):
     assert first.stdout == second.stdout
 
 
-@then("the check exits zero")
-def exits_zero(run):
-    assert run.returncode == 0, run.stderr
+@then(parsers.parse("the check exits with code {code:d}"))
+def exits_with_code(run, code):
+    assert run.returncode == code, run.stderr
 
 
-@then("the check exits non-zero")
-def exits_non_zero(run):
-    assert run.returncode == 1, run.stderr
-    assert sarif_run(run.stdout)["results"]
+@then("the SARIF log gives each requirement one trace level:")
+def trace_levels(run, datatable):
+    expected = {row["requirement"]: row["level"] for row in rows(datatable)}
+    assert sarif_run(run.stdout)["properties"]["traceLevels"] == expected
 
 
-# The steps the stage_status and unit_status features share.
+@then(parsers.parse('the summary leads with "{text}"'))
+def summary_leads(run, text):
+    assert run.stderr.splitlines()[0] == text
 
 
-@pytest.fixture
-def memory():
-    """What a scenario remembers between steps: the stage, hash and bodies of its first stage check, a jump's target."""
-    return {}
-
-
-@given(parsers.parse('the coding agent has run earnest check --stage "{stage}"'))
-def agent_has_run_stage_check(repo, memory, stage):
-    run = run_earnest(repo, "check", "--stage", stage)
-    assert run.returncode != 2, run.stderr  # the run happened: a missing command or a refusal exits 2
-    header(repo, stage)  # and the record holds that stage's run header
-    memory["stage"] = stage
-    memory.setdefault("hash", printed_hash(run))
-    memory.setdefault("bodies", record(repo)["bodies"])
-
-
-@given(parsers.parse('the repo maintainer approves "{stage}" at the gate'))
-def approve_at_gate(repo, stage):
-    held = header(repo, stage)
-    fields = [
-        ("Stage", stage.split("/")[1]),
-        ("User Input", "Approve"),
-        ("Assessment Hash", held["hash"]),
-        ("Items", ", ".join(held["items"])),
-        ("Approved By", "human"),
-    ]
-    append_block(repo, "GATE_APPROVED", "2026-09-26T12:00:00Z", fields)
-
-
-@when("the coding agent runs earnest plan", target_fixture="run")
-def agent_runs_plan(repo):
-    return run_earnest(repo, "plan")
-
-
-@when("the coding agent runs earnest check", target_fixture="run")
-def agent_runs_check(repo):
-    return run_earnest(repo, "check")
-
-
-@when(parsers.parse('the coding agent runs earnest check --stage "{stage}"'), target_fixture="run")
-def agent_runs_stage_check(repo, memory, stage):
-    memory["stage"] = stage
-    return run_earnest(repo, "check", "--stage", stage)
-
-
-@then("the plan lists these stages in route order:")
-def plan_lists_stages(run, datatable):
-    actual = [(stage["stage"], stage["status"], approval_text(stage)) for stage in intent_plan(run)["stages"]]
-    assert actual == [(row["stage"], row["status"], row["approval"]) for row in rows(datatable)]
-
-
-@then(parsers.parse('the frontier is "{stage}"'))
-def frontier_is(run, stage):
-    assert intent_plan(run)["frontier"] == stage
-
-
-@then("the plan lists these tasks:")
-def plan_lists_tasks(run, datatable):
-    actual = [(task["id"], task["status"]) for task in intent_plan(run)["tasks"]]
-    assert actual == [(row["task"], row["status"]) for row in rows(datatable)]
-
-
-@then(parsers.re(r'the plan lists "(?P<first>[^"]+)"(?: and "(?P<second>[^"]+)")? among the stages'))
-def plan_lists_stage(run, first, second):
-    stages = [stage["stage"] for stage in intent_plan(run)["stages"]]
-    assert first in stages
-    assert second is None or second in stages
-
-
-@then(parsers.parse('"{stage}" has the approval "{approval}"'))
-def stage_has_approval(run, stage, approval):
-    assert {entry["stage"]: approval_text(entry) for entry in intent_plan(run)["stages"]}[stage] == approval
-
-
-@then("no assessment record exists")
-def no_record(repo):
-    assert not (repo / ".earnest").exists()
-
-
-@then("the summary prints the assessment hash")
-def summary_prints_hash(run):
-    printed_hash(run)
-
-
-@then('the SARIF log gives the same hash and the stage status "not done"')
-def sarif_gives_hash_and_status(run):
-    assessment = sarif_run(run.stdout)["properties"]["assessment"]
-    assert assessment["hash"] == printed_hash(run)
-    assert assessment["status"] == "not done"
-
-
-@then(parsers.parse('the run header for "{stage}" in the assessment record holds:'))
-def run_header_holds(repo, run, stage, datatable):
-    held = header(repo, stage)
-    for row in rows(datatable):
-        field, value = row["field"], row["value"]
-        actual = held[field]
-        if field == "commit":
-            value = git_output(repo, "rev-parse", "HEAD").strip()
-        elif field == "hash":
-            value = printed_hash(run)
-        elif field == "dirty":
-            value = value == "true"
-        elif field in {"layers", "items"}:
-            actual = ", ".join(actual)
-        assert actual == value, field
-
-
-@then("Git lists no new file")
-def git_lists_no_new_file(repo):
-    assert git_output(repo, "ls-files", "--others", "--exclude-standard") == ""
-
-
-@then(parsers.parse("the {command} exits with code 2, with empty stdout"))
-def exits_with_code_two(run, command):
-    assert command in {"plan", "check"}
-    assert (run.returncode, run.stdout) == (2, "")
+@then(parsers.parse("the summary gives the {name} percentage as {percent:d}"))
+def summary_gives_percentage(run, name, percent):
+    shares = dict(re.findall(r"(\w+) (\d+)%", run.stderr.splitlines()[0]))
+    assert shares[name] == str(percent)

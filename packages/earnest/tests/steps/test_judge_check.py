@@ -2,8 +2,8 @@
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tests.conftest import commit_on_main, location_cell, model_id, prompt_hash
-from tests.sarif import SHARD, read, record, results, rows, run_earnest, sarif_run
+from tests.conftest import commit_on_main, location_cell
+from tests.sarif import record, results, rows, run_earnest, sarif_run
 
 
 scenarios("judge_check.feature")
@@ -34,24 +34,15 @@ def same_rows(found, datatable):
 
 
 @given(
-    parsers.parse(
-        'the repo maintainer\'s "{name}" repository at its base commit, with the requirements stage approved'
-    ),
+    parsers.parse('the repo maintainer\'s "{name}" repository, with overrides'),
     target_fixture="repo",
 )
 def maintainer_repository(fixture_repo, name):
-    repo = fixture_repo(name)
-    assert "**Event**: GATE_APPROVED" in read(repo, SHARD)
-    return repo
+    return commit_on_main(fixture_repo(name), name, "override")
 
 
-@given("the repo maintainer's overrides are committed")
-def overrides_committed(repo):
-    commit_on_main(repo, "seeded-change", "override")
-
-
-@given("the repo maintainer's change under the overrides is committed")
-def change_under_overrides_committed(repo):
+@given("the repo maintainer has raised a requirement's revision and kept its override at the old one")
+def revision_raised_under_overrides(repo):
     commit_on_main(repo, "seeded-change", "override-change")
 
 
@@ -97,34 +88,9 @@ def summary_lists_reasoning(run):
     assert observation["reasoning"] in lines[0]
 
 
-@then("the earnest/judge-uncalibrated finding names the stub model's id and the prompt hash")
-def uncalibrated_names_model(run):
-    text = finding(run, "earnest/judge-uncalibrated")["message"]["text"]
-    assert model_id("seeded-change") in text
-    assert prompt_hash() in text
-
-
-@then("the SARIF log gives the stub model's id and the prompt hash in the run's invocation")
-def invocation_names_model(run):
-    (invocation,) = sarif_run(run.stdout)["invocations"]
-    assert invocation["properties"]["model"] == model_id("seeded-change")
-    assert invocation["properties"]["prompt"] == prompt_hash()
-
-
-@then("the SARIF log gives each requirement one trace level:")
-def trace_levels(run, datatable):
-    expected = {row["requirement"]: row["level"] for row in rows(datatable)}
-    assert sarif_run(run.stdout)["properties"]["traceLevels"] == expected
-
-
 @then(parsers.parse("the SARIF log gives the judged percentage as {percent:d}"))
 def judged_percentage(run, percent):
     assert sarif_run(run.stdout)["properties"]["percentages"]["judged"] == percent
-
-
-@then(parsers.parse('the summary leads with "{text}"'))
-def summary_leads(run, text):
-    assert run.stderr.splitlines()[0] == text
 
 
 @then("the SARIF log holds exactly these observations of record:")

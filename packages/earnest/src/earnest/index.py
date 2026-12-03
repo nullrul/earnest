@@ -138,17 +138,16 @@ class Override:
 
 @dataclass(frozen=True)
 class Item:
-    """A Markdown item: its id, where its id line sits, the types on its `Needs:` line, and its body hash.
+    """A Markdown item: its id, where its id line sits, the types on its `Needs:` line, its body and its overrides.
 
-    The body hash derives from the lines, so it takes no part in equality: two items with one id, place and needs are
-    the same item.
+    The body and the overrides derive from the lines, so they take no part in equality: two items with one id, place and
+    needs are the same item.
     """
 
     id: Id
     path: str
     line: int
     needs: tuple[str, ...] | None = None
-    body_hash: str = field(default="", compare=False)
     body: str = field(default="", compare=False)  # the body's lines less its key lines, joined by line feeds
     overrides: tuple[Override, ...] = field(default=(), compare=False)
 
@@ -338,7 +337,7 @@ def _markdown(source: Source) -> _Parsed:
         keyed = [line for line in lines if line.number not in source.fenced]
         needs, item_links, overrides, key_misses = _keys(source.path, item_id, keyed)
         body = "\n".join(line.text for line in lines if line.number in source.fenced or _KEY.match(line.text) is None)
-        items.append(Item(item_id, source.path, number, needs, _body_hash(lines, source.fenced), body, overrides))
+        items.append(Item(item_id, source.path, number, needs, body, overrides))
         links.extend(item_links)
         misses.extend(key_misses)
     return items, links, misses
@@ -372,18 +371,6 @@ def _spans(source: Source) -> tuple[list[tuple[Id, int, list[Line]]], list[NearM
         elif body is not None:
             body.append(line)
     return spans, misses
-
-
-def _body_hash(lines: Iterable[Line], fenced: frozenset[int]) -> str:
-    """Return the digest of an item's body: its non-blank lines, less its key lines, joined by line feeds.
-
-    A fenced line is body even where it looks like a key line. Each line loses one carriage return before its line
-    feed, then trailing spaces and tabs, and is blank when nothing is left; other whitespace stays, so only what Git
-    and an editor add at a line's end leaves the hash as it was.
-    """
-    stripped = [(line.number, line.text.removesuffix("\r").rstrip(" \t")) for line in lines]
-    kept = [text for number, text in stripped if text and (number in fenced or _KEY.match(text) is None)]
-    return digest("\n".join(kept).encode("utf-8"))
 
 
 def _keys(path: str, owner: Id, lines: Iterable[Line]) -> _Keys:

@@ -9,6 +9,16 @@ make install  # install all dependencies
 make          # full build: install + build + lint + test
 ```
 
+## Usage
+
+```bash
+uv run --project packages/earnest earnest check [--judge] [--evidence]
+```
+
+`check` writes SARIF 2.1.0 to stdout and a summary to stderr. It exits 0 when no finding is error-level, 1 when one
+is, and 2 when it cannot run. `--judge` asks the model `EARNEST_JUDGE` names (`stub:<path>` or `anthropic:<model>`).
+`--evidence` also runs the tests and mutmut on the tagged code, and implies `--judge`.
+
 ## Structure
 
 ```text

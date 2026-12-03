@@ -1,10 +1,7 @@
 """Tests for earnest.index: the grammar, the Near-miss table and Reference resolution."""
 
-import hashlib
-
 import pytest
 
-from earnest import adapters
 from earnest.index import (
     COMMENT,
     GHERKIN,
@@ -16,7 +13,6 @@ from earnest.index import (
     Region,
     Source,
     build_index,
-    digest,
     split_lines,
 )
 
@@ -292,79 +288,11 @@ def test_each_written_id_resolves_once_by_type_and_name_then_by_revision():
     }
 
 
-def body_hash(text, fenced=frozenset()):
-    return build_index([markdown(text, fenced)]).items[0].body_hash
-
-
-def sha(text):
-    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def test_body_hash_ignores_blank_lines_and_trailing_whitespace():
-    plain = "`req~a~1`\n\nWhen x, the s shall y.\n\n"
-    noisy = "`req~a~1`\nWhen x, the s shall y.   \n\n\n\t\n"
-    assert body_hash(plain) == body_hash(noisy)
-
-
-def test_body_hash_ignores_key_lines_and_where_they_sit():
-    above = "`req~a~1`\n\nCovers: feat~f~1\nNeeds: impl\n\nWhen x, the s shall y.\n"
-    below = "`req~a~1`\n\nWhen x, the s shall y.\n\nNeeds: impl\n\nCovers: feat~f~1, feat~g~1\n"
-    assert body_hash(above) == body_hash(below) == sha("When x, the s shall y.")
-
-
-def test_body_hash_counts_fenced_lines():
-    text = "`req~a~1`\n\nBody.\n\n```text\ncode\n```\n"
-    assert body_hash(text, frozenset({5, 6, 7})) == sha("Body.\n```text\ncode\n```")
-    assert body_hash(text, frozenset({5, 6, 7})) != body_hash("`req~a~1`\n\nBody.\n")
-
-
 def test_fenced_key_like_line_stays_body_and_keys_nothing():
     text = "`req~a~1`\n\nBody.\n\n```\nCovers: feat~z~9\n```\n"
     index = build_index([markdown(text, frozenset({5, 6, 7}))])
     assert index.links == ()
-    assert index.items[0].body_hash == sha("Body.\n```\nCovers: feat~z~9\n```")
-
-
-def test_body_hash_changes_with_one_word():
-    assert body_hash("`req~a~1`\n\nThe s shall y.\n") != body_hash("`req~a~1`\n\nThe s shall z.\n")
-
-
-def test_item_without_body_hashes_the_empty_body():
-    assert body_hash("`req~a~1`\n") == digest(b"") == sha("")
-
-
-def test_each_item_hashes_its_own_span():
-    index = build_index([markdown("`req~a~1`\n\nOne.\n\n`req~b~1`\n\nTwo.\n")])
-    assert [item.body_hash for item in index.items] == [sha("One."), sha("Two.")]
-
-
-def test_crlf_and_lf_bodies_hash_alike():
-    lf = "`req~a~1`\n\nOne.\nTwo.\n"
-    assert body_hash(lf.replace("\n", "\r\n")) == body_hash(lf)
-
-
-def test_body_hash_is_the_sha256_of_utf8_lines_joined_by_lf_with_no_final_lf():
-    text = "`req~a~1`\n\nalpha caf\u00e9\n\n  beta\n"
-    expected = "sha256:" + hashlib.sha256("alpha caf\u00e9\n  beta".encode()).hexdigest()
-    assert body_hash(text) == expected
-
-
-def test_body_hash_removes_only_trailing_spaces_and_tabs():
-    base = body_hash("`req~a~1`\n\nx y\n")
-    assert body_hash("`req~a~1`\n\nx y \t \n") == base
-    assert body_hash("`req~a~1`\n\n  x y\n") != base
-    assert body_hash("`req~a~1`\n\nx  y\n") != base
-
-
-def test_a_line_of_other_unicode_whitespace_is_not_blank():
-    assert body_hash("`req~a~1`\n\na\n\u00a0\nb\n") == sha("a\n\u00a0\nb")
-    assert body_hash("`req~a~1`\n\na\n\u00a0\nb\n") != body_hash("`req~a~1`\n\na\nb\n")
-
-
-def test_body_hash_of_bad_bytes_uses_the_replacement_character(tmp_path):
-    (tmp_path / "a.md").write_bytes(b"`req~a~1`\n\nCaf\xe9\n")
-    index = build_index(adapters.scan(tmp_path, ["a.md"]))
-    assert index.items[0].body_hash == sha("Caf\ufffd")
+    assert "Covers: feat~z~9" in index.items[0].body
 
 
 def tagged(tags, code, count, path="src/a.py", surface=COMMENT):

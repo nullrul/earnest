@@ -79,6 +79,16 @@ rules:
       scenarios in chat, ask for approval and end your turn. After the user approves, add the line
       `Specs approved (user, YYYY-MM-DD)` under "Exit scenario" in proposal.md. If the specs change later, ask again
       and update the date.
+    - >-
+      The first line under each requirement and scenario heading is its ID in backticks, such as `earnest-req-12~1`
+      or `earnest-scn-34~1`: the project name, the kind, a number that counts up per kind across the main specs, the
+      open changes and the archive and is never reused, and a revision that rises when the text changes. A MODIFIED
+      requirement repeats its ID lines, because a delta without them wipes them from the main spec on archive.
+    - >-
+      The BDD scenario carries the same scenario ID as a tag, such as `@earnest-scn-34~1`, and the same title.
+    - >-
+      The delta spec of a new capability starts with a top-level heading and a `## Purpose`, because the archived
+      spec fails strict validation without one.
 
   design:
     - >-
@@ -189,6 +199,10 @@ operations:
       - >-
         Iterate until the definition of done holds. Remove anything the design did not call for. When the review
         or the comparison finds something, add a task for it, fix it, and run points 1 to 5 again on the new diff.
+      - >-
+        When a change deletes tests, have the review break the code that stays, one behaviour at a time, and run the
+        remaining tests. Where they all still pass but a deleted test would have failed, restore a test for that
+        behaviour.
       - >-
         Success criteria, specs and the exit scenario stay as approved while building. If one has to change, stop,
         explain why and ask the user.

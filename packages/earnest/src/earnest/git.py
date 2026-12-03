@@ -4,7 +4,7 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,12 +16,11 @@ _SHA = re.compile(r"[0-9a-f]{4,64}")
 
 @dataclass(frozen=True)
 class Hunk:
-    """One hunk of a `-U0` diff: the old lines it replaces and the new lines it writes, each from its first line.
+    """One hunk of a `-U0` diff: how many old lines it replaces, and the new lines it writes from the first.
 
     A side with no lines starts at the line before the change, as Git writes it.
     """
 
-    old_start: int
     old_count: int
     new_start: int
     new_count: int
@@ -30,20 +29,6 @@ class Hunk:
     def new_lines(self) -> range:
         """Return the numbers of the lines the hunk writes."""
         return range(self.new_start, self.new_start + self.new_count)
-
-    def paired(self, line: int) -> int | None:
-        """Return the old line that the hunk pairs a new line with, in order, or None past the old side's end."""
-        offset = line - self.new_start
-        return self.old_start + offset if 0 <= offset < self.old_count else None
-
-    @property
-    def deleted_lines(self) -> range:
-        """Return the numbers of the old lines the hunk deletes: those past the pairing with its new lines."""
-        return range(self.old_start + self.new_count, self.old_start + self.old_count)
-
-    def before(self, line: int) -> bool:
-        """Return whether the hunk lies wholly before a new line, so it shifts that line's old number."""
-        return self.new_start < line if self.new_count == 0 else self.new_start + self.new_count <= line
 
 
 class GitError(Exception):
@@ -124,18 +109,13 @@ def changed_lines(
         file = root / path
         count = line_count(file.read_bytes()) if file.is_file() and not file.is_symlink() else 0
         if count:
-            found[path] = (Hunk(0, 0, 1, count),)
+            found[path] = (Hunk(0, 1, count),)
     return dict(sorted(found.items()))
 
 
-def deleted_files(root: Path, base: str) -> list[str]:
-    """Return the paths of the commit base that the work tree no longer holds, sorted, with none under `.earnest/`."""
-    return changed_files(root, base, "--diff-filter=D")
-
-
-def changed_files(root: Path, base: str, *filters: str) -> list[str]:
+def changed_files(root: Path, base: str) -> list[str]:
     """Return the tracked paths that differ between the commit base and the work tree, sorted, none under `.earnest/`."""
-    listed = _git(root, "--no-optional-locks", "diff-index", "--name-only", "-z", "--no-renames", *filters, base, "--")
+    listed = _git(root, "--no-optional-locks", "diff-index", "--name-only", "-z", "--no-renames", base, "--")
     return sorted({path for path in listed.split("\0") if path and not _in_record_directory(path)})
 
 
@@ -157,14 +137,6 @@ def blob(root: Path, commit: str, path: str) -> bytes:
     return _git(root, "cat-file", "blob", f"{commit}:{path}").encode("utf-8", "surrogateescape")
 
 
-def old_line(hunks: Sequence[Hunk], line: int) -> int | None:
-    """Return the line of the old side that a new line was, or None for a line the hunks add past their pairing."""
-    for hunk in hunks:
-        if line in hunk.new_lines:
-            return hunk.paired(line)
-    return line + sum(hunk.old_count - hunk.new_count for hunk in hunks if hunk.before(line))
-
-
 _DIFF = (
     "diff-index",
     "-p",
@@ -181,8 +153,8 @@ def _hunks(patch: str) -> tuple[Hunk, ...]:
     found = []
     for line in patch.split("\n"):
         if (match := _HUNK.match(line)) is not None:
-            old, old_count, new, new_count = match.groups()
-            found.append(Hunk(int(old), int(old_count or 1), int(new), int(new_count or 1)))
+            _, old_count, new, new_count = match.groups()
+            found.append(Hunk(int(old_count or 1), int(new), int(new_count or 1)))
     return tuple(found)
 
 
