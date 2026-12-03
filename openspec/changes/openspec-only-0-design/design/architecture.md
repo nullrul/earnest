@@ -295,6 +295,9 @@ live there and only the specs live in `openspec/`. It leaves out the folders tha
 folders, `node_modules`, `build`, `dist` and virtual environments. The report no longer names a commit or says whether
 files changed.
 
+The evidence runs the tests in a copy that holds more than the scanner reads, because a test may read a hidden folder such as
+`.github`. The copy leaves out only `.git`, `.earnest`, `node_modules`, virtual environments and a top-level `mutants` folder.
+
 Alternatives it beat: asking Git for the file list, as today: every project then has to be a Git repository with a commit.
 Reading `.gitignore` files: a new dependency for a list that fixed names already cover.
 
@@ -338,9 +341,6 @@ that runs only when the model or the prompt changes.
 - **ID tags stop a strict pytest-bdd run.** pytest-bdd turns a tag into a pytest marker, and an unknown marker fails a run
   that treats warnings as errors. A `pytest_bdd_apply_tag` hook that accepts ID tags fixes it, as a trial run showed.
   This repository needs the hook, and the user guidance has to mention it.
-- **A copied project may miss a hidden folder.** The evidence runs the tests in a copy that holds the files the scanner
-  walks. A test that reads a hidden folder, such as `.github`, would fail there. The build change that moves the copy off
-  Git settles which hidden folders it takes.
 - **A team can tick every box early or late.** [D4](#d4) trusts the task list. Archiving removes that trust, because the main
   specs are always checked in full.
 
