@@ -47,6 +47,8 @@ flowchart LR
   c4 --> c5
   c2 --> c7
   c5 --> c7
+  classDef done fill:#d4edda,stroke:#28a745,color:#155724
+  class c1 done
 ```
 
 Changes 2 and 3 can be built at the same time, and change 6 alongside 4 and 5.
@@ -67,7 +69,7 @@ Source paths are below `packages/earnest/`.
 | Change | Delivers | Read first |
 | --- | --- | --- |
 | 1 | The plan, the stage, intent and task options, the three approval checks and `earnest calibrate` are gone ([D12](design/architecture.md#d12)), with their tests, fixtures, demo and skill pages. `impact.py` becomes `evidence.py`. The ID rule is in `openspec/config.yaml` and pytest-bdd accepts ID tags, so every change from here on writes IDs in its specs and `.feature` files. | `src/earnest/cli.py`, `plan.py`, `impact.py`, `reporter.py`, `tests/conftest.py` |
-| 2 | The folder walk that leaves out nested projects and generated folders, the override with a fingerprint, the evidence copy without Git ([D6](design/architecture.md#d6), [D9](design/architecture.md#d9), [D10](design/architecture.md#d10)). `git.py` is gone. | `src/earnest/git.py`, `adapters/__init__.py`, `judge/__init__.py`, `impact.py` as change 1 leaves it |
+| 2 | The folder walk that leaves out nested projects and generated folders, the override with a fingerprint, the evidence copy without Git ([D6](design/architecture.md#d6), [D9](design/architecture.md#d9), [D10](design/architecture.md#d10)). `git.py` is gone. | `src/earnest/git.py`, `adapters/__init__.py`, `judge/__init__.py`, `evidence.py` |
 | 3 | `specs.py` reads requirements and scenarios from the main specs, with the new IDs and the next free number ([D1](design/architecture.md#d1), [D11](design/architecture.md#d11)). The other item types, `ears.py` and `adapters/markdown.py` are gone. The judge reads the SHALL statement. The fixtures hold `openspec/`. | `src/earnest/index.py`, `structural.py`, `ears.py`, `adapters/markdown.py`, `tests/fixtures/` |
 | 4 | Deltas laid over the main specs, notes for unfinished work, the revision check, and the errors for a dropped ID and for two changes on one requirement ([D4](design/architecture.md#d4), [D5](design/architecture.md#d5)) | `src/earnest/specs.py`, `structural.py`, `reporter.py` |
 | 5 | Spec scenarios and BDD scenarios matched one to one, in main specs and open changes ([D2](design/architecture.md#d2), [D8](design/architecture.md#d8)) | `src/earnest/adapters/gherkin.py`, `index.py`, `structural.py` |

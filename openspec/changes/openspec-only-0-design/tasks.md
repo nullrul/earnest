@@ -5,7 +5,7 @@ one delivers and depends on.
 
 ## 1. Build changes
 
-- [ ] 1.1 `openspec-only-1-remove-ai-dlc` is archived; exit scenario: Every seeded broken link is a finding at its file and line
+- [x] 1.1 `openspec-only-1-remove-ai-dlc` is archived; exit scenario: Every seeded broken link is a finding at its file and line
 - [ ] 1.2 `openspec-only-2-no-git` is archived; exit scenario: An override whose code has changed is reported, and both verdicts show
 - [ ] 1.3 `openspec-only-3-main-specs` is archived; exit scenario: Every broken ID and every gap in the main specs is a finding at its file and line
 - [ ] 1.4 `openspec-only-4-open-changes` is archived; exit scenario: Archiving a finished change leaves the findings the same
