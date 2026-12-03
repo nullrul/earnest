@@ -38,7 +38,7 @@ Unmarked files stay as they are. `pkg/` stands for `packages/earnest/`.
     │   ├── judge/__init__.py             edited
     │   ├── judge/prompt.txt              edited
     │   ├── adapters/__init__.py          edited
-    │   ├── adapters/gherkin.py           edited
+    │   ├── adapters/gherkin.py           edited   deleted by change 3, brought back by change 5
     │   ├── adapters/python.py
     │   ├── adapters/typescript.py
     │   ├── adapters/markdown.py          deleted

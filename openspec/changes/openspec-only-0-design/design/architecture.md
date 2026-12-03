@@ -123,7 +123,8 @@ The plan component and the EARS parser are removed.
 | Judge, Evidence | Add an opinion or a proof that needs a model or a test run | Index, Reporter's finding and record types, Scanner |
 | ID checks | Decide findings from the index alone | Index, Reporter's finding types |
 | Index | Hold the joined graph | Nothing |
-| Spec reader, Scanner | Turn files into plain values | Index's value types |
+| Spec reader | Turn the spec files into plain values | Index's value types, Scanner's folder walk |
+| Scanner | Turn the code, test and `.feature` files into plain values | Index's value types |
 | Reporter | Turn results into output | Nothing |
 
 The command surface passes each part's result to the next. Evidence also calls the judge's helpers, as it does today.
