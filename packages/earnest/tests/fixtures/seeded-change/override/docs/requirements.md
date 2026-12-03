@@ -7,7 +7,7 @@ after five failed logins in a window.
 
 Covers: feat~lockout~1
 
-Override: req~rate-limit~1 implemented at f2cc9e4, the gateway enforces the lockout; this code only counts the window.
+Override: req~rate-limit~1 implemented at b0de1ad5cdf4, the gateway enforces the lockout; this code only counts the window.
 
 `req~lockout-notice~1`
 
@@ -16,7 +16,7 @@ when they may try again.
 
 Covers: feat~lockout~1
 
-Override: req~lockout-notice~1 implemented at f2cc9e4, the support desk approved "Try again later." as the wording.
+Override: req~lockout-notice~1 implemented at 8841c8722dc6, the support desk approved "Try again later." as the wording.
 
 `req~audit-log~1`
 

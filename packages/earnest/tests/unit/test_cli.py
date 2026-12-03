@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import anthropic
 import pytest
 
-from earnest import adapters, cli, evidence, git, judge
+from earnest import adapters, cli, evidence, judge
 from earnest.index import build_index
 from tests.sarif import sarif_run, write
 from tests.unit.test_judge_anthropic import MODEL, Messages, reply
@@ -30,7 +30,7 @@ def test_main_leaves_the_callers_signal_handlers_as_it_found_them(tmp_path, monk
     names = [name for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
     before = [signal.getsignal(getattr(signal, name)) for name in names]
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["check"]) == 2
+    assert cli.main(["check"]) == 0
     assert [signal.getsignal(getattr(signal, name)) for name in names] == before
     with pytest.raises(SystemExit):
         cli.main([])
@@ -39,24 +39,14 @@ def test_main_leaves_the_callers_signal_handlers_as_it_found_them(tmp_path, monk
 
 
 def test_an_interrupted_check_exits_2_with_one_line_on_stderr(monkeypatch, capsys):
-    def interrupt():
+    def interrupt(_):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_read", interrupt)
+    monkeypatch.setattr(cli, "_check", interrupt)
     assert cli.main(["check"]) == 2
     out, err = capsys.readouterr()
     assert out == ""
     assert err == "earnest: interrupted\n"
-
-
-def test_a_check_outside_a_work_tree_exits_2_with_one_line_on_stderr(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("LC_ALL", "C")
-    monkeypatch.chdir(tmp_path)
-    assert cli.main(["check"]) == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert err.startswith("earnest: fatal: not a git repository")
-    assert len(err.splitlines()) == 1
 
 
 def test_a_reader_that_goes_away_early_gets_exit_code_2_and_no_traceback(files_repo):
@@ -151,12 +141,12 @@ def canned_model(monkeypatch, tmp_path):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{path}")
 
 
-def test_check_judge_from_a_subdirectory_shows_claude_the_repo_s_code(fixture_repo, monkeypatch, capsys):
+def test_check_judge_shows_claude_the_project_s_code(fixture_repo, monkeypatch, capsys):
     messages = Messages(reply(json.dumps(VERDICT)))
     monkeypatch.setattr(anthropic, "Anthropic", lambda: SimpleNamespace(messages=messages))
     monkeypatch.setenv("EARNEST_JUDGE", MODEL)
     repo = fixture_repo("seeded-change")
-    code, _, err = run(repo / "src", monkeypatch, capsys, "check", "--judge")
+    code, _, err = run(repo, monkeypatch, capsys, "check", "--judge")
     assert code in (0, 1), err
     asked = "".join(request["messages"][0]["content"] for request in messages.requests)
     source = (repo / "src/checkout/auth.py").read_text(encoding="utf-8").splitlines()
@@ -197,18 +187,6 @@ def test_a_record_that_cannot_be_written_exits_two_with_empty_stdout(fixture_rep
     code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check", "--judge")
     assert (code, out) == (2, "")
     assert "disk full" in err
-
-
-def test_the_tree_is_dirty_after_editing_a_scanned_file_and_not_after_editing_another(
-    fixture_repo, monkeypatch, capsys
-):
-    repo = fixture_repo("seeded-change")
-    monkeypatch.chdir(repo)
-    (repo / "notes.txt").write_text("x\n", encoding="utf-8")
-    assert not cli._read().dirty
-    source = repo / "src/checkout/auth.py"
-    source.write_text(source.read_text(encoding="utf-8") + "\n# edit\n", encoding="utf-8")
-    assert cli._read().dirty
 
 
 def test_evidence_implies_judge_so_without_a_model_it_exits_two(fixture_repo, monkeypatch, capsys):
@@ -286,9 +264,8 @@ ASSESSMENT = ".earnest/assessment.json"
 
 
 def seed_evidence(repo, slot):
-    """Write a record with an `evidence` slot, ignored by Git as `.earnest/` is."""
+    """Write a record with an `evidence` slot."""
     (repo / ".earnest").mkdir()
-    (repo / ".earnest" / ".gitignore").write_text("*\n", encoding="utf-8")
     data = {"version": 2, "judge": {"cache": {}}, "evidence": slot}
     (repo / ASSESSMENT).write_text(json.dumps(data), encoding="utf-8")
 
@@ -297,7 +274,13 @@ def held_evidence(repo):
     return json.loads((repo / ASSESSMENT).read_text(encoding="utf-8"))["evidence"]
 
 
-STALE = {"key": {"regions": "old", "tests": "old", "tool": "mutmut 0"}, "result": "passed", "commit": "0" * 40}
+# an entry of an earlier release, which named the commit it was made at
+STALE = {
+    "key": {"regions": "old", "tests": "old", "tool": "mutmut 0"},
+    "result": "passed",
+    "commit": "0" * 40,
+    "dirty": False,
+}
 
 
 def test_check_with_evidence_writes_each_entry_and_a_rerun_on_the_same_tree_writes_the_same_record(
@@ -311,9 +294,8 @@ def test_check_with_evidence_writes_each_entry_and_a_rerun_on_the_same_tree_writ
     first = (repo / ASSESSMENT).read_bytes()
     slot = held_evidence(repo)
     assert sorted(slot) == sorted(CANNED)
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True)
     for entry in slot.values():
-        assert (entry["result"], entry["commit"], entry["dirty"]) == ("passed", head.stdout.strip(), False)
+        assert entry == {"key": entry["key"], "result": "passed"}
         assert sorted(entry["key"]) == ["regions", "tests", "tool"]
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check", "--evidence")
@@ -352,7 +334,7 @@ def test_a_failing_tagged_test_fails_its_requirement_drops_the_unreached_and_kee
 def test_a_check_without_evidence_reads_the_slot_and_leaves_it_as_it_was(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    index = build_index(adapters.scan(repo))
     entry = {**STALE, "key": evidence.keys(repo, index, ["req~rate-limit~1"])["req~rate-limit~1"]}  # the tree's key
     seed_evidence(repo, {"req~rate-limit~1": entry})
     _, out, _ = run(repo, monkeypatch, capsys, "check")

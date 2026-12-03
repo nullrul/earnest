@@ -71,10 +71,8 @@ def evidence_message(requirement: str, path: str, line: int, cause: str) -> str:
 
 @dataclass(frozen=True)
 class Run:
-    """What one run adds to its log besides the findings: the commit, whether the tree is dirty, and the layers it ran."""
+    """What one run adds to its log besides the findings: the layers it ran, and what they observed."""
 
-    commit: str
-    dirty: bool = False
     model: str | None = None  # the judge's model id and prompt hash, when the judge layer ran
     prompt: str | None = None
     observations: tuple[Mapping[str, object], ...] | None = None  # the observations of record, when the judge ran
@@ -99,13 +97,13 @@ def percentages(levels: Mapping[str, str]) -> dict[str, int]:
 
 def uri(path: str) -> str:
     """Return a path as a SARIF artifact uri: percent-encoded, with names that are not UTF-8 kept apart."""
-    return quote(path, errors="surrogateescape")  # Git hands over names that are not UTF-8 as surrogates
+    return quote(path, errors="surrogateescape")  # the file system hands over names that are not UTF-8 as surrogates
 
 
 def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> str:
     """Return one SARIF 2.1.0 log; it holds no timestamp, so an unchanged repository gives the same bytes."""
     properties: dict[str, object] = {"traceLevels": dict(levels), "percentages": percentages(levels)}
-    invocation: dict[str, object] = {"commit": run.commit, "dirty": run.dirty, "layers": layers(run)}
+    invocation: dict[str, object] = {"layers": layers(run)}
     if run.observations is not None:
         properties["observations"] = list(run.observations)
         invocation |= {"model": run.model, "prompt": run.prompt}
@@ -184,7 +182,7 @@ class Record:
 
     version: int = VERSION
     judge: dict[str, object] = field(default_factory=lambda: {"cache": {}})
-    # each requirement's evidence entry, by id with revision: its key, result, commit and dirty flag
+    # each requirement's evidence entry, by id with revision: its key and result
     evidence: dict[str, dict[str, object]] = field(default_factory=dict)
     extra: dict[str, object] = field(default_factory=dict)
 

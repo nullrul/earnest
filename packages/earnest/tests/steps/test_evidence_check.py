@@ -2,7 +2,7 @@
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tests.conftest import FIXTURES, commit_on_main
+from tests.conftest import FIXTURES, lay_over
 from tests.sarif import located, read, record, results, run_earnest, sarif_run, write
 
 
@@ -19,7 +19,7 @@ TESTS = "tests/test_auth.py"
     target_fixture="repo",
 )
 def weak_test_repository(fixture_repo, name):
-    return commit_on_main(fixture_repo(name), name, "evidence")
+    return lay_over(fixture_repo(name), name, "evidence")
 
 
 @given(parsers.parse('the judge is the stub model with the canned evidence verdicts of "{name}"'))

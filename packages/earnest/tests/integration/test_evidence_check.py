@@ -1,14 +1,14 @@
 """Integration: `check --evidence` runs mutmut for real on seeded-change's evidence overlay."""
 
-from earnest import adapters, evidence, git, structural
+from earnest import adapters, evidence, structural
 from earnest.index import build_index
-from tests.conftest import commit_on_main
+from tests.conftest import lay_over
 
 
 def test_pin_the_run_kills_the_five_mutants_of_req_rate_limit(fixture_repo):
     """A pin, green from the start: `req~rate-limit~1` is evidenced by five killed mutants, not by a skipped run."""
-    repo = commit_on_main(fixture_repo("seeded-change"), "seeded-change", "evidence")
-    index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
+    index = build_index(adapters.scan(repo))
     levels = structural.traced(index)
     found = evidence.gather(repo, index, levels)
     region = [mutant for mutant in found.mutants if mutant.key.rpartition(".")[2].startswith("x_count_failed_logins_")]

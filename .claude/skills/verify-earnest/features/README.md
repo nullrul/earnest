@@ -4,9 +4,9 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `check`, `override` for the judge. The doctor needs `git status --porcelain | wc -l` to give `0`.
+- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `check`, `override` for the judge. The doctor must list the six files.
 - `EARNEST_JUDGE` is unset except `stub:<verdicts.json>`. Never an `anthropic:` model.
-- Never drive a repo this run did not build.
+- Never drive a folder this run did not build.
 
 ## Driving conventions
 
@@ -14,7 +14,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Start every recipe from a freshly built fixture unless its preconditions say otherwise (a run writes `.earnest/`).
 - Assert on exit code, `ruleId` and `level` in `runs[0].results`, summary lines on stderr, and record keys, not on message prose.
 - Treat each command literally.
-- Cleanup removes scratch repos, never the evidence directory.
+- Cleanup removes scratch folders, never the evidence directory.
 
 ## Proof and skip reporting
 

@@ -1,12 +1,16 @@
 """Steps for tests/features/judge_check.feature: the EARS parse, the stub judge, overrides and the judge cache."""
 
+import re
+
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tests.conftest import commit_on_main, location_cell
-from tests.sarif import record, results, rows, run_earnest, sarif_run
+from tests.conftest import lay_over, location_cell
+from tests.sarif import REQUIREMENTS, read, record, results, rows, run_earnest, sarif_run, write
 
 
 scenarios("judge_check.feature")
+
+CODE = "src/checkout/auth.py"
 
 
 def finding(run, rule):
@@ -38,12 +42,47 @@ def same_rows(found, datatable):
     target_fixture="repo",
 )
 def maintainer_repository(fixture_repo, name):
-    return commit_on_main(fixture_repo(name), name, "override")
+    return lay_over(fixture_repo(name), name, "override")
 
 
 @given("the repo maintainer has raised a requirement's revision and kept its override at the old one")
 def revision_raised_under_overrides(repo):
-    commit_on_main(repo, "seeded-change", "override-change")
+    lay_over(repo, "seeded-change", "override-change")
+
+
+@given('the code of "req~lockout-notice~1" has changed since its override')
+def overridden_code_changed(repo):
+    code = read(repo, CODE)
+    assert "Try again later." in code
+    write(repo, CODE, code.replace("Try again later.", "Try again shortly."))
+
+
+@given("lines have been added above the code that the overrides are about")
+def lines_added_above(repo):
+    docstring, rest = read(repo, CODE).split("\n", 1)
+    write(repo, CODE, f"{docstring}\n\nWINDOW_MINUTES = 15\n{rest}")
+
+
+@given(
+    parsers.parse(
+        'the coding agent has run earnest check --judge, and the judge finds the test of "{req}" not satisfied'
+    ),
+    target_fixture="printed",
+)
+def judge_finds_test_not_satisfied(repo, req):
+    text = finding(run_earnest(repo, "check", "--judge"), "earnest/judge-not-satisfied")["message"]["text"]
+    assert f"`{req}` tested" in text
+    (fingerprint,) = re.findall(r"\b[0-9a-f]{12}\b", text)
+    return req, fingerprint
+
+
+@given("the repo maintainer has written an override with the fingerprint from that finding")
+def override_written_with_printed_fingerprint(repo, printed):
+    req, fingerprint = printed
+    lines = read(repo, REQUIREMENTS).split("\n")
+    above = next(number for number, line in enumerate(lines, 1) if line.startswith(f"Override: {req} "))
+    lines.insert(above, f"Override: {req} tested at {fingerprint}, the gateway's own tests reach the fifth login.")
+    write(repo, REQUIREMENTS, "\n".join(lines))
 
 
 @when("the coding agent runs earnest check --judge", target_fixture="run")
@@ -114,7 +153,7 @@ def cache_holds(repo, datatable):
 @then(
     parsers.re(
         r'the (?P<rule>earnest/override-(?:expired|drift)) finding names "(?P<first>[^"]+)"'
-        r' and the (?:current revision|commit) "(?P<second>[^"]+)"'
+        r' and the current (?:revision|fingerprint) "(?P<second>[^"]+)"'
     )
 )
 def override_finding_names(run, rule, first, second):

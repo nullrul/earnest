@@ -15,6 +15,8 @@ make          # full build: install + build + lint + test
 uv run --project packages/earnest earnest check [--judge] [--evidence]
 ```
 
+Run it in the project's top folder. It checks that folder.
+
 `check` writes SARIF 2.1.0 to stdout and a summary to stderr. It exits 0 when no finding is error-level, 1 when one
 is, and 2 when it cannot run. `--judge` asks the model `EARNEST_JUDGE` names (`stub:<path>` or `anthropic:<model>`).
 `--evidence` also runs the tests and mutmut on the tagged code, and implies `--judge`.

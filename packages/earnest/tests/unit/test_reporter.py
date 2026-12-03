@@ -56,7 +56,7 @@ def test_percentages_round_down_so_100_means_every_requirement():
 
 
 def test_the_log_is_one_sarif_2_1_0_run_with_located_results_in_order():
-    text = reporter.sarif(FINDINGS, LEVELS, Run(commit="abc123"))
+    text = reporter.sarif(FINDINGS, LEVELS, Run())
     assert json.loads(text)["version"] == "2.1.0"
     run = sarif_run(text)
     assert run["tool"] == {"driver": {"name": "earnest"}}
@@ -66,12 +66,12 @@ def test_the_log_is_one_sarif_2_1_0_run_with_located_results_in_order():
     ]
     assert run["properties"] == {"traceLevels": LEVELS, "percentages": {"traced": 66, "judged": 0, "evidenced": 0}}
     assert run["invocations"] == [
-        {"executionSuccessful": True, "properties": {"commit": "abc123", "dirty": False, "layers": ["trace"]}},
+        {"executionSuccessful": True, "properties": {"layers": ["trace"]}},
     ]
 
 
 def test_each_result_sits_at_its_percent_encoded_file_with_its_message_over_its_observation():
-    first = sarif_run(reporter.sarif(FINDINGS, LEVELS, Run(commit="abc123")))["results"][0]
+    first = sarif_run(reporter.sarif(FINDINGS, LEVELS, Run()))["results"][0]
     location = {"artifactLocation": {"uri": "docs/a%20b.md"}, "region": {"startLine": 9}}
     assert first["locations"] == [{"physicalLocation": location}]
     assert first["message"] == {"text": "a"}
@@ -84,12 +84,12 @@ def test_each_result_sits_at_its_percent_encoded_file_with_its_message_over_its_
 
 def test_the_same_findings_in_another_order_give_the_same_bytes():
     shuffled = dict(reversed(LEVELS.items()))
-    run = Run(commit="abc")
+    run = Run()
     assert reporter.sarif(FINDINGS, LEVELS, run) == reporter.sarif(FINDINGS[::-1], shuffled, run)
 
 
 def test_the_log_is_one_line_that_ends_in_a_single_newline():
-    log = reporter.sarif(FINDINGS, LEVELS, Run(commit="abc"))
+    log = reporter.sarif(FINDINGS, LEVELS, Run())
     assert log.endswith("}\n")
     assert log.count("\n") == 1
 
@@ -105,11 +105,6 @@ def test_the_summary_leads_with_the_three_percentages():
     assert lines[1:4] == ["  req~a~1: traced", "  req~b~1: untraced", "  req~c~1: traced"]
     assert lines[4] == "docs/a b.md:9: error earnest/gap: a"
     assert lines[-1] == "findings: 2, errors: 1"
-
-
-def test_invocation_carries_dirty():
-    run = sarif_run(reporter.sarif([], {}, Run(commit="abc", dirty=True)))
-    assert run["invocations"][0]["properties"] == {"commit": "abc", "dirty": True, "layers": ["trace"]}
 
 
 def stored(root):
@@ -263,7 +258,7 @@ def test_reporter_imports_no_earnest_module():
 
 
 def test_invocation_names_the_evidence_layer_when_it_ran():
-    run = Run(commit="abc", model="stub:x", prompt="sha256:p", observations=(), evidence=True)
+    run = Run(model="stub:x", prompt="sha256:p", observations=(), evidence=True)
     properties = sarif_run(reporter.sarif([], {}, run))["invocations"][0]["properties"]
     assert properties["layers"] == ["trace", "judge", "evidence"]
     assert (properties["model"], properties["prompt"]) == ("stub:x", "sha256:p")

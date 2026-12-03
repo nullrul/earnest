@@ -2,8 +2,8 @@
 
 import json
 
-from tests.conftest import FIXTURES, commit_on_main
-from tests.sarif import REQUIREMENTS, git_output
+from tests.conftest import FIXTURES, lay_over
+from tests.sarif import REQUIREMENTS
 
 
 SCOPE = "docs/scope.md"
@@ -14,7 +14,19 @@ def lines_of(repo, path):
     return (repo / path).read_text(encoding="utf-8").split("\n")
 
 
-def test_base_commit_holds_the_seeded_lines(fixture_repo):
+def files_of(overlay):
+    """Return the paths of the files an overlay of seeded-change lays over the project."""
+    root = FIXTURES / "seeded-change" / overlay
+    paths = (path for path in root.rglob("*") if path.is_file() and path.suffix != ".pyc")
+    return sorted(path.relative_to(root).as_posix() for path in paths)
+
+
+def changed(before, after):
+    """Return the numbers of the lines that differ between two texts of as many lines."""
+    return [n for n, (old, new) in enumerate(zip(before, after, strict=True), 1) if old != new]
+
+
+def test_the_base_holds_the_seeded_lines(fixture_repo):
     repo = fixture_repo("seeded-change")
     requirements = lines_of(repo, REQUIREMENTS)
     assert [requirements[n - 1] for n in (3, 10, 17)] == [
@@ -41,27 +53,7 @@ def test_base_commit_holds_the_seeded_lines(fixture_repo):
         ]
 
 
-def test_overlay_is_committed_on_the_task_branch(fixture_repo, commit_overlay):
-    repo = commit_overlay(fixture_repo("seeded-change"), "seeded-change", "task/add-limiter-window")
-    assert git_output(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "task/add-limiter-window"
-    assert git_output(repo, "rev-list", "--count", "main..HEAD").strip() == "1"
-
-
-def test_overlay_changes_two_places_of_the_requirements(fixture_repo, commit_overlay):
-    repo = commit_overlay(fixture_repo("seeded-change"), "seeded-change", "task/add-limiter-window")
-    diff = git_output(repo, "diff", "--unified=0", "main", "HEAD")
-    assert [line for line in diff.splitlines() if line.startswith("diff --git")] == [
-        f"diff --git a/{REQUIREMENTS} b/{REQUIREMENTS}",
-    ]
-    hunks = [line.split(" @@")[0] + " @@" for line in diff.splitlines() if line.startswith("@@")]
-    assert hunks == ["@@ -3 +3 @@", "@@ -5 +5 @@", "@@ -13 +13 @@"]
-    requirements = lines_of(repo, REQUIREMENTS)
-    assert requirements[2] == "`req~rate-limit~2`"
-    assert requirements[4].endswith("for thirty minutes")
-    assert requirements[12] == "how long the lockout lasts."
-
-
-def test_base_commit_holds_the_m3_seeds(fixture_repo):
+def test_the_base_holds_the_m3_seeds(fixture_repo):
     repo = fixture_repo("seeded-change")
     assert lines_of(repo, "pytest.ini")[:2] == ["[pytest]", "pythonpath = src"]
     tests = lines_of(repo, "tests/test_auth.py")
@@ -73,31 +65,12 @@ def test_base_commit_holds_the_m3_seeds(fixture_repo):
     ]
 
 
-def test_base_copy_leaves_the_change_directory_out(fixture_repo):
-    repo = fixture_repo("seeded-change")
-    assert not (repo / "change").exists()
-    assert not any(path.startswith("change/") for path in git_output(repo, "ls-files").split())
+# The M4 overlays: `override/`, and `override-change/` on top of it.
 
 
-# The M4 overlays: `override/` and `override-change/`, committed on main on top of the base commit.
-
-BASE_SHA = "f2cc9e4"  # the overrides name it, so a change to any base fixture file breaks them
-
-
-def test_base_commit_has_the_sha_the_overrides_name(fixture_repo):
-    repo = fixture_repo("seeded-change")
-    assert git_output(repo, "rev-parse", "--short=7", "HEAD").strip() == BASE_SHA
-
-
-def test_base_copy_leaves_the_m4_overlays_and_verdicts_out(fixture_repo):
-    files = git_output(fixture_repo("seeded-change"), "ls-files").split()
-    assert not any(path.startswith(("override/", "override-change/")) or "judge-verdicts" in path for path in files)
-
-
-def test_override_overlay_sits_on_main_at_the_seeded_lines(fixture_repo):
-    repo = commit_on_main(fixture_repo("seeded-change"), "seeded-change", "override")
-    assert git_output(repo, "rev-parse", "--short=7", "HEAD~1").strip() == BASE_SHA
-    assert git_output(repo, "diff", "--name-only", "HEAD~1", "HEAD").split() == [REQUIREMENTS]
+def test_the_override_overlay_holds_the_seeded_lines(fixture_repo):
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
+    assert files_of("override") == [REQUIREMENTS]
     requirements = lines_of(repo, REQUIREMENTS)
     assert len(requirements) == 26  # 25 lines and the final newline
     assert [requirements[n - 1] for n in (3, 12, 21)] == [
@@ -106,11 +79,11 @@ def test_override_overlay_sits_on_main_at_the_seeded_lines(fixture_repo):
         "`req~audit-log~1`",
     ]
     assert requirements[9] == (
-        f"Override: req~rate-limit~1 implemented at {BASE_SHA}, the gateway enforces the lockout; this code only counts"
+        "Override: req~rate-limit~1 implemented at b0de1ad5cdf4, the gateway enforces the lockout; this code only counts"
         " the window."
     )
     assert requirements[18] == (
-        f'Override: req~lockout-notice~1 implemented at {BASE_SHA}, the support desk approved "Try again later." as'
+        'Override: req~lockout-notice~1 implemented at 8841c8722dc6, the support desk approved "Try again later." as'
         " the wording."
     )
     assert requirements[22] == "Lockouts go into the audit log."
@@ -118,18 +91,15 @@ def test_override_overlay_sits_on_main_at_the_seeded_lines(fixture_repo):
 
 
 def test_override_change_overlay_bumps_one_requirement_and_moves_the_other_code(fixture_repo):
-    repo = commit_on_main(fixture_repo("seeded-change"), "seeded-change", "override")
-    commit_on_main(repo, "seeded-change", "override-change")
-    diff = git_output(repo, "diff", "--unified=0", "HEAD~1", "HEAD")
-    assert [line for line in diff.splitlines() if line.startswith("diff --git")] == [
-        f"diff --git a/{REQUIREMENTS} b/{REQUIREMENTS}",
-        "diff --git a/src/checkout/auth.py b/src/checkout/auth.py",
-    ]
-    hunks = [line.split(" @@")[0] + " @@" for line in diff.splitlines() if line.startswith("@@")]
-    assert hunks == ["@@ -3 +3 @@", "@@ -5 +5 @@", "@@ -11 +11 @@"]
-    assert lines_of(repo, "src/checkout/auth.py")[10] == '    return "Try again shortly."'
-    assert lines_of(repo, REQUIREMENTS)[2] == "`req~rate-limit~2`"
-    assert git_output(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
+    paths = [REQUIREMENTS, "src/checkout/auth.py"]
+    assert files_of("override-change") == paths
+    before = [lines_of(repo, path) for path in paths]
+    lay_over(repo, "seeded-change", "override-change")
+    after = [lines_of(repo, path) for path in paths]
+    assert [changed(old, new) for old, new in zip(before, after, strict=True)] == [[3, 5], [11]]
+    assert after[0][2] == "`req~rate-limit~2`"
+    assert after[1][10] == '    return "Try again shortly."'
 
 
 def test_canned_verdicts_answer_the_three_questions():
@@ -144,7 +114,7 @@ def test_canned_verdicts_answer_the_three_questions():
     }
 
 
-# The M5 overlay: `evidence/` on main over the base commit.
+# The M5 overlay: `evidence/` over the base.
 
 EVIDENCE_FILES = ["src/checkout/auth.py", "tests/test_auth.py"]
 EVIDENCE_TESTS = {
@@ -177,16 +147,9 @@ def assert_lines(repo, path, expected):
     assert {n: lines[n - 1] for n in expected} == expected
 
 
-def test_base_copy_leaves_the_m5_overlays_and_verdicts_out(fixture_repo):
-    files = git_output(fixture_repo("seeded-change"), "ls-files").split()
-    assert not any(path.startswith("evidence") for path in files)
-
-
-def test_evidence_overlay_sits_on_main_at_the_seeded_lines(fixture_repo):
-    repo = commit_on_main(fixture_repo("seeded-change"), "seeded-change", "evidence")
-    assert git_output(repo, "rev-parse", "--short=7", "HEAD~1").strip() == BASE_SHA
-    assert git_output(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
-    assert git_output(repo, "diff", "--name-only", "HEAD~1", "HEAD").split() == EVIDENCE_FILES
+def test_the_evidence_overlay_holds_the_seeded_lines(fixture_repo):
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
+    assert files_of("evidence") == EVIDENCE_FILES
     assert len(lines_of(repo, "src/checkout/auth.py")) == 25  # 24 lines and the final newline
     assert_lines(repo, "src/checkout/auth.py", EVIDENCE_CODE)
     assert_lines(repo, "tests/test_auth.py", EVIDENCE_TESTS)

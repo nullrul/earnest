@@ -69,5 +69,5 @@ None.
   `index.py` read fingerprints, `evidence.py` copies the walked files, and `cli.py` and `reporter.py` lose the commit.
 - **Tests**: the fixtures are plain folders, without commits. `test_git.py` is deleted.
 - **Guidance**: `CLAUDE.md` and the `verify-earnest` skill drop the steps about commits.
-- **Users**: an override that names a commit is reported as out of date, and the report prints the fingerprint to put in its
-  place. A script that reads the commit from the report, or starts earnest in a subfolder, has to change.
+- **Users**: an override that names a commit no longer holds, and is reported. The judge's finding prints the fingerprint to
+  put in its place. A script that reads the commit from the report, or starts earnest in a subfolder, has to change.

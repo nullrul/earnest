@@ -30,7 +30,7 @@ _KEY_NAME = f"({'|'.join(KEYS)})"
 # letters fold case in ASCII alone, so a letter such as the long s, which Unicode folds to `s`, stands in for none.
 _KEY = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|>[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII)
 _KEY_LINE = re.compile(rf"{_KEY_NAME}:(?: (\S.*))?")
-_OVERRIDE = re.compile(rf"{_ID} (implemented|tested) at ([0-9a-f]+),\s*(\S.*)")
+_OVERRIDE = re.compile(rf"{_ID} (implemented|tested) at ([0-9a-f]{{12}}),\s*(\S.*)")
 _SEPARATORS = re.compile(r"[\s,]+")
 _TYPE_SLOT = re.compile(r"(?:^|[\[@:>]\s*)([a-z]+)(?=\s*(?:->|[:~]|$))")
 
@@ -58,7 +58,8 @@ _FORMS = {
     "id line": f"`type~name~revision` in backticks, alone on its line or after heading marks, with {_NAME_RULE}",
     "id": f"`type~name~revision`, with {_NAME_RULE}",
     "Needs": "item types separated by a comma and a space, such as `impl, utest`",
-    "Override": f"`type~name~revision implemented at commit, reason`, or `tested` for tests, with {_NAME_RULE}",
+    "Override": "`type~name~revision implemented at fingerprint, reason`, or `tested` for tests, with"
+    f" {_NAME_RULE}, and the 12 hex digits that the judge's finding prints",
 }
 # Each run ends where the next part begins, at the first `->` or `~`, so no line backtracks more than linearly.
 _BRACKET = r"\[\s*(?:(?:[^\[\]\s>-]+\s*)?->\s*)?[^\[\]\s~]*~[^\[\]\s]*\s*\]"
@@ -126,11 +127,11 @@ class Id:
 
 @dataclass(frozen=True)
 class Override:
-    """An `Override:` line: the id and kind it overrides, the commit it stands at, its reason, and where it was written."""
+    """An `Override:` line: the id and kind it overrides, the fingerprint it names, its reason, and its place."""
 
     target: Id
     kind: str
-    commit: str
+    fingerprint: str
     reason: str
     path: str
     line: int
@@ -257,6 +258,11 @@ _Keys = tuple[tuple[str, ...] | None, list[Link], tuple["Override", ...], list[N
 def split_lines(text: str) -> tuple[Line, ...]:
     """Number text's lines from 1, split at each newline alone, as Git counts them; a final newline adds no line."""
     return tuple(Line(number, raw) for number, raw in enumerate(text.removesuffix("\n").split("\n"), 1)) if text else ()
+
+
+def line_count(data: bytes) -> int:
+    """Return the lines in data as `split_lines` numbers them: one per newline, and one for a last line without one."""
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
 
 
 def build_index(sources: Iterable[Source]) -> Index:
@@ -414,8 +420,8 @@ def _override(path: str, number: int, owner: Id, value: str) -> Override | NearM
     if target.key != owner.key:  # an override sits under the item it names (Override rule)
         fix = f"name the item the override sits under, `{owner}`, or move it under `{target}`"
         return NearMiss(path, number, value, fix)
-    kind, commit, reason = parsed.group(4, 5, 6)
-    return Override(target, kind, commit, reason.strip(), path, number)
+    kind, fingerprint, reason = parsed.group(4, 5, 6)
+    return Override(target, kind, fingerprint, reason.strip(), path, number)
 
 
 def _list(

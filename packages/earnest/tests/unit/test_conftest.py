@@ -1,54 +1,20 @@
-"""Tests for the conftest helpers that build fixture repositories."""
-
-from pathlib import Path
-
-import pytest
+"""Tests for the conftest helpers that build fixture projects."""
 
 import tests.conftest
-from tests.conftest import _is_bytecode, _leave_out
-from tests.sarif import git_output
 
 
-def test_fixture_copy_leaves_out_overlays_and_bytecode_but_keeps_ordinary_files(tmp_path: Path):
-    ignore = _leave_out(tmp_path, "change")
-    names = ["change", "__pycache__", "mod.cpython-312.pyc", "README.md"]
-    assert sorted(ignore(str(tmp_path), names)) == ["__pycache__", "change", "mod.cpython-312.pyc"]
+def test_a_fixture_copy_and_an_overlay_hold_the_project_s_files_alone(tmp_path, monkeypatch, fixture_repo):
+    fixture = tmp_path / "fixtures" / "fx"
+    for path in ("src/a.py", "override/src/b.py", "judge-verdicts.json"):
+        tests.conftest.write(fixture, path, "x = 1\n")
+    for path in ("src", "override/src"):
+        (fixture / path / "__pycache__").mkdir()
+        (fixture / path / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+    monkeypatch.setattr(tests.conftest, "FIXTURES", fixture.parent)
 
+    def held(repo):
+        return sorted(path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file())
 
-def _plant_bytecode(directory: Path) -> None:
-    (directory / "__pycache__").mkdir(parents=True)
-    (directory / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
-
-
-def _overlay_with_bytecode(root: Path) -> None:
-    overlay = root / "fx" / "change" / "src"
-    overlay.mkdir(parents=True)
-    (overlay / "a.py").write_text("x = 1\n")
-    _plant_bytecode(overlay)
-
-
-def test_write_overlays_copies_no_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    _overlay_with_bytecode(tmp_path)
-    monkeypatch.setattr(tests.conftest, "FIXTURES", tmp_path)
-    repo = tmp_path / "repo"
-    assert tests.conftest.write_overlays(repo, "fx", "change") == ["src/a.py"]
-    assert not (repo / "src" / "__pycache__").exists()
-
-
-def test_leave_out_matches_a_nested_path(tmp_path: Path):
-    ignore = _leave_out(tmp_path, "docs/draft")
-    assert ignore(str(tmp_path / "docs"), ["draft", "other"]) == ["draft"]
-
-
-def _tracked(repo: Path) -> list[str]:
-    return git_output(repo, "ls-files").splitlines()
-
-
-def test_commit_overlay_tracks_no_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files_repo, commit_overlay):
-    _overlay_with_bytecode(tmp_path)
-    monkeypatch.setattr(tests.conftest, "FIXTURES", tmp_path)
-    repo = commit_overlay(files_repo({"base.txt": "base\n"}), "fx", "branch")
-    tracked = _tracked(repo)
-    assert "src/a.py" in tracked
-    assert not [path for path in tracked if _is_bytecode(Path(path))]
-    assert not (repo / "src" / "__pycache__").exists()
+    repo = fixture_repo("fx")
+    assert held(repo) == ["src/a.py"]
+    assert held(tests.conftest.lay_over(repo, "fx", "override")) == ["src/a.py", "src/b.py"]

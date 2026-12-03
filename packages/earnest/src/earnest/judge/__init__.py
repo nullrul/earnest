@@ -9,13 +9,13 @@ from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
-from earnest import adapters, ears, git
-from earnest.index import Index, Item, Link, Override, Region, build_index, digest
+from earnest import ears
+from earnest.index import Index, Item, Override, Region, digest, line_count
 from earnest.reporter import Finding, Record, canonical, location
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     import anthropic
     from anthropic.types import OutputConfigParam
@@ -148,6 +148,14 @@ def region_hash(root: Path, found: Sequence[Region]) -> str:
         chunks.append(f"{region.path}:{region.first}-{region.last}\n".encode("utf-8", "surrogateescape"))
         chunks.append(_region_bytes(root, region) + b"\n")
     return digest(b"".join(chunks))
+
+
+def fingerprint(root: Path, found: Sequence[Region]) -> str:
+    """Return the 12 hex digits that name the text of regions, whatever their paths, lines, order and line ends."""
+    # a region runs to the next tag, so the blank lines at its end come and go with what follows it
+    texts = [_region_bytes(root, region).replace(b"\r\n", b"\n").rstrip() for region in found]
+    # digests of one width keep the regions apart
+    return digest("".join(sorted(map(digest, texts))).encode()).removeprefix("sha256:")[:12]
 
 
 def held(record: Record, key: str) -> dict[str, object]:
@@ -403,23 +411,23 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
     """
     cache = Cache(root, model, held(record, "cache"))
     standing, found = overrides(index)
-    past = Past(root)
     observations: list[dict[str, object]] = []
     satisfied: dict[str, int] = {}
     for question in questions(index, levels):
         override = standing.get((question.subject, question.kind))
+        now = fingerprint(root, question.regions)
         if override is not None:
             observed = observation(
                 question, "maintainer", Verdict("satisfied", override.reason, override.path, override.line)
             )
-            if (why := drifted(past, index, override, question.regions)) is not None:
+            if override.fingerprint != now:
                 rerun = observation(question, "judge", located(root, question, cache.ask(question)))
-                found.append(drift(override, why, observed, rerun))
+                found.append(drift(override, now, observed, rerun))
         else:
             verdict = located(root, question, cache.ask(question))
             observed = observation(question, "judge", verdict)
             if verdict.result != "satisfied":
-                found.append(not_satisfied(question, verdict, observed))
+                found.append(not_satisfied(question, verdict, now, observed))
         observations.append(observed)
         satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
     levels = {req: "judged" if satisfied.get(req) == len(QUESTIONS) else level for req, level in levels.items()}
@@ -440,7 +448,7 @@ def located(root: Path, question: Question, verdict: Verdict) -> Verdict:
             and ".git" not in parts
             and file.is_file()
             and file.resolve() == root.resolve() / path
-            and verdict.line <= git.line_count(file.read_bytes())  # git's count of lines, not splitlines'
+            and verdict.line <= line_count(file.read_bytes())
         )
     except OSError:
         inside = False
@@ -484,87 +492,12 @@ def expired(written: Override, item: Item) -> Finding:
     return Finding(written.path, written.line, "earnest/override-expired", str(written.target), message)
 
 
-@dataclass
-class Past:
-    """The files of the override commits a run reads, each commit's tree and each path's tags read once."""
-
-    root: Path
-    trees: dict[str, frozenset[str] | None] = field(default_factory=dict)
-    tags: dict[tuple[str, str], tuple[Link, ...] | None] = field(default_factory=dict)
-
-    def links(self, commit: str, path: str) -> tuple[Link, ...] | None:
-        """Return the tag links of path at a full commit id; none when its tree holds no such file.
-
-        Returns:
-            None when Git cannot read the commit's tree or the path's object: fail closed, so the caller drifts.
-        """
-        if commit not in self.trees:
-            try:
-                self.trees[commit] = git.tree_paths(self.root, commit)
-            except git.GitError:
-                self.trees[commit] = None
-        tree = self.trees[commit]
-        if tree is not None and path not in tree:
-            return ()
-        if (commit, path) not in self.tags:
-            self.tags[commit, path] = None if tree is None else self._read(commit, path)
-        return self.tags[commit, path]
-
-    def _read(self, commit: str, path: str) -> tuple[Link, ...] | None:
-        try:
-            data = git.blob(self.root, commit, path)
-        except git.GitError:
-            return None
-        source = adapters.source(path, data)
-        return () if source is None else build_index([source]).links
-
-
-def drifted(past: Past, index: Index, written: Override, found: Sequence[Region]) -> str | None:
-    """Return why an override drifted: a region changed or was removed since its commit, or Git lacks the commit.
-
-    A commit Git does not hold shows nothing of the code since it, so the override counts as drifted. None: it holds.
-    """
-    root = past.root
-    commit = git.full_commit(root, written.commit)  # the object, never a branch named as the prefix
-    if commit is None:
-        return f"Git holds no single commit {written.commit}, so nothing shows the code held still since the override"
-    hunks = git.changed_lines(root, commit, {region.path for region in found}, keep_deletions=True)
-    # shortcut: a region's end replaced by a new tag line is not caught, as the hunks map no old line to the region;
-    # map the hunks' old lines onto the region at the override's commit if such an edit must count as drift
-    if any(_touches(hunk, region) for region in found for hunk in hunks.get(region.path, ())):
-        return f"its code changed since {written.commit}, the commit the override stands at"
-    return _lost_tag(past, index, written, commit)
-
-
-def _lost_tag(past: Past, index: Index, written: Override, commit: str) -> str | None:
-    """Return why a changed file drifts the override: it held more of its tags at the commit, or Git cannot read it."""
-
-    def count(links: Iterable[Link]) -> int:
-        kinds = KINDS[written.kind]
-        return sum(link.owner is None and link.target == written.target and link.type in kinds for link in links)
-
-    since = f"since {written.commit}, the commit the override stands at"
-    for path in git.changed_files(past.root, commit):
-        before = past.links(commit, path)
-        if before is None:
-            return f"Git cannot read {path} at {written.commit}, so nothing shows its tags held still {since}"
-        if count(before) > count(link for link in index.links if link.path == path):
-            return f"{path} lost a tag of its {written.kind} regions {since}"
-    return None
-
-
-def _touches(hunk: git.Hunk, region: Region) -> bool:
-    """Return whether a hunk writes a line of region, or deletes lines inside or at the end of region."""
-    if hunk.new_count:
-        return any(region.first <= line <= region.last for line in hunk.new_lines)
-    return region.first <= hunk.new_start <= region.last
-
-
-def drift(written: Override, why: str, observed: Mapping[str, object], rerun: Mapping[str, object]) -> Finding:
-    """Return `override-drift` at the override, carrying its observation and then the judge's rerun."""
+def drift(written: Override, now: str, observed: Mapping[str, object], rerun: Mapping[str, object]) -> Finding:
+    """Return `override-drift` at an override whose regions have the fingerprint now, with its observation and the rerun."""
     message = (
-        f"the override of `{written.target}` {written.kind} drifted: {why}; the judge now answers {rerun['result']};"
-        " review the code, then move the override to a new commit"
+        f"the override of `{written.target}` {written.kind} drifted: it names the fingerprint {written.fingerprint}, and"
+        f" what it is about now has {now}; the judge now answers {rerun['result']}; review the change, then write {now}"
+        " in the override"
     )
     subject = str(written.target)
     return Finding(
@@ -572,12 +505,13 @@ def drift(written: Override, why: str, observed: Mapping[str, object], rerun: Ma
     )
 
 
-def not_satisfied(question: Question, verdict: Verdict, observed: Mapping[str, object]) -> Finding:
+def not_satisfied(question: Question, verdict: Verdict, now: str, observed: Mapping[str, object]) -> Finding:
     """Return `judge-not-satisfied` at the verdict's location when a region asked about holds it, else at the id line."""
     inside = any(_holds(region, verdict.path, verdict.line) for region in question.regions)
     path, line = (verdict.path, verdict.line) if inside else (question.item.path, question.item.line)
     message = (
-        f"the judge answered `{question.subject}` {question.kind} with not-satisfied: {escaped(verdict.reasoning)}"
+        f"the judge answered `{question.subject}` {question.kind} with not-satisfied (an override of it names the"
+        f" fingerprint {now}): {escaped(verdict.reasoning)}"
     )
     return Finding(path, line, "earnest/judge-not-satisfied", question.subject, message, observations=(observed,))
 

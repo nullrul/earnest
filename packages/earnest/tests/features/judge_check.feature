@@ -107,19 +107,58 @@ Feature: Judge check
     And the earnest/override-expired finding names "req~rate-limit~1" and the current revision "req~rate-limit~2"
     And the SARIF log holds no observation of record for "req~rate-limit~2"
 
-  Scenario: After the change commit an override whose code moved drifts, and both verdicts show (SC11)
+  @earnest-scn-8~1
+  Scenario: An override whose code has changed is reported, and both verdicts show
     Given the repo maintainer's "seeded-change" repository, with overrides
     And the judge is the stub model with the canned verdicts of "seeded-change"
-    And the repo maintainer has raised a requirement's revision and kept its override at the old one
+    And the code of "req~lockout-notice~1" has changed since its override
     When the coding agent runs earnest check --judge
-    Then the earnest/override-drift finding names "req~lockout-notice~1" and the commit "f2cc9e4"
+    Then the SARIF log holds exactly these findings:
+      | rule                        | file                 | line | level   |
+      | earnest/req-not-ears        | docs/requirements.md | 21   | error   |
+      | earnest/judge-not-satisfied | tests/test_auth.py   | 6    | warning |
+      | earnest/override-drift      | docs/requirements.md | 19   | warning |
+    And the earnest/override-drift finding names "req~lockout-notice~1" and the current fingerprint "a399acf943be"
     And the earnest/override-drift finding carries these observations:
       | author     | result        | location                |
       | maintainer | satisfied     | docs/requirements.md:19 |
       | judge      | not-satisfied | src/checkout/auth.py:11 |
     And the SARIF log gives each requirement one trace level:
-      | requirement          | level    |
-      | req~audit-log~1      | traced   |
-      | req~lockout-notice~1 | judged   |
-      | req~rate-limit~2     | untraced |
-    And the summary leads with "traced 66%, judged 33%, evidenced 0%; requirements: 3"
+      | requirement          | level  |
+      | req~audit-log~1      | traced |
+      | req~lockout-notice~1 | judged |
+      | req~rate-limit~1     | traced |
+
+  @earnest-scn-9~1
+  Scenario: An override holds when its code only moves within the file
+    Given the repo maintainer's "seeded-change" repository, with overrides
+    And the judge is the stub model with the canned verdicts of "seeded-change"
+    And lines have been added above the code that the overrides are about
+    When the coding agent runs earnest check --judge
+    Then the SARIF log holds exactly these observations of record:
+      | subject              | question    | author     | result        | location                |
+      | req~lockout-notice~1 | implemented | maintainer | satisfied     | docs/requirements.md:19 |
+      | req~lockout-notice~1 | tested      | judge      | satisfied     | tests/test_auth.py:11   |
+      | req~rate-limit~1     | implemented | maintainer | satisfied     | docs/requirements.md:10 |
+      | req~rate-limit~1     | tested      | judge      | not-satisfied | tests/test_auth.py:6    |
+    And the SARIF log holds exactly these findings:
+      | rule                        | file                 | line | level   |
+      | earnest/req-not-ears        | docs/requirements.md | 21   | error   |
+      | earnest/judge-not-satisfied | tests/test_auth.py   | 6    | warning |
+
+  @earnest-scn-10~1
+  Scenario: An override with the printed fingerprint settles the finding
+    Given the repo maintainer's "seeded-change" repository, with overrides
+    And the judge is the stub model with the canned verdicts of "seeded-change"
+    And the coding agent has run earnest check --judge, and the judge finds the test of "req~rate-limit~1" not satisfied
+    And the repo maintainer has written an override with the fingerprint from that finding
+    When the coding agent runs earnest check --judge
+    Then the SARIF log holds exactly these findings:
+      | rule                 | file                 | line | level |
+      | earnest/req-not-ears | docs/requirements.md | 22   | error |
+    And the SARIF log holds exactly these observations of record:
+      | subject              | question    | author     | result    | location                |
+      | req~lockout-notice~1 | implemented | maintainer | satisfied | docs/requirements.md:20 |
+      | req~lockout-notice~1 | tested      | judge      | satisfied | tests/test_auth.py:11   |
+      | req~rate-limit~1     | implemented | maintainer | satisfied | docs/requirements.md:10 |
+      | req~rate-limit~1     | tested      | maintainer | satisfied | docs/requirements.md:11 |

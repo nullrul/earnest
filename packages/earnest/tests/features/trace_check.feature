@@ -84,3 +84,41 @@ Feature: Trace check
   Scenario: An error-level finding fails the check
     When the coding agent runs earnest check
     Then the check exits with code 1, with the SARIF log on stdout
+
+  @earnest-scn-11~1
+  Scenario: Generated folders and nested projects add no findings
+    Given the project's code is also in each of these folders:
+      | folder           | kind                |
+      | .agent           | hidden folder       |
+      | web/node_modules | node_modules        |
+      | build            | build               |
+      | dist             | dist                |
+      | env              | virtual environment |
+      | examples/shop    | nested project      |
+      | mutants          | mutation results    |
+    When the coding agent runs earnest check
+    Then the SARIF log holds exactly these findings:
+      | rule              | file                  | line |
+      | earnest/near-miss | docs/plan.md          | 7    |
+      | earnest/near-miss | docs/plan.md          | 8    |
+      | earnest/near-miss | docs/plan.md          | 10   |
+      | earnest/near-miss | docs/plan.md          | 16   |
+      | earnest/near-miss | docs/plan.md          | 17   |
+      | earnest/near-miss | docs/plan.md          | 19   |
+      | earnest/gap       | docs/requirements.md  | 11   |
+      | earnest/orphaned  | docs/requirements.md  | 18   |
+      | earnest/near-miss | docs/requirements.md  | 22   |
+      | earnest/near-miss | docs/requirements.md  | 24   |
+      | earnest/gap       | docs/requirements.md  | 28   |
+      | earnest/near-miss | docs/requirements.md  | 32   |
+      | earnest/predated  | docs/requirements.md  | 32   |
+      | earnest/duplicate | docs/requirements.md  | 34   |
+      | earnest/gap       | docs/scope.md         | 9    |
+      | earnest/gap       | docs/scope.md         | 9    |
+      | earnest/orphaned  | src/auth.py           | 16   |
+      | earnest/near-miss | src/auth.py           | 19   |
+      | earnest/near-miss | tests/sign_in.feature | 9    |
+      | earnest/near-miss | tests/sign_in.feature | 15   |
+      | earnest/unwanted  | tests/test_auth.py    | 13   |
+      | earnest/outdated  | web/login.ts          | 3    |
+      | earnest/near-miss | web/login.ts          | 13   |

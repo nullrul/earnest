@@ -38,17 +38,17 @@ Any warning fails a test (`filterwarnings = error`). Coverage runs only under `m
 
 ## Architecture
 
-`uv run earnest check [--judge] [--evidence]` (from `packages/earnest`, or
-`uv run --project packages/earnest` from the root) writes SARIF to stdout and a summary to stderr. It exits 1
-when any finding is error-level, and 2 when it cannot run. `cli.py` reads (git → adapters → record), then
+`uv run --project packages/earnest earnest check [--judge] [--evidence]` checks the folder it runs in, so run it in the
+project's top folder. It writes SARIF to stdout and a summary to stderr. It exits 1 when any finding is error-level, and 2
+when it cannot run. `cli.py` reads (adapters → record), then
 analyses (index → trace levels → judge → evidence → structural and EARS checks), then reports.
 
 Non-obvious rules:
 
-- An override sha resolves by object, never by ref (`git rev-parse --disambiguate`).
+- An override names a fingerprint: 12 hex digits of a SHA-256 over the text of the tagged regions. A finding prints the one to copy.
 - `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The judge's
   cache key includes the code and test regions, so editing either re-asks.
-- `tests/conftest.py` pins the git identity and dates so fixture commit shas stay stable.
+- A test fixture is a folder copied into `tmp_path`, with an overlay copied over it. `.claude/skills/verify-earnest/scripts/build-fixture.sh` mirrors that, so keep its exclude list and `_BESIDE` in `tests/conftest.py` in step.
 
 ## Planning
 

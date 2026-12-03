@@ -8,20 +8,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from earnest import adapters, ears, evidence, git, judge, reporter, structural
-from earnest.index import Source, build_index
+from earnest import adapters, ears, evidence, judge, reporter, structural
+from earnest.index import build_index
 from earnest.reporter import Finding, Run
-
-
-@dataclass(frozen=True)
-class _World:
-    """Everything one run reads before it decides anything."""
-
-    root: Path
-    commit: str
-    sources: list[Source]
-    dirty: bool
-    record: reporter.Record
 
 
 @dataclass(frozen=True)
@@ -36,9 +25,9 @@ class _Result:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return its exit code.
 
-    The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: Git cannot
-    answer, a file or the record cannot be read or written, the record is corrupt or newer, the judge's model or mutmut
-    cannot run, or the reader of the log or the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
+    The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: a folder,
+    a file or the record cannot be read or written, the record is corrupt or newer, the judge's model or mutmut cannot
+    run, or the reader of the log or the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
     """
     if sys.stdout is None or sys.stderr is None:  # Python leaves a closed fd 1 or 2 as None, with nowhere to write
         return 2
@@ -83,15 +72,17 @@ def _main(argv: Sequence[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="earnest", description="Requirements traceability for LLM-written code.")
     # main never dispatches on the bare command, so a bare `earnest` must stop here rather than run the check
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", help="trace the repository; SARIF 2.1.0 on stdout, a summary on stderr")
+    check = commands.add_parser(
+        "check", help="trace the project in this folder; SARIF 2.1.0 on stdout, a summary on stderr"
+    )
     check.add_argument("--judge", action="store_true", help="ask the model EARNEST_JUDGE names each judge question")
     check.add_argument(
         "--evidence", action="store_true", help="run the tests and mutmut on the tagged code; implies --judge"
     )
     args = parser.parse_args(argv)
     try:
-        result = _check(_read(), args)
-    except (git.GitError, OSError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
+        result = _check(args)
+    except (OSError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         _say(str(error))
         return 2
     try:
@@ -108,43 +99,32 @@ def _main(argv: Sequence[str] | None) -> int:
     return result.code
 
 
-def _read() -> _World:
-    root = git.repo_root(Path.cwd())
-    commit = git.head_commit(root)
-    files = git.work_tree_files(root)
-    sources = adapters.scan(root, files)
-    dirty = any(adapters.reads(path) for path in git.changes(root))
-    return _World(root, commit, sources, dirty, reporter.read_record(root))
-
-
-def _check(world: _World, args: argparse.Namespace) -> _Result:
-    model = judge.load_model(os.environ.get("EARNEST_JUDGE"), world.root) if args.judge or args.evidence else None
-    index = build_index(world.sources)
+def _check(args: argparse.Namespace) -> _Result:
+    root = Path.cwd()
+    sources = adapters.scan(root)
+    record = reporter.read_record(root)
+    model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root) if args.judge or args.evidence else None
+    index = build_index(sources)
     levels = structural.traced(index)
     asked: list[Finding] = []
     cache: dict[str, object] | None = None
     observations: tuple[Mapping[str, object], ...] | None = None
     if model is not None:
-        judged = judge.judge(index, levels, model, world.root, world.record)
+        judged = judge.judge(index, levels, model, root, record)
         levels, asked, cache, observations = judged.levels, judged.findings, judged.cache, tuple(judged.observations)
-    proof = evidence.gather(world.root, index, levels) if args.evidence else None  # after the judge
-    failed = evidence.evidence_failed(world.root, index, proof) if proof is not None else []
-    entries = world.record.evidence
+    proof = evidence.gather(root, index, levels) if args.evidence else None  # after the judge
+    failed = evidence.evidence_failed(root, index, proof) if proof is not None else []
+    entries = record.evidence
     if proof is not None:
-        stamp = {"commit": world.commit, "dirty": world.dirty}
-        kept = evidence.entries(world.root, index, levels, proof, failed)
-        entries = evidence.merged(
-            world.record.evidence, {req: {**entry, **stamp} for req, entry in kept.items()}, index, levels
-        )
-    current = evidence.keys(world.root, index, entries)  # a held key counts only when the tree still gives it
+        kept = evidence.entries(root, index, levels, proof, failed)
+        entries = evidence.merged(record.evidence, kept, index, levels)
+    current = evidence.keys(root, index, entries)  # a held key counts only when the tree still gives it
     levels = evidence.evidenced(levels, entries, current, judged=model is not None)
     findings = [*structural.check(index), *ears.findings(index), *asked, *failed]
     if cache is not None:
-        world.record.judge, world.record.evidence = cache, entries
-        reporter.write_record(world.root, world.record)
+        record.judge, record.evidence = cache, entries
+        reporter.write_record(root, record)
     run = Run(
-        world.commit,
-        world.dirty,
         model=None if model is None else model.id,
         prompt=None if model is None else judge.PROMPT_HASH,
         observations=observations,

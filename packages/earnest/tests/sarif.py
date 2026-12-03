@@ -1,4 +1,4 @@
-"""Helpers the tests share: SARIF runs, the earnest command, Git, data tables, the requirements path and the record."""
+"""Helpers the tests share: SARIF runs, the earnest command, data tables, the requirements path and the record."""
 
 import json
 import subprocess
@@ -37,11 +37,6 @@ def write(repo, path, text):
     """Write text to path under repo, making its directories."""
     (repo / path).parent.mkdir(parents=True, exist_ok=True)
     (repo / path).write_text(text, encoding="utf-8")
-
-
-def git_output(repo, *args):
-    """Return what `git args` prints in repo; a failing Git raises."""
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout
 
 
 def read(repo, path):

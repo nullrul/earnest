@@ -292,11 +292,12 @@ Alternatives it beat: giving the `.feature` text to the judge: it repeats the sp
 
 earnest runs without Git. The scanner walks the project folder for code, tests and `.feature` files, because the tags
 live there and only the specs live in `openspec/`. It leaves out the folders that pytest leaves out by default: hidden
-folders, `node_modules`, `build`, `dist` and virtual environments. The report no longer names a commit or says whether
-files changed.
+folders, `node_modules`, `build`, `dist` and virtual environments. It also leaves out a top-level `mutants` folder, which
+mutmut fills with copies of the code. The report no longer names a commit or says whether files changed.
 
-The evidence runs the tests in a copy that holds more than the scanner reads, because a test may read a hidden folder such as
-`.github`. The copy leaves out only `.git`, `.earnest`, `node_modules`, virtual environments and a top-level `mutants` folder.
+The evidence runs the tests in a copy that holds more than the scanner reads, because a test may read `.github` or a fixture
+with a hidden folder. The copy leaves out the other hidden folders at the project's top, checkouts inside the project, caches
+marked with `CACHEDIR.TAG`, `node_modules`, `__pycache__`, virtual environments, a top-level `mutants` folder and `.env` files.
 
 Alternatives it beat: asking Git for the file list, as today: every project then has to be a Git repository with a commit.
 Reading `.gitignore` files: a new dependency for a list that fixed names already cover.

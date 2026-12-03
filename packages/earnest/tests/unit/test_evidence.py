@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from earnest import adapters, evidence, git, judge, reporter
+from earnest import adapters, evidence, judge, reporter
 from earnest.index import Source, build_index
-from tests.sarif import git_output
+from tests.sarif import write
 
 
 def fake_python(tmp_path, script):
@@ -46,7 +46,7 @@ def test_a_terminated_earnest_kills_the_processes_its_command_started(tmp_path):
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
     script = (
         "from earnest import cli, evidence\n"
-        f"cli._read = lambda: evidence._process({command!r}, None, {{}})\n"
+        f"cli._check = lambda args: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
@@ -76,7 +76,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
     script = (
         "from earnest import cli, evidence\n"
-        f"cli._read = lambda: evidence._process({command!r}, None, {{}})\n"
+        f"cli._check = lambda args: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE)
@@ -98,6 +98,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path
 
 def test_an_error_exit_is_2_when_the_reader_of_stderr_is_gone(tmp_path):
     script = "import sys\nfrom earnest import cli\nraise SystemExit(cli.main(['check']))\n"
+    write(tmp_path, ".earnest/assessment.json", "{not json")
     child = subprocess.Popen([sys.executable, "-c", script], cwd=tmp_path, stderr=subprocess.PIPE)
     try:
         child.stderr.close()  # long before the child has imported enough to write
@@ -133,8 +134,7 @@ def _check_with_stdout_raising(tmp_path, raising):
         "        pass\n"
         "    def fileno(self):\n"
         "        return 1\n"
-        "cli._read = lambda: None\n"
-        "cli._check = lambda world, args: cli._Result(log='log', summary='summary', code=0)\n"
+        "cli._check = lambda args: cli._Result(log='log', summary='summary', code=0)\n"
         "sys.stdout = Failing()\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
@@ -175,7 +175,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_byt
     script = (
         "import sys\n"
         "from earnest import cli, evidence\n"
-        f"cli._read = lambda: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
+        f"cli._check = lambda args: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)
@@ -205,7 +205,7 @@ def _alive(pid):
 
 def test_only_python_test_files_give_node_ids(tmp_path):
     (tmp_path / "f.feature").write_text("@stest:req~a~1\nScenario: x\n", encoding="utf-8")
-    index = build_index([*adapters.scan(tmp_path, ["f.feature"]), Source("x.md", "markdown", ())])
+    index = build_index([*adapters.scan(tmp_path), Source("x.md", "markdown", ())])
     assert evidence.tagged_tests(tmp_path, index, {("req", "a")}) == []
 
 
@@ -213,14 +213,14 @@ def test_a_def_nested_inside_a_test_method_is_no_test(tmp_path):
     (tmp_path / "tests").mkdir()
     text = "# [utest->req~a~1]\nclass TestOuter:\n    def test_method(self):\n        def test_inner():\n            pass\n"
     (tmp_path / "tests" / "test_n.py").write_text(text, encoding="utf-8")
-    index = build_index(adapters.scan(tmp_path, ["tests/test_n.py"]))
+    index = build_index(adapters.scan(tmp_path))
     assert evidence.tagged_tests(tmp_path, index, {("req", "a")}) == ["tests/test_n.py::TestOuter::test_method"]
 
 
 def tagged_in(tmp_path, text):
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_n.py").write_text(text, encoding="utf-8")
-    index = build_index(adapters.scan(tmp_path, ["tests/test_n.py"]))
+    index = build_index(adapters.scan(tmp_path))
     return evidence.tagged_tests(tmp_path, index, {("req", "a")})
 
 
@@ -286,7 +286,7 @@ LEVELS = {"req~a~1": "judged", "req~u~1": "untraced"}
 
 
 def scanned(repo):
-    return build_index(adapters.scan(repo, git.work_tree_files(repo)))
+    return build_index(adapters.scan(repo))
 
 
 def test_the_files_to_mutate_are_the_python_files_of_the_impl_regions_of_traced_requirements(files_repo):
@@ -298,12 +298,16 @@ def test_the_files_to_mutate_are_the_python_files_of_the_impl_regions_of_traced_
     ]
 
 
-def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_work_tree_as_it_was(files_repo):
-    repo = files_repo({**EVIDENCE, "notes.txt": "gone\n"})
-    (repo / "notes.txt").unlink()  # a tracked file deleted from the work tree
-    before = git_output(repo, "status", "--porcelain", "--untracked-files=all", "--ignored")
+def tree(root):
+    """Return the bytes of each file below root, by path."""
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_project_as_it_was(files_repo):
+    repo = files_repo(EVIDENCE)
+    before = tree(repo)
     found = evidence.gather(repo, scanned(repo), LEVELS)
-    assert git_output(repo, "status", "--porcelain", "--untracked-files=all", "--ignored") == before
+    assert tree(repo) == before
     assert found.tool == f"mutmut {evidence.version('mutmut')}"
     assert found.failing == ()
     assert [(m.path, m.line, m.key.rpartition(".")[2], m.code) for m in found.mutants] == [
@@ -334,11 +338,9 @@ def stub_run(monkeypatch, junit=JUNIT_PASS, mutmut=None):
     return calls
 
 
-def test_the_copy_holds_the_listed_files_and_merges_mutmut_s_section_into_setup_cfg(files_repo, monkeypatch):
+def test_the_copy_holds_the_project_s_files_and_merges_mutmut_s_section_into_setup_cfg(files_repo, monkeypatch):
     setup = "[tool:pytest]\naddopts = -q %(here)s\n"
-    repo = files_repo({**EVIDENCE, "setup.cfg": setup, "notes.txt": "gone\n"})
-    (repo / "notes.txt").unlink()
-    (repo / "untracked.txt").write_text("kept\n", encoding="utf-8")
+    repo = files_repo({**EVIDENCE, "setup.cfg": setup, "notes.txt": "kept\n"})
     seen = {}
 
     def mutmut(copy):
@@ -351,12 +353,11 @@ def test_the_copy_holds_the_listed_files_and_merges_mutmut_s_section_into_setup_
     assert suite[1:3] == ["-m", "pytest"]
     assert suite[suite.index("junit_family=xunit1") - 1] == "-o"
     assert run == [sys.executable, "-m", "mutmut", "run"]
-    assert "notes.txt" not in listed
-    assert {"untracked.txt", "src/pkg/core.py"} <= listed
+    assert {"notes.txt", "src/pkg/core.py"} <= listed
     assert not str(root).startswith(str(repo))
     assert "[tool:pytest]\naddopts = -q %(here)s\n" in seen["setup"]
     assert "source_paths = \n\tsrc/pkg/core.py\n" in seen["setup"]
-    assert "also_copy = \n\tdocs\n\tpytest.ini\n\tsetup.cfg\n\tsrc\n\ttests\n\tuntracked.txt\n\tweb\n" in seen["setup"]
+    assert "also_copy = \n\tdocs\n\tnotes.txt\n\tpytest.ini\n\tsetup.cfg\n\tsrc\n\ttests\n\tweb\n" in seen["setup"]
 
 
 def test_the_merged_setup_cfg_keeps_the_case_of_other_sections_keys(files_repo, monkeypatch):
@@ -379,19 +380,53 @@ def test_a_malformed_setup_cfg_exits_2_naming_it(files_repo, monkeypatch):
         evidence.gather(repo, scanned(repo), LEVELS)
 
 
-def test_the_copy_leaves_out_a_stale_mutants_directory(files_repo, monkeypatch):
-    repo = files_repo(EVIDENCE)
-    (repo / "mutants").mkdir()
-    (repo / "mutants" / "x.meta").write_text("{}\n", encoding="utf-8")
-    seen = {}
+@pytest.mark.parametrize("git", [".git", ".git/config"])
+def test_the_copy_holds_what_a_test_may_read_and_no_environment_or_result_of_a_run(files_repo, tmp_path, git):
+    kept = [
+        ".coveragerc",
+        ".env.example",
+        ".github/workflows/ci.yml",
+        "build/out.txt",
+        "src/a.py",
+        "src/mutants/b.py",
+        "tests/fixtures/shop/.agent/a.md",
+        "tests/fixtures/shop/.earnest/assessment.json",
+        "tests/fixtures/shop/openspec/config.yaml",
+    ]
+    left = [
+        git,  # a worktree's link to its real repository, or a checkout's folder
+        ".agent/worktrees/b/.git",
+        ".agent/worktrees/b/src/a.py",
+        ".aws/credentials",
+        ".earnest/assessment.json",
+        ".env",
+        "__pycache__/top.pyc",
+        "env/lib/a.py",
+        "env/pyvenv.cfg",  # a virtual environment, whatever its name
+        "mutants/x.meta",  # a hand-run's results, whose mtimes would let mutmut reuse them
+        "src/__pycache__/a.pyc",
+        "vendored/clone/.git/config",
+        "vendored/clone/a.py",
+        "vendored/submodule/.git",
+        "vendored/submodule/a.py",
+        "web/.env",
+        "web/cache/CACHEDIR.TAG",
+        "web/cache/a.bin",
+        "web/node_modules/a.js",
+    ]
+    repo = files_repo(dict.fromkeys([*kept, *left], "x\n"))
+    (repo / "linked.py").symlink_to("src/a.py")
+    (repo / "dangling.py").symlink_to("gone.py")
+    (repo / "loop").symlink_to(repo)
+    assert tree(evidence._copy(repo, tmp_path / "copy")) == dict.fromkeys([*kept, "linked.py"], b"x\n")
 
-    def mutmut(copy):
-        seen["stale"] = (copy / "mutants" / "x.meta").exists()  # and returns None: timed out
 
-    stub_run(monkeypatch, mutmut=mutmut)
-    with pytest.raises(evidence.EvidenceError, match="mutmut run timed out"):
-        evidence.gather(repo, scanned(repo), LEVELS)
-    assert seen["stale"] is False
+def test_a_failing_tagged_test_is_found_after_a_hand_run_left_its_bytecode(files_repo, monkeypatch):
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    repo = files_repo({**EVIDENCE, "src/pkg/core.py": EVIDENCE["src/pkg/core.py"].replace("return 1\n", "return 7\n")})
+    subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=repo, env=evidence._environment(), check=False)
+    assert list((repo / "tests" / "__pycache__").iterdir())
+    assert evidence.gather(repo, scanned(repo), LEVELS).failing == ("tests/test_core.py::test_one",)
 
 
 @pytest.mark.parametrize("name", ["pyproject.toml", "setup.cfg"])

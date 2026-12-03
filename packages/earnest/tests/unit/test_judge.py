@@ -2,15 +2,15 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from earnest import judge
-from earnest.index import COMMENT, MARKDOWN, Line, Source, build_index, split_lines
+from earnest import adapters, judge
+from earnest.index import COMMENT, MARKDOWN, Id, Line, Region, Source, build_index, split_lines
 from earnest.reporter import Record
-from tests.conftest import _git as commit_as_fixture
-from tests.sarif import git_output
+from tests.sarif import write
 
 
 SPEC = "docs/req.md"
@@ -52,12 +52,11 @@ def write_code(root):
         (root / path).write_text("".join(f"line {number}\n" for number in range(1, lines + 1)))
 
 
-def commit_code(root):
-    """Commit the tagged files in a new repository at root, and return the commit's sha."""
-    write_code(root)
-    for args in (("init", "-q"), ("add", "src", "tests"), ("commit", "-q", "--no-verify", "-m", "code")):
-        commit_as_fixture(root, *args)
-    return git_output(root, "rev-parse", "HEAD").strip()
+def at(root, path="src/a.py", last=5):
+    """Write the tagged files, unless they are there, and return the fingerprint of the region of path."""
+    if not (root / path).exists():
+        write_code(root)
+    return judge.fingerprint(root, [Region(Id("req", "greet", 1), path, 1, last)])
 
 
 def one(result, rule):
@@ -174,7 +173,7 @@ def overridden(*lines, code_lines=5):
 
 def test_a_standing_override_replaces_its_question_which_is_not_asked(tmp_path):
     model = stub(tmp_path, {"req~greet~1": {"tested": answer(file="tests/a.py")}})
-    index = overridden(f"Override: req~greet~1 implemented at {commit_code(tmp_path)},  the gateway greets  ")
+    index = overridden(f"Override: req~greet~1 implemented at {at(tmp_path)},  the gateway greets  ")
     result = ask(index, model, tmp_path)
     implemented, tested = result.observations
     assert implemented == {
@@ -191,9 +190,9 @@ def test_a_standing_override_replaces_its_question_which_is_not_asked(tmp_path):
 
 def test_two_overrides_of_one_id_and_kind_are_a_duplicate(tmp_path):
     model = stub(tmp_path, {"req~greet~1": {"tested": answer(file="tests/a.py")}})
-    at = commit_code(tmp_path)
+    now = at(tmp_path)
     index = overridden(
-        f"Override: req~greet~1 implemented at {at}, one", f"Override: req~greet~1 implemented at {at}, two"
+        f"Override: req~greet~1 implemented at {now}, one", f"Override: req~greet~1 implemented at {now}, two"
     )
     result = ask(index, model, tmp_path)
     found = one(result, "earnest/duplicate")
@@ -204,7 +203,7 @@ def test_two_overrides_of_one_id_and_kind_are_a_duplicate(tmp_path):
 @pytest.mark.parametrize(("tested", "level"), [("satisfied", "judged"), ("not-satisfied", "traced")])
 def test_judged_means_traced_with_every_question_satisfied_or_overridden(tmp_path, tested, level):
     model = stub(tmp_path, {"req~greet~1": {"tested": answer(tested, file="tests/a.py")}})
-    index = overridden(f"Override: req~greet~1 implemented at {commit_code(tmp_path)}, why")
+    index = overridden(f"Override: req~greet~1 implemented at {at(tmp_path)}, why")
     assert ask(index, model, tmp_path).levels == {"req~greet~1": level, "req~prose~1": "traced"}
 
 
@@ -285,7 +284,7 @@ def rules(result):
 
 def test_an_override_at_another_revision_expires_and_its_question_is_asked(tmp_path):
     model = Counting(stub(tmp_path, {"req~greet~1": GREET}))
-    result = ask(overridden(f"Override: req~greet~2 implemented at {commit_code(tmp_path)}, why"), model, tmp_path)
+    result = ask(overridden(f"Override: req~greet~2 implemented at {at(tmp_path)}, why"), model, tmp_path)
     found = one(result, "earnest/override-expired")
     assert (found.path, found.line, found.subject) == (SPEC, 6, "req~greet~2")
     assert "req~greet~1" in found.message
@@ -294,16 +293,18 @@ def test_an_override_at_another_revision_expires_and_its_question_is_asked(tmp_p
 
 
 def test_an_override_whose_region_changed_drifts_and_carries_both_observations(tmp_path):
-    at = commit_code(tmp_path)
+    before = at(tmp_path)
     (tmp_path / "src/a.py").write_text("line 1\nline 2\nchanged\nline 4\nline 5\n")
     verdicts = {"implemented": answer("not-satisfied", reasoning="it moved"), "tested": GREET["tested"]}
     result = ask(
-        overridden(f"Override: req~greet~1 implemented at {at}, why"),
+        overridden(f"Override: req~greet~1 implemented at {before}, why"),
         stub(tmp_path, {"req~greet~1": verdicts}),
         tmp_path,
     )
     found = one(result, "earnest/override-drift")
     assert (found.path, found.line) == (SPEC, 6)
+    assert before in found.message
+    assert at(tmp_path) in found.message
     assert [(each["author"], each["result"]) for each in found.observations] == [
         ("maintainer", "satisfied"),
         ("judge", "not-satisfied"),
@@ -314,20 +315,12 @@ def test_an_override_whose_region_changed_drifts_and_carries_both_observations(t
 
 
 def test_an_override_whose_region_held_still_does_not_drift(tmp_path):
-    at = commit_code(tmp_path)
+    now = at(tmp_path)
     (tmp_path / "src/cited.py").write_text("other\n")
     model = Counting(stub(tmp_path, {"req~greet~1": {"tested": GREET["tested"]}}))
-    result = ask(overridden(f"Override: req~greet~1 implemented at {at}, why"), model, tmp_path)
+    result = ask(overridden(f"Override: req~greet~1 implemented at {now}, why"), model, tmp_path)
     assert "earnest/override-drift" not in rules(result)
     assert model.asked == [("req~greet~1", "tested")]
-
-
-def test_an_override_at_a_commit_git_does_not_hold_drifts(tmp_path):
-    commit_code(tmp_path)
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    result = ask(overridden("Override: req~greet~1 implemented at deadbeef, why"), model, tmp_path)
-    found = one(result, "earnest/override-drift")
-    assert "Git holds no single commit deadbeef" in found.message
 
 
 def test_a_relative_stub_path_reads_against_the_working_directory(tmp_path, monkeypatch):
@@ -346,56 +339,12 @@ def test_a_file_nested_past_the_parser_s_depth_cannot_run(tmp_path):
         judge.load_model(f"stub:{path}", tmp_path)
 
 
-def drifts_after(tmp_path, lines):
-    """Commit the code, rewrite src/a.py as lines, and return the rules of a judge run under an `implemented` override.
-
-    The index reads src/a.py at the work tree, as a check does, so its region ends at the rewritten file's last line.
-    """
-    at = commit_code(tmp_path)
-    (tmp_path / "src/a.py").write_text("".join(f"{line}\n" for line in lines))
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    index = overridden(f"Override: req~greet~1 implemented at {at}, why", code_lines=len(lines))
-    return rules(ask(index, model, tmp_path))
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [["line 1", "line 2", "line 3", "line 4"], ["line 1"]],
-    ids=["the region's last line", "all the code under the tag"],
-)
-def test_deleting_lines_at_the_end_of_an_overridden_region_drifts(tmp_path, lines):
-    assert "earnest/override-drift" in drifts_after(tmp_path, lines)
-
-
-def test_a_deletion_before_the_region_does_not_drift(tmp_path):
-    # the tag moves to line 2 of src/a.py, so the deleted line 1 lies before its region, which holds still
-    commit_code(tmp_path)
-    (tmp_path / "src/a.py").write_text("# head\nline 1\nline 2\nline 3\nline 4\nline 5\n")
-    commit_as_fixture(tmp_path, "commit", "-qam", "head")
-    at = git_output(tmp_path, "rev-parse", "HEAD").strip()
-    (tmp_path / "src/a.py").write_text("line 1\nline 2\nline 3\nline 4\nline 5\n")
-    model = stub(tmp_path, {"req~greet~1": {"tested": GREET["tested"]}})
-    index = overridden(f"Override: req~greet~1 implemented at {at}, why")
-    assert "earnest/override-drift" not in rules(ask(index, model, tmp_path))
-
-
-def test_an_override_at_a_prefix_a_branch_also_names_reads_the_commit_not_the_branch(tmp_path):
-    at = commit_code(tmp_path)
-    (tmp_path / "src/a.py").write_text("line 1\nline 2\nchanged\nline 4\nline 5\n")
-    commit_as_fixture(tmp_path, "commit", "-qam", "change")
-    git_output(tmp_path, "branch", at[:7])  # fixture mechanics: the branch points at the change, which matches the tree
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    result = ask(overridden(f"Override: req~greet~1 implemented at {at[:7]}, why"), model, tmp_path)
-    found = one(result, "earnest/override-drift")
-    assert "its code changed" in found.message
-
-
 def under_tested_override(tmp_path, path, text):
-    """Commit the code, rewrite path as text, and return a judge run under a `tested` override."""
-    at = commit_code(tmp_path)
+    """Rewrite path as text under a `tested` override of the code as it was, and return the judge run."""
+    before = at(tmp_path, "tests/a.py", 4)
     (tmp_path / path).write_text(text)
     model = Counting(stub(tmp_path, {"req~greet~1": GREET}))
-    return model, ask(overridden(f"Override: req~greet~1 tested at {at}, why"), model, tmp_path)
+    return model, ask(overridden(f"Override: req~greet~1 tested at {before}, why"), model, tmp_path)
 
 
 def test_a_tested_override_stands_for_tested_and_drifts_when_its_test_changes(tmp_path):
@@ -413,60 +362,28 @@ def test_a_tested_override_holds_when_only_the_code_changes(tmp_path):
     assert model.asked == [("req~greet~1", "implemented")]
 
 
-def two_tags(tmp_path, tail):
-    """Commit src/a.py with one tag, append tail at the work tree, and return the rules under an override of A.
+def test_an_override_drifts_when_the_second_of_its_files_loses_its_tag(tmp_path):
+    def judged(override, second):
+        text = REQS.replace("greet them.\n", f"greet them.\n{override}", 1)
+        for path, content in (TAGGED | {SPEC: text, "src/b.py": second}).items():
+            write(tmp_path, path, content)
+        return ask(build_index(adapters.scan(tmp_path)), model, tmp_path)
 
-    The Region rule ends a region at the line before the next tag, so a tag line appended after A starts B's region.
-    """
-    at = commit_code(tmp_path)
-    lines = [f"line {number}" for number in range(1, 6)] + tail
-    (tmp_path / "src/a.py").write_text("".join(f"{line}\n" for line in lines))
-    tags = [Line(1, "# [impl->req~greet~1]")] + [Line(6, line) for line in tail if line.startswith("# [")]
-    a = Source(
-        "src/a.py", COMMENT, tuple(tags), code_lines=frozenset(range(2, len(lines) + 1)) - {6}, line_count=len(lines)
-    )
-    text = REQS.replace("them.\n", f"them.\nOverride: req~greet~1 implemented at {at}, why\n", 1)
-    found = build_index([Source(SPEC, MARKDOWN, split_lines(text)), a, code("tests/a.py", "utest->req~greet~1", 4)])
-    return rules(ask(found, stub(tmp_path, {"req~greet~1": GREET, "req~prose~1": GREET}), tmp_path))
-
-
-@pytest.mark.parametrize(
-    ("tail", "drifts"),
-    [(["line 6"], True), (["# [impl->req~prose~1]", "line 7"], False)],
-    ids=["a code line extends the region", "a tag line starts another region"],
-)
-def test_a_line_inserted_right_after_the_region(tmp_path, tail, drifts):
-    assert ("earnest/override-drift" in two_tags(tmp_path, tail)) is drifts
+    model = stub(tmp_path, {"req~greet~1": {**GREET, "implemented": answer("not-satisfied")}})
+    printed = one(judged("", TAGGED["src/b.py"]), "earnest/judge-not-satisfied").message
+    (fingerprint,) = re.findall(r"\b[0-9a-f]{12}\b", printed)
+    override = f"Override: req~greet~1 implemented at {fingerprint}, why\n"
+    assert rules(judged(override, TAGGED["src/b.py"])) == []
+    assert rules(judged(override, TAGGED["src/b.py"].removeprefix(TAG))) == ["earnest/override-drift"]
 
 
 def test_an_expired_duplicate_is_still_a_duplicate(tmp_path):
-    at = commit_code(tmp_path)
+    now = at(tmp_path)
     index = overridden(
-        f"Override: req~greet~2 implemented at {at}, one", f"Override: req~greet~2 implemented at {at}, two"
+        f"Override: req~greet~2 implemented at {now}, one", f"Override: req~greet~2 implemented at {now}, two"
     )
     result = ask(index, stub(tmp_path, {"req~greet~1": GREET}), tmp_path)
     assert rules(result).count("earnest/duplicate") == 1
-
-
-def test_an_override_whose_tag_was_removed_from_another_file_drifts(tmp_path):
-    write_code(tmp_path)
-    (tmp_path / "src/c.py").write_text("# [impl->req~greet~1]\nx = 1\n")
-    at = commit_code(tmp_path)
-    (tmp_path / "src/c.py").unlink()  # file B loses its tag and region; src/a.py, file A, holds still
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    result = ask(overridden(f"Override: req~greet~1 implemented at {at}, why"), model, tmp_path)
-    found = one(result, "earnest/override-drift")
-    assert "src/c.py" in found.message
-
-
-def test_a_removed_tag_of_the_other_kind_does_not_drift_the_override(tmp_path):
-    write_code(tmp_path)
-    (tmp_path / "src/c.py").write_text("# [utest->req~greet~1]\nx = 1\n")
-    at = commit_code(tmp_path)
-    (tmp_path / "src/c.py").unlink()
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    result = ask(overridden(f"Override: req~greet~1 implemented at {at}, why"), model, tmp_path)
-    assert "earnest/override-drift" not in rules(result)
 
 
 def test_an_items_region_hashes_are_taken_once_for_both_its_questions(tmp_path, monkeypatch):
@@ -491,7 +408,9 @@ def test_control_characters_in_the_judge_s_reasoning_are_escaped_in_the_finding_
     "file", ["/etc/passwd", "../outside.py", "src/../src/a.py", "src/missing.py", ".git/config", "src/.git/HEAD"]
 )
 def test_a_verdict_location_outside_the_work_tree_falls_back_to_the_id_line(tmp_path, file):
-    commit_code(tmp_path)  # a real `.git/`, so its files exist and must still be refused
+    write_code(tmp_path)
+    for path in (".git/config", "src/.git/HEAD"):  # they exist, and must still be refused
+        write(tmp_path, path, "line\n" * 5)
     stray = answer("not-satisfied", file=file, line=3)
     result = ask(index(), stub(tmp_path, {"req~greet~1": {"implemented": stray, "tested": GREET["tested"]}}), tmp_path)
     found = one(result, "earnest/judge-not-satisfied")
@@ -501,7 +420,7 @@ def test_a_verdict_location_outside_the_work_tree_falls_back_to_the_id_line(tmp_
 
 
 def test_a_verdict_line_past_the_end_of_its_file_falls_back_to_the_id_line(tmp_path):
-    commit_code(tmp_path)
+    write_code(tmp_path)
     past = answer("not-satisfied", file="src/a.py", line=9999)
     result = ask(index(), stub(tmp_path, {"req~greet~1": {"implemented": past, "tested": GREET["tested"]}}), tmp_path)
     found = one(result, "earnest/judge-not-satisfied")
@@ -510,7 +429,7 @@ def test_a_verdict_line_past_the_end_of_its_file_falls_back_to_the_id_line(tmp_p
 
 @pytest.mark.parametrize("kind", ["symlink", "symlinked directory", "unreadable"])
 def test_a_verdict_location_at_a_symlink_or_unreadable_file_falls_back_to_the_id_line(tmp_path, kind):
-    commit_code(tmp_path)
+    write_code(tmp_path)
     cited = tmp_path / "src/cited.py"
     if kind == "symlink":
         cited.symlink_to(tmp_path / "src/a.py")
@@ -537,7 +456,7 @@ def test_a_verdict_location_at_a_symlink_or_unreadable_file_falls_back_to_the_id
 
 
 def test_a_verdict_location_with_a_dot_component_normalises_to_its_work_tree_file(tmp_path):
-    commit_code(tmp_path)  # a `.git/` to reject beside the work tree's files
+    write_code(tmp_path)
     dotted = answer("not-satisfied", file="./src//a.py", line=3)
     result = ask(index(), stub(tmp_path, {"req~greet~1": {"implemented": dotted, "tested": GREET["tested"]}}), tmp_path)
     found = one(result, "earnest/judge-not-satisfied")
@@ -546,8 +465,7 @@ def test_a_verdict_location_with_a_dot_component_normalises_to_its_work_tree_fil
 
 
 def test_an_override_under_a_duplicate_of_its_item_counts_for_nothing(tmp_path):
-    at = commit_code(tmp_path)
-    again = f"`req~greet~1`\n\nWhen a member logs in, the system shall greet them.\nOverride: req~greet~1 implemented at {at}, why\n"
+    again = f"`req~greet~1`\n\nWhen a member logs in, the system shall greet them.\nOverride: req~greet~1 implemented at {at(tmp_path)}, why\n"
     found = index(Source("docs/other.md", MARKDOWN, split_lines(again)))
     model = Counting(stub(tmp_path, {"req~greet~1": GREET}))
     result = ask(found, model, tmp_path)
@@ -555,44 +473,94 @@ def test_an_override_under_a_duplicate_of_its_item_counts_for_nothing(tmp_path):
     assert all(each["author"] == "judge" for each in result.observations if each["subject"] == "req~greet~1")
 
 
-def loose_object(root, sha):
-    return root / ".git" / "objects" / sha[:2] / sha[2:]
+def test_a_not_satisfied_finding_names_the_fingerprint_that_an_override_of_it_needs(tmp_path):
+    unmet = answer("not-satisfied", file="tests/a.py")
+    result = ask(index(), stub(tmp_path, {"req~greet~1": {"implemented": answer(), "tested": unmet}}), tmp_path)
+    assert at(tmp_path, "tests/a.py", 4) in one(result, "earnest/judge-not-satisfied").message
 
 
-def test_a_changed_file_whose_blob_git_cannot_read_drifts_the_override(tmp_path):
-    write_code(tmp_path)
-    (tmp_path / "src/c.py").write_text("# [impl->req~greet~1]\nx = 1\n")
-    at = commit_code(tmp_path)
-    blob = git_output(tmp_path, "rev-parse", f"{at}:src/c.py").strip()
-    loose_object(tmp_path, blob).unlink()  # the commit lists src/c.py, but its object is gone
-    (tmp_path / "src/c.py").write_text("# [impl->req~greet~1]\nx = 2\n")
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    result = ask(overridden(f"Override: req~greet~1 implemented at {at}, why"), model, tmp_path)
-    found = one(result, "earnest/override-drift")
-    assert "src/c.py" in found.message
-    assert "cannot read" in found.message
+TAG = "# [impl->req~greet~1]\n"
+GREET_CODE = f"{TAG}def greet():\n    return 1\n"
+OTHER = "# [impl->req~prose~1]\ndef other():\n    return 2\n"
+TAGGED = {
+    SPEC: REQS,
+    "src/a.py": f"import os\n\n\n{GREET_CODE}\n\n{OTHER}",
+    "src/b.py": f"{TAG}x = 1\ny = 2\n",
+    "src/c.py": "z = 3\n",
+    "tests/a.py": "# [utest->req~greet~1]\nt = 1\n",
+}
 
 
-def test_a_file_added_since_the_commit_is_absent_there_and_does_not_drift(tmp_path):
-    at = commit_code(tmp_path)
-    (tmp_path / "src/new.py").write_text("x = 1\n")
-    commit_as_fixture(tmp_path, "add", "src/new.py")
-    model = stub(tmp_path, {"req~greet~1": GREET})
-    result = ask(overridden(f"Override: req~greet~1 implemented at {at}, why"), model, tmp_path)
-    assert "earnest/override-drift" not in rules(result)
+def fingerprint_of(root, files):
+    """Write files under root, scan them, and return the fingerprint of the code of `req~greet~1`."""
+    for path, text in files.items():
+        write(root, path, text)
+    found = build_index(adapters.scan(root))
+    item = next(each for each in found.items if str(each.id) == "req~greet~1")
+    return judge.fingerprint(root, judge.regions(found, item, judge.KINDS["implemented"]))
 
 
-def test_the_old_tags_of_a_commit_and_path_are_read_once_a_run(tmp_path, monkeypatch):
-    write_code(tmp_path)
-    (tmp_path / "src/c.py").write_text("x = 0\n")
-    at = commit_code(tmp_path)
-    (tmp_path / "src/c.py").write_text("x = 1\n")
-    read = []
-    original = judge.git.blob
-    monkeypatch.setattr(judge.git, "blob", lambda *args: read.append(args[1:]) or original(*args))
-    lines = (f"Override: req~greet~1 implemented at {at}, why", f"Override: req~greet~1 tested at {at}, why")
-    ask(overridden(*lines), stub(tmp_path, {}), tmp_path)
-    assert read == [(at, "src/c.py")]
+@pytest.mark.parametrize(
+    "edited",
+    [
+        {"src/a.py": TAGGED["src/a.py"].replace("return 1", "return 2")},
+        {"src/b.py": f"{TAG}x = 1\n"},
+        {"src/a.py": f"import os\n\n{TAG}"},
+        {"src/b.py": TAGGED["src/b.py"] + "more = 1\n"},
+        {"src/b.py": "x = 1\ny = 2\n"},
+        {"src/c.py": f"{TAG}z = 3\n"},
+    ],
+    ids=[
+        "an edited line",
+        "the last line deleted",
+        "all lines under the tag deleted",
+        "a line added at the end",
+        "a lost tag",
+        "an added region",
+    ],
+)
+def test_the_fingerprint_changes_with(tmp_path, edited):
+    assert fingerprint_of(tmp_path / "one", TAGGED) != fingerprint_of(tmp_path / "two", TAGGED | edited)
+
+
+@pytest.mark.parametrize(
+    "edited",
+    [
+        {"src/a.py": "import os\nimport sys\n\n\n" + TAGGED["src/a.py"].removeprefix("import os\n\n")},
+        {"src/a.py": TAGGED["src/b.py"], "src/b.py": TAGGED["src/a.py"]},
+        {"tests/a.py": "t = 1\n"},
+        {"src/a.py": f"import os\n\n\n{OTHER}\n\n{GREET_CODE}"},
+        {"src/a.py": f"import os\n\n\n{GREET_CODE}"},
+        {"src/b.py": TAGGED["src/b.py"] + f"\n\n{OTHER}"},
+    ],
+    ids=[
+        "code moved down its file",
+        "the regions in another order",
+        "a lost tag of its tests",
+        "the function moved to the end of its file",
+        "the function below it removed",
+        "a function added below it",
+    ],
+)
+def test_the_fingerprint_stays_with(tmp_path, edited):
+    assert fingerprint_of(tmp_path / "one", TAGGED) == fingerprint_of(tmp_path / "two", TAGGED | edited)
+
+
+def test_windows_line_endings_give_the_same_fingerprint(tmp_path):
+    plain = fingerprint_of(tmp_path, TAGGED | {"src/a.py": f"{TAG}a = 1\n# [impl->req~prose~1]\nb = 1\n"})
+    for path in ("src/a.py", "src/b.py"):
+        (tmp_path / path).write_bytes((tmp_path / path).read_bytes().replace(b"\n", b"\r\n"))
+    assert fingerprint_of(tmp_path, {}) == plain
+
+
+def test_a_line_that_moves_from_one_region_to_the_next_changes_the_fingerprint(tmp_path):
+    write(tmp_path, "a.py", "1\n2\n3\n")
+
+    def split_after(line):
+        spans = ((1, line), (line + 1, 3))
+        return judge.fingerprint(tmp_path, [Region(Id("req", "greet", 1), "a.py", *span) for span in spans])
+
+    assert split_after(1) != split_after(2)
 
 
 def test_the_region_hash_is_the_one_the_cache_key_holds(tmp_path):

@@ -1,8 +1,10 @@
 """Steps for tests/features/trace_check.feature: `earnest check` over the broken-links fixture."""
 
+import shutil
+
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tests.sarif import located, rows, run_earnest, sarif_run
+from tests.sarif import located, rows, run_earnest, sarif_run, write
 
 
 scenarios("trace_check.feature")
@@ -14,6 +16,16 @@ scenarios("trace_check.feature")
 )
 def maintainer_repository(fixture_repo, name):
     return fixture_repo(name)
+
+
+@given("the project's code is also in each of these folders:")
+def code_copied_into(repo, datatable):
+    for row in rows(datatable):
+        shutil.copytree(repo / "src", repo / row["folder"] / "src")
+        if row["kind"] == "virtual environment":
+            write(repo, f"{row['folder']}/pyvenv.cfg", "home = /usr/bin\n")
+        elif row["kind"] == "nested project":
+            write(repo, f"{row['folder']}/openspec/config.yaml", "schema: spec-driven\n")
 
 
 @when("the coding agent runs earnest check twice", target_fixture="runs")

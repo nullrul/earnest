@@ -1,4 +1,4 @@
-"""Integration: `earnest check` over a committed repository, from the scan to the exit code."""
+"""Integration: `earnest check` over a project folder, from the scan to the exit code."""
 
 import os
 
@@ -32,18 +32,14 @@ def test_a_complete_chain_passes_with_every_requirement_traced(files_repo, monke
     assert err.startswith("traced 100%, judged 0%, evidenced 0%; requirements: 1\n")
 
 
-def test_a_check_from_a_subdirectory_reads_the_whole_work_tree_untracked_files_included(
-    files_repo, monkeypatch, capsys
-):
-    repo = files_repo(CHAIN)
-    (repo / "docs" / "more notes.md").write_text(
-        "# More\n\n`req~x~1`\n\nThe system shall work.\n\nCovers: feat~f~1\n", encoding="utf-8"
-    )
-    code, run, _ = check(repo / "src", monkeypatch, capsys)
+def test_a_check_reads_the_folder_it_runs_in_and_its_subfolders(files_repo, monkeypatch, capsys):
+    extra = "# More\n\n`req~x~1`\n\nThe system shall work.\n"
+    repo = files_repo({f"app/{path}": text for path, text in CHAIN.items()} | {"app/docs/more notes.md": extra})
+    (repo / "outside.md").write_text(extra.replace("req~x", "req~y"), encoding="utf-8")
+    code, run, _ = check(repo / "app", monkeypatch, capsys)
     assert code == 1
-    assert {(result["ruleId"], located(result)) for result in run["results"]} == {
-        ("earnest/gap", ("docs/more%20notes.md", 3)),
-    }
+    assert list(run["properties"]["traceLevels"]) == ["req~r~1", "req~x~1"]
+    assert {located(result) for result in run["results"]} == {("docs/more%20notes.md", 3)}
 
 
 @pytest.mark.parametrize(
@@ -60,16 +56,19 @@ def test_bytes_that_are_not_utf_8_or_a_lone_carriage_return_move_no_line(data, f
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_a_tracked_file_that_cannot_be_read_exits_2_with_one_line_on_stderr(files_repo, monkeypatch, capsys):
+@pytest.mark.parametrize("path", ["docs/a.md", "docs"])
+def test_a_file_or_folder_that_cannot_be_read_exits_2_with_one_line_on_stderr(files_repo, monkeypatch, capsys, path):
     repo = files_repo({"docs/a.md": "# A\n"})
-    unreadable = repo / "docs" / "a.md"
+    unreadable = repo / path
+    mode = unreadable.stat().st_mode
     unreadable.chmod(0o000)
     try:
         monkeypatch.chdir(repo)
         code = cli.main(["check"])
     finally:
-        unreadable.chmod(0o644)
+        unreadable.chmod(mode)
     out, err = capsys.readouterr()
     assert (code, out) == (2, "")
     assert err.startswith("earnest: ")
+    assert path in err
     assert len(err.splitlines()) == 1

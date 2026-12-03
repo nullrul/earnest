@@ -67,7 +67,7 @@ sequenceDiagram
   check->>scan: scan(root), the current folder
   scan->>walk: walk(root, what a scan leaves out)
   walk-->>scan: sorted paths
-  scan->>scan: source(path, bytes), for each file an adapter reads
+  scan->>scan: source(path, bytes, adapter), for each file an adapter reads
   scan-->>check: sources
   check->>reporter: read_record(root)
   Note over main,walk: A folder or file that cannot be read raises OSError, and _main returns 2
@@ -145,17 +145,27 @@ Removed, with the Git calls they served:
 ### C1
 
 A fingerprint is the first 12 hex digits of a SHA-256 over the text of the question's tagged regions. Paths and line numbers
-stay out of it, so code can move. The order of the regions has no effect, and Windows line endings count as plain ones, so
-two checkouts of one commit give the same fingerprint. An override has to name all 12 digits.
+stay out of it, so code can move. Whitespace at the end of a region stays out too, because the blank lines below a function
+change when its neighbour moves. The order of the regions has no effect, and Windows line endings count as plain ones, so two
+checkouts of one commit give the same fingerprint. An override has to name all 12 digits.
 
 Alternatives it beat: the judge's existing `region_hash`: it holds line numbers, so a line added above the code would end the
 override. The full 64 digits: too long to copy into a line of text, with nothing gained against accidental change.
 
 ### C2
 
-The evidence copy holds every file of the project except those in `.git`, `.earnest`, `node_modules`, virtual environments and
-a top-level `mutants` folder. It is wider than the scan on purpose: a test may read a hidden folder such as `.github`, or a
-fixture with its own `openspec/`.
+The evidence copy holds every file of the project, except:
+
+- hidden folders at the project's top, other than `.github`: they hold agents' worktrees, credentials and caches
+- a subfolder that is a checkout of its own, with a `.git` folder or file in it
+- a folder with a `CACHEDIR.TAG` file, which marks a cache
+- `node_modules`, virtual environments and a top-level `mutants` folder
+- `__pycache__`: Python's saved bytecode names the original paths, so it would make a test look untagged
+- files named exactly `.env`, and the project's own `.git` when it is a file
+- links to folders, which the walk does not follow
+
+The copy takes in some folders that the scan leaves out, because a test may read `.github`, or a fixture with its own hidden
+folder or `openspec/`. The scan in turn reads checkouts and marked caches that are not hidden, and the copy leaves those out.
 
 Alternatives it beat: copying only what the scan reads: such a test fails in the copy, the evidence run stops, and the user has
 no setting to fix it.
@@ -175,11 +185,18 @@ Alternatives it beat: version 3: it would lock out the previous release for two 
 
 ## Risks
 
-- **Folders that Git ignored now count.** The scan and the copy take in a folder such as `data/`, and the copy also takes in
-  hidden ones, such as an agent's worktrees. Runs get slower, and their results stay right unless such a folder holds tags
-  that the scan reads.
+- **Folders that Git ignored now count.** The scan and the copy take in a folder such as `data/`. Runs get slower, and their
+  results stay right unless such a folder holds tags that the scan reads.
+- **A test that reads something the copy leaves out fails there.** Examples are a hidden folder at the project's top other than
+  `.github`, a `.env` file, a Git submodule and a linked folder. If the test has no tag, the check exits with code 2 and saves
+  no evidence. If it has one, its requirement gets an error that says the test fails, although it passes in the project.
+  Neither message names what is missing.
+- **Tagged code in a visible checkout or a marked cache stops the evidence run** with exit code 2, because the scan reads that
+  code and the copy does not hold it.
 - **A folder that cannot be read stops the run** with exit code 2 and its name. Skipping it could hide tagged code.
-- **Overrides written before this change are all reported once**, and the judge is asked about each, which costs money with a
-  real model. The finding prints the fingerprint to put in place of the commit.
+- **Overrides written before this change no longer hold.** One that names a commit of 12 digits is reported as drifted, and
+  one of any other length is an error. The judge is asked about each, which costs money with a real model. Where it answers
+  "not satisfied", its finding prints the fingerprint to put in place of the commit. Where it is satisfied, the override can
+  go.
 - **Tests of drift go with `drifted`.** What they protect stays: an edited line, a deleted line, a lost tag and an added region
   each have to change the fingerprint. The new tests cover these four.

@@ -2,7 +2,7 @@
 
 import json
 
-from tests.conftest import FIXTURES, commit_on_main
+from tests.conftest import FIXTURES, lay_over
 from tests.sarif import record, run_earnest
 
 
@@ -10,7 +10,7 @@ VERDICTS = FIXTURES / "seeded-change" / "judge-verdicts.json"
 
 
 def judged_repo(fixture_repo, monkeypatch):
-    repo = commit_on_main(fixture_repo("seeded-change"), "seeded-change", "override")
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{VERDICTS}")
     return repo
 

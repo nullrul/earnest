@@ -13,6 +13,7 @@ from earnest.index import (
     Region,
     Source,
     build_index,
+    line_count,
     split_lines,
 )
 
@@ -25,6 +26,11 @@ def test_lines_split_at_each_newline_alone_as_git_counts_them():
     assert split_lines("a\rb\x0bc\x0cd\x1ce\x85f\ng\n") == (Line(1, "a\rb\x0bc\x0cd\x1ce\x85f"), Line(2, "g"))
     assert split_lines("a\n\nb") == (Line(1, "a"), Line(2, ""), Line(3, "b"))
     assert split_lines("") == ()
+
+
+@pytest.mark.parametrize(("data", "count"), [(b"", 0), (b"a", 1), (b"a\n", 1), (b"a\n\nb", 3), (b"a\rb\x0cc\n", 1)])
+def test_the_line_count_of_bytes_is_the_number_of_lines_they_split_into(data, count):
+    assert line_count(data) == len(split_lines(data.decode())) == count
 
 
 def test_an_item_runs_from_its_id_line_to_the_next_id_line_or_heading():
@@ -97,7 +103,11 @@ def test_a_malformed_id_line_is_a_near_miss_that_ends_the_item_above(line, fix):
         ("Covers: @stest:feat~f~1", "@stest:feat~f~1", "rewrite it as `type~name~revision`"),
         ("Needs: impl, utst", "utst", "use a known item type, such as `utest`"),
         ("Needs: Impl", "Impl", "rewrite it as item types"),
-        ("Override: req~a~1 implemented 3f9c2a1, why", "req~a~1 implemented 3f9c2a1, why", "rewrite it as `type~"),
+        (
+            "Override: req~a~1 implemented 3f9a1c07be42, why",
+            "req~a~1 implemented 3f9a1c07be42, why",
+            "rewrite it as `type~",
+        ),
         ("Covers:", "Covers:", "name at least one id, separated by `, `, with no empty entry"),
         ("Covers: feat~f~1,", "Covers: feat~f~1,", "name at least one id"),
         ("Covers: , feat~f~1", "Covers: , feat~f~1", "name at least one id"),
@@ -148,38 +158,47 @@ def test_the_entries_beside_an_empty_one_still_link():
 
 
 def test_a_valid_needs_line_and_an_override_line_parse_cleanly():
-    text = "`req~a~1`\nNeeds: impl, utest\nOverride: req~a~1 implemented at 3f9c2a1, lives in the gateway\n"
+    text = "`req~a~1`\nNeeds: impl, utest\nOverride: req~a~1 implemented at 3f9a1c07be42, lives in the gateway\n"
     index = build_index([markdown(text)])
     assert index.items[0].needs == ("impl", "utest")
     assert index.near_misses == ()
     (override,) = index.items[0].overrides
-    assert (str(override.target), override.kind, override.commit) == ("req~a~1", "implemented", "3f9c2a1")
+    assert (str(override.target), override.kind, override.fingerprint) == ("req~a~1", "implemented", "3f9a1c07be42")
     assert (override.reason, override.path, override.line) == ("lives in the gateway", "docs/a.md", 3)
 
 
 def test_a_malformed_override_line_is_a_near_miss_and_no_override():
-    index = build_index([markdown("`req~a~1`\nOverride: req~a~1 implemented 3f9c2a1, why\n")])
+    index = build_index([markdown("`req~a~1`\nOverride: req~a~1 implemented 3f9a1c07be42, why\n")])
     assert index.items[0].overrides == ()
     assert [miss.line for miss in index.near_misses] == [2]
 
 
+@pytest.mark.parametrize("digits", ["3f9a1c0", "3f9a1c07be4", "3f9a1c07be421", "3f9a1c07be42" * 3 + "0000"])
+def test_an_override_that_does_not_name_12_digits_is_a_near_miss_and_no_override(digits):
+    index = build_index([markdown(f"`req~a~1`\nOverride: req~a~1 implemented at {digits}, why\n")])
+    assert index.items[0].overrides == ()
+    (miss,) = index.near_misses
+    assert (miss.line, miss.text) == (2, f"req~a~1 implemented at {digits}, why")
+    assert "12 hex digits" in miss.fix
+
+
 def test_an_override_with_a_blank_reason_is_a_near_miss_and_no_override():
-    index = build_index([markdown("`req~a~1`\nOverride: req~a~1 implemented at 3f9c2a1,   \n")])
+    index = build_index([markdown("`req~a~1`\nOverride: req~a~1 implemented at 3f9a1c07be42,   \n")])
     assert index.items[0].overrides == ()
     assert [miss.line for miss in index.near_misses] == [2]
 
 
 def test_an_override_naming_another_item_is_a_near_miss_and_no_override():
-    index = build_index([markdown("`req~a~1`\nOverride: req~b~1 implemented at 3f9c2a1, why\n\n`req~b~1`\n")])
+    index = build_index([markdown("`req~a~1`\nOverride: req~b~1 implemented at 3f9a1c07be42, why\n\n`req~b~1`\n")])
     assert [item.overrides for item in index.items] == [(), ()]
     (miss,) = index.near_misses
-    assert (miss.line, miss.text) == (2, "req~b~1 implemented at 3f9c2a1, why")
+    assert (miss.line, miss.text) == (2, "req~b~1 implemented at 3f9a1c07be42, why")
     assert "`req~a~1`" in miss.fix
     assert "`req~b~1`" in miss.fix
 
 
 def test_an_override_naming_another_revision_of_its_item_is_kept_for_the_judge_to_expire():
-    index = build_index([markdown("`req~a~2`\nOverride: req~a~1 implemented at 3f9c2a1, why\n")])
+    index = build_index([markdown("`req~a~2`\nOverride: req~a~1 implemented at 3f9a1c07be42, why\n")])
     (override,) = index.items[0].overrides
     assert str(override.target) == "req~a~1"
     assert index.near_misses == ()

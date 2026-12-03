@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from earnest import git, judge
+from earnest import adapters, judge
 from earnest.index import Index, Item, Link, Region
 from earnest.reporter import Finding, evidence_message
 
@@ -257,13 +257,23 @@ def _tool(python: str) -> str:
 
 
 def _copy(root: Path, copy: Path) -> Path:
+    def left_out(folder: Path) -> bool:
+        return (
+            (folder.parent == root and folder.name.startswith(".") and folder.name != ".github")
+            or folder.name in {"node_modules", "__pycache__"}
+            or folder == root / "mutants"  # a hand-run's results, whose mtimes would let mutmut reuse them
+            or adapters.is_virtual_environment(folder)
+            or (folder / ".git").exists()  # a checkout of its own
+            or (folder / "CACHEDIR.TAG").is_file()
+        )
+
     copy.mkdir()
-    for path in git.work_tree_files(root):
-        if path.split("/", 1)[0] == "mutants":  # a hand-run's results, whose mtimes would let mutmut reuse them
-            continue
-        if (root / path).is_file():  # a tracked file deleted from the work tree is listed, but is not there
+    for path in adapters.walk(root, left_out):
+        file = root / path
+        # a worktree's `.git` file leads Git back to the real repository
+        if file.is_file() and path != ".git" and file.name != ".env":
             (copy / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / path, copy / path)
+            shutil.copy2(file, copy / path)
     return copy
 
 

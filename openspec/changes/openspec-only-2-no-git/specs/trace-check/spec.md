@@ -7,7 +7,8 @@
 `earnest-req-8~1`
 
 `earnest check` SHALL read the files in the folder it runs in and in its subfolders. It SHALL leave out hidden folders,
-`node_modules`, `build`, `dist`, virtual environments, and every subfolder that has its own `openspec/` folder.
+`node_modules`, `build`, `dist`, virtual environments, a top-level `mutants` folder, and every subfolder that has its own
+`openspec/` folder.
 
 #### Scenario: Generated folders and nested projects add no findings
 
