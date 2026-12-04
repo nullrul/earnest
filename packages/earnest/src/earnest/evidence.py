@@ -28,7 +28,7 @@ from earnest.reporter import Finding, evidence_message
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
 RUN_TIMEOUT = 900  # seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate
-_TEST_TYPES = frozenset({"utest", "itest", "stest"})
+_TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
@@ -81,7 +81,7 @@ def _process(
     return subprocess.CompletedProcess(command, child.returncode, out, err)
 
 
-def tagged_tests(root: Path, index: Index, keys: Collection[tuple[str, str]]) -> list[str]:
+def tagged_tests(root: Path, index: Index, keys: Collection[tuple[str, int]]) -> list[str]:
     """Return the pytest node ids of the test functions in the regions of the test tags that name one of keys.
 
     Only Python test files give node ids: a `def test…` at the top of the file, or in a `class Test…`.
@@ -89,10 +89,11 @@ def tagged_tests(root: Path, index: Index, keys: Collection[tuple[str, str]]) ->
     return sorted({node for _, nodes in _test_tags(root, index, keys) for node in nodes})
 
 
-def _test_tags(root: Path, index: Index, keys: Collection[tuple[str, str]]) -> Iterator[tuple[Link, list[str]]]:
+def _test_tags(root: Path, index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, list[str]]]:
     """Yield each Python test tag that names one of keys, with the node ids of the tests in its region."""
     for link in index.links:
-        if link.owner is not None or link.type not in _TEST_TYPES or link.target.key not in keys:
+        item = index.resolutions[link.target].item  # none for a tag that names another project than its number's item
+        if link.type not in _TEST_TYPES or item is None or item.id.key not in keys:
             continue
         if not link.path.endswith(".py"):
             continue
@@ -197,12 +198,12 @@ def mutation_files(index: Index, levels: Mapping[str, str]) -> list[str]:
 def _impl_regions(index: Index) -> Iterator[tuple[Item, Region]]:
     """Yield each `req` item the index defines with each of its `impl` regions."""
     for item in index.defined.values():
-        if item.id.type == "req":
+        if item.id.kind == "req":
             for region in judge.regions(index, item, judge.KINDS["implemented"]):
                 yield item, region
 
 
-def _req_keys(index: Index) -> list[tuple[str, str]]:
+def _req_keys(index: Index) -> list[tuple[str, int]]:
     return [key for key in index.defined if key[0] == "req"]
 
 
@@ -555,7 +556,7 @@ def _mutant_findings(index: Index, mutants: Iterable[Mutant]) -> list[Finding]:
 
 
 def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[Finding]:
-    nearest: dict[tuple[str, tuple[str, str]], Link] = {}  # each failing test and requirement, at its closest tag
+    nearest: dict[tuple[str, tuple[str, int]], Link] = {}  # each failing test and requirement, at its closest tag
     tagged = _test_tags(root, index, _req_keys(index))
     for link, nodes in sorted(tagged, key=lambda pair: (pair[0].path, pair[0].line)):
         for node in set(nodes) & set(failing):

@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from earnest import adapters, evidence, judge, reporter
-from earnest.index import Source, build_index
+from earnest import adapters, evidence, judge, reporter, specs
+from earnest.index import Id, Item, build_index
+from earnest.specs import Specs
 from tests.sarif import write
 
 
@@ -203,67 +204,92 @@ def _alive(pid):
     return True
 
 
+ITEMS = Specs(items=(Item(Id("shop", "req", 1, 1), "openspec/specs/a/spec.md", 9),))
+
+
 def test_only_python_test_files_give_node_ids(tmp_path):
-    (tmp_path / "f.feature").write_text("@stest:req~a~1\nScenario: x\n", encoding="utf-8")
-    index = build_index([*adapters.scan(tmp_path), Source("x.md", "markdown", ())])
-    assert evidence.tagged_tests(tmp_path, index, {("req", "a")}) == []
+    (tmp_path / "a.test.ts").write_text("// [utest->shop-req-1~1]\ntest('x', () => {});\n", encoding="utf-8")
+    index = build_index(ITEMS, adapters.scan(tmp_path))
+    assert [link.path for link in index.links] == ["a.test.ts"]
+    assert evidence.tagged_tests(tmp_path, index, {("req", 1)}) == []
 
 
 def test_a_def_nested_inside_a_test_method_is_no_test(tmp_path):
     (tmp_path / "tests").mkdir()
-    text = "# [utest->req~a~1]\nclass TestOuter:\n    def test_method(self):\n        def test_inner():\n            pass\n"
+    text = "# [utest->shop-req-1~1]\nclass TestOuter:\n    def test_method(self):\n        def test_inner():\n            pass\n"
     (tmp_path / "tests" / "test_n.py").write_text(text, encoding="utf-8")
-    index = build_index(adapters.scan(tmp_path))
-    assert evidence.tagged_tests(tmp_path, index, {("req", "a")}) == ["tests/test_n.py::TestOuter::test_method"]
+    index = build_index(ITEMS, adapters.scan(tmp_path))
+    assert evidence.tagged_tests(tmp_path, index, {("req", 1)}) == ["tests/test_n.py::TestOuter::test_method"]
 
 
 def tagged_in(tmp_path, text):
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_n.py").write_text(text, encoding="utf-8")
-    index = build_index(adapters.scan(tmp_path))
-    return evidence.tagged_tests(tmp_path, index, {("req", "a")})
+    index = build_index(ITEMS, adapters.scan(tmp_path))
+    return evidence.tagged_tests(tmp_path, index, {("req", 1)})
+
+
+@pytest.mark.parametrize("kind", ["utest", "itest"])
+def test_unit_and_integration_test_tags_both_give_node_ids(tmp_path, kind):
+    assert tagged_in(tmp_path, f"# [{kind}->shop-req-1~1]\ndef test_one():\n    pass\n") == [
+        "tests/test_n.py::test_one"
+    ]
+
+
+def test_a_test_tag_of_another_project_than_its_items_gives_no_node_ids(tmp_path):
+    assert tagged_in(tmp_path, "# [utest->zz-req-1~1]\ndef test_one():\n    pass\n") == []
+
+
+def test_an_impl_tag_gives_no_node_ids(tmp_path):
+    assert tagged_in(tmp_path, "# [impl->shop-req-1~1]\ndef test_one():\n    pass\n") == []
 
 
 def test_a_utf8_bom_does_not_send_a_test_file_to_the_line_scan(tmp_path):
-    text = "\ufeff# [utest->req~a~1]\nclass TestC:\n    def test_one(self):\n        pass\n# a note\n    def test_two(self):\n        pass\n"
+    text = "\ufeff# [utest->shop-req-1~1]\nclass TestC:\n    def test_one(self):\n        pass\n# a note\n    def test_two(self):\n        pass\n"
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::TestC::test_one", "tests/test_n.py::TestC::test_two"]
     assert (tmp_path / "tests" / "test_n.py").read_bytes()[:3] == b"\xef\xbb\xbf"
 
 
 def test_a_syntax_warning_in_a_test_file_is_not_raised(tmp_path):
-    text = '# [utest->req~a~1]\nclass TestC:\n    def test_one(self):\n        x = "\\d"\n# a note\n    def test_two(self):\n        pass\n'
+    text = '# [utest->shop-req-1~1]\nclass TestC:\n    def test_one(self):\n        x = "\\d"\n# a note\n    def test_two(self):\n        pass\n'
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::TestC::test_one", "tests/test_n.py::TestC::test_two"]
 
 
 def test_a_column_0_comment_in_a_test_class_keeps_the_methods_after_it(tmp_path):
-    text = "# [utest->req~a~1]\nclass TestC:\n    def test_one(self):\n        pass\n# a note\n    def test_two(self):\n        pass\n"
+    text = "# [utest->shop-req-1~1]\nclass TestC:\n    def test_one(self):\n        pass\n# a note\n    def test_two(self):\n        pass\n"
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::TestC::test_one", "tests/test_n.py::TestC::test_two"]
 
 
 def test_a_multi_line_string_at_column_0_in_a_test_method_keeps_the_methods_after_it(tmp_path):
-    text = '# [utest->req~a~1]\nclass TestS:\n    def test_one(self):\n        x = """\ndef test_fake():\n"""\n    def test_two(self):\n        pass\n'
+    text = '# [utest->shop-req-1~1]\nclass TestS:\n    def test_one(self):\n        x = """\ndef test_fake():\n"""\n    def test_two(self):\n        pass\n'
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::TestS::test_one", "tests/test_n.py::TestS::test_two"]
 
 
 def test_an_unparsable_test_file_is_read_by_its_lines(tmp_path):
-    text = "# [utest->req~a~1]\nclass TestU:\n    def test_one(self):\n        pass(\nasync def test_two():\n    pass\n"
+    text = "# [utest->shop-req-1~1]\nclass TestU:\n    def test_one(self):\n        pass(\nasync def test_two():\n    pass\n"
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::TestU::test_one", "tests/test_n.py::test_two"]
 
 
 def test_a_test_file_too_deep_for_the_parser_is_read_by_its_lines(tmp_path):
-    text = "# [utest->req~a~1]\ndef test_ok():\n    pass\n\nBIG = " + " + ".join(["1"] * 10000) + "\n"
+    text = "# [utest->shop-req-1~1]\ndef test_ok():\n    pass\n\nBIG = " + " + ".join(["1"] * 10000) + "\n"
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::test_ok"]
 
 
 # The evidence layer: the whole suite, then mutmut, on a temporary copy of the work tree.
 
-EVIDENCE_SPEC = "`req~a~1`\n\nA.\n\n`req~u~1`\n\nU.\n\n`dsn~b~1`\n\nB.\n\nCovers: req~a~1\n"
+EVIDENCE_SPEC = (
+    "# pkg Specification\n\n## Purpose\n\nA package.\n\n## Requirements\n\n"
+    "### Requirement: A\n\n`shop-req-1~1`\n\nThe package SHALL do A.\n\n"
+    "#### Scenario: A works\n\n`shop-scn-1~1`\n\nA happens.\n\n"
+    "### Requirement: U\n\n`shop-req-2~1`\n\nThe package SHALL do U.\n\n"
+    "#### Scenario: U works\n\n`shop-scn-2~1`\n\nU happens.\n"
+)
 EVIDENCE = {
     "pytest.ini": "[pytest]\npythonpath = src\n",
-    "docs/spec.md": EVIDENCE_SPEC,
+    "openspec/specs/pkg/spec.md": EVIDENCE_SPEC,
     "src/pkg/__init__.py": "",
     "src/pkg/core.py": (
-        "# [impl->req~a~1]\n"  # 1
+        "# [impl->shop-req-1~1]\n"  # 1
         "def one():\n"  # 2
         "    return 1\n"  # 3
         "\n\n"
@@ -273,26 +299,26 @@ EVIDENCE = {
         "        x = 1\n"  # 9
         "        return n + x\n"  # 10
     ),
-    "src/pkg/other.py": "# [impl->req~u~1]\ndef other():\n    return 3\n",
-    "src/pkg/design.py": "# [impl->dsn~b~1]\ndef design():\n    return 4\n",
-    "web/a.ts": "// [impl->req~a~1]\nexport const a = 1;\n",
+    "src/pkg/other.py": "# [impl->shop-req-2~1]\ndef other():\n    return 3\n",
+    "src/pkg/design.py": "# [impl->shop-scn-1~1]\ndef design():\n    return 4\n",
+    "web/a.ts": "// [impl->shop-req-1~1]\nexport const a = 1;\n",
     "tests/test_core.py": (
         "from pkg.core import Box, one\n\n\n"
-        "# [utest->req~a~1]\ndef test_one():\n    assert one() == 1\n\n\n"
+        "# [utest->shop-req-1~1]\ndef test_one():\n    assert one() == 1\n\n\n"
         "def test_size():\n    assert Box().size(1) > 0\n"
     ),
 }
-LEVELS = {"req~a~1": "judged", "req~u~1": "untraced"}
+LEVELS = {"shop-req-1~1": "judged", "shop-req-2~1": "untraced"}
 
 
 def scanned(repo):
-    return build_index(adapters.scan(repo))
+    return build_index(specs.read(repo), adapters.scan(repo))
 
 
 def test_the_files_to_mutate_are_the_python_files_of_the_impl_regions_of_traced_requirements(files_repo):
     repo = files_repo(EVIDENCE)
     assert evidence.mutation_files(scanned(repo), LEVELS) == ["src/pkg/core.py"]
-    assert evidence.mutation_files(scanned(repo), {**LEVELS, "req~u~1": "traced"}) == [
+    assert evidence.mutation_files(scanned(repo), {**LEVELS, "shop-req-2~1": "traced"}) == [
         "src/pkg/core.py",
         "src/pkg/other.py",
     ]
@@ -357,7 +383,7 @@ def test_the_copy_holds_the_project_s_files_and_merges_mutmut_s_section_into_set
     assert not str(root).startswith(str(repo))
     assert "[tool:pytest]\naddopts = -q %(here)s\n" in seen["setup"]
     assert "source_paths = \n\tsrc/pkg/core.py\n" in seen["setup"]
-    assert "also_copy = \n\tdocs\n\tnotes.txt\n\tpytest.ini\n\tsetup.cfg\n\tsrc\n\ttests\n\tweb\n" in seen["setup"]
+    assert "also_copy = \n\tnotes.txt\n\topenspec\n\tpytest.ini\n\tsetup.cfg\n\tsrc\n\ttests\n\tweb\n" in seen["setup"]
 
 
 def test_the_merged_setup_cfg_keeps_the_case_of_other_sections_keys(files_repo, monkeypatch):
@@ -470,8 +496,8 @@ FAILING = (
 TAGGED = {
     **EVIDENCE,
     "tests/test_core.py": (
-        "# [utest->req~a~1]\ndef test_one():\n    pass\n\n\n"
-        "# [utest->req~a~1]\nclass TestBox:\n    def test_box(self):\n        pass\n\n\n"
+        "# [utest->shop-req-1~1]\ndef test_one():\n    pass\n\n\n"
+        "# [utest->shop-req-1~1]\nclass TestBox:\n    def test_box(self):\n        pass\n\n\n"
         "def test_skip():\n    pass\n"
     ),
 }
@@ -499,7 +525,7 @@ FAILING_ONE = JUNIT_PASS.replace('name="test_one"/>', 'name="test_one"><failure/
 
 
 def test_a_failing_test_tagged_with_an_id_nobody_defines_is_untagged(files_repo, monkeypatch):
-    tests = EVIDENCE["tests/test_core.py"].replace("[utest->req~a~1]", "[utest->req~gone~1]")
+    tests = EVIDENCE["tests/test_core.py"].replace("[utest->shop-req-1~1]", "[utest->shop-req-99~1]")
     repo = files_repo({**EVIDENCE, "tests/test_core.py": tests})
     calls = stub_run(monkeypatch, junit=FAILING_ONE)
     with pytest.raises(evidence.EvidenceError, match=r"the untagged test tests/test_core.py::test_one fails"):
@@ -584,8 +610,8 @@ REGIONS = {
         "def free():\n"  # 1, above every tag
         "    return 0\n"  # 2
         "\n\n"
-        "# [impl->req~a~1]\n"  # 5
-        "# [impl->req~u~1]\n"  # 6, stacked: one region for both
+        "# [impl->shop-req-1~1]\n"  # 5
+        "# [impl->shop-req-2~1]\n"  # 6, stacked: one region for both
         "def both():\n"  # 7
         "    return 1\n"  # 8
     ),
@@ -610,15 +636,15 @@ def test_a_surviving_mutant_in_a_tagged_region_raises_evidence_failed_per_line_a
         mutant("src/pkg/lines.py", 7, 1),
     )
     assert found == [
-        ("src/pkg/lines.py", 8, "earnest/evidence-failed", "req~a~1"),
-        ("src/pkg/lines.py", 8, "earnest/evidence-failed", "req~u~1"),
+        ("src/pkg/lines.py", 8, "earnest/evidence-failed", "shop-req-1~1"),
+        ("src/pkg/lines.py", 8, "earnest/evidence-failed", "shop-req-2~1"),
     ]
     message = evidence.evidence_failed(
         repo,
         scanned(repo),
         evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/lines.py", 8, 0, "x_both__mutmut_2"),)),
     )[0].message
-    assert "`req~a~1`" in message
+    assert "`shop-req-1~1`" in message
     assert "src/pkg/lines.py:8" in message
     assert "x_both__mutmut_2" in message
 
@@ -650,7 +676,7 @@ def test_an_incomplete_or_unlisted_mutmut_status_exits_2(files_repo, code, statu
 def test_a_failing_tagged_test_raises_evidence_failed_at_its_tag_line(files_repo):
     repo = files_repo(TAGGED)
     found = raised(repo, failing=("tests/test_core.py::TestBox::test_box",))
-    assert found == [("tests/test_core.py", 6, "earnest/evidence-failed", "req~a~1")]
+    assert found == [("tests/test_core.py", 6, "earnest/evidence-failed", "shop-req-1~1")]
 
 
 def test_the_stryker_reader_gives_the_file_and_line_of_each_surviving_mutant_no_coverage_included():
@@ -681,14 +707,19 @@ def entries(repo, levels, proof):
 def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool(files_repo):
     repo = files_repo(EVIDENCE)
     found = scanned(repo)
-    proof = evidence.Evidence("mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0)))  # survives in req~u~1
-    held = entries(repo, {"req~a~1": "judged", "req~u~1": "judged"}, proof)
-    item = requirement(found, "req~a~1")
+    proof = evidence.Evidence(
+        "mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0))
+    )  # survives in shop-req-2~1
+    held = entries(repo, {"shop-req-1~1": "judged", "shop-req-2~1": "judged"}, proof)
+    item = requirement(found, "shop-req-1~1")
     code = judge.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
     tests = judge.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
-    assert held["req~a~1"] == {"key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0"}, "result": "passed"}
-    assert held["req~u~1"]["result"] == "failed"
-    assert set(held) == {"req~a~1", "req~u~1"}
+    assert held["shop-req-1~1"] == {
+        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0"},
+        "result": "passed",
+    }
+    assert held["shop-req-2~1"]["result"] == "failed"
+    assert set(held) == {"shop-req-1~1", "shop-req-2~1"}
 
 
 def test_only_a_judged_requirement_with_no_failure_passes_and_one_the_run_reached_no_verdict_on_has_no_entry(
@@ -696,32 +727,34 @@ def test_only_a_judged_requirement_with_no_failure_passes_and_one_the_run_reache
 ):
     repo = files_repo(EVIDENCE)
     clean = evidence.Evidence("mutmut 3.8.0", (), KILLED)
-    assert set(entries(repo, {"req~a~1": "traced", "req~u~1": "judged"}, clean)) == {"req~u~1"}
+    assert set(entries(repo, {"shop-req-1~1": "traced", "shop-req-2~1": "judged"}, clean)) == {"shop-req-2~1"}
     failing = evidence.Evidence("mutmut 3.8.0", ("tests/test_core.py::test_one",), ())  # so mutmut never ran
-    held = entries(repo, {"req~a~1": "judged", "req~u~1": "judged"}, failing)
-    assert {req: entry["result"] for req, entry in held.items()} == {"req~a~1": "failed"}
+    held = entries(repo, {"shop-req-1~1": "judged", "shop-req-2~1": "judged"}, failing)
+    assert {req: entry["result"] for req, entry in held.items()} == {"shop-req-1~1": "failed"}
 
 
 def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regions(files_repo):
     repo = files_repo(EVIDENCE)
-    levels = {"req~a~1": "judged", "req~u~1": "judged"}
-    outside = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1),))  # killed, in req~u~1 only
-    assert {req: entry["result"] for req, entry in entries(repo, levels, outside).items()} == {"req~u~1": "passed"}
+    levels = {"shop-req-1~1": "judged", "shop-req-2~1": "judged"}
+    outside = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1),))  # killed, in shop-req-2~1 only
+    assert {req: entry["result"] for req, entry in entries(repo, levels, outside).items()} == {"shop-req-2~1": "passed"}
     assert entries(repo, levels, evidence.Evidence("mutmut 3.8.0", (), ())) == {}
 
 
 def test_a_skipped_mutant_is_no_kill(files_repo):
     repo = files_repo(EVIDENCE)
     skipped = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/core.py", 3, 34),))
-    assert entries(repo, {"req~a~1": "judged", "req~u~1": "judged"}, skipped) == {}
+    assert entries(repo, {"shop-req-1~1": "judged", "shop-req-2~1": "judged"}, skipped) == {}
 
 
 def test_a_requirement_with_no_impl_region_of_a_mutated_file_gets_no_entry(files_repo):
     repo = files_repo(
-        {**EVIDENCE, "src/pkg/other.py": "def other():\n    return 3\n", "web/u.ts": "// [impl->req~u~1]\n"}
+        {**EVIDENCE, "src/pkg/other.py": "def other():\n    return 3\n", "web/u.ts": "// [impl->shop-req-2~1]\n"}
     )
-    held = entries(repo, {"req~a~1": "judged", "req~u~1": "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
-    assert set(held) == {"req~a~1"}
+    held = entries(
+        repo, {"shop-req-1~1": "judged", "shop-req-2~1": "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED)
+    )
+    assert set(held) == {"shop-req-1~1"}
 
 
 PASSED = {"key": {}, "result": "passed"}
@@ -729,29 +762,41 @@ FAILED = {"key": {}, "result": "failed"}
 
 
 def test_with_a_model_a_judged_requirement_with_a_passed_entry_for_its_id_and_revision_is_evidenced():
-    levels = {"req~a~1": "judged", "req~b~1": "judged", "req~c~1": "traced", "req~d~1": "judged", "req~e~1": "untraced"}
-    entries = {"req~a~1": PASSED, "req~b~1": FAILED, "req~c~1": PASSED, "req~d~2": PASSED, "req~e~1": PASSED}
+    levels = {
+        "shop-req-1~1": "judged",
+        "shop-req-3~1": "judged",
+        "shop-req-4~1": "traced",
+        "shop-req-5~1": "judged",
+        "shop-req-6~1": "untraced",
+    }
+    entries = {
+        "shop-req-1~1": PASSED,
+        "shop-req-3~1": FAILED,
+        "shop-req-4~1": PASSED,
+        "shop-req-5~2": PASSED,
+        "shop-req-6~1": PASSED,
+    }
     assert evidence.evidenced(levels, entries, {req: {} for req in entries}, judged=True) == {
-        "req~a~1": "evidenced",
-        "req~b~1": "judged",
-        "req~c~1": "traced",
-        "req~d~1": "judged",  # the entry is for another revision
-        "req~e~1": "untraced",
+        "shop-req-1~1": "evidenced",
+        "shop-req-3~1": "judged",
+        "shop-req-4~1": "traced",
+        "shop-req-5~1": "judged",  # the entry is for another revision
+        "shop-req-6~1": "untraced",
     }
 
 
 def test_with_no_model_a_traced_requirement_with_a_passed_entry_is_evidenced():
-    levels = {"req~a~1": "traced", "req~b~1": "traced", "req~e~1": "untraced"}
-    entries = {"req~a~1": PASSED, "req~b~1": FAILED, "req~e~1": PASSED}
+    levels = {"shop-req-1~1": "traced", "shop-req-3~1": "traced", "shop-req-6~1": "untraced"}
+    entries = {"shop-req-1~1": PASSED, "shop-req-3~1": FAILED, "shop-req-6~1": PASSED}
     assert evidence.evidenced(levels, entries, {req: {} for req in entries}, judged=False) == {
-        "req~a~1": "evidenced",
-        "req~b~1": "traced",
-        "req~e~1": "untraced",
+        "shop-req-1~1": "evidenced",
+        "shop-req-3~1": "traced",
+        "shop-req-6~1": "untraced",
     }
 
 
 def test_each_requirement_keeps_exactly_one_level():
-    levels = {"req~a~1": "judged", "req~b~1": "traced", "req~c~1": "untraced"}
+    levels = {"shop-req-1~1": "judged", "shop-req-3~1": "traced", "shop-req-4~1": "untraced"}
     raised = evidence.evidenced(levels, dict.fromkeys(levels, PASSED), {req: {} for req in levels}, judged=True)
     assert list(raised) == list(levels)
     assert all(level in reporter.LEVELS for level in raised.values())
@@ -772,12 +817,14 @@ def test_an_entry_counts_only_under_the_key_of_the_current_work_tree_and_the_ins
 ):
     repo = files_repo(EVIDENCE)
     floor = "judged" if judged else "traced"
-    held = entries(repo, {"req~a~1": "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
-    assert held["req~a~1"]["result"] == "passed"
+    held = entries(repo, {"shop-req-1~1": "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
+    assert held["shop-req-1~1"]["result"] == "passed"
 
     def level():
         found = scanned(repo)
-        return evidence.evidenced({"req~a~1": floor}, held, evidence.keys(repo, found, held), judged=judged)["req~a~1"]
+        return evidence.evidenced({"shop-req-1~1": floor}, held, evidence.keys(repo, found, held), judged=judged)[
+            "shop-req-1~1"
+        ]
 
     monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
     assert level() == "evidenced"  # the key the run wrote matches the tree it ran on

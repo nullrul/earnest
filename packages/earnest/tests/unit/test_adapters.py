@@ -1,65 +1,78 @@
 """Tests for earnest.adapters: the folder walk, the adapter picked by suffix, and how a file's bytes are read."""
 
-import hashlib
 import os
 
 import pytest
 
 from earnest import adapters
-from earnest.index import COMMENT, GHERKIN, MARKDOWN, Line
+from earnest.index import Line
 from tests.sarif import write
 
 
-def test_each_suffix_gets_its_adapter_and_other_files_are_skipped(tmp_path):
+TAG = "# [impl->shop-req-1~1]\n"
+
+
+def test_only_python_and_typescript_files_are_read(tmp_path):
     files = {
-        "a.md": "`req~a~1`\n",
-        "b.py": "# [impl->req~a~1]\nx = 1\n",
-        "c.ts": "// [impl->req~a~1]\n",
-        "d.mts": "// [impl->req~a~1]\n",
-        "e.cts": "// [impl->req~a~1]\n",
-        "f.tsx": "// [impl->req~a~1]\n",
-        "g.feature": "@stest:feat~f~1\nScenario: S\n",
-        "h.txt": "[impl->req~a~1]\n",
+        "a.md": "[impl->shop-req-1~1]\n",
+        "b.py": TAG + "x = 1\n",
+        "c.ts": "// [impl->shop-req-1~1]\n",
+        "d.mts": "// [impl->shop-req-1~1]\n",
+        "e.cts": "// [impl->shop-req-1~1]\n",
+        "f.tsx": "// [impl->shop-req-1~1]\n",
+        "g.feature": "@shop-scn-1~1\nScenario: S\n",
+        "h.txt": "[impl->shop-req-1~1]\n",
     }
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     sources = adapters.scan(tmp_path)
-    assert [(source.path, source.surface, len(source.lines)) for source in sources] == [
-        ("a.md", MARKDOWN, 1),
-        ("b.py", COMMENT, 1),
-        ("c.ts", COMMENT, 1),
-        ("d.mts", COMMENT, 1),
-        ("e.cts", COMMENT, 1),
-        ("f.tsx", COMMENT, 1),
-        ("g.feature", GHERKIN, 1),
+    assert [(source.path, len(source.lines)) for source in sources] == [
+        ("b.py", 1),
+        ("c.ts", 1),
+        ("d.mts", 1),
+        ("e.cts", 1),
+        ("f.tsx", 1),
     ]
 
 
+@pytest.mark.parametrize(
+    "tag", ["# [impl->shop-req-1~1]", "# [impl->shop-req-1]", "# [impl->shop-scn-1]", "# [impl->req~login~1]"]
+)
+def test_a_file_with_a_mark_of_an_id_is_read_even_when_its_tag_is_malformed(tmp_path, tag):
+    (tmp_path / "a.py").write_text(f"{tag}\nx = 1\n", encoding="utf-8")
+    assert [source.path for source in adapters.scan(tmp_path)] == ["a.py"]
+
+
+def test_a_code_file_with_no_mark_of_an_id_is_skipped(tmp_path):
+    (tmp_path / "a.py").write_text("# [impl->shop]\nx = 1\n", encoding="utf-8")
+    assert adapters.scan(tmp_path) == []
+
+
 def test_a_byte_order_mark_is_dropped(tmp_path):
-    (tmp_path / "a.md").write_bytes(b"\xef\xbb\xbf`req~a~1`\n")
+    (tmp_path / "a.py").write_bytes(b"\xef\xbb\xbf" + TAG.encode())
     (source,) = adapters.scan(tmp_path)
-    assert source.lines == (Line(1, "`req~a~1`"),)
+    assert source.lines == (Line(1, "# [impl->shop-req-1~1]"),)
 
 
 def test_a_binary_file_is_skipped(tmp_path):
-    (tmp_path / "a.ts").write_bytes(b"// [impl->req~a~1]\n\0\n")
+    (tmp_path / "a.ts").write_bytes(b"// [impl->shop-req-1~1]\n\0\n")
     assert adapters.scan(tmp_path) == []
 
 
 def test_text_that_is_not_utf_8_keeps_its_lines_with_replacement_characters(tmp_path):
-    (tmp_path / "a.md").write_bytes(b"# Caf\xe9\n\n`req~a~1`\n")
+    (tmp_path / "a.py").write_bytes(b"# Caf\xe9\n\n# [impl->shop-req-1~1]\n")
     (source,) = adapters.scan(tmp_path)
-    assert source.lines == (Line(1, "# Caf\ufffd"), Line(2, ""), Line(3, "`req~a~1`"))
+    assert source.lines == (Line(1, "# Caf�"), Line(3, "# [impl->shop-req-1~1]"))
 
 
 def test_a_symlink_is_not_scanned(tmp_path):
-    (tmp_path / "CLAUDE.md").write_text("`req~a~1`\n", encoding="utf-8")
-    (tmp_path / "AGENTS.md").symlink_to("CLAUDE.md")
-    assert [source.path for source in adapters.scan(tmp_path)] == ["CLAUDE.md"]
+    (tmp_path / "a.py").write_text(TAG, encoding="utf-8")
+    (tmp_path / "b.py").symlink_to("a.py")
+    assert [source.path for source in adapters.scan(tmp_path)] == ["a.py"]
 
 
 def test_a_named_pipe_is_not_scanned(tmp_path):
-    (tmp_path / "a.py").write_text("# [impl->req~a~1]\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text(TAG, encoding="utf-8")
     os.mkfifo(tmp_path / "b.py")  # a read of it would wait for a writer that never comes
     assert [source.path for source in adapters.scan(tmp_path)] == ["a.py"]
 
@@ -67,18 +80,18 @@ def test_a_named_pipe_is_not_scanned(tmp_path):
 def plant(root, *paths):
     """Write each path under root as a file holding one tag line."""
     for path in paths:
-        write(root, path, "# [impl->req~a~1]\n")
+        write(root, path, TAG)
 
 
 def test_walk_gives_the_paths_of_all_files_sorted_as_whole_paths(tmp_path):
-    plant(tmp_path, "top.ts", "a/x.py", "a-b/x.py", ".github/ci.yml", "docs/a b.md", "src/n\u00e9.py", "a/b/[1].py")
+    plant(tmp_path, "top.ts", "a/x.py", "a-b/x.py", ".github/ci.yml", "docs/a b.md", "src/né.py", "a/b/[1].py")
     assert adapters.walk(tmp_path, lambda _: False) == [
         ".github/ci.yml",
         "a-b/x.py",
         "a/b/[1].py",
         "a/x.py",
         "docs/a b.md",
-        "src/n\u00e9.py",
+        "src/né.py",
         "top.ts",
     ]
 
@@ -124,33 +137,21 @@ def test_scan_leaves_out_mutants_only_at_the_top_of_the_project(tmp_path):
 
 def test_scan_reads_the_project_it_is_given_with_its_own_openspec_folder(tmp_path):
     root = tmp_path / "build"
-    plant(root, "openspec/specs/a.md", "src/a.py")
-    assert [source.path for source in adapters.scan(root)] == ["openspec/specs/a.md", "src/a.py"]
-
-
-def test_source_digest_is_of_the_raw_bytes_even_with_bad_utf8(tmp_path):
-    data = b"# Caf\xe9\n\n`req~a~1`\n"
-    (tmp_path / "a.md").write_bytes(data)
-    (source,) = adapters.scan(tmp_path)
-    assert source.digest == "sha256:" + hashlib.sha256(data).hexdigest()
+    plant(root, "openspec/tools/a.py", "src/a.py")
+    assert [source.path for source in adapters.scan(root)] == ["openspec/tools/a.py", "src/a.py"]
 
 
 def test_source_carries_line_count_as_git_counts_it(tmp_path):
-    files = {"a.md": b"one\ntwo\n", "b.md": b"one\ntwo", "c.md": b"a\rb\n", "d.md": b""}
+    files = {"a.py": b"# ~\n# ~\n", "b.py": b"# ~\n# ~", "c.py": b"# ~\r# ~\n"}
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
     counts = {source.path: source.line_count for source in adapters.scan(tmp_path)}
-    assert counts == {"a.md": 2, "b.md": 2, "c.md": 1, "d.md": 0}
+    assert counts == {"a.py": 2, "b.py": 2, "c.py": 1}
 
 
-def test_source_code_lines_are_set_for_comment_surfaces_only(tmp_path):
-    files = {
-        "a.py": "# [impl->req~a~1]\nx = 1\n",
-        "a.ts": "// [impl->req~a~1]\nlet x = 1;\n",
-        "a.feature": "@stest:feat~f~1\nScenario: S\n",
-        "a.md": "`req~a~1`\n",
-    }
+def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
+    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [impl->shop-req-1~1]\nlet x = 1;\n"}
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     found = {source.path: source.code_lines for source in adapters.scan(tmp_path)}
-    assert found == {"a.py": {2}, "a.ts": {2}, "a.feature": {2}, "a.md": frozenset()}
+    assert found == {"a.py": {2}, "a.ts": {2}}

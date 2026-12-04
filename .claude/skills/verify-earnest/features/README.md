@@ -4,7 +4,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `check`, `override` for the judge. The doctor must list the six files.
+- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `check`, `override` for the judge. The doctor must list the five files.
 - `EARNEST_JUDGE` is unset except `stub:<verdicts.json>`. Never an `anthropic:` model.
 - Never drive a folder this run did not build.
 

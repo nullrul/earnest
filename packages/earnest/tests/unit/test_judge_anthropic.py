@@ -10,7 +10,7 @@ import anthropic
 import pytest
 
 from earnest import judge
-from tests.unit.test_judge import LEVELS, index, write_code
+from tests.unit.test_judge import LEVELS, STATEMENT, index, write_code
 
 
 MODEL = "anthropic:claude-opus-5-5"
@@ -45,7 +45,9 @@ def model(root, messages):
 
 def question(root, kind="implemented"):
     write_code(root)
-    (asked,) = [each for each in judge.questions(index(), LEVELS) if each.kind == kind and "greet" in each.subject]
+    (asked,) = [
+        each for each in judge.questions(index(), LEVELS) if each.kind == kind and each.subject == "shop-req-1~1"
+    ]
     return asked
 
 
@@ -54,10 +56,8 @@ TESTS = judge.digest(b"line 1\nline 2\nline 3\nline 4")[7:23]
 EXPECTED = (
     "\n"
     "Question: implemented\n"
-    "Requirement: When a member logs in, the system shall greet them.\n"
-    "Clauses:\n"
-    "when: a member logs in\n"
-    "response: greet them\n"
+    "Statement:\n"
+    f"{STATEMENT}\n"
     "Code regions:\n"
     f"BEGIN {CODE} src/a.py:1-5\n"
     "line 1\nline 2\nline 3\nline 4\nline 5\n"
@@ -111,7 +111,7 @@ def test_the_request_sends_the_question_at_effort_high_with_a_verdict_schema_and
     assert request["messages"] == [{"role": "user", "content": judge.question_text(tmp_path, asked)}]
     content = request["messages"][0]["content"]
     assert content.startswith("You judge one requirement")
-    assert "When a member logs in, the system shall greet them." in content
+    assert STATEMENT in content
     assert "src/a.py:1-5\nline 1" in content
     assert "tests/a.py:1-4\nline 1" in content
     config = request["output_config"]
@@ -130,13 +130,13 @@ def test_a_structured_reply_becomes_a_verdict(tmp_path):
 
 def test_an_api_error_cannot_run(tmp_path):
     messages = Messages(error=anthropic.APIConnectionError(request=None))
-    with pytest.raises(judge.JudgeError, match="cannot answer `req~greet~1` implemented"):
+    with pytest.raises(judge.JudgeError, match="cannot answer `shop-req-1~1` implemented"):
         model(tmp_path, messages).ask(question(tmp_path))
 
 
 def test_a_request_the_sdk_rejects_before_sending_cannot_run(tmp_path):
     messages = Messages(error=ValueError("Streaming is required for operations that may take longer than 10 minutes"))
-    with pytest.raises(judge.JudgeError, match="cannot answer `req~greet~1` implemented"):
+    with pytest.raises(judge.JudgeError, match="cannot answer `shop-req-1~1` implemented"):
         model(tmp_path, messages).ask(question(tmp_path))
 
 
@@ -212,7 +212,7 @@ def test_an_anthropic_value_without_a_model_name_cannot_run(tmp_path):
 
 def test_an_sdk_type_error_on_a_request_cannot_run(tmp_path):
     messages = Messages(error=TypeError("Could not resolve authentication method"))
-    with pytest.raises(judge.JudgeError, match="cannot answer `req~greet~1` implemented"):
+    with pytest.raises(judge.JudgeError, match="cannot answer `shop-req-1~1` implemented"):
         model(tmp_path, messages).ask(question(tmp_path))
 
 

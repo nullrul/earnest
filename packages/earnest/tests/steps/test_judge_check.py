@@ -1,16 +1,49 @@
-"""Steps for tests/features/judge_check.feature: the EARS parse, the stub judge, overrides and the judge cache."""
+"""Steps for tests/features/judge_check.feature: the SHALL statement, the stub judge, overrides and the judge cache."""
 
+import json
 import re
+from types import SimpleNamespace
 
+import anthropic
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from earnest import cli
 from tests.conftest import lay_over, location_cell
-from tests.sarif import REQUIREMENTS, read, record, results, rows, run_earnest, sarif_run, write
+from tests.sarif import REQUIREMENTS, located, read, record, results, rows, run_earnest, sarif_run, write
+from tests.unit.test_judge_anthropic import MODEL, Messages, reply
 
 
 scenarios("judge_check.feature")
 
 CODE = "src/checkout/auth.py"
+SENTENCES = ("The system SHALL lock a member out after five failed logins.", "The lockout SHALL last fifteen minutes.")
+OVERRIDE_REASON = "the gateway enforces the lockout."
+TWO_SENTENCES = f"""# lockout Specification
+
+## Purpose
+
+Lock a member out.
+
+## Requirements
+
+### Requirement: Rate limit
+
+`shop-req-1~1`
+
+{SENTENCES[0]}
+{SENTENCES[1]}
+
+Override: shop-req-1~1 implemented at 000000000000, {OVERRIDE_REASON}
+
+#### Scenario: A member is locked out
+
+`shop-scn-1~1`
+
+- **GIVEN** a member who failed to sign in five times
+- **WHEN** the member signs in again
+- **THEN** the member is locked out
+"""
+SATISFIED = {"result": "satisfied", "reasoning": "it does", "location": {"file": "src/lockout.py", "line": 2}}
 
 
 def finding(run, rule):
@@ -50,7 +83,21 @@ def revision_raised_under_overrides(repo):
     lay_over(repo, "seeded-change", "override-change")
 
 
-@given('the code of "req~lockout-notice~1" has changed since its override')
+@given(
+    "the repo maintainer has written a requirement with a statement of two sentences, and an override below it",
+    target_fixture="repo",
+)
+def requirement_of_two_sentences(files_repo):
+    return files_repo(
+        {
+            "openspec/specs/lockout/spec.md": TWO_SENTENCES,
+            "src/lockout.py": "# [impl->shop-req-1~1]\ndef lock() -> None:\n    return None\n",
+            "tests/test_lockout.py": "# [utest->shop-req-1~1]\ndef test_lock() -> None:\n    assert True\n",
+        }
+    )
+
+
+@given('the code of "checkout-req-2~1" has changed since its override')
 def overridden_code_changed(repo):
     code = read(repo, CODE)
     assert "Try again later." in code
@@ -95,16 +142,40 @@ def agent_runs_judge_check_twice(repo):
     return [run_earnest(repo, "check", "--judge"), run_earnest(repo, "check", "--judge")]
 
 
+@when("the coding agent runs earnest check --judge, with a model that records each question", target_fixture="asked")
+def agent_runs_judge_check_with_recording_model(repo, monkeypatch):
+    messages = Messages(reply(json.dumps(SATISFIED)))
+    monkeypatch.setattr(anthropic, "Anthropic", lambda: SimpleNamespace(messages=messages))
+    monkeypatch.setenv("EARNEST_JUDGE", MODEL)
+    monkeypatch.chdir(repo)  # the check runs here, in this process, so that the model is the fake
+    assert cli.main(["check", "--judge"]) != 2
+    return [request["messages"][0]["content"] for request in messages.requests]
+
+
 # What the log and the record hold.
 
 
-@then(parsers.parse('the earnest/req-not-ears finding names "{req}" and lists these templates:'))
-def not_ears_lists_templates(run, req, datatable):
-    text = finding(run, "earnest/req-not-ears")["message"]["text"]
-    assert req in text
-    places = [text.find(row["template"]) for row in rows(datatable)]
-    assert -1 not in places, text
-    assert places == sorted(places), text
+@then("every question holds both sentences of the statement")
+def questions_hold_the_statement(asked):
+    assert len(asked) == 2  # the override's fingerprint is wrong, so its question is asked again with the other
+    assert all(f"{SENTENCES[0]}\n{SENTENCES[1]}" in question for question in asked)
+
+
+@then("no question holds the override")
+def questions_leave_out_the_override(asked):
+    assert not [question for question in asked if "Override:" in question or OVERRIDE_REASON in question]
+
+
+@then(parsers.parse('the earnest/no-statement finding is at "{path}" line {line:d}'))
+def no_statement_at(run, path, line):
+    assert located(finding(run, "earnest/no-statement")) == (path, line)
+
+
+@then(parsers.parse('the earnest/no-statement finding says that "{req}" has no statement with SHALL or MUST'))
+def no_statement_says(run, req):
+    text = finding(run, "earnest/no-statement")["message"]["text"]
+    assert text.startswith(f"`{req}` (")  # the heading stands beside the ID
+    assert ") has no statement with SHALL or MUST" in text
 
 
 @then(parsers.parse('the SARIF log holds no observation of record for "{req}"'))

@@ -24,10 +24,10 @@ REPO=$($SK/scripts/build-fixture.sh)
 
 | Need | Build |
 | --- | --- |
-| Requirements and no judge | `build-fixture.sh` |
+| Main specs and no judge | `build-fixture.sh` |
 | Judge with the canned verdicts (`judge-verdicts.json`) | `build-fixture.sh override` |
 
-Ready means the doctor below lists the six files.
+Ready means the doctor below lists the five files.
 
 ## Doctor
 
@@ -38,7 +38,7 @@ Read-only. Run first, and whenever anything looks off:
 uv run --quiet --project packages/earnest earnest --help
 ```
 
-The listing is `./docs/requirements.md`, `./docs/scope.md`, `./pytest.ini`, `./src/checkout/auth.py`, `./tests/lockout.feature` and `./tests/test_auth.py`, for every build. An overlay changes file text, not the list, except `evidence`, which also changes `src/checkout/auth.py` and `tests/test_auth.py`. `--help` must exit 0. A longer list means the fixture folder gained a file, or conftest's `_BESIDE` gained an entry that `build-fixture.sh`'s exclude list (`EXCL`) lacks.
+The listing is `./openspec/specs/lockout/spec.md`, `./pytest.ini`, `./src/checkout/auth.py`, `./tests/lockout.feature` and `./tests/test_auth.py`, for every build. An overlay changes file text, not the list; `evidence` also changes `src/checkout/auth.py` and `tests/test_auth.py`. `--help` must exit 0. A longer list means the fixture folder gained a file, or conftest's `_BESIDE` gained an entry that `build-fixture.sh`'s exclude list (`EXCL`) lacks.
 
 ## Drive
 

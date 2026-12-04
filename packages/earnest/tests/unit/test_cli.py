@@ -10,13 +10,15 @@ from types import SimpleNamespace
 import anthropic
 import pytest
 
-from earnest import adapters, cli, evidence, judge
+from earnest import adapters, cli, evidence, judge, specs
 from earnest.index import build_index
 from tests.sarif import sarif_run, write
+from tests.spec_text import block, spec
 from tests.unit.test_judge_anthropic import MODEL, Messages, reply
 
 
 CHECK = [sys.executable, "-c", "import sys; from earnest.cli import main; sys.exit(main(['check']))"]
+A_SPEC = {"openspec/specs/a/spec.md": spec(block("A", "shop-req-1~1", "shop-scn-1~1"))}
 
 
 def test_a_command_is_required(capsys):
@@ -26,11 +28,11 @@ def test_a_command_is_required(capsys):
     assert "check" in capsys.readouterr().err
 
 
-def test_main_leaves_the_callers_signal_handlers_as_it_found_them(tmp_path, monkeypatch, capsys):
+def test_main_leaves_the_callers_signal_handlers_as_it_found_them(files_repo, monkeypatch, capsys):
     names = [name for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
     before = [signal.getsignal(getattr(signal, name)) for name in names]
-    monkeypatch.chdir(tmp_path)
-    assert cli.main(["check"]) == 0
+    monkeypatch.chdir(files_repo(A_SPEC))
+    assert cli.main(["check"]) == 1  # the requirement has no code and no test
     assert [signal.getsignal(getattr(signal, name)) for name in names] == before
     with pytest.raises(SystemExit):
         cli.main([])
@@ -50,7 +52,7 @@ def test_an_interrupted_check_exits_2_with_one_line_on_stderr(monkeypatch, capsy
 
 
 def test_a_reader_that_goes_away_early_gets_exit_code_2_and_no_traceback(files_repo):
-    repo = files_repo({"docs/a.md": "# A\n"})
+    repo = files_repo(A_SPEC)
     with subprocess.Popen(CHECK, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as check:
         check.stdout.close()
         err = check.stderr.read()
@@ -59,7 +61,7 @@ def test_a_reader_that_goes_away_early_gets_exit_code_2_and_no_traceback(files_r
 
 
 def test_a_reader_of_the_summary_that_goes_away_early_gets_exit_code_2(files_repo):
-    repo = files_repo({"docs/a.md": "# A\n"})
+    repo = files_repo(A_SPEC)
     with subprocess.Popen(CHECK, cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as check:
         check.stderr.close()
     assert check.returncode == 2
@@ -131,7 +133,8 @@ def test_judge_without_a_model_that_can_run_exits_two_with_one_line(fixture_repo
 
 VERDICT = {"result": "satisfied", "reasoning": "ok", "location": {"file": "src/checkout/auth.py", "line": 5}}
 CANNED = {
-    f"req~{name}~1": dict.fromkeys(judge.QUESTIONS, VERDICT) for name in ("rate-limit", "lockout-notice", "audit-log")
+    f"checkout-req-{number}~1": dict.fromkeys(judge.QUESTIONS, VERDICT)
+    for number in (1, 2, 3)  # rate limit, notice, log
 }
 
 
@@ -166,7 +169,7 @@ def test_judge_names_its_model_and_prompt_in_the_invocation(fixture_repo, monkey
 
 def test_a_judge_run_whose_only_finding_is_a_warning_exits_zero(fixture_repo, monkeypatch, capsys, tmp_path):
     unmet = {**VERDICT, "result": "not-satisfied"}
-    canned = {**CANNED, "req~rate-limit~1": dict.fromkeys(judge.QUESTIONS, unmet)}
+    canned = {**CANNED, "checkout-req-1~1": dict.fromkeys(judge.QUESTIONS, unmet)}
     path = tmp_path / "verdicts.json"
     path.write_text(json.dumps(canned))
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{path}")
@@ -308,8 +311,8 @@ def test_a_failing_tagged_test_fails_its_requirement_drops_the_unreached_and_kee
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
     elsewhere = {**STALE, "result": "failed"}
-    held = {f"req~{name}~1": STALE for name in ("rate-limit", "audit-log")}
-    seed_evidence(repo, {**held, "req~elsewhere~1": elsewhere})
+    held = {f"checkout-req-{number}~1": STALE for number in (1, 3)}
+    seed_evidence(repo, {**held, "checkout-req-9~1": elsewhere})
     calls = []
     failing = '<testsuites><testcase file="tests/test_auth.py" name="test_count_failed_logins"><failure/></testcase>'
 
@@ -325,21 +328,21 @@ def test_a_failing_tagged_test_fails_its_requirement_drops_the_unreached_and_kee
     assert code != 2, err
     assert not any("mutmut" in command for command in calls)  # with a failing test mutmut never runs
     slot = held_evidence(repo)
-    assert sorted(slot) == ["req~elsewhere~1", "req~rate-limit~1"]  # lockout-notice and audit-log: no verdict
-    assert slot["req~rate-limit~1"]["result"] == "failed"
-    assert slot["req~rate-limit~1"]["key"] != STALE["key"]
-    assert slot["req~elsewhere~1"] == elsewhere  # a requirement outside the run keeps its entry
+    assert sorted(slot) == ["checkout-req-1~1", "checkout-req-9~1"]  # the notice and the log: no verdict
+    assert slot["checkout-req-1~1"]["result"] == "failed"
+    assert slot["checkout-req-1~1"]["key"] != STALE["key"]
+    assert slot["checkout-req-9~1"] == elsewhere  # a requirement outside the run keeps its entry
 
 
 def test_a_check_without_evidence_reads_the_slot_and_leaves_it_as_it_was(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    index = build_index(adapters.scan(repo))
-    entry = {**STALE, "key": evidence.keys(repo, index, ["req~rate-limit~1"])["req~rate-limit~1"]}  # the tree's key
-    seed_evidence(repo, {"req~rate-limit~1": entry})
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    entry = {**STALE, "key": evidence.keys(repo, index, ["checkout-req-1~1"])["checkout-req-1~1"]}  # the tree's key
+    seed_evidence(repo, {"checkout-req-1~1": entry})
     _, out, _ = run(repo, monkeypatch, capsys, "check")
-    assert sarif_run(out)["properties"]["traceLevels"]["req~rate-limit~1"] == "evidenced"
+    assert sarif_run(out)["properties"]["traceLevels"]["checkout-req-1~1"] == "evidenced"
     _, out, _ = run(repo, monkeypatch, capsys, "check", "--judge")
     levels = sarif_run(out)["properties"]["traceLevels"]
-    assert (levels["req~rate-limit~1"], levels["req~audit-log~1"]) == ("evidenced", "judged")
-    assert held_evidence(repo) == {"req~rate-limit~1": entry}
+    assert (levels["checkout-req-1~1"], levels["checkout-req-3~1"]) == ("evidenced", "judged")
+    assert held_evidence(repo) == {"checkout-req-1~1": entry}

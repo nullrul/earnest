@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from earnest import adapters, ears, evidence, judge, reporter, structural
+from earnest import adapters, evidence, judge, reporter, specs, structural
 from earnest.index import build_index
 from earnest.reporter import Finding, Run
 
@@ -25,9 +25,10 @@ class _Result:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return its exit code.
 
-    The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: a folder,
-    a file or the record cannot be read or written, the record is corrupt or newer, the judge's model or mutmut cannot
-    run, or the reader of the log or the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
+    The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: the folder has
+    no OpenSpec specs or changes, a folder, a file or the record cannot be read or written, the record is corrupt or
+    newer, the judge's model or mutmut cannot run, or the reader of the log or the summary goes away. An interrupt
+    (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
     """
     if sys.stdout is None or sys.stderr is None:  # Python leaves a closed fd 1 or 2 as None, with nowhere to write
         return 2
@@ -82,7 +83,7 @@ def _main(argv: Sequence[str] | None) -> int:
     args = parser.parse_args(argv)
     try:
         result = _check(args)
-    except (OSError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
+    except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         _say(str(error))
         return 2
     try:
@@ -101,10 +102,11 @@ def _main(argv: Sequence[str] | None) -> int:
 
 def _check(args: argparse.Namespace) -> _Result:
     root = Path.cwd()
+    found = specs.read(root)
     sources = adapters.scan(root)
     record = reporter.read_record(root)
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root) if args.judge or args.evidence else None
-    index = build_index(sources)
+    index = build_index(found, sources)
     levels = structural.traced(index)
     asked: list[Finding] = []
     cache: dict[str, object] | None = None
@@ -120,7 +122,7 @@ def _check(args: argparse.Namespace) -> _Result:
         entries = evidence.merged(record.evidence, kept, index, levels)
     current = evidence.keys(root, index, entries)  # a held key counts only when the tree still gives it
     levels = evidence.evidenced(levels, entries, current, judged=model is not None)
-    findings = [*structural.check(index), *ears.findings(index), *asked, *failed]
+    findings = [*structural.check(index), *asked, *failed]
     if cache is not None:
         record.judge, record.evidence = cache, entries
         reporter.write_record(root, record)

@@ -7,18 +7,18 @@ from earnest.index import Line
 
 
 def test_line_and_block_comments_are_read_line_by_line():
-    lines = typescript.scan("// [impl->req~a~1]\nconst x = 1; /* one\n[impl->req~b~1] */\n")
-    assert lines == (Line(1, "// [impl->req~a~1]"), Line(2, "/* one"), Line(3, "[impl->req~b~1] */"))
+    lines = typescript.scan("// [impl->shop-req-1~1]\nconst x = 1; /* one\n[impl->shop-req-2~1] */\n")
+    assert lines == (Line(1, "// [impl->shop-req-1~1]"), Line(2, "/* one"), Line(3, "[impl->shop-req-2~1] */"))
 
 
 def test_tag_shaped_text_inside_strings_and_template_literals_is_text():
     text = (
-        'const url = "https://example.com/[impl->req~a~1]";\n'
+        'const url = "https://example.com/[impl->shop-req-1~1]";\n'
         "const note = 'a // b';\n"
-        "const t = `line // [impl->req~b~1]\n${f(x)} // still text`;\n"
-        "// [impl->req~c~1]\n"
+        "const t = `line // [impl->shop-req-2~1]\n${f(x)} // still text`;\n"
+        "// [impl->shop-req-3~1]\n"
     )
-    assert typescript.scan(text) == (Line(5, "// [impl->req~c~1]"),)
+    assert typescript.scan(text) == (Line(5, "// [impl->shop-req-3~1]"),)
 
 
 @pytest.mark.parametrize(
@@ -31,8 +31,8 @@ def test_tag_shaped_text_inside_strings_and_template_literals_is_text():
     ],
 )
 def test_a_regular_expression_literal_opens_no_template_or_comment(code):
-    text = f'{code}\nconst s = "[impl->req~x~1]";\n// [impl->req~a~1]\n'
-    assert typescript.scan(text) == (Line(3, "// [impl->req~a~1]"),)
+    text = f'{code}\nconst s = "[impl->shop-req-4~1]";\n// [impl->shop-req-1~1]\n'
+    assert typescript.scan(text) == (Line(3, "// [impl->shop-req-1~1]"),)
 
 
 @pytest.mark.parametrize(
@@ -47,19 +47,19 @@ def test_a_regular_expression_literal_opens_no_template_or_comment(code):
     ],
 )
 def test_a_slash_that_divides_or_closes_a_jsx_tag_opens_no_regular_expression(code):
-    assert typescript.scan(f"{code} // [impl->req~a~1]\n") == (Line(1, "// [impl->req~a~1]"),)
+    assert typescript.scan(f"{code} // [impl->shop-req-1~1]\n") == (Line(1, "// [impl->shop-req-1~1]"),)
 
 
 @pytest.mark.parametrize("quote", ["'", '"', "`"])
 def test_a_string_continued_by_a_backslash_under_crlf_ends_on_its_next_line(quote):
-    lf = f"const s = {quote}a\\\nb{quote}; // [impl->req~a~1]\n// [impl->req~b~1]\n"
-    assert typescript.scan(lf) == (Line(2, "// [impl->req~a~1]"), Line(3, "// [impl->req~b~1]"))
+    lf = f"const s = {quote}a\\\nb{quote}; // [impl->shop-req-1~1]\n// [impl->shop-req-2~1]\n"
+    assert typescript.scan(lf) == (Line(2, "// [impl->shop-req-1~1]"), Line(3, "// [impl->shop-req-2~1]"))
     crlf = typescript.scan(lf.replace("\n", "\r\n"))
     assert tuple(Line(line.number, line.text.rstrip()) for line in crlf) == typescript.scan(lf)
 
 
 def test_code_lines_skip_comments_and_blank_lines():
-    text = "// [impl->req~a~1]\nlet x = 1; // trailing\n\n/* block\n comment */\nlet y = 2;\n"
+    text = "// [impl->shop-req-1~1]\nlet x = 1; // trailing\n\n/* block\n comment */\nlet y = 2;\n"
     assert typescript.code_lines(text) == frozenset({2, 6})
 
 

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**earnest**: requirements traceability and verification for LLM-written code: EARS requirements in Markdown, traced to code and tests, judged for earnest implementation.
+**earnest**: requirements traceability and verification for LLM-written code: requirements in OpenSpec specs, traced to code and tests, judged for earnest implementation.
 
 ## Working model
 
@@ -30,8 +30,8 @@ target or CI step runs it.
 Single test or scenario, from `packages/earnest`:
 
 ```bash
-uv run pytest tests/unit/test_ears.py::<test_name>
-uv run pytest tests/steps/test_trace_check.py -k every_seeded_broken_link
+uv run pytest tests/unit/test_structural.py::<test_name>
+uv run pytest tests/steps/test_spec_lint.py -k gives_the_id_to_write
 ```
 
 Any warning fails a test (`filterwarnings = error`). Coverage runs only under `make test`.
@@ -40,12 +40,17 @@ Any warning fails a test (`filterwarnings = error`). Coverage runs only under `m
 
 `uv run --project packages/earnest earnest check [--judge] [--evidence]` checks the folder it runs in, so run it in the
 project's top folder. It writes SARIF to stdout and a summary to stderr. It exits 1 when any finding is error-level, and 2
-when it cannot run. `cli.py` reads (adapters → record), then
-analyses (index → trace levels → judge → evidence → structural and EARS checks), then reports.
+when it cannot run, among others in a folder with no `openspec/specs/` and no open change. `cli.py` reads (specs, adapters,
+record), then analyses (index → trace levels → judge → evidence → structural checks), then reports.
 
 Non-obvious rules:
 
-- An override names a fingerprint: 12 hex digits of a SHA-256 over the text of the tagged regions. A finding prints the one to copy.
+- Requirements and scenarios come from every `spec.md` below `openspec/specs/`. Each has an ID on the first non-blank line
+  under its heading, as `shop-req-12~1` or `shop-scn-3~1`: project, `req` or `scn`, number, `~`, revision. Code and tests
+  tag a requirement as `[impl->shop-req-12~1]`, `[utest->...]` or `[itest->...]`. A requirement needs code and a unit
+  test, or the types of its `Needs: impl, itest` line, and a statement with SHALL or MUST and a scenario.
+- An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
+  text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the tagged regions. A finding prints the one to copy.
 - `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The judge's
   cache key includes the code and test regions, so editing either re-asks.
 - A test fixture is a folder copied into `tmp_path`, with an overlay copied over it. `.claude/skills/verify-earnest/scripts/build-fixture.sh` mirrors that, so keep its exclude list and `_BESIDE` in `tests/conftest.py` in step.

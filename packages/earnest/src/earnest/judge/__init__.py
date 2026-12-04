@@ -1,4 +1,4 @@
-"""Judge: the questions each traced EARS requirement asks, the model that answers them, and its observations (D14)."""
+"""Judge: the questions each traced requirement with a statement asks, the model that answers them, and its observations (D14)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
-from earnest import ears
 from earnest.index import Index, Item, Override, Region, digest, line_count
 from earnest.reporter import Finding, Record, canonical, location
 
@@ -22,7 +21,7 @@ if TYPE_CHECKING:
 
 
 # The questions, and the artifact types whose regions each asks about.
-KINDS = {"implemented": frozenset({"impl"}), "tested": frozenset({"utest", "itest", "stest"})}
+KINDS = {"implemented": frozenset({"impl"}), "tested": frozenset({"utest", "itest"})}
 QUESTIONS = tuple(KINDS)
 _PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()  # the bytes PROMPT_HASH names are the text sent
 PROMPT_HASH = digest(_PROMPT)
@@ -46,14 +45,14 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Question:
-    """One question about one requirement: `implemented` or `tested`, its sentence, and the regions it asks about.
+    """One question about one requirement: `implemented` or `tested`, and the regions it asks about.
 
-    `tagged` holds the item's code and test regions by question, both of which the question text shows.
+    The question text shows the item's statement, and `tagged` holds its code and test regions by question, both of
+    which the text shows too.
     """
 
     item: Item
     kind: str
-    sentence: ears.Sentence
     tagged: Mapping[str, tuple[Region, ...]]
 
     @property
@@ -128,7 +127,7 @@ class Cache:
         parts = {
             "item": question.subject,
             "question": question.kind,
-            "sentence": digest(question.sentence.text.encode()),  # the model reads it; its clauses follow from it
+            "statement": digest(question.item.statement.encode()),
             "regions": code,
             "tests": tests,
             "model": self.model.id,
@@ -292,13 +291,12 @@ def _from_line_one(answer: object) -> object:
 
 
 def question_text(root: Path, question: Question) -> str:
-    """Return what one question sends: prompt.txt, then the question, the sentence and its clauses, the code and tests.
+    """Return what one question sends: prompt.txt, then the question, the statement, the code and the tests.
 
     Each field is labelled, and each region is its lines from root's files between a BEGIN line naming its
     `path:first-last` (escaped) and an END line; both carry a tag from the lines' digest, so the lines cannot forge the END.
     """
-    lines = ["", f"Question: {question.kind}", f"Requirement: {question.sentence.text}", "Clauses:"]
-    lines += [f"{clause.kind}: {clause.text}" for clause in question.sentence.clauses]
+    lines = ["", f"Question: {question.kind}", "Statement:", question.item.statement]
     for label, kind in (("Code regions:", "implemented"), ("Test regions:", "tested")):
         lines.append(label)
         for region in question.tagged[kind]:
@@ -367,19 +365,18 @@ def _verdict(answer: object) -> Verdict:
 
 
 def questions(index: Index, levels: Mapping[str, str]) -> list[Question]:
-    """Return the two questions of each traced requirement whose body is one EARS sentence, in index order."""
+    """Return the two questions of each traced requirement with SHALL or MUST in its statement, in index order."""
     asked: list[Question] = []
     for item in index.defined.values():
-        sentence = ears.parse(item.body) if levels.get(str(item.id)) == "traced" else None
-        if sentence is not None:
+        if item.shall and levels.get(str(item.id)) == "traced":
             tagged = {kind: regions(index, item, KINDS[kind]) for kind in QUESTIONS}
-            asked.extend(Question(item, kind, sentence, tagged) for kind in QUESTIONS)
+            asked.extend(Question(item, kind, tagged) for kind in QUESTIONS)
     return asked
 
 
 def regions(index: Index, item: Item, kinds: frozenset[str]) -> tuple[Region, ...]:
     """Return the item's tag regions at its current revision whose tags are of one of kinds, in region order."""
-    tags = [link for link in index.links if link.owner is None and link.target == item.id and link.type in kinds]
+    tags = [link for link in index.links if link.target == item.id and link.type in kinds]
     return tuple(
         dict.fromkeys(
             region for tag in tags for region in index.regions_at(tag.path, tag.line) if region.target == item.id
@@ -436,7 +433,7 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
 
 
 def located(root: Path, question: Question, verdict: Verdict) -> Verdict:
-    """Return the verdict, at the item's id line when its location is no line of a file in root's work tree."""
+    """Return the verdict, at the item's heading when its location is no line of a file in root's work tree."""
     path = PurePosixPath(verdict.path)  # drops `.` parts and doubled slashes, keeps `..`
     parts = path.parts
     file = root / path
@@ -506,7 +503,7 @@ def drift(written: Override, now: str, observed: Mapping[str, object], rerun: Ma
 
 
 def not_satisfied(question: Question, verdict: Verdict, now: str, observed: Mapping[str, object]) -> Finding:
-    """Return `judge-not-satisfied` at the verdict's location when a region asked about holds it, else at the id line."""
+    """Return `judge-not-satisfied` at the verdict's location when a region asked about holds it, else at the item's heading."""
     inside = any(_holds(region, verdict.path, verdict.line) for region in question.regions)
     path, line = (verdict.path, verdict.line) if inside else (question.item.path, question.item.line)
     message = (

@@ -12,10 +12,10 @@ from tests.sarif import sarif_run
 
 
 FINDINGS = [
-    Finding("src/b.py", 3, "earnest/unwanted", "req~b~1", "b"),
-    Finding("docs/a b.md", 9, "earnest/gap", "req~a~1", "a"),
+    Finding("src/b.py", 3, "earnest/override-drift", "shop-req-2~1", "b"),
+    Finding("docs/a b.md", 9, "earnest/gap", "shop-req-1~1", "a"),
 ]
-LEVELS = {"req~a~1": "traced", "req~b~1": "untraced", "req~c~1": "traced"}
+LEVELS = {"shop-req-1~1": "traced", "shop-req-2~1": "untraced", "shop-req-3~1": "traced"}
 
 
 def test_each_rule_has_its_sarif_level():
@@ -23,12 +23,14 @@ def test_each_rule_has_its_sarif_level():
         "earnest/duplicate": "error",
         "earnest/gap": "error",
         "earnest/near-miss": "error",
+        "earnest/no-id": "error",
+        "earnest/no-scenario": "error",
+        "earnest/no-statement": "error",
         "earnest/orphaned": "error",
+        "earnest/other-project": "error",
         "earnest/outdated": "error",
         "earnest/predated": "error",
-        "earnest/unwanted": "warning",
-        "earnest/cycle": "error",
-        "earnest/req-not-ears": "error",
+        "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",
         "earnest/override-expired": "warning",
         "earnest/override-drift": "warning",
@@ -42,15 +44,17 @@ def test_a_finding_has_the_level_of_its_rule(rule):
 
 
 def test_the_evidence_failed_message_names_the_requirement_the_file_and_line_and_the_mutation():
-    message = reporter.evidence_message("req~a~1", "src/a.py", 7, "the mutants x_f__mutmut_1, x_f__mutmut_2 survive")
-    assert "`req~a~1`" in message
+    message = reporter.evidence_message(
+        "shop-req-1~1", "src/a.py", 7, "the mutants x_f__mutmut_1, x_f__mutmut_2 survive"
+    )
+    assert "`shop-req-1~1`" in message
     assert "src/a.py:7" in message
     assert "x_f__mutmut_1, x_f__mutmut_2 survive" in message
 
 
 def test_percentages_round_down_so_100_means_every_requirement():
     assert reporter.percentages(LEVELS) == {"traced": 66, "judged": 0, "evidenced": 0}
-    almost = {f"req~r{number}~1": "traced" for number in range(199)} | {"req~last~1": "untraced"}
+    almost = {f"shop-req-{number}~1": "traced" for number in range(199)} | {"shop-req-999~1": "untraced"}
     assert reporter.percentages(almost)["traced"] == 99
     assert reporter.percentages({}) == {"traced": 0, "judged": 0, "evidenced": 0}
 
@@ -62,7 +66,7 @@ def test_the_log_is_one_sarif_2_1_0_run_with_located_results_in_order():
     assert run["tool"] == {"driver": {"name": "earnest"}}
     assert [(result["ruleId"], result["level"]) for result in run["results"]] == [
         ("earnest/gap", "error"),
-        ("earnest/unwanted", "warning"),
+        ("earnest/override-drift", "warning"),
     ]
     assert run["properties"] == {"traceLevels": LEVELS, "percentages": {"traced": 66, "judged": 0, "evidenced": 0}}
     assert run["invocations"] == [
@@ -77,7 +81,7 @@ def test_each_result_sits_at_its_percent_encoded_file_with_its_message_over_its_
     assert first["message"] == {"text": "a"}
     assert first["properties"] == {
         "observations": [
-            {"method": "trace", "subject": "req~a~1", "result": "gap", "reasoning": "a", "location": location},
+            {"method": "trace", "subject": "shop-req-1~1", "result": "gap", "reasoning": "a", "location": location},
         ],
     }
 
@@ -96,13 +100,13 @@ def test_the_log_is_one_line_that_ends_in_a_single_newline():
 
 def test_the_summary_lists_the_levels_by_requirement_id_whatever_their_order():
     lines = reporter.summary([], dict(reversed(LEVELS.items()))).splitlines()
-    assert lines[1:4] == ["  req~a~1: traced", "  req~b~1: untraced", "  req~c~1: traced"]
+    assert lines[1:4] == ["  shop-req-1~1: traced", "  shop-req-2~1: untraced", "  shop-req-3~1: traced"]
 
 
 def test_the_summary_leads_with_the_three_percentages():
     lines = reporter.summary(FINDINGS, LEVELS).splitlines()
     assert lines[0] == "traced 66%, judged 0%, evidenced 0%; requirements: 3"
-    assert lines[1:4] == ["  req~a~1: traced", "  req~b~1: untraced", "  req~c~1: traced"]
+    assert lines[1:4] == ["  shop-req-1~1: traced", "  shop-req-2~1: untraced", "  shop-req-3~1: traced"]
     assert lines[4] == "docs/a b.md:9: error earnest/gap: a"
     assert lines[-1] == "findings: 2, errors: 1"
 
@@ -273,11 +277,11 @@ ENTRY = {
 
 
 def test_the_evidence_slot_round_trips_in_canonical_json(tmp_path):
-    record = Record(evidence={"req~a~1": ENTRY, "req~b~1": {**ENTRY, "result": "failed"}})
+    record = Record(evidence={"shop-req-1~1": ENTRY, "shop-req-2~1": {**ENTRY, "result": "failed"}})
     reporter.write_record(tmp_path, record)
     assert reporter.read_record(tmp_path) == record
     data = stored(tmp_path)
-    assert data["evidence"] == {"req~a~1": ENTRY, "req~b~1": {**ENTRY, "result": "failed"}}
+    assert data["evidence"] == {"shop-req-1~1": ENTRY, "shop-req-2~1": {**ENTRY, "result": "failed"}}
     assert (tmp_path / ".earnest" / "assessment.json").read_text(encoding="utf-8") == reporter.canonical(
         data, pretty=True
     )
@@ -299,16 +303,21 @@ def test_a_version_1_record_is_read_without_its_removed_parts_and_written_as_ver
     older = {
         "version": 1,
         "runs": {"intents/one/construction/code-generation": {"stage": "construction/code-generation"}},
-        "bodies": {"req~a~1": "sha256:" + "3" * 64},
+        "bodies": {"shop-req-1~1": "sha256:" + "3" * 64},
         "coverage": {"commit": "c" * 40},
         "judge": judge,
         "calibration": {"model": "stub:x", "prompt": "sha256:p", "matches": 8, "total": 10, "pass": True},
-        "evidence": {"req~a~1": ENTRY},
+        "evidence": {"shop-req-1~1": ENTRY},
         "future": {"a": [1, 2]},
     }
     (tmp_path / ".earnest").mkdir()
     (tmp_path / ".earnest" / "assessment.json").write_text(json.dumps(older), encoding="utf-8")
     record = reporter.read_record(tmp_path)
-    assert record == Record(version=1, judge=judge, evidence={"req~a~1": ENTRY}, extra={"future": {"a": [1, 2]}})
+    assert record == Record(version=1, judge=judge, evidence={"shop-req-1~1": ENTRY}, extra={"future": {"a": [1, 2]}})
     reporter.write_record(tmp_path, record)
-    assert stored(tmp_path) == {"version": 2, "judge": judge, "evidence": {"req~a~1": ENTRY}, "future": {"a": [1, 2]}}
+    assert stored(tmp_path) == {
+        "version": 2,
+        "judge": judge,
+        "evidence": {"shop-req-1~1": ENTRY},
+        "future": {"a": [1, 2]},
+    }

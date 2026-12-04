@@ -11,34 +11,38 @@ from urllib.parse import quote
 
 
 RuleId = Literal[
-    "earnest/cycle",
     "earnest/duplicate",
     "earnest/evidence-failed",
     "earnest/gap",
     "earnest/judge-not-satisfied",
     "earnest/near-miss",
+    "earnest/no-id",
+    "earnest/no-scenario",
+    "earnest/no-statement",
     "earnest/orphaned",
+    "earnest/other-project",
     "earnest/outdated",
     "earnest/override-drift",
     "earnest/override-expired",
     "earnest/predated",
-    "earnest/req-not-ears",
     "earnest/unwanted",
 ]
 RULES: dict[RuleId, str] = {
-    "earnest/cycle": "error",
     "earnest/duplicate": "error",
     "earnest/evidence-failed": "error",
     "earnest/gap": "error",
     "earnest/judge-not-satisfied": "warning",
     "earnest/near-miss": "error",
+    "earnest/no-id": "error",
+    "earnest/no-scenario": "error",
+    "earnest/no-statement": "error",
     "earnest/orphaned": "error",
+    "earnest/other-project": "error",
     "earnest/outdated": "error",
     "earnest/override-drift": "warning",
     "earnest/override-expired": "warning",
     "earnest/predated": "error",
-    "earnest/req-not-ears": "error",
-    "earnest/unwanted": "warning",
+    "earnest/unwanted": "error",
 }
 LEVELS = ("untraced", "traced", "judged", "evidenced")
 _SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"

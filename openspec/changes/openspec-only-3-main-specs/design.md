@@ -96,8 +96,8 @@ sequenceDiagram
   check->>read: read(root)
   read->>walk: walk(openspec folder, hidden folders left out)
   walk-->>read: sorted paths
-  read->>read: blocks(path, text), for each spec.md
   read->>read: next free number of each kind, from main specs, open changes and archive
+  read->>read: _read_file(path, text, project, free numbers), for each main spec.md
   read-->>check: Specs: items, problems, project
   check->>scan: scan(root)
   scan->>walk: walk(root, what a scan leaves out)
@@ -189,6 +189,11 @@ read, where `walk` stops the check.
 The reader finds blocks as OpenSpec 2.2.0 does. Every `###` heading in the `## Requirements` section is a requirement, with or
 without the word "Requirement:", and every `####` heading with text below it is a scenario. A heading inside a code fence is
 text, and so is the word SHALL or MUST there: it doesn't make a statement.
+
+The reader differs from OpenSpec in two cases:
+
+- Only a `####` heading is a scenario. OpenSpec also takes a deeper heading directly under a requirement.
+- A carriage return alone ends no line, so that line numbers stay those that Git counts. OpenSpec ends a line there.
 
 For the next free number, the reader takes every ID line in the `spec.md` files of the open changes and the archive, in
 whichever section it stands.

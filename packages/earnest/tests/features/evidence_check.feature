@@ -27,20 +27,20 @@ Feature: Evidence check
     And the judge is the stub model with the canned evidence verdicts of "seeded-change"
     When the coding agent runs earnest check --evidence
     Then the SARIF log gives each requirement one trace level:
-      | requirement          | level     |
-      | req~audit-log~1      | traced    |
-      | req~lockout-notice~1 | judged    |
-      | req~rate-limit~1     | evidenced |
+      | requirement      | level     |
+      | checkout-req-1~1 | evidenced |
+      | checkout-req-2~1 | judged    |
+      | checkout-req-3~1 | traced    |
     And the summary leads with "traced 100%, judged 66%, evidenced 33%; requirements: 3"
 
   @earnest-scn-7~1
   Scenario: An edit under an evidenced requirement drops it below evidenced until the evidence check reruns
     Given the repo maintainer's "seeded-change" repository, with a test too weak for its code
     And the judge is the stub model with the canned evidence verdicts of "seeded-change"
-    And the coding agent has run earnest check --evidence, and "req~rate-limit~1" reached the level evidenced
-    When the coding agent edits the test of "req~rate-limit~1"
+    And the coding agent has run earnest check --evidence, and "checkout-req-1~1" reached the level evidenced
+    When the coding agent edits the test of "checkout-req-1~1"
     And the coding agent runs earnest check
-    Then the level of "req~rate-limit~1" is traced
+    Then the level of "checkout-req-1~1" is traced
     And the summary gives the evidenced percentage as 0
 
   Scenario: Without --evidence the check runs no test and no mutant

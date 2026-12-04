@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 EARNEST = Path(sys.executable).with_name("earnest")
-REQUIREMENTS = "docs/requirements.md"
+REQUIREMENTS = "openspec/specs/lockout/spec.md"
 
 
 def sarif_run(text):
