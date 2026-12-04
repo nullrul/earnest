@@ -48,7 +48,7 @@ flowchart LR
   c2 --> c7
   c5 --> c7
   classDef done fill:#d4edda,stroke:#28a745,color:#155724
-  class c1,c2 done
+  class c1,c2,c3 done
 ```
 
 Changes 2 and 3 can be built at the same time, and change 6 alongside 4 and 5.
