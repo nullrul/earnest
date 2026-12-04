@@ -12,7 +12,6 @@
     "git-workflow@claude-skills": true,
     "ci-build@claude-skills": true,
     "testing@claude-skills": true,
-    "autoresearch@autoresearch": true,
     "codex@openai-codex": true,
     "context-mode@context-mode": true
   },
@@ -26,12 +25,6 @@
     "ponytail": {
       "source": {
         "repo": "DietrichGebert/ponytail",
-        "source": "github"
-      }
-    },
-    "autoresearch": {
-      "source": {
-        "repo": "uditgoenka/autoresearch",
         "source": "github"
       }
     },
