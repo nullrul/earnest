@@ -75,8 +75,6 @@ unchanged. The code and `openspec/specs/` describe the system as it is.
   make variable, so it cannot inject shell or make code. Symlinks are skipped.
   Bash heredoc writes bypass this hook; the git pre-commit hook still catches
   those. It fails with `pnpm: command not found` unless the `mise.toml` tools are installed.
-- PostToolUse on Agent: reminds the orchestrator to update the Task List and
-  dispatch the next pending task after a subagent finishes.
 - PreToolUse on Bash, pre-PR review gate: blocks `gh pr create`/`new`/`ready`
   (any path to `gh`, global flags such as `-R`, env prefixes, `bash -c`,
   subshells) and POSTs to `gh api .../pulls`, unless every checkout the command may run in
