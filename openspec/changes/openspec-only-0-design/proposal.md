@@ -33,7 +33,8 @@ earnestly implemented, including those of a change that is still open.
 - A requirement that an unfinished open change adds or modifies, and that lacks code or a test, is shown as pending, not
   as an error. An unfinished change has an unticked box in its `tasks.md`.
 - earnest works like a test runner: it runs in the folder that holds `openspec/`, reads the files as they are and reports
-  what it finds. It no longer needs Git, and its report no longer names a commit or says whether files changed.
+  what it finds. It runs without Git and reads only the old text of an edited spec from it. Its report no longer names a
+  commit or says whether files changed.
 - **BREAKING**: a judge override names a fingerprint of the code it was written for, in place of a commit.
 - **BREAKING**: OpenSpec becomes the only place requirements are read from. An ID line counts inside an OpenSpec
   requirement; one in any other Markdown file has no effect.

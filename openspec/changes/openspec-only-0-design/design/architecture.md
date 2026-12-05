@@ -161,7 +161,7 @@ flowchart TD
   same{"Text, code and tests the same as at the last judgement?"}
   text{"Text changed?"}
   ask{"Change question: does the new text alter what the requirement demands?"}
-  keep["Keep the verdicts; record the new text"]
+  keep["Keep the verdicts; record the digest of the new text"]
   judge["Judge code and tests against the current text"]
   cached["Keep the saved verdicts, with no model call"]
   tests{"Tagged tests pass?"}
@@ -181,8 +181,8 @@ flowchart TD
   tests -- "yes" --> mutate
 ```
 
-A requirement that has no old text, because a change adds it or the record has no entry for it, goes straight to the
-judge. See [D13](#d13), [D14](#d14) and [D15](#d15). The evidence step works as it does today.
+A requirement that has no old text goes straight to the judge: a change adds it, the record has no commit for it, or
+Git cannot give its old text. See [D13](#d13), [D14](#d14) and [D15](#d15). The evidence step works as it does today.
 
 ## Interfaces
 
@@ -205,7 +205,7 @@ run.
 | Read the specs | Spec reader | Main specs, open changes | Effective specs, and findings for what it cannot read | Reads the work tree |
 | Build the index | Index | Effective specs, tags | The joined graph | Neither |
 | Check the IDs | ID checks | Index | Findings | Neither |
-| Judge the requirements | Judge | Index, record, model | Findings, levels, answers and judged texts to keep | Reads code and tests; asks the model |
+| Judge the requirements | Judge | Index, record, Git, model | Findings, levels, answers, judged regions, and per requirement a commit and a digest to keep | Reads code and tests; reads old spec text from Git; asks the model |
 | Gather evidence | Evidence | Index, levels | Findings, evidence entries | Writes only its temporary copy |
 | Report | Reporter | Findings, levels, run details | SARIF, summary, record | Writes the record in an `earnest check` run |
 
@@ -253,7 +253,8 @@ Scenario: Valid password
 
 ### Assessment record
 
-The record keeps the judge's answers, the text of each requirement as it last judged it ([D15](#d15)) and the evidence.
+The record keeps the judge's answers, the text of each code and test region it judged, per requirement a commit and the
+digest of the text it last judged ([D15](#d15)), and the evidence.
 The calibration result, the stage runs, the approved texts and the
 coverage map are removed, and the version rises. An older record is read without the removed parts and written back in
 the new form by the next run that writes it.
@@ -264,6 +265,8 @@ the new form by the next run that writes it.
 - `earnest check` sends requirement text, scenarios and tagged code and tests to the model that `EARNEST_JUDGE` names.
   The change question sends only the old and the new text. Text from the repository is marked as untrusted data in the
   prompt, as it is today.
+- `earnest check` reads the old text of an edited spec with `git show`, and calls Git for nothing else. Without Git it
+  judges a changed requirement in full ([D9](#d9)).
 - `earnest check` runs the repository's tests in a temporary copy and deletes the copy at the end.
 - Only `earnest check` writes, and it writes only the assessment record.
 - Specs and changes are written by people, agents and the OpenSpec CLI. earnest reads them.
@@ -336,6 +339,9 @@ live there and only the specs live in `openspec/`. It leaves out the folders tha
 folders, `node_modules`, `build`, `dist` and virtual environments. It also leaves out a top-level `mutants` folder, which
 mutmut fills with copies of the code. The report no longer names a commit or says whether files changed.
 
+One exception: `earnest check` reads the old text of an edited spec from Git ([D15](#d15)), and only that. Code and tests
+never come from Git. Without Git, or without the commit, earnest still runs and judges a changed requirement in full.
+
 The evidence runs the tests in a copy that holds more than the scanner reads, because a test may read `.github` or a fixture
 with a hidden folder. The copy leaves out the other hidden folders at the project's top, checkouts inside the project, caches
 marked with `CACHEDIR.TAG`, `node_modules`, `__pycache__`, virtual environments, a top-level `mutants` folder and `.env` files.
@@ -387,22 +393,24 @@ Alternatives it beat: asking about every requirement on every run: the cost grow
 
 When the text of a requirement changes, `earnest check` first asks the model one small question with only the old and
 the new text: does the change alter what the requirement demands? No, such as a typo or new wording: the verdicts stay,
-and the record takes the new text. Yes: the judge asks about the code and tests against the new text.
+and the record takes the digest of the new text. Yes: the judge asks about the code and tests against the new text.
 
 For a requirement in an open change, the old text is the main spec's version and the new text is the delta's. For a
-requirement edited in a main spec, the old text is the one in the record ([D15](#d15)).
+requirement edited in a main spec, the old text comes from Git, at the commit that the record keeps ([D15](#d15)).
 
 Alternatives it beat: judging again on every text change: a typo fix costs a full judgement. A person who marks the
 change as small: the author decides, as with the revision that [D5](#d5) dropped.
 
 ### D15
 
-The assessment record keeps the full text of each requirement as it last judged it, beside the
-digest it keeps today. This gives [D14](#d14) the old text of an edit made straight in a main spec.
+The assessment record keeps the text of each code and test region that it judged, so that earnest can send the diff of
+a changed region. Per requirement, it keeps a commit whose spec holds the text it last judged, beside the digest of that
+text, and it keeps no spec text. Git gives [D14](#d14) the old text of an edit made straight in a main spec, at that
+commit. The user decided this on 2026-12-05: the specs are versioned in Git, and Git is used for specs only.
 
-Alternatives it beat: the digest alone, as today: it shows that the text changed, not how, so every change needs a full
-judgement. Git's history: earnest runs without Git ([D9](#d9)). A copy of the specs in a separate file: a second file
-format that holds the same text. The record grows by the text of each judged requirement, and it is committed already.
+Alternatives it beat: the full spec text in the record: a second copy of text that Git already keeps. The digest alone,
+as today: it shows that the text changed, not how, so every change needs a full judgement. Code and tests from Git: the
+judged code is often not committed yet.
 
 ### D16
 

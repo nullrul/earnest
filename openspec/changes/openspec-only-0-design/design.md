@@ -11,6 +11,10 @@ commands, the judge is part of `earnest check` and finds changed text itself, an
 one requirement is dropped, because earnest does not judge how changes depend on each other. The user made these
 decisions the same day.
 
+Revised again on 2026-12-05: the old text of an edited spec comes from Git, and the record keeps no spec text. The
+record keeps the judged code and test regions and, per requirement, the commit of the spec it judged. The user decided
+this the same day.
+
 ## Design files
 
 | File | Question it answers | Status |
@@ -28,13 +32,14 @@ decisions the same day.
 - Work that an unfinished change has yet to do is pending, not an error: [D4](design/architecture.md#d4).
 - Changed text keeps its ID, and `earnest check` finds the change itself: [D5](design/architecture.md#d5).
 - A folder with its own `openspec/` is a separate project: [D6](design/architecture.md#d6).
-- earnest runs without Git: [D9](design/architecture.md#d9).
+- earnest runs without Git, and reads only the old text of an edited spec from it: [D9](design/architecture.md#d9).
 - An ID is the project name, the kind and a counter: [D11](design/architecture.md#d11).
 - A judge override names a fingerprint of the code: [D10](design/architecture.md#d10).
 - `earnest calibrate` is removed: [D12](design/architecture.md#d12).
 - `earnest check` asks the model only when text, code or tests changed: [D13](design/architecture.md#d13).
 - Changed text first gets one small question: does it alter what the requirement demands? [D14](design/architecture.md#d14).
-- The record keeps the text it last judged: [D15](design/architecture.md#d15).
+- The record keeps the judged code and test regions and, per requirement, the commit of the spec it judged, and no spec
+  text: [D15](design/architecture.md#d15).
 - earnest checks coverage and completeness against requirements only: [D16](design/architecture.md#d16).
 
 ## Change sequence
