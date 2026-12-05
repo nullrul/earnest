@@ -25,7 +25,7 @@ Unmarked files stay as they are. `pkg/` stands for `packages/earnest/`.
 │   ├── m6-calibrate.md                   deleted
 │   └── m6-calibrate.sh                   deleted
 ├── openspec/
-│   ├── config.yaml                       edited   the ID rule for specs
+│   ├── config.yaml                       edited   the ID rule for specs; change 4 drops `~N` from it and edits no other rule
 │   └── specs/<capability>/spec.md        new      earnest's own requirements, added by the build changes
 └── pkg/
     ├── src/earnest/
@@ -38,7 +38,7 @@ Unmarked files stay as they are. `pkg/` stands for `packages/earnest/`.
     │   ├── judge/__init__.py             edited
     │   ├── judge/prompt.txt              edited
     │   ├── adapters/__init__.py          edited
-    │   ├── adapters/gherkin.py           edited   deleted by change 3, brought back by change 5
+    │   ├── adapters/gherkin.py           edited   deleted by change 3, brought back by change 6
     │   ├── adapters/python.py
     │   ├── adapters/typescript.py
     │   ├── adapters/markdown.py          deleted
@@ -79,17 +79,17 @@ Unmarked files stay as they are. `pkg/` stands for `packages/earnest/`.
 
 | Path | Responsible for | Component |
 | --- | --- | --- |
-| `src/earnest/cli.py` | Arguments, the order of one run, the exit code | Command surface |
+| `src/earnest/cli.py` | Arguments, the `lint` and `check` commands, the order of one run, the exit code | Command surface |
 | `src/earnest/adapters/__init__.py` | Walking the project folder, leaving out the folders of [D6](architecture.md#d6) and [D9](architecture.md#d9), and giving each file to its reader | Scanner |
 | `src/earnest/adapters/gherkin.py` | Tags and the start of each scenario in a `.feature` file | Scanner |
 | `src/earnest/adapters/python.py`, `typescript.py` | Comments that can hold a tag | Scanner |
 | `src/earnest/specs.py` | Main specs, deltas and task lists in; effective specs and reading problems out | Spec reader |
 | `src/earnest/index.py` | The value types, the ID grammar, and the graph that joins specs with tags | Index |
 | `src/earnest/structural.py` | Every finding of the lint step, decided from the index | ID checks |
-| `src/earnest/judge/` | The question, the model call, saved answers and overrides | Judge |
+| `src/earnest/judge/` | The question, the change question, the model call, saved answers, judged texts and overrides | Judge |
 | `src/earnest/evidence.py` | The temporary copy, the mutation run and its findings | Evidence |
 | `src/earnest/reporter.py` | Findings and their levels, SARIF, the summary and the record file | Reporter |
-| `tests/features/spec_lint.feature` | IDs, revisions and the match between spec and BDD scenarios | |
+| `tests/features/spec_lint.feature` | IDs and the match between spec and BDD scenarios | |
 | `tests/features/open_changes.feature` | Deltas over main specs, unfinished and finished changes | |
 | `tests/integration/test_openspec_cli.py` | Comparing `specs.py` with the pinned OpenSpec CLI ([D1](architecture.md#d1)) | |
 

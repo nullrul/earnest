@@ -1,14 +1,14 @@
 # Architecture
 
-The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC10](../proposal.md#sc10)) are defined in [proposal.md](../proposal.md).
+The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC11](../proposal.md#sc11)) are defined in [proposal.md](../proposal.md).
 
 ## Use cases
 
 | Actor | Use case | Command | Criteria |
 | --- | --- | --- | --- |
-| Coding agent | Lint the IDs while building an open change, and fix what is reported | `earnest check` | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2), [SC5](../proposal.md#sc5), [SC8](../proposal.md#sc8), [SC9](../proposal.md#sc9) |
-| Repo maintainer | Decide whether a change is ready to archive | `earnest check --evidence` | [SC2](../proposal.md#sc2), [SC3](../proposal.md#sc3), [SC4](../proposal.md#sc4) |
-| CI pipeline | Block a merge that breaks the link between specs, code and tests | `earnest check` | [SC6](../proposal.md#sc6), [SC10](../proposal.md#sc10) |
+| Coding agent | Lint the IDs while building an open change, and fix what is reported | `earnest lint` | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2), [SC5](../proposal.md#sc5), [SC8](../proposal.md#sc8), [SC9](../proposal.md#sc9) |
+| Repo maintainer | Decide whether a change is ready to archive | `earnest check` | [SC2](../proposal.md#sc2), [SC3](../proposal.md#sc3), [SC4](../proposal.md#sc4), [SC11](../proposal.md#sc11) |
+| CI pipeline | Block a merge that breaks the link between specs, code and tests | `earnest lint` | [SC6](../proposal.md#sc6), [SC10](../proposal.md#sc10) |
 
 ## Domain terms
 
@@ -16,7 +16,7 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC10](../prop
 | --- | --- |
 | Requirement | A `### Requirement:` block in an OpenSpec spec: an ID line, a SHALL statement, then scenarios. A SHALL statement is text with the word SHALL or MUST, as OpenSpec accepts both. |
 | Scenario | A `#### Scenario:` block inside a requirement: an ID line, then its steps. |
-| ID | `<project>-<kind>-<number>~<revision>`, such as `earnest-req-12~1`. The kind is `req` for a requirement and `scn` (new) for a scenario. Every ID in a project starts with the same project name, in lower-case letters, digits and hyphens. The number counts up from 1 for each kind and is used once; the revision counts up from 1. See [D2](#d2) and [D11](#d11). |
+| ID | `<project>-<kind>-<number>`, such as `earnest-req-12`. The kind is `req` for a requirement and `scn` (new) for a scenario. Every ID in a project starts with the same project name, in lower-case letters, digits and hyphens. The number counts up from 1 for each kind and is used once. See [D2](#d2) and [D11](#d11). |
 | ID line | The ID in backticks, alone on the first non-blank line under the block's heading. |
 | Main specs | The specs of what the system does now. |
 | Open change | A change folder that is not archived. Its deltas add, modify, rename or remove requirements. |
@@ -28,15 +28,14 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) to [SC10](../prop
 Invariants:
 
 1. A delta replaces the main-spec block with the same capability and heading, as OpenSpec's archive does. Renames apply
-   first. A removed requirement leaves the effective specs.
+   first. A removed requirement leaves the effective specs. earnest applies open changes in folder-name order. When two open
+   changes modify one requirement, the later one wins and earnest gives no finding ([D16](#d16)).
 2. Archiving an open change leaves the effective specs the same, so it leaves the findings the same ([SC2](../proposal.md#sc2)).
 3. A modified or renamed requirement keeps its ID number. A delta that drops or changes it is an error, because OpenSpec
    2.2.0 archives such a delta without a warning and the main spec loses the ID.
-4. At most one open change touches a requirement. A second is an error in both, because OpenSpec 2.2.0 lets the later
-   archive overwrite the earlier one without a warning.
-5. A requirement needs code and a unit test, as it does today, and a `Needs:` line can change that. A scenario needs
+4. A requirement needs code and a unit test, as it does today, and a `Needs:` line can change that. A scenario needs
    exactly one BDD scenario. Every BDD scenario carries exactly one scenario ID.
-6. A requirement's revision covers its statement, and a scenario's covers its steps. Each rises on its own.
+5. A requirement keeps its ID when its text changes. `earnest check` finds the change itself ([D5](#d5)).
 
 ## Context
 
@@ -55,7 +54,7 @@ flowchart LR
   agent -- "propose, archive" --> openspec
   openspec -- "writes specs and changes" --> repo
   earnest -- "reads" --> repo
-  earnest -- "asks, with --judge or --evidence" --> model
+  earnest -- "asks, in earnest check" --> model
 ```
 
 earnest and OpenSpec meet only in the project's files. earnest works like a test runner: it reads the files as they are
@@ -74,11 +73,11 @@ flowchart LR
   end
   model["Model API"]
   cli -- "reads" --> tree
-  cli -- "reads; writes with --judge or --evidence" --> record
-  cli -- "creates and deletes, with --evidence" --> copy
-  cli -- "runs, with --evidence" --> tools
+  cli -- "reads; writes in earnest check" --> record
+  cli -- "creates and deletes, in earnest check" --> copy
+  cli -- "runs, in earnest check" --> tools
   tools -- "run in" --> copy
-  cli -- "asks, with --judge or --evidence" --> model
+  cli -- "asks, in earnest check" --> model
 ```
 
 ## Components
@@ -104,13 +103,13 @@ flowchart TD
 
 | Component | Job | Compared with today |
 | --- | --- | --- |
-| Command surface | Parse the arguments, call the parts in order, choose the exit code | Loses `plan`, `calibrate`, `--stage`, `--intent` and `--task` |
+| Command surface | Parse the arguments, call the parts in order, choose the exit code | Loses `plan`, `calibrate`, `--stage`, `--intent`, `--task` and `--judge`; gains `lint` |
 | Scanner | List the project's files and pick out tags in code, tests and `.feature` files | Loses the AI-DLC file rules; walks the folders itself in place of asking Git; learns where a BDD scenario starts and where a nested project begins |
 | Spec reader | Turn main specs and open changes into the effective specs | New. Replaces the reading of items from any Markdown file |
 | Index | Join requirements and scenarios with the tags that name them | Loses the other item types and their link lines; gains scenarios |
-| ID checks | Report missing, malformed, duplicate, mismatched and outdated IDs, and missing code or tests | Loses the plan rules; gains the spec and BDD rules |
-| Judge | Ask the model whether the code does, and the tests check, what a requirement and its scenarios say | Reads the SHALL statement and the scenarios in place of one EARS sentence; loses calibration |
-| Evidence | Break tagged code in a temporary copy and see whether the tests notice | Keeps mutation evidence; loses diff impact |
+| ID checks | Report missing, malformed, duplicate and mismatched IDs, and missing code or tests | Loses the plan rules; gains the spec and BDD rules |
+| Judge | Ask the model whether the code does, and the tests check, what a requirement and its scenarios say | Reads the SHALL statement and the scenarios in place of one EARS sentence; loses calibration; asks first whether changed text alters what the requirement demands ([D14](#d14)) |
+| Evidence | Run the tests in a temporary copy, then break tagged code and see whether the tests notice | Keeps mutation evidence; loses diff impact |
 | Reporter | Write SARIF, the summary and the assessment record | Loses the stage, intent and unit fields |
 
 The plan component and the EARS parser are removed.
@@ -149,10 +148,41 @@ flowchart TD
   effective --> graph1
   tags --> graph1
   graph1 --> findings
-  findings -- "open work of an unfinished change becomes a note" --> out
+  findings -- "open work of an unfinished change is pending, D4" --> out
 ```
 
-With `--judge`, the judge adds its findings from the same index. With `--evidence`, the evidence layer follows the judge.
+## Data flow: one check run
+
+`earnest check` runs the lint step first. Then, for each requirement:
+
+```mermaid
+flowchart TD
+  start["Requirement in the index"]
+  same{"Text, code and tests the same as at the last judgement?"}
+  text{"Text changed?"}
+  ask{"Change question: does the new text alter what the requirement demands?"}
+  keep["Keep the verdicts; record the new text"]
+  judge["Judge code and tests against the current text"]
+  cached["Keep the saved verdicts, with no model call"]
+  tests{"Tagged tests pass?"}
+  unmet["Requirement not met"]
+  mutate["Mutation step"]
+  start --> same
+  same -- "yes" --> cached
+  same -- "no" --> text
+  text -- "yes" --> ask
+  text -- "no: code or tests changed" --> judge
+  ask -- "no" --> keep
+  ask -- "yes" --> judge
+  cached --> tests
+  keep --> tests
+  judge --> tests
+  tests -- "no" --> unmet
+  tests -- "yes" --> mutate
+```
+
+A requirement that has no old text, because a change adds it or the record has no entry for it, goes straight to the
+judge. See [D13](#d13), [D14](#d14) and [D15](#d15). The evidence step works as it does today.
 
 ## Interfaces
 
@@ -160,9 +190,8 @@ With `--judge`, the judge adds its findings from the same index. With `--evidenc
 
 | Command | Does | Exit code |
 | --- | --- | --- |
-| `earnest check` | The lint step: ID checks on the effective specs | 0 with no error, 1 with an error, 2 when it cannot run |
-| `earnest check --judge` | The lint step, then the judge | the same |
-| `earnest check --evidence` | The lint step, the judge, then mutation evidence | the same |
+| `earnest lint` | The lint step: ID checks on the effective specs, from the files alone | 0 with no error, 1 with an error, 2 when it cannot run |
+| `earnest check` | The lint step, then the judge, then the evidence. The evidence always runs | the same |
 
 A folder with no `openspec/`, or with neither a main spec nor an open change in it, gives exit code 2 and a message that
 says so ([SC6](../proposal.md#sc6)). An open change without deltas, such as a design change, is enough for the check to
@@ -176,9 +205,9 @@ run.
 | Read the specs | Spec reader | Main specs, open changes | Effective specs, and findings for what it cannot read | Reads the work tree |
 | Build the index | Index | Effective specs, tags | The joined graph | Neither |
 | Check the IDs | ID checks | Index | Findings | Neither |
-| Judge the requirements | Judge | Index, record, model | Findings, levels, answers to keep | Reads code and tests; asks the model |
+| Judge the requirements | Judge | Index, record, model | Findings, levels, answers and judged texts to keep | Reads code and tests; asks the model |
 | Gather evidence | Evidence | Index, levels | Findings, evidence entries | Writes only its temporary copy |
-| Report | Reporter | Findings, levels, run details | SARIF, summary, record | Writes the record in a `--judge` or `--evidence` run |
+| Report | Reporter | Findings, levels, run details | SARIF, summary, record | Writes the record in an `earnest check` run |
 
 ### How an ID is written
 
@@ -186,23 +215,23 @@ In a spec:
 
 ```markdown
 ### Requirement: Login
-`earnest-req-12~1`
+`earnest-req-12`
 
 The system SHALL accept a valid password.
 
 #### Scenario: Valid password
-`earnest-scn-34~1`
+`earnest-scn-34`
 
 - **WHEN** a valid password is sent
 - **THEN** access is given
 ```
 
-In code and unit tests: a comment that holds `[impl->earnest-req-12~1]` or `[utest->earnest-req-12~1]`.
+In code and unit tests: a comment that holds `[impl->earnest-req-12]` or `[utest->earnest-req-12]`.
 
 In a `.feature` file:
 
 ```gherkin
-@earnest-scn-34~1
+@earnest-scn-34
 Scenario: Valid password
 ```
 
@@ -212,31 +241,31 @@ Scenario: Valid password
 | --- | --- | --- |
 | A requirement or scenario has no ID line, or a malformed one | error | [SC5](../proposal.md#sc5) |
 | A number is used twice for one kind in the effective specs, or an ID has another project name than the rest | error | [SC5](../proposal.md#sc5) |
-| A requirement has no SHALL statement or no scenario, or a delta names a requirement that does not exist | error | [SC5](../proposal.md#sc5) |
+| A requirement has no SHALL statement or no scenario, or a modified or renamed delta names a requirement that does not exist | error | [SC5](../proposal.md#sc5) |
+| A REMOVED delta names a requirement that the main spec does not hold | error | [SC5](../proposal.md#sc5) |
 | A delta drops or renumbers the ID of a requirement it modifies | error | [SC5](../proposal.md#sc5) |
-| Two open changes touch one requirement | error | [SC5](../proposal.md#sc5) |
-| A delta changes the text of a requirement or scenario and keeps its revision | error | [SC8](../proposal.md#sc8) |
-| A requirement has no code or no test | error; note while its change is unfinished | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2) |
-| A scenario has no BDD scenario | error; note while its change is unfinished | [SC9](../proposal.md#sc9) |
+| A requirement has no code or no test | error; in an unfinished change, see [D4](#d4) | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2) |
+| A scenario has no BDD scenario | error; in an unfinished change, see [D4](#d4) | [SC9](../proposal.md#sc9) |
 | A scenario has more than one BDD scenario | error | [SC9](../proposal.md#sc9) |
 | A BDD scenario has no scenario ID, or several | error | [SC9](../proposal.md#sc9) |
-| A tag names an older revision | error; note while the change that raised it is unfinished | [SC8](../proposal.md#sc8), [SC9](../proposal.md#sc9) |
-| A tag names a removed requirement or scenario | error; note while the change that removed it is unfinished | [SC9](../proposal.md#sc9) |
-| A tag names a newer revision, or an ID that no spec defines | error | [SC9](../proposal.md#sc9) |
+| A tag names a removed requirement or scenario | error; while the change that removed it is unfinished, see [D4](#d4) | [SC9](../proposal.md#sc9) |
+| A tag names an ID that no spec defines | error | [SC8](../proposal.md#sc8), [SC9](../proposal.md#sc9) |
 
 ### Assessment record
 
-The record keeps the judge's answers and the evidence. The calibration result, the stage runs, the approved texts and the
+The record keeps the judge's answers, the text of each requirement as it last judged it ([D15](#d15)) and the evidence.
+The calibration result, the stage runs, the approved texts and the
 coverage map are removed, and the version rises. An older record is read without the removed parts and written back in
 the new form by the next run that writes it.
 
 ## Runtime and permissions
 
 - The lint step is read-only. It needs no network, no model, no test run, no Git and no OpenSpec CLI.
-- `--judge` sends requirement text, scenarios and tagged code and tests to the model that `EARNEST_JUDGE` names. Text
-  from the repository is marked as untrusted data in the prompt, as it is today.
-- `--evidence` runs the repository's tests in a temporary copy and deletes the copy at the end.
-- Only `--judge` and `--evidence` write, and they write only the assessment record.
+- `earnest check` sends requirement text, scenarios and tagged code and tests to the model that `EARNEST_JUDGE` names.
+  The change question sends only the old and the new text. Text from the repository is marked as untrusted data in the
+  prompt, as it is today.
+- `earnest check` runs the repository's tests in a temporary copy and deletes the copy at the end.
+- Only `earnest check` writes, and it writes only the assessment record.
 - Specs and changes are written by people, agents and the OpenSpec CLI. earnest reads them.
 
 ## Decisions
@@ -255,21 +284,32 @@ Alternatives it beat: `@stest:` before the ID, today's tag form: longer, and the
 
 ### D3
 
-`earnest check` without options is the linter, and both the pre-commit hook and CI run it.
+`earnest lint` is the linter. It reads files only, and the pre-commit hook, an editor hook and CI run it.
+`earnest check` runs on demand: the lint step, then the judge, then the evidence. The judge is part of `earnest check`,
+with no `--judge` option.
 
-Alternatives it beat: a custom markdownlint rule with a Gherkin linter: each checks one file at a time, so matching would still need a third tool, and the ID grammar would live in three places. A separate script: a second reader of the same files.
+Alternatives it beat: `earnest check` without options as the linter, with `--judge` to add the judge: one command with two
+jobs, and a check run that leaves out the judge, which is the part a person asks for. a custom markdownlint rule with a Gherkin linter: each checks one file at a time, so matching would still need a third tool, and the ID grammar would live in three places. A separate script: a second reader of the same files.
 
 ### D4
 
-Work that an unfinished change still has to do is a note, and it becomes an error when every task is ticked.
+While an open change has an unticked box in its `tasks.md` (OpenSpec's own task checkboxes), a requirement that it adds
+or modifies and that lacks code or a test is **pending**, not an error. The same holds for a scenario with no BDD
+scenario and for a tag that names a requirement the change removes. Once every box is ticked, each of these is an error.
+The finding of a pending item uses SARIF level `note` and the rule name `earnest/pending`, because SARIF has no
+"pending" level. The summary line counts pending items apart from errors and warnings. OpenSpec keeps task boxes for each
+change and not for each requirement, and earnest adds no syntax of its own.
 
-Alternatives it beat: always an error: a pull request that only proposes a change fails CI. Always a note: a gap surfaces only after archiving, which breaks [SC2](../proposal.md#sc2). A `--change` option: the caller has to remember it.
+Alternatives it beat: (a) always an error: a pull request that only proposes a change fails CI. A `--change` option lost
+earlier, because the caller has to remember it.
 
 ### D5
 
-When a delta changes the text of a requirement or scenario, its revision must rise. The check compares the delta with the main spec.
+A requirement or scenario keeps its ID when its text changes. `earnest check` finds the change by comparing texts
+([D13](#d13), [D14](#d14)), so the author raises nothing.
 
-Alternatives it beat: trusting the author: an unchanged revision leaves old code and tests looking current, and [SC8](../proposal.md#sc8) catches nothing.
+Alternatives it beat: a revision that must rise when the text changes, as change 3 shipped it: every typo fix touches
+every tag, and the author still decides what counts as a change.
 
 ### D6
 
@@ -306,15 +346,15 @@ Reading `.gitignore` files: a new dependency for a list that fixed names already
 ### D10
 
 An override names a fingerprint of the code it was written for, in place of a commit:
-`Override: earnest-req-12~1 implemented at <fingerprint>, <reason>`. The judge's finding prints the fingerprint to copy. When
+`Override: earnest-req-12 implemented at <fingerprint>, <reason>`. The judge's finding prints the fingerprint to copy. When
 the tagged code changes, the fingerprint no longer matches, and earnest asks the judge again and reports the override.
 
-Alternatives it beat: an override that holds until the requirement's revision rises: later changes to the code would go
+Alternatives it beat: an override that holds until the requirement's text changes: later changes to the code would go
 unjudged. A commit, as today: it needs Git.
 
 ### D11
 
-An ID is the project name, the kind, a counter and the revision. The finding for a missing ID names the next free number,
+An ID is the project name, the kind and a counter, such as `earnest-req-12`. The finding for a missing ID names the next free number,
 one above the highest in the main specs, the open changes and the archive, so a removed requirement's number stays
 retired. earnest learns the project name from the IDs already in the specs, and a person writes the first one.
 
@@ -324,7 +364,8 @@ The change that is not archived yet then takes the next free number.
 Messages show the heading beside the ID, because the ID alone does not say what it is about.
 
 Alternatives it beat: a name in the ID, as today: names collide and read oddly, and go stale when the heading changes. A
-random code: it avoids the clash between branches, and is harder to read, say and sort.
+random code: it avoids the clash between branches, and is harder to read, say and sort. A revision after the counter, as
+change 3 shipped it: [D5](#d5) finds changed text without it.
 
 ### D12
 
@@ -333,6 +374,43 @@ that `EARNEST_JUDGE` names.
 
 Alternatives it beat: keeping it: a second command, a fixture format and ten verdicts written by a person, for a check
 that runs only when the model or the prompt changes.
+
+### D13
+
+`earnest check` asks the model about a requirement only when its text, its code or its tests changed since the last
+judgement. The judge's saved answers already key on a digest of the statement, the code regions and the test regions,
+so an unchanged requirement gets its saved verdict with no model call. Changed code or tests are judged again, as today.
+
+Alternatives it beat: asking about every requirement on every run: the cost grows with the specs, not with the change.
+
+### D14
+
+When the text of a requirement changes, `earnest check` first asks the model one small question with only the old and
+the new text: does the change alter what the requirement demands? No, such as a typo or new wording: the verdicts stay,
+and the record takes the new text. Yes: the judge asks about the code and tests against the new text.
+
+For a requirement in an open change, the old text is the main spec's version and the new text is the delta's. For a
+requirement edited in a main spec, the old text is the one in the record ([D15](#d15)).
+
+Alternatives it beat: judging again on every text change: a typo fix costs a full judgement. A person who marks the
+change as small: the author decides, as with the revision that [D5](#d5) dropped.
+
+### D15
+
+The assessment record keeps the full text of each requirement as it last judged it, beside the
+digest it keeps today. This gives [D14](#d14) the old text of an edit made straight in a main spec.
+
+Alternatives it beat: the digest alone, as today: it shows that the text changed, not how, so every change needs a full
+judgement. Git's history: earnest runs without Git ([D9](#d9)). A copy of the specs in a separate file: a second file
+format that holds the same text. The record grows by the text of each judged requirement, and it is committed already.
+
+### D16
+
+earnest checks the coverage and completeness of code and tests against the requirements. It reads each open change's
+deltas to build the effective specs, and leaves the order and the dependencies of changes to the people who plan them.
+
+Alternatives it beat: an error when two open changes touch one requirement: it judges how changes depend on each other,
+which is planning work and not coverage.
 
 ## Risks
 
@@ -343,8 +421,8 @@ that runs only when the model or the prompt changes.
 - **ID tags stop a strict pytest-bdd run.** pytest-bdd turns a tag into a pytest marker, and an unknown marker fails a run
   that treats warnings as errors. A `pytest_bdd_apply_tag` hook that accepts ID tags fixes it, as a trial run showed.
   This repository needs the hook, and the user guidance has to mention it.
-- **A team can tick every box early or late.** [D4](#d4) trusts the task list. Archiving removes that trust, because the main
-  specs are always checked in full.
+- **A team can tick every box early or late.** [D4](#d4) trusts the task list. Archiving removes that trust,
+  because the main specs are always checked in full.
 
 ## Open questions
 
