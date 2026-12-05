@@ -13,3 +13,4 @@ one delivers and depends on.
 - [ ] 1.6 `openspec-only-6-bdd-scenarios` is archived; exit scenario: Every spec scenario and BDD scenario without its match is a finding
 - [ ] 1.7 `openspec-only-7-judge-scenarios` is archived; exit scenario: Code that meets the SHALL statement and breaks a scenario is reported
 - [ ] 1.8 `openspec-only-8-lint-itself` is archived; exit scenario: `earnest lint` passes on this repository and fails on a copy with a broken ID
+- [ ] 1.9 `openspec-only-9-line-coverage` is archived; exit scenario: Code that no test runs is reported

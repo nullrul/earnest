@@ -52,11 +52,13 @@ flowchart LR
   c6["6 bdd-scenarios"]
   c7["7 judge-scenarios"]
   c8["8 lint-itself"]
+  c9["9 line-coverage"]
   c1 --> c2
   c1 --> c3
   c3 --> c4
   c4 --> c5
   c4 --> c7
+  c4 --> c9
   c5 --> c6
   c2 --> c8
   c6 --> c8
@@ -76,6 +78,7 @@ Changes 2 and 3 can be built at the same time, and change 7 alongside 5 and 6.
 | `openspec-only-6-bdd-scenarios` | Every spec scenario and BDD scenario without its match is a finding | `spec_lint` | [SC9](proposal.md#sc9) | 5 |
 | `openspec-only-7-judge-scenarios` | Code that meets the SHALL statement and breaks a scenario is reported | `judge_check` | [SC3](proposal.md#sc3) | 4 |
 | `openspec-only-8-lint-itself` | `earnest lint` passes on this repository and fails on a copy with a broken ID | `spec_lint` | [SC10](proposal.md#sc10) | 2, 6 |
+| `openspec-only-9-line-coverage` | Code that no test runs is reported | `evidence_check` | none, a hardening | 4 |
 
 What each one delivers, and what a fresh session reads first besides this index, the proposal and the architecture.
 Source paths are below `packages/earnest/`.
@@ -90,6 +93,7 @@ Source paths are below `packages/earnest/`.
 | 6 | Spec scenarios and BDD scenarios matched one to one, in main specs and open changes ([D2](design/architecture.md#d2), [D8](design/architecture.md#d8)) | `src/earnest/adapters/gherkin.py` as it was before change 3 deleted it (in Git's history), `index.py`, `structural.py` |
 | 7 | One question for the statement and all its scenarios ([D7](design/architecture.md#d7)) | `src/earnest/judge/`, `tests/features/judge_check.feature` |
 | 8 | `earnest lint` in the Makefile, the pre-commit hook and CI ([D3](design/architecture.md#d3)). earnest's own code and tests carry the IDs of its specs. `README.md`, `CLAUDE.md` and the `verify-earnest` skill describe OpenSpec alone. | `Makefile`, `.pre-commit-config.yaml` and `.github/workflows/ci.yml` at the top level, `openspec/specs/` |
+| 9 | The evidence step of `earnest check` reports code that no test runs, using coverage.py, which `pytest --cov` already uses. It also finds the code left behind when a scenario is removed. | `src/earnest/evidence.py`, `reporter.py`, `tests/features/evidence_check.feature` |
 
 Of the 21 BDD scenarios in the three feature files that stay, change 1 deletes two: the judge without a calibration, and
 the plan after an evidence run. Change 3 replaces one, the requirement that is not an EARS sentence. A change that
