@@ -80,12 +80,12 @@ rules:
       `Specs approved (user, YYYY-MM-DD)` under "Exit scenario" in proposal.md. If the specs change later, ask again
       and update the date.
     - >-
-      The first line under each requirement and scenario heading is its ID in backticks, such as `earnest-req-12~1`
-      or `earnest-scn-34~1`: the project name, the kind, a number that counts up per kind across the main specs, the
-      open changes and the archive and is never reused, and a revision that rises when the text changes. A MODIFIED
-      requirement repeats its ID lines, because a delta without them wipes them from the main spec on archive.
+      The first line under each requirement and scenario heading is its ID in backticks, such as `earnest-req-12`
+      or `earnest-scn-34`: the project name, the kind, and a number that counts up per kind across the main specs, the
+      open changes and the archive and is never reused. A MODIFIED requirement repeats its ID lines, because a delta
+      without them wipes them from the main spec on archive.
     - >-
-      The BDD scenario carries the same scenario ID as a tag, such as `@earnest-scn-34~1`, and the same title.
+      The BDD scenario carries the same scenario ID as a tag, such as `@earnest-scn-34`, and the same title.
     - >-
       The delta spec of a new capability starts with a top-level heading and a `## Purpose`, because the archived
       spec fails strict validation without one.
@@ -216,6 +216,10 @@ operations:
         When the definition of done holds, prepare one commit holding only this change, with a message that names
         it. Commit if the user has authorised it; otherwise show the message and ask. Settle this before the next
         change starts, so that the next change's diff stands alone.
+      - >-
+        A change that alters the ID or tag grammar lists in its tasks the repository's own main specs, every
+        `Override:` line and the saved verdicts, besides tests and docs. An override's fingerprint covers the
+        text of its tagged region, and the region starts at its tag line, so a changed tag changes the fingerprint.
   archive:
     guidance:
       - >-

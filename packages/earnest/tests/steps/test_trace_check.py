@@ -1,4 +1,4 @@
-"""Steps for tests/features/trace_check.feature: `earnest check` over the broken-links fixture."""
+"""Steps for tests/features/trace_check.feature: `earnest lint` over the broken-links fixture."""
 
 import shutil
 
@@ -28,9 +28,9 @@ def code_copied_into(repo, datatable):
             write(repo, f"{row['folder']}/openspec/config.yaml", "schema: spec-driven\n")
 
 
-@when("the coding agent runs earnest check twice", target_fixture="runs")
-def agent_runs_check_twice(repo):
-    return [run_earnest(repo, "check"), run_earnest(repo, "check")]
+@when("the coding agent runs earnest lint twice", target_fixture="runs")
+def agent_runs_lint_twice(repo):
+    return [run_earnest(repo, "lint"), run_earnest(repo, "lint")]
 
 
 @then("every finding carries the trace observation behind it")

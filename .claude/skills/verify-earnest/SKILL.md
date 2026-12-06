@@ -1,6 +1,6 @@
 ---
 name: verify-earnest
-description: "Drive the earnest CLI (`earnest check`) against a fixture project folder and capture proof of its behavior, meaning exit code, SARIF on stdout, summary on stderr, and the `.earnest/assessment.json` record. Use to confirm a change to packages/earnest works in the real CLI, not just in pytest."
+description: "Drive the earnest CLI (`earnest lint` and `earnest check`) against a fixture project folder and capture proof of its behavior, meaning exit code, SARIF on stdout, summary on stderr, and the `.earnest/assessment.json` record. Use to confirm a change to packages/earnest works in the real CLI, not just in pytest."
 ---
 
 # Verify earnest
@@ -20,12 +20,12 @@ SK=.claude/skills/verify-earnest
 REPO=$($SK/scripts/build-fixture.sh)
 ```
 
-`build-fixture.sh [overlay ...]` makes `${TMPDIR:-/tmp}/verify-earnest/scratch.XXXXXX/seeded-change`, as `packages/earnest/tests/conftest.py` does: it copies the fixture, leaving out the overlays, the canned verdicts and bytecode, then copies each named overlay over it, in the order given. An overlay is a folder of `packages/earnest/tests/fixtures/seeded-change/`, such as `override`, `override-change` or `evidence`. An unknown name exits 2 before a folder is made. `override override-change` and `evidence` have been built and run as well as the bare build and `override`.
+`build-fixture.sh [overlay ...]` makes `${TMPDIR:-/tmp}/verify-earnest/scratch.XXXXXX/seeded-change`, as `packages/earnest/tests/conftest.py` does: it copies the fixture, leaving out the overlays, the canned verdicts and bytecode, then copies each named overlay over it, in the order given. An overlay is a folder of `packages/earnest/tests/fixtures/seeded-change/`, such as `override` or `evidence`. An unknown name exits 2 before a folder is made. `evidence` has been built and run as well as the bare build and `override`.
 
 | Need | Build |
 | --- | --- |
-| Main specs and no judge | `build-fixture.sh` |
-| Judge with the canned verdicts (`judge-verdicts.json`) | `build-fixture.sh override` |
+| `earnest lint`, the main specs and no model | `build-fixture.sh` |
+| `earnest check` with the canned verdicts (`judge-verdicts.json`) | `build-fixture.sh override` |
 
 Ready means the doctor below lists the five files.
 
@@ -52,16 +52,16 @@ $SK/scripts/run-earnest.sh "$REPO" "$EV" <label> <earnest args...>
 
 It runs `uv run --quiet --project $PKG earnest <args>` inside `$REPO` and writes `<label>.cmd`, `.stdout` (SARIF 2.1.0), `.stderr` (summary), `.exit`, and, only when `.earnest/assessment.json` exists after the run, `.record.json` (a copy of it, which may come from an earlier run). It exits with earnest's own code.
 
-Exit codes: `0` clean; `1` an error-level finding; `2` earnest could not run (bad flag value, no judge model, a folder it cannot read). Features, one file each:
+Exit codes: `0` clean; `1` an error-level finding; `2` earnest could not run (`check` with no judge model, a folder it cannot read). Features, one file each:
 
-- [check](features/check.md): `earnest check`, no judge.
-- [judge](features/judge.md): `check --judge` with the stub model.
+- [lint](features/check.md): `earnest lint`, no model.
+- [judge](features/judge.md): `earnest check` with the stub model.
 
-`check --evidence` runs tests and mutmut: heavy, and not mapped to a feature. Build `evidence`, set `EARNEST_JUDGE=stub:<packages/earnest/tests/fixtures/seeded-change/evidence-verdicts.json>`, and run `check --judge --evidence`. It exits `1`, and stderr starts `traced 100%, judged 66%, evidenced 33%`.
+`earnest check` runs tests and mutmut each time: heavy, and the evidence has no feature file. Build `evidence`, set `EARNEST_JUDGE=stub:<packages/earnest/tests/fixtures/seeded-change/evidence-verdicts.json>`, and run `check`. It exits `1`, and stderr starts `traced 100%, judged 66%, evidenced 33%`.
 
 ## Evidence
 
-A proof is: the real CLI path (`earnest ...` inside a fixture folder, not a Python call or a test-only hook), the exact command (`.cmd`), the exit code captured directly with `$?` by the helper (never through `rtk`, which can mask exit codes; if you run earnest by hand, use `rtk proxy` and `echo $?`), the SARIF on stdout, the summary on stderr, and the record file `.earnest/assessment.json` as a side effect (of the mapped features, only `check --judge` writes it, keeping its answers in `judge.cache`; plain `check` writes none). Assert on ruleIds and levels in `runs[0].results`, not on prose. Where a feature says the run must leave no record, verify the absence in the repo.
+A proof is: the real CLI path (`earnest ...` inside a fixture folder, not a Python call or a test-only hook), the exact command (`.cmd`), the exit code captured directly with `$?` by the helper (never through `rtk`, which can mask exit codes; if you run earnest by hand, use `rtk proxy` and `echo $?`), the SARIF on stdout, the summary on stderr, and the record file `.earnest/assessment.json` as a side effect (of the mapped features, only `earnest check` writes it, keeping one entry per requirement in `judge.requirements` and its entries in `evidence`; `earnest lint` writes none). Assert on ruleIds and levels in `runs[0].results`, not on prose. Where a feature says the run must leave no record, verify the absence in the repo.
 
 Evidence goes to `${TMPDIR:-/tmp}/verify-earnest/evidence/<timestamp>.XXXXXX/` (one directory per drive, made by `mktemp -d`, so side-by-side drives never share one). Cleanup never touches it.
 

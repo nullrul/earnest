@@ -1,5 +1,7 @@
 """Tests for earnest.index: the ID and tag grammar, the Near-miss fixes, Reference resolution and Regions."""
 
+from dataclasses import replace
+
 import pytest
 
 from earnest.index import Id, Item, Line, Link, Region, Source, build_index, line_count, split_lines
@@ -29,10 +31,10 @@ def tagged(*lines):
 @pytest.mark.parametrize(
     ("tag", "kind", "target"),
     [
-        ("# [impl->shop-req-1~1]", "impl", Id("shop", "req", 1, 1)),
-        ("# [utest->my-shop-req-12~3]", "utest", Id("my-shop", "req", 12, 3)),
-        ("# [ itest -> shop-scn-7~10 ]", "itest", Id("shop", "scn", 7, 10)),
-        ("# [impl->s2-req-999999999~999999999]", "impl", Id("s2", "req", 999999999, 999999999)),
+        ("# [impl->shop-req-1]", "impl", Id("shop", "req", 1)),
+        ("# [utest->my-shop-req-12]", "utest", Id("my-shop", "req", 12)),
+        ("# [ itest -> shop-scn-7 ]", "itest", Id("shop", "scn", 7)),
+        ("# [impl->s2-req-999999999]", "impl", Id("s2", "req", 999999999)),
     ],
 )
 def test_a_well_formed_tag_links_its_target_from_its_artifact_type(tag, kind, target):
@@ -41,35 +43,34 @@ def test_a_well_formed_tag_links_its_target_from_its_artifact_type(tag, kind, ta
     assert index.near_misses == ()
 
 
-def test_a_tag_is_an_id_by_its_project_kind_number_and_revision_and_is_written_back_as_it_came():
-    assert str(Id("shop", "req", 12, 3)) == "shop-req-12~3"
-    assert Id("shop", "req", 12, 3).key == Id("other", "req", 12, 1).key == ("req", 12)
+def test_a_tag_is_an_id_by_its_project_kind_and_number_and_is_written_back_as_it_came():
+    assert str(Id("shop", "req", 12)) == "shop-req-12"
+    assert Id("shop", "req", 12).key == Id("other", "req", 12).key == ("req", 12)
 
 
 def test_several_tags_on_one_line_each_link():
-    index = tagged("# see [impl->shop-req-2~2] and [ utest -> shop-req-1~1 ]")
+    index = tagged("# see [impl->shop-req-2] and [ utest -> shop-req-1 ]")
     assert [(link.type, str(link.target)) for link in index.links] == [
-        ("impl", "shop-req-2~2"),
-        ("utest", "shop-req-1~1"),
+        ("impl", "shop-req-2"),
+        ("utest", "shop-req-1"),
     ]
 
 
 @pytest.mark.parametrize(
     ("tag", "fix"),
     [
-        ("# [impl->shop-req-1]", "append `~` and the revision"),
-        ("# [impl->shop-feat-1~1]", "write `req` or `scn` between the project and the number"),
-        ("# [impl->Shop-req-1~1]", "write the ID in lower case"),
-        ("# [impl->shop-req-01~1]", "without a leading zero"),
-        ("# [impl->shop-req-1~01]", "without a leading zero"),
-        ("# [impl->shop-req-1~0]", "without a leading zero"),
-        ("# [impl->shop-req~1]", "rewrite it as `<project>-<req|scn>-<number>~<revision>`"),
-        ("# [impl->req~login~1]", "write the ID as `<project>-<req|scn>-<number>~<revision>`, such as `shop-req-12~1`"),
-        ("# [impl-shop-req-1~1]", "write `->` between the artifact type and the ID"),
-        ("# [ impl-shop-req-1~1 ]", "write `->` between the artifact type and the ID"),
-        ("# [impel->shop-req-1~1]", "use `impl`, `utest` or `itest` as the artifact type"),
-        ("# [stest->shop-req-1~1]", "use `impl`, `utest` or `itest` as the artifact type"),
-        ("# [shop-req-1~1]", "rewrite it as `[type-><project>-<req|scn>-<number>~<revision>]`"),
+        ("# [impl->shop-req-1~1]", "remove `~` and the revision: write the ID as `<project>-<req|scn>-<number>`"),
+        ("# [impl->shop-scn-12~3]", "remove `~` and the revision: write the ID as `<project>-<req|scn>-<number>`"),
+        ("# [impl->shop-req-feat-1]", "write `req` or `scn` between the project and the number"),
+        ("# [impl->Shop-req-1]", "write the ID in lower case"),
+        ("# [impl->shop-req-01]", "without a leading zero"),
+        ("# [impl->shop-req-0]", "without a leading zero"),
+        ("# [impl->shop-req-]", "rewrite it as `<project>-<req|scn>-<number>`"),
+        ("# [impl-shop-req-1]", "write `->` between the artifact type and the ID"),
+        ("# [ impl-shop-req-1 ]", "write `->` between the artifact type and the ID"),
+        ("# [impel->shop-req-1]", "use `impl`, `utest` or `itest` as the artifact type"),
+        ("# [stest->shop-req-1]", "use `impl`, `utest` or `itest` as the artifact type"),
+        ("# [shop-req-1]", "rewrite it as `[type-><project>-<req|scn>-<number>]`"),
     ],
 )
 def test_a_tag_that_fails_the_grammar_is_a_near_miss_with_its_fix(tag, fix):
@@ -80,32 +81,40 @@ def test_a_tag_that_fails_the_grammar_is_a_near_miss_with_its_fix(tag, fix):
     assert index.links == ()
 
 
-def test_a_revision_too_long_to_be_an_int_is_a_near_miss_not_a_crash():
-    index = tagged(f"# [impl->shop-req-1~{'9' * 5000}]")
+def test_a_number_too_long_to_be_an_int_is_a_near_miss_not_a_crash():
+    index = tagged(f"# [impl->shop-req-{'9' * 5000}]")
     assert [miss.line for miss in index.near_misses] == [1]
     assert index.links == ()
 
 
 def test_a_line_of_bracket_and_arrow_runs_parses_at_once():
-    index = tagged("# [" + "->~" * 2000 + " [impl->shop-req-1~1]")
-    assert [str(link.target) for link in index.links] == ["shop-req-1~1"]
+    index = tagged("# [" + "->~" * 2000 + " [impl->shop-req-1]")
+    assert [str(link.target) for link in index.links] == ["shop-req-1"]
 
 
 @pytest.mark.parametrize(
     "line",
-    ["# [1, 2, 3]", "# see items[index - 1]", "/** @see shop-req-1~1 */", "# user@host:~/notes", "# plain text"],
+    ["# [1, 2, 3]", "# see items[index - 1]", "/** @see shop-req-1 */", "# user@host:~/notes", "# plain text"],
 )
 def test_text_that_is_no_bracketed_tag_is_no_candidate(line):
     index = tagged(line)
     assert (index.links, index.near_misses) == ((), ())
 
 
-def item(number, revision=1, *, kind="req", project="shop", line=9, path="openspec/specs/a/spec.md"):
-    return Item(Id(project, kind, number, revision), path, line)
+def item(number, *, kind="req", project="shop", line=9, path="openspec/specs/a/spec.md"):
+    return Item(Id(project, kind, number), path, line)
+
+
+def test_an_item_keeps_the_steps_of_its_scenarios_and_they_take_no_part_in_its_equality():
+    steps = (("- **WHEN** a member acts", "- **THEN** the system answers"), ("- **WHEN** nobody acts",))
+    stepped = replace(item(1), steps=steps)
+    assert item(1).steps == ()
+    assert stepped == item(1)
+    assert build_index(Specs(items=(stepped,)), []).defined[("req", 1)].steps == steps
 
 
 def test_defined_keeps_the_first_item_of_each_kind_and_number():
-    first, second = item(1, 1, line=9), item(1, 2, line=22)
+    first, second = item(1, line=9), item(1, line=22)
     index = build_index(Specs(items=(first, second)), [])
     assert index.items == (first, second)
     assert index.defined[("req", 1)] is first
@@ -116,21 +125,19 @@ def test_a_requirement_and_a_scenario_of_one_number_are_two_items():
     assert sorted(index.defined) == [("req", 1), ("scn", 1)]
 
 
-def test_each_written_id_resolves_once_by_kind_and_number_then_by_revision():
-    specs = Specs(items=(item(1, 2), item(2, 1, project="other")))
+def test_each_written_id_resolves_once_by_kind_and_number():
+    specs = Specs(items=(item(1), item(2, project="other")))
     lines = (
-        "# [impl->shop-req-1~2] [impl->shop-req-1~1] [impl->shop-req-1~3]",
-        "# [impl->shop-req-9~1] [impl->shop-req-9~1] [impl->shop-req-2~1] [impl->other-req-2~1]",
+        "# [impl->shop-req-1] [impl->shop-req-1]",
+        "# [impl->shop-req-9] [impl->shop-req-9] [impl->shop-req-2] [impl->other-req-2]",
     )
     index = build_index(specs, [comments(*enumerate(lines, 1))])
     first, other = index.defined[("req", 1)], index.defined[("req", 2)]
-    assert {str(target): (found.item, found.status, found.closest) for target, found in index.resolutions.items()} == {
-        "shop-req-1~2": (first, "resolved", None),
-        "shop-req-1~1": (first, "outdated", None),
-        "shop-req-1~3": (first, "predated", None),
-        "shop-req-9~1": (None, "orphaned", None),
-        "shop-req-2~1": (None, "orphaned", other),  # the number is another project's: it names no item of this one
-        "other-req-2~1": (other, "resolved", None),
+    assert {str(target): (found.item, found.closest) for target, found in index.resolutions.items()} == {
+        "shop-req-1": (first, None),
+        "shop-req-9": (None, None),
+        "shop-req-2": (None, other),  # the number is another project's: it names no item of this one
+        "other-req-2": (other, None),
     }
 
 
@@ -140,7 +147,7 @@ def source(tags, code, count, path="src/a.py"):
     return Source(path, lines, code_lines=frozenset(code), line_count=count)
 
 
-A, B = Id("shop", "req", 1, 1), Id("shop", "req", 2, 1)
+A, B = Id("shop", "req", 1), Id("shop", "req", 2)
 
 
 def regions(*sources):
@@ -148,26 +155,26 @@ def regions(*sources):
 
 
 def test_region_runs_from_a_tag_to_the_next_tag():
-    found = regions(source([(1, "shop-req-1~1"), (5, "shop-req-2~1")], {2, 3, 4, 6, 7}, 8))
+    found = regions(source([(1, "shop-req-1"), (5, "shop-req-2")], {2, 3, 4, 6, 7}, 8))
     assert found == (Region(A, "src/a.py", 1, 4), Region(B, "src/a.py", 5, 8))
 
 
 def test_region_of_the_last_tag_ends_at_the_end_of_the_file():
-    assert regions(source([(3, "shop-req-1~1")], {4, 5}, 6)) == (Region(A, "src/a.py", 3, 6),)
-    assert regions(source([(3, "shop-req-1~1")], {4, 5}, 0)) == (Region(A, "src/a.py", 3, 3),)
+    assert regions(source([(3, "shop-req-1")], {4, 5}, 6)) == (Region(A, "src/a.py", 3, 6),)
+    assert regions(source([(3, "shop-req-1")], {4, 5}, 0)) == (Region(A, "src/a.py", 3, 3),)
 
 
 def test_stacked_tags_share_the_region_that_follows():
-    stacked = source([(1, "shop-req-1~1"), (2, "shop-req-2~1")], {3, 4}, 5)
+    stacked = source([(1, "shop-req-1"), (2, "shop-req-2")], {3, 4}, 5)
     assert regions(stacked) == (Region(A, "src/a.py", 1, 5), Region(B, "src/a.py", 1, 5))
-    on_code = source([(1, "shop-req-1~1"), (2, "shop-req-2~1")], {1, 3, 4}, 5)  # a code line on the tag's own line
+    on_code = source([(1, "shop-req-1"), (2, "shop-req-2")], {1, 3, 4}, 5)  # a code line on the tag's own line
     assert regions(on_code) == (Region(A, "src/a.py", 1, 1), Region(B, "src/a.py", 2, 5))
 
 
 def test_repeated_tags_for_one_id_union_their_regions():
-    joined = source([(1, "shop-req-1~1"), (4, "shop-req-1~1"), (7, "shop-req-2~1")], {2, 3, 5, 6, 8, 9}, 9)
+    joined = source([(1, "shop-req-1"), (4, "shop-req-1"), (7, "shop-req-2")], {2, 3, 5, 6, 8, 9}, 9)
     assert regions(joined) == (Region(A, "src/a.py", 1, 6), Region(B, "src/a.py", 7, 9))
-    apart = source([(1, "shop-req-1~1"), (4, "shop-req-2~1"), (7, "shop-req-1~1")], {2, 3, 5, 6, 8, 9}, 9)
+    apart = source([(1, "shop-req-1"), (4, "shop-req-2"), (7, "shop-req-1")], {2, 3, 5, 6, 8, 9}, 9)
     assert regions(apart) == (
         Region(A, "src/a.py", 1, 3),
         Region(B, "src/a.py", 4, 6),
@@ -176,19 +183,17 @@ def test_repeated_tags_for_one_id_union_their_regions():
 
 
 def test_tags_in_different_files_never_share_a_region():
-    one = source([(1, "shop-req-1~1")], {2}, 3, path="src/a.py")
-    two = source([(1, "shop-req-1~1")], {2, 3}, 4, path="src/b.py")
+    one = source([(1, "shop-req-1")], {2}, 3, path="src/a.py")
+    two = source([(1, "shop-req-1")], {2, 3}, 4, path="src/b.py")
     assert regions(two, one) == (Region(A, "src/a.py", 1, 3), Region(A, "src/b.py", 1, 4))
 
 
 def test_regions_at_finds_the_regions_of_a_file_that_hold_a_line():
-    index = build_index(
-        Specs(), [source([(1, "shop-req-1~1"), (2, "shop-req-2~1"), (6, "shop-req-3~1")], {3, 4, 7}, 8)]
-    )
+    index = build_index(Specs(), [source([(1, "shop-req-1"), (2, "shop-req-2"), (6, "shop-req-3")], {3, 4, 7}, 8)])
     assert index.regions_at("src/a.py", 3) == (Region(A, "src/a.py", 1, 5), Region(B, "src/a.py", 1, 5))
-    assert index.regions_at("src/a.py", 7) == (Region(Id("shop", "req", 3, 1), "src/a.py", 6, 8),)
+    assert index.regions_at("src/a.py", 7) == (Region(Id("shop", "req", 3), "src/a.py", 6, 8),)
     assert index.regions_at("src/b.py", 3) == ()
-    assert build_index(Specs(), [source([(3, "shop-req-1~1")], {4}, 4)]).regions_at("src/a.py", 2) == ()
+    assert build_index(Specs(), [source([(3, "shop-req-1")], {4}, 4)]).regions_at("src/a.py", 2) == ()
 
 
 def test_the_index_carries_the_near_misses_and_problems_and_project_of_the_specs():

@@ -1,6 +1,8 @@
 """Spec reader: the requirements and scenarios of `openspec/specs/`, as OpenSpec reads them, with their IDs and key lines."""
 
+import os
 import re
+import subprocess
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -29,7 +31,7 @@ _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 _HEADING = re.compile(r"(#{1,6})\s+(.+)")
 _CLOSING_HASHES = re.compile(r"\s+#+$")
 _ID_LINE = re.compile(r"`([^`]*)`")
-# The number an ID line takes, with or without a revision, in any case and after any zeros: its fix keeps the number.
+# The number an ID line takes, with or without a leftover `~N`, in any case and after any zeros: its fix keeps it.
 _NUMBERED = re.compile(r"-(req|scn)-0*([1-9][0-9]{0,8})(?:~|$)", re.IGNORECASE | re.ASCII)
 _SHALL = re.compile(r"\b(?:SHALL|MUST)\b")
 _KEY_NAME = "(Needs|Override)"
@@ -42,7 +44,7 @@ _KEY_FIX = "write the key exactly as `{}: `, with a capital, no formatting and o
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
 _NEEDS_FIX = f"write the types separated by `, `, each one of {_TYPE_LIST}"
 _OVERRIDE_FIX = (
-    "rewrite it as `<project>-<req|scn>-<number>~<revision> implemented at <fingerprint>, <reason>`, or `tested` for"
+    "rewrite it as `<project>-<req|scn>-<number> implemented at <fingerprint>, <reason>`, or `tested` for"
     " tests, with the 12 hex digits that the judge's finding prints"
 )
 _KIND_FIX = "a requirement's ID has `req`, and a scenario's has `scn`"
@@ -54,6 +56,12 @@ _NOTHING = (
     " `openspec/changes/`"
 )
 _SCENARIO_LEVEL = 4
+# Seconds one Git process may take. Measured on this repository on 2026-12-06 (368 commits, 4 main specs): `head` and
+# `items_at` for every main spec at HEAD, at the first commit with `openspec/specs/` and at the first commit with a
+# spec.md took at most 130 ms over three runs of 30, 100 and 30 calls, so 30 s is more than 200 times the slowest. A
+# timeout gives none, so a requirement is then judged in full: slow but safe, so the limit is far above the measure.
+GIT_TIMEOUT = 30
+_OID = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")  # SHA-1 and SHA-256 object ids
 _DEPTH = 3  # `specs/<capability>/spec.md`, and `changes/<change>/<file>`
 
 
@@ -63,7 +71,10 @@ class SpecsError(Exception):
 
 @dataclass(frozen=True)
 class Block:
-    """A requirement or scenario as OpenSpec sees it: its heading, and the ID on the line under it, if it has one."""
+    """A requirement or scenario as OpenSpec sees it: its heading, and the ID on the line under it, if it has one.
+
+    A scenario's `steps` are the lines of its body after its ID line, blank lines left out.
+    """
 
     kind: str
     name: str
@@ -71,6 +82,7 @@ class Block:
     line: int
     id: Id | None
     scenarios: tuple["Block", ...] = ()
+    steps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -140,6 +152,89 @@ def read(root: Path) -> Specs:
     )
 
 
+def head(root: Path) -> str | None:
+    """Return the commit id of `HEAD` in the repository that holds root, or None outside Git or when Git fails."""
+    out = _git(root, ["rev-parse", "--verify", "HEAD"])
+    answer = out.decode(errors="replace").strip() if out is not None else ""
+    return answer if _OID.fullmatch(answer) else None
+
+
+def items_at(root: Path, pairs: Sequence[tuple[str, str]]) -> tuple[tuple[Item, ...] | None, ...]:
+    """Return the items of each pair of commit and spec path, in the order of the pairs, from one `git cat-file`.
+
+    The path is relative to root, as the `path` of an item is. The reader that reads the work tree reads the stored
+    text. A pair gives None when Git has no such file, the commit is not 40 or 64 hex digits, or the path has a line
+    break, which the batch could not tell from two names. Every pair gives None in a folder without Git, after a failed
+    command and after a timeout. With no pair to ask, no process starts.
+    """
+    asked = [
+        (at, f"{commit}:./{path}")
+        for at, (commit, path) in enumerate(pairs)
+        if _OID.fullmatch(commit) and "\n" not in path
+    ]
+    found: list[tuple[Item, ...] | None] = [None] * len(pairs)
+    for (at, _), data in zip(asked, _blobs(root, [name for _, name in asked]), strict=True):
+        if data is not None:
+            read_file = _read_file(pairs[at][1], _decode(data), None, dict.fromkeys(KINDS, 1))
+            found[at] = tuple(read_file.items)
+    return tuple(found)
+
+
+def _blobs(root: Path, names: Sequence[str]) -> list[bytes | None]:
+    """Return the stored file of each name, in order, from one `git cat-file --batch`; None for one that is no file.
+
+    Git answers `<oid> <type> <size>`, the object's bytes and a newline, or `<name> missing`. Output that does not
+    parse gives None for every name.
+    """
+    nothing: list[bytes | None] = [None] * len(names)
+    if not names:
+        return nothing
+    # a folder name that is not UTF-8 reaches here as surrogates, which `surrogateescape` turns back into its bytes
+    batch = "".join(f"{name}\n" for name in names).encode("utf-8", "surrogateescape")
+    out = _git(root, ["cat-file", "--batch"], batch)
+    if out is None:
+        return nothing
+    found: list[bytes | None] = []
+    at = 0
+    for _ in names:
+        end = out.find(b"\n", at)
+        if end < 0:
+            return nothing
+        answer = out[at:end].split(b" ")
+        at = end + 1
+        if len(answer) == 3 and answer[2].isdigit():  # noqa: PLR2004 # an object: its id, its type and its size
+            stop = at + int(answer[2])
+            if out[stop : stop + 1] != b"\n":
+                return nothing
+            found.append(out[at:stop] if answer[1] == b"blob" else None)
+            at = stop + 1
+        else:
+            found.append(None)
+    return found
+
+
+def _git(root: Path, args: Sequence[str], data: bytes = b"") -> bytes | None:
+    """Run `git` with args in root, feeding it data; return its output, or None when it fails, times out or is absent.
+
+    The variables that a run already going hands down, such as `GIT_DIR` in a Git hook, would point Git at another
+    repository, so Git gets none of them.
+    """
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    try:
+        done = subprocess.run(  # noqa: S603
+            ["git", *args],  # noqa: S607
+            cwd=root,
+            env=env,
+            input=data,
+            capture_output=True,
+            timeout=GIT_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
 def _walk(folder: Path) -> list[str]:
     return adapters.walk(folder, lambda each: each.name.startswith("."))
 
@@ -162,7 +257,12 @@ def _text(file: Path) -> str:
     """
     if file.exists() and not file.is_file():  # a pipe or a socket holds no text, and neither does a link to one
         return ""
-    return file.read_bytes().decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
+    return _decode(file.read_bytes())
+
+
+def _decode(data: bytes) -> str:
+    """Return a spec file's bytes as text: a byte order mark dropped, bad bytes replaced, CRLF as a newline."""
+    return data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
 
 
 def _tokens(text: str) -> list[str]:
@@ -253,14 +353,17 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
         if heads[child].level == _SCENARIO_LEVEL and any(line.text.strip() for line in _body(file, heads, child))
     ]
     subject, beside = (str(found), name) if found else (name, "")
-    if found is not None:
-        item = Item(found, file.path, head.number, needs, _statement(kept), overrides, shall, name)
-        file.items.append(item)
     if not shall:
         file.problems.append(Problem("no-statement", file.path, head.number, subject, _NO_STATEMENT_FIX, beside))
     if not scenarios:
         file.problems.append(Problem("no-scenario", file.path, head.number, subject, _NO_SCENARIO_FIX, beside))
+    slot = len(file.items)  # the requirement's item goes in before its scenarios' items, once it has their steps
     blocks = tuple(_scenario(file, heads, child) for child in scenarios)
+    if found is not None:
+        steps = tuple(block.steps for block in blocks)
+        file.items.insert(
+            slot, Item(found, file.path, head.number, needs, _statement(kept), overrides, shall, name, steps)
+        )
     return Block("req", name, file.path, head.number, found, blocks)
 
 
@@ -273,7 +376,9 @@ def _scenario(file: _File, heads: Sequence[_Heading], index: int) -> Block:
             file.misses.append(NearMiss(file.path, line.number, line.text.rstrip(), _MISPLACED_FIX))
     if found is not None:
         file.items.append(Item(found, file.path, head.number, name=name))
-    return Block("scn", name, file.path, head.number, found)
+    return Block(
+        "scn", name, file.path, head.number, found, steps=tuple(line.text for line in rest if line.text.strip())
+    )
 
 
 def _identify(
@@ -314,9 +419,9 @@ def _no_id_fix(file: _File, kind: str, body: Sequence[Line]) -> str:
     if file.project is None:
         return (
             "choose a project name of lower-case letters, digits and hyphens, then write"
-            f" `<project>-{kind}-{number}~1` on the first line under the heading"
+            f" `<project>-{kind}-{number}` on the first line under the heading"
         )
-    return f"write `{file.project}-{kind}-{number}~1` on the first line under the heading"
+    return f"write `{file.project}-{kind}-{number}` on the first line under the heading"
 
 
 def _keys(
@@ -368,7 +473,7 @@ def _needs(value: str) -> tuple[str, ...] | None:
 
 
 def _override(file: _File, number: int, owner: Id, value: str) -> Override | NearMiss:
-    """Read an `Override:` value under owner: an override of owner at any revision, or a near-miss."""
+    """Read an `Override:` value under owner: an override of owner, or a near-miss."""
     parsed = _OVERRIDE.fullmatch(value)
     if parsed is None:
         return NearMiss(file.path, number, value, _OVERRIDE_FIX)
@@ -380,7 +485,7 @@ def _override(file: _File, number: int, owner: Id, value: str) -> Override | Nea
         else:
             fix = f"name the item the override sits under, `{fixed}`, or move it under `{target}`"
         return NearMiss(file.path, number, value, fix)
-    kind, fingerprint, reason = parsed.group(5, 6, 7)
+    kind, fingerprint, reason = parsed.group(4, 5, 6)
     return Override(target, kind, fingerprint, reason.strip(), file.path, number)
 
 

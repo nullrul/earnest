@@ -1,4 +1,4 @@
-"""Integration: `earnest check` over a project folder, from the spec files and the scan to the exit code."""
+"""Integration: `earnest lint` over a project folder, from the spec files and the scan to the exit code."""
 
 import os
 
@@ -8,7 +8,7 @@ from earnest import cli
 from tests.sarif import located, sarif_run
 
 
-def spec(req="shop-req-1~1", scn="shop-scn-1~1", name="Answer"):
+def spec(req="shop-req-1", scn="shop-scn-1", name="Answer"):
     return (
         "# orders Specification\n\n## Purpose\n\nAnswer.\n\n## Requirements\n\n"
         f"### Requirement: {name}\n\n`{req}`\n\nThe service SHALL answer.\n\n"
@@ -18,34 +18,34 @@ def spec(req="shop-req-1~1", scn="shop-scn-1~1", name="Answer"):
 
 CHAIN = {
     "openspec/specs/orders/spec.md": spec(),
-    "src/app.py": "# [impl->shop-req-1~1]\ndef answer() -> int:\n    return 42\n",
-    "tests/test_app.py": "# [utest->shop-req-1~1]\ndef test_answer() -> None:\n    assert True\n",
+    "src/app.py": "# [impl->shop-req-1]\ndef answer() -> int:\n    return 42\n",
+    "tests/test_app.py": "# [utest->shop-req-1]\ndef test_answer() -> None:\n    assert True\n",
 }
 
 
-def check(cwd, monkeypatch, capsys):
+def lint(cwd, monkeypatch, capsys):
     monkeypatch.chdir(cwd)
-    code = cli.main(["check"])
+    code = cli.main(["lint"])
     out, err = capsys.readouterr()
     return code, sarif_run(out), err
 
 
 def test_a_complete_chain_passes_with_every_requirement_traced(files_repo, monkeypatch, capsys):
-    code, run, err = check(files_repo(CHAIN), monkeypatch, capsys)
+    code, run, err = lint(files_repo(CHAIN), monkeypatch, capsys)
     assert (code, run["results"]) == (0, [])
-    assert run["properties"]["traceLevels"] == {"shop-req-1~1": "traced"}
+    assert run["properties"]["traceLevels"] == {"shop-req-1": "traced"}
     assert err.startswith("traced 100%, judged 0%, evidenced 0%; requirements: 1\n")
 
 
-def test_a_check_reads_the_folder_it_runs_in_and_its_subfolders(files_repo, monkeypatch, capsys):
-    extra = spec("shop-req-2~1", "shop-scn-2~1", "More")
+def test_a_lint_reads_the_folder_it_runs_in_and_its_subfolders(files_repo, monkeypatch, capsys):
+    extra = spec("shop-req-2", "shop-scn-2", "More")
     repo = files_repo(
         {f"app/{path}": text for path, text in CHAIN.items()}
         | {"app/openspec/specs/more notes/spec.md": extra, "outside/openspec/specs/outside/spec.md": extra}
     )
-    code, run, _ = check(repo / "app", monkeypatch, capsys)
+    code, run, _ = lint(repo / "app", monkeypatch, capsys)
     assert code == 1
-    assert list(run["properties"]["traceLevels"]) == ["shop-req-1~1", "shop-req-2~1"]
+    assert list(run["properties"]["traceLevels"]) == ["shop-req-1", "shop-req-2"]
     assert {located(result) for result in run["results"]} == {("openspec/specs/more%20notes/spec.md", 9)}
 
 
@@ -61,7 +61,7 @@ def test_bytes_that_are_not_utf_8_or_a_lone_carriage_return_move_no_line(data, f
     repo = files_repo({"openspec/specs/orders/spec.md": ""})
     tail = spec().split("## Requirements\n\n")[1]
     (repo / "openspec/specs/orders/spec.md").write_bytes(data + tail.encode())
-    code, run, _ = check(repo, monkeypatch, capsys)
+    code, run, _ = lint(repo, monkeypatch, capsys)
     assert code == 1
     assert {located(result) for result in run["results"]} == {("openspec/specs/orders/spec.md", 9)}
 
@@ -75,7 +75,7 @@ def test_a_file_or_folder_that_cannot_be_read_exits_2_with_one_line_on_stderr(fi
     unreadable.chmod(0o000)
     try:
         monkeypatch.chdir(repo)
-        code = cli.main(["check"])
+        code = cli.main(["lint"])
     finally:
         unreadable.chmod(mode)
     out, err = capsys.readouterr()

@@ -8,16 +8,16 @@ Lock a member out after too many failed logins, tell the member when to try agai
 
 ### Requirement: Rate limit
 
-`checkout-req-1~1`
+`checkout-req-1`
 
 The system SHALL lock a member out for fifteen minutes
 after five failed logins in a window.
 
-Override: checkout-req-1~1 implemented at 968bb1f0cd12, the gateway enforces the lockout; this code only counts the window.
+Override: checkout-req-1 implemented at 70b105a1d736, the gateway enforces the lockout; this code only counts the window.
 
 #### Scenario: A member is locked out after five failed logins
 
-`checkout-scn-1~1`
+`checkout-scn-1`
 
 - **GIVEN** a member who failed to sign in five times in one window
 - **WHEN** the member signs in again
@@ -25,16 +25,16 @@ Override: checkout-req-1~1 implemented at 968bb1f0cd12, the gateway enforces the
 
 ### Requirement: Lockout notice
 
-`checkout-req-2~1`
+`checkout-req-2`
 
 When a member is locked out, the system SHALL tell the member
 when they may try again.
 
-Override: checkout-req-2~1 implemented at 0ed3bbcd1bff, the support desk approved "Try again later." as the wording.
+Override: checkout-req-2 implemented at 7256a2390ca6, the support desk approved "Try again later." as the wording.
 
 #### Scenario: A locked-out member is told when to try again
 
-`checkout-scn-2~1`
+`checkout-scn-2`
 
 - **GIVEN** a member who is locked out
 - **WHEN** the member signs in
@@ -42,13 +42,13 @@ Override: checkout-req-2~1 implemented at 0ed3bbcd1bff, the support desk approve
 
 ### Requirement: Audit log
 
-`checkout-req-3~1`
+`checkout-req-3`
 
 Lockouts go into the audit log.
 
 #### Scenario: A lockout is recorded
 
-`checkout-scn-3~1`
+`checkout-scn-3`
 
 - **GIVEN** a member who is locked out
 - **WHEN** the lockout starts

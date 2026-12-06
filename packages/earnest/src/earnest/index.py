@@ -14,12 +14,12 @@ if TYPE_CHECKING:
 
 TYPES = ("impl", "utest", "itest")  # the artifact types of a tag, and the entries of a `Needs:` line
 KINDS = ("req", "scn")
-_ID = r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(req|scn)-([1-9][0-9]{0,8})~([1-9][0-9]{0,8})"  # nine digits at most
+_ID = r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(req|scn)-([1-9][0-9]{0,8})"  # nine digits at most
 ID_ENTRY = re.compile(_ID)
 _TAG = re.compile(rf"\[\s*({'|'.join(TYPES)})\s*->\s*{_ID}\s*\]")
 _BRACKETS = re.compile(r"\[[^\[\]]*\]")  # no bracket inside, so that every line parses in one pass
-_MARKS = ("~", "-req-", "-scn-")  # a token with none of them is no attempt at an ID
-_FORM = "<project>-<req|scn>-<number>~<revision>"
+_MARKS = ("-req-", "-scn-")  # a token with none of them is no attempt at an ID
+_FORM = "<project>-<req|scn>-<number>"
 _TAG_SHAPE = re.compile(r"\[\s*([^\]\s>-]*)\s*->\s*(\S*?)\s*\]")
 
 
@@ -48,16 +48,15 @@ class Source:
 
 @dataclass(frozen=True)
 class Id:
-    """An ID: the project, the kind (`req` or `scn`), the number and the revision."""
+    """An ID: the project, the kind (`req` or `scn`) and the number."""
 
     project: str
     kind: str
     number: int
-    revision: int
 
     @property
     def key(self) -> tuple[str, int]:
-        """Return the kind and number, which pick the item an ID names whatever its project and revision."""
+        """Return the kind and number, which pick the item an ID names whatever its project."""
         return self.kind, self.number
 
     def of(self, project: str | None) -> "Id":
@@ -65,14 +64,14 @@ class Id:
         return self if project is None else replace(self, project=project)
 
     def __str__(self) -> str:
-        """Return the ID as it is written, `project-kind-number~revision`."""
-        return f"{self.project}-{self.kind}-{self.number}~{self.revision}"
+        """Return the ID as it is written, `project-kind-number`."""
+        return f"{self.project}-{self.kind}-{self.number}"
 
 
 def to_id(match: re.Match[str], first: int = 1) -> Id:
     """Return the ID that a match of `ID_ENTRY` holds, its groups starting at first."""
-    project, kind, number, revision = match.groups()[first - 1 : first + 3]
-    return Id(project, kind, int(number), int(revision))
+    project, kind, number = match.groups()[first - 1 : first + 2]
+    return Id(project, kind, int(number))
 
 
 @dataclass(frozen=True)
@@ -91,9 +90,10 @@ class Override:
 class Item:
     """A requirement or scenario with an ID: where its heading sits, its `Needs:` types, its statement and overrides.
 
-    The statement, the overrides, `shall` and the heading's name derive from the lines, so they take no part in
-    equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
-    MUST outside a code fence.
+    The statement, the overrides, `shall`, the heading's name and the steps derive from the lines, so they take no part
+    in equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
+    MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
+    scenario's body after its ID line, as written, blank lines left out. A scenario's own `steps` are empty.
     """
 
     id: Id
@@ -104,6 +104,7 @@ class Item:
     overrides: tuple[Override, ...] = field(default=(), compare=False)
     shall: bool = field(default=False, compare=False)
     name: str = field(default="", compare=False)
+    steps: tuple[tuple[str, ...], ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -141,9 +142,6 @@ class Problem:
     name: str = ""
 
 
-Status = Literal["resolved", "outdated", "predated", "orphaned"]
-
-
 @dataclass(frozen=True)
 class Region:
     """The lines of a file that a tag governs, from `first` to `last` inclusive."""
@@ -156,13 +154,12 @@ class Region:
 
 @dataclass(frozen=True)
 class Resolution:
-    """What a written ID names: its item, and `resolved`, `outdated`, `predated` or `orphaned`.
+    """What a written ID names: its item, or None when it names none.
 
-    An orphaned ID carries the item that has its number under another project's name, when there is one.
+    An ID that names no item carries the item that has its number under another project's name, when there is one.
     """
 
     item: Item | None
-    status: Status
     closest: Item | None = None
 
 
@@ -199,18 +196,14 @@ class Index:
 
     @cached_property
     def resolutions(self) -> dict[Id, Resolution]:
-        """Resolve each ID the links name, once per ID written, by kind and number and then by revision."""
+        """Resolve each ID the links name, once per ID written, by kind and number."""
         return {target: self._resolve(target) for target in dict.fromkeys(link.target for link in self.links)}
 
     def _resolve(self, target: Id) -> Resolution:
         item = self.defined.get(target.key)
         if item is None or item.id.project != target.project:
-            return Resolution(None, "orphaned", item)
-        if target.revision < item.id.revision:
-            return Resolution(item, "outdated")
-        if target.revision > item.id.revision:
-            return Resolution(item, "predated")
-        return Resolution(item, "resolved")
+            return Resolution(None, closest=item)
+        return Resolution(item)
 
 
 def split_lines(text: str) -> tuple[Line, ...]:
@@ -287,21 +280,16 @@ def has_marks(text: str) -> bool:
 
 def id_fix(token: str) -> str:
     """Return the canned fix for a token that is meant as an ID and fails the grammar: the first row that fits."""
-    if "~" not in token:
-        return "append `~` and the revision"
-    if re.fullmatch(r"[a-z]+~[^~\s]+~[0-9]+", token):
-        return f"write the ID as `{_FORM}`, such as `shop-req-12~1`"
+    if "~" in token:
+        return f"remove `~` and the revision: write the ID as `{_FORM}`, such as `shop-req-12`"
     if re.search(r"[A-Z]", token):
         return "write the ID in lower case"
-    if re.search(r"(?<=-)0[0-9]*(?=~)|(?<=~)0[0-9]*$", token):
-        return "write the number and the revision from 1, without a leading zero"
-    kind = re.fullmatch(r"[a-z][a-z0-9-]*-([a-z]+)-[0-9]+~[0-9]+", token)
+    if re.search(r"(?<=-)0[0-9]*$", token):
+        return "write the number from 1, without a leading zero"
+    kind = re.fullmatch(r"[a-z][a-z0-9-]*-([a-z]+)-[0-9]+", token)
     if kind and kind.group(1) not in KINDS:
         return "write `req` or `scn` between the project and the number"
-    return (
-        f"rewrite it as `{_FORM}`, with a project of lower-case letters, digits and hyphens,"
-        " and a number and a revision from 1"
-    )
+    return f"rewrite it as `{_FORM}`, with a project of lower-case letters, digits and hyphens, and a number from 1"
 
 
 def _tag_fix(text: str) -> str:

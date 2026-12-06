@@ -28,8 +28,8 @@ def needs(item: Item) -> tuple[str, ...]:
 def check(index: Index) -> list[Finding]:
     """Return the ID findings, in the order of the index; the reporter sorts them.
 
-    The spec reader's problems and near-misses, repeated numbers, project names, links that resolve to no item or to
-    another revision, covers that count toward nothing, and needs that no cover meets.
+    The spec reader's problems and near-misses, repeated numbers, project names, links that resolve to no item, covers
+    that count toward nothing, and needs that no cover meets.
     """
     return [
         *_problems(index),
@@ -42,12 +42,8 @@ def check(index: Index) -> list[Finding]:
 
 
 def resolved_covers(index: Index) -> set[tuple[str, Item]]:
-    """Return each cover that resolves at its item's current revision, as its artifact type and the item."""
-    return {
-        (kind, resolution.item)
-        for kind, resolution in _covers(index)
-        if resolution.status == "resolved" and resolution.item is not None
-    }
+    """Return each cover that resolves to an item, as its artifact type and the item."""
+    return {(kind, resolution.item) for kind, resolution in _covers(index) if resolution.item is not None}
 
 
 def traced(index: Index) -> dict[str, str]:
@@ -99,7 +95,7 @@ def _other_projects(index: Index) -> Iterator[Finding]:
 
 
 def _links(index: Index) -> Iterator[Finding]:
-    """Turn each link's resolution into its findings: orphaned, outdated or predated, and unwanted."""
+    """Turn each link's resolution into its findings: orphaned, and unwanted."""
     for link in index.links:
         resolution = index.resolutions[link.target]
         subject = str(link.target)
@@ -108,19 +104,6 @@ def _links(index: Index) -> Iterator[Finding]:
             close = _closest(index, link.target, resolution.closest)
             yield Finding(link.path, link.line, "earnest/orphaned", subject, f"`{subject}` names no item: {close}")
             continue
-        shown, current = _titled(subject, item.name), item.id.of(index.project)
-        if resolution.status == "outdated":
-            message = (
-                f"{shown} names revision {link.target.revision}, and the item is at revision {item.id.revision}:"
-                f" check the change, then write `{current}`"
-            )
-            yield Finding(link.path, link.line, "earnest/outdated", subject, message)
-        elif resolution.status == "predated":
-            message = (
-                f"{shown} names revision {link.target.revision}, above the item's revision {item.id.revision}:"
-                f" write `{current}`, or bump the item if its meaning changed"
-            )
-            yield Finding(link.path, link.line, "earnest/predated", subject, message)
         if link.type not in needs(item):
             yield Finding(link.path, link.line, "earnest/unwanted", subject, _unwanted(item, link))
 
@@ -150,7 +133,7 @@ def _closest(index: Index, target: Id, closest: Item | None) -> str:
 
 
 def _gaps(index: Index) -> Iterator[Finding]:
-    """A need no cover meets at any revision is a gap; a cover at another revision is outdated or predated instead."""
+    """A need that no cover meets is a gap."""
     covered = {(kind, resolution.item) for kind, resolution in _covers(index)}
     for item in index.defined.values():
         for kind in needs(item):

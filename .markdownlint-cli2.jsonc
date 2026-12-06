@@ -16,5 +16,5 @@
     }
   },
   "customRules": ["markdownlint-rule-relative-links", "markdownlint-rule-search-replace"],
-  "ignores": [".claude/**", "node_modules/**", "**/.venv/**", "packages/earnest/tests/fixtures/**"]
+  "ignores": [".claude/!(skills)/**", "node_modules/**", "**/.venv/**", "packages/earnest/tests/fixtures/**"]
 }

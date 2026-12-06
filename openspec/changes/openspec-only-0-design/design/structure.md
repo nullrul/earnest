@@ -37,7 +37,7 @@ Unmarked files stay as they are. `pkg/` stands for `packages/earnest/`.
     │   ├── evidence.py                   renamed  from impact.py, without the impact half
     │   ├── judge/__init__.py             edited
     │   ├── judge/prompt.txt              edited
-    │   ├── judge/change.py               new      the change question, added by change 4
+    │   ├── judge/change.py               new      the judged text and its digest, the comparison with the record entry, region pairs and diffs, added by change 4
     │   ├── judge/change.txt              new      its prompt, added by change 4
     │   ├── adapters/__init__.py          edited
     │   ├── adapters/gherkin.py           edited   deleted by change 3, brought back by change 6
@@ -85,11 +85,11 @@ Unmarked files stay as they are. `pkg/` stands for `packages/earnest/`.
 | `src/earnest/adapters/__init__.py` | Walking the project folder, leaving out the folders of [D6](architecture.md#d6) and [D9](architecture.md#d9), and giving each file to its reader | Scanner |
 | `src/earnest/adapters/gherkin.py` | Tags and the start of each scenario in a `.feature` file | Scanner |
 | `src/earnest/adapters/python.py`, `typescript.py` | Comments that can hold a tag | Scanner |
-| `src/earnest/specs.py` | Main specs, deltas and task lists in; effective specs and reading problems out; the only Git call: old spec text, one batched `git cat-file --batch` process for each check and one `git rev-parse HEAD`, through `subprocess` ([D9](architecture.md#d9)) | Spec reader |
+| `src/earnest/specs.py` | Main specs, deltas and task lists in; effective specs and reading problems out; the only Git call: old spec text, one batched `git cat-file --batch` process for each check and one `git rev-parse --verify HEAD`, through `subprocess` ([D9](architecture.md#d9)) | Spec reader |
 | `src/earnest/index.py` | The value types, the ID grammar, and the graph that joins specs with tags | Index |
 | `src/earnest/structural.py` | Every finding of the lint step, decided from the index | ID checks |
 | `src/earnest/judge/` | The question, the model call, saved answers, judged texts and overrides; calls `specs.py` for old spec text | Judge |
-| `src/earnest/judge/change.py`, `change.txt` | New in change 4: the change question (does the text change alter what the requirement demands?) and its prompt | Judge |
+| `src/earnest/judge/change.py`, `change.txt` | New in change 4: the judged text and its digest, the comparison with the record entry, region pairs and diffs; the prompt for the change question | Judge |
 | `src/earnest/evidence.py` | The temporary copy, the mutation run and its findings | Evidence |
 | `src/earnest/reporter.py` | Findings and their levels, SARIF, the summary and the record file, which is committed to the repository | Reporter |
 | `tests/features/spec_lint.feature` | IDs and the match between spec and BDD scenarios | |

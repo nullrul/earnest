@@ -430,8 +430,10 @@ answer: "satisfied" says nothing about a change.
 ### C10
 
 The scenarios with "a model that records each question" run `cli.main(["check"])` in the test process with a fake
-`anthropic` client, as "The judge is asked about the whole statement" does today. The fake answers each request by the
-requirement ID and the kind in its text: "yes" or "no" for a change question, a verdict for the others. The stub cannot
+`anthropic` client, as "The judge is asked about the whole statement" does today. The fake answers each request by a phrase
+of the requirement's statement. It tells a change question by an `answer` property in the schema, and a judge question
+by its `Question: <kind>` line: "yes" or "no" for a change question, a verdict for the others. The build adds no ID to
+a prompt. The stub cannot
 serve them: it reads no prompt, so it cannot show a diff. The change scenarios copy "seeded-change", and `commit_all`
 puts the copy in a new Git repository with a fixed author and no global Git configuration. Each requirement of
 "seeded-change" has one scenario, so the step of "A requirement whose scenario changed gets the change question first"

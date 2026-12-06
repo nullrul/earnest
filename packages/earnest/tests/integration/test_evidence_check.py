@@ -1,4 +1,4 @@
-"""Integration: `check --evidence` runs mutmut for real on seeded-change's evidence overlay."""
+"""Integration: the evidence that `earnest check` runs, with mutmut for real on seeded-change's evidence overlay."""
 
 from earnest import adapters, evidence, specs, structural
 from earnest.index import build_index
@@ -6,7 +6,7 @@ from tests.conftest import lay_over
 
 
 def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixture_repo):
-    """A pin, green from the start: `checkout-req-1~1` is evidenced by five killed mutants, not by a skipped run."""
+    """A pin, green from the start: `checkout-req-1` is evidenced by five killed mutants, not by a skipped run."""
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
     index = build_index(specs.read(repo), adapters.scan(repo))
     levels = structural.traced(index)

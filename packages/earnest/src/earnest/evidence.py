@@ -1,4 +1,4 @@
-"""Evidence: the tagged tests and the mutants that `--evidence` runs, and what they leave in the record."""
+"""Evidence: the tagged tests and the mutants that `earnest check` runs, and what they leave in the record."""
 
 import ast
 import configparser
@@ -20,7 +20,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from earnest import adapters, judge
-from earnest.index import Index, Item, Link, Region
+from earnest.index import Index, Item, Link, Region, digest
 from earnest.reporter import Finding, evidence_message
 
 
@@ -171,7 +171,7 @@ class Mutant:
 
 @dataclass(frozen=True)
 class Evidence:
-    """What `--evidence` found: the tool that ran, the failing tagged tests, and every mutant mutmut ran.
+    """What `earnest check` found: the tool that ran, the failing tagged tests, and every mutant mutmut ran.
 
     With a failing tagged test mutmut does not run, so `mutants` is empty.
     """
@@ -427,9 +427,10 @@ def entries(
 ) -> dict[str, dict[str, object]]:
     """Return the evidence entry of each requirement with an `impl` region in a mutated file, keyed as E1 gives.
 
-    An entry's key hashes the requirement's `impl` regions and its test regions as the judge cache does, and names
-    the tool. Its result is `failed` when failed, the run's `evidence_failed` findings, hold one against it, and `passed` when the run judged it
-    and mutmut killed a mutant on a line of its `impl` regions; a requirement the run reached no verdict on, such as one not judged, gets no entry.
+    An entry's key hashes the path, lines and text of each of the requirement's `impl` regions and of its test regions,
+    and names the tool. Its result is `failed` when failed, the run's `evidence_failed` findings, hold one against it,
+    and `passed` when the run judged it and mutmut killed a mutant on a line of its `impl` regions; a requirement the
+    run reached no verdict on, such as one not judged, gets no entry.
 
     Raises:
         OSError: a tagged file cannot be read.
@@ -448,14 +449,23 @@ def entries(
     return kept
 
 
+def region_hash(root: Path, found: Sequence[Region]) -> str:
+    """Return the digest of regions in root's work tree: each one's path, lines and text, in path and line order."""
+    chunks: list[bytes] = []
+    for region in sorted(found, key=lambda each: (each.path, each.first, each.last)):
+        chunks.append(f"{region.path}:{region.first}-{region.last}\n".encode("utf-8", "surrogateescape"))
+        chunks.append(judge.region_bytes(root, region) + b"\n")
+    return digest(b"".join(chunks))
+
+
 def key(root: Path, index: Index, item: Item, name: str) -> dict[str, object]:
-    """Return item's evidence key in root's work tree: its `impl` and test regions hashed as the judge cache does.
+    """Return item's evidence key in root's work tree: the path, lines and text of its `impl` and test regions hashed.
 
     Raises:
         OSError: a tagged file cannot be read.
     """
-    code = judge.region_hash(root, judge.regions(index, item, judge.KINDS["implemented"]))
-    tests = judge.region_hash(root, judge.regions(index, item, judge.KINDS["tested"]))
+    code = region_hash(root, judge.regions(index, item, judge.KINDS["implemented"]))
+    tests = region_hash(root, judge.regions(index, item, judge.KINDS["tested"]))
     return {"regions": code, "tests": tests, "tool": name}
 
 
@@ -516,7 +526,8 @@ def evidenced(
     """Return the levels with each requirement raised to evidenced whose entry is `passed` under its current key.
 
     current gives each requirement's key in the work tree, as `keys` does; an entry under any other key is stale.
-    With a model a requirement must be judged; with none, traced, as only a judged requirement gets a `passed` entry.
+    With `judged`, as in `earnest check`, a requirement must be judged; without it, as in `earnest lint`, traced.
+    Only a judged requirement gets a `passed` entry.
     """
     floor = "judged" if judged else "traced"
 

@@ -26,3 +26,15 @@ def block(name, req_id, scn_id, *, statement="The system SHALL accept an order."
 def code(kind, *ids):
     """Return a Python file with a tag of the kind for each ID, the first on line 1 and each next 5 lines below."""
     return "".join(f"# [{kind}->{each}]\ndef item_{n}() -> int:\n    return {n}\n\n\n" for n, each in enumerate(ids, 1))
+
+
+SPEC = "openspec/specs/a/spec.md"
+HEAD = "# a Specification\n\n## Purpose\n\nA.\n\n## Requirements\n\n"  # eight lines: the first block starts at line 9
+
+
+def requirement(req_id="shop-req-1", scn_id="shop-scn-1", statement="The system SHALL work.", name="Work"):
+    """Return one requirement and its scenario, 12 lines, with a blank line before the next block."""
+    return (
+        f"### Requirement: {name}\n\n`{req_id}`\n\n{statement}\n\n#### Scenario: {name} works\n\n`{scn_id}`\n\n"
+        "- **WHEN** a member acts\n- **THEN** the system answers\n\n"
+    )

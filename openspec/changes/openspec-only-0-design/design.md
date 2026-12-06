@@ -12,7 +12,8 @@ one requirement is dropped, because earnest does not judge how changes depend on
 decisions the same day.
 
 Revised on 2026-12-06 at the Layer review of change 4 (user decision): the judge calls the spec reader for old spec text,
-the change question lives in `judge/change.py` and `judge/change.txt`, a changed text with an unchanged verdict still
+the prompt of the change question lives in `judge/change.txt` and the comparison with the record entry in
+`judge/change.py` (the build put the question itself in `judge/__init__.py`), a changed text with an unchanged verdict still
 gets a new judgement when code or tests changed, the one Git call is a batched `git cat-file --batch` in `specs.py`, and
 the assessment record is committed to the repository.
 
@@ -73,7 +74,7 @@ flowchart LR
   c2 --> c8
   c6 --> c8
   classDef done fill:#d4edda,stroke:#28a745,color:#155724
-  class c1,c2,c3 done
+  class c1,c2,c3,c4 done
 ```
 
 Changes 2 and 3 can be built at the same time, and change 7 alongside 5 and 6.

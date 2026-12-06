@@ -9,19 +9,19 @@ from earnest.index import Line
 from tests.sarif import write
 
 
-TAG = "# [impl->shop-req-1~1]\n"
+TAG = "# [impl->shop-req-1]\n"
 
 
 def test_only_python_and_typescript_files_are_read(tmp_path):
     files = {
-        "a.md": "[impl->shop-req-1~1]\n",
+        "a.md": "[impl->shop-req-1]\n",
         "b.py": TAG + "x = 1\n",
-        "c.ts": "// [impl->shop-req-1~1]\n",
-        "d.mts": "// [impl->shop-req-1~1]\n",
-        "e.cts": "// [impl->shop-req-1~1]\n",
-        "f.tsx": "// [impl->shop-req-1~1]\n",
-        "g.feature": "@shop-scn-1~1\nScenario: S\n",
-        "h.txt": "[impl->shop-req-1~1]\n",
+        "c.ts": "// [impl->shop-req-1]\n",
+        "d.mts": "// [impl->shop-req-1]\n",
+        "e.cts": "// [impl->shop-req-1]\n",
+        "f.tsx": "// [impl->shop-req-1]\n",
+        "g.feature": "@shop-scn-1\nScenario: S\n",
+        "h.txt": "[impl->shop-req-1]\n",
     }
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
@@ -35,9 +35,7 @@ def test_only_python_and_typescript_files_are_read(tmp_path):
     ]
 
 
-@pytest.mark.parametrize(
-    "tag", ["# [impl->shop-req-1~1]", "# [impl->shop-req-1]", "# [impl->shop-scn-1]", "# [impl->req~login~1]"]
-)
+@pytest.mark.parametrize("tag", ["# [impl->shop-req-1]", "# [impl->shop-scn-1]"])
 def test_a_file_with_a_mark_of_an_id_is_read_even_when_its_tag_is_malformed(tmp_path, tag):
     (tmp_path / "a.py").write_text(f"{tag}\nx = 1\n", encoding="utf-8")
     assert [source.path for source in adapters.scan(tmp_path)] == ["a.py"]
@@ -51,18 +49,18 @@ def test_a_code_file_with_no_mark_of_an_id_is_skipped(tmp_path):
 def test_a_byte_order_mark_is_dropped(tmp_path):
     (tmp_path / "a.py").write_bytes(b"\xef\xbb\xbf" + TAG.encode())
     (source,) = adapters.scan(tmp_path)
-    assert source.lines == (Line(1, "# [impl->shop-req-1~1]"),)
+    assert source.lines == (Line(1, "# [impl->shop-req-1]"),)
 
 
 def test_a_binary_file_is_skipped(tmp_path):
-    (tmp_path / "a.ts").write_bytes(b"// [impl->shop-req-1~1]\n\0\n")
+    (tmp_path / "a.ts").write_bytes(b"// [impl->shop-req-1]\n\0\n")
     assert adapters.scan(tmp_path) == []
 
 
 def test_text_that_is_not_utf_8_keeps_its_lines_with_replacement_characters(tmp_path):
-    (tmp_path / "a.py").write_bytes(b"# Caf\xe9\n\n# [impl->shop-req-1~1]\n")
+    (tmp_path / "a.py").write_bytes(b"# Caf\xe9\n\n# [impl->shop-req-1]\n")
     (source,) = adapters.scan(tmp_path)
-    assert source.lines == (Line(1, "# Caf�"), Line(3, "# [impl->shop-req-1~1]"))
+    assert source.lines == (Line(1, "# Caf�"), Line(3, "# [impl->shop-req-1]"))
 
 
 def test_a_symlink_is_not_scanned(tmp_path):
@@ -142,7 +140,7 @@ def test_scan_reads_the_project_it_is_given_with_its_own_openspec_folder(tmp_pat
 
 
 def test_source_carries_line_count_as_git_counts_it(tmp_path):
-    files = {"a.py": b"# ~\n# ~\n", "b.py": b"# ~\n# ~", "c.py": b"# ~\r# ~\n"}
+    files = {"a.py": b"# -req-\n# -req-\n", "b.py": b"# -req-\n# -req-", "c.py": b"# -req-\r# -req-\n"}
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
     counts = {source.path: source.line_count for source in adapters.scan(tmp_path)}
@@ -150,7 +148,7 @@ def test_source_carries_line_count_as_git_counts_it(tmp_path):
 
 
 def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
-    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [impl->shop-req-1~1]\nlet x = 1;\n"}
+    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [impl->shop-req-1]\nlet x = 1;\n"}
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     found = {source.path: source.code_lines for source in adapters.scan(tmp_path)}

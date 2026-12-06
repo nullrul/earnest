@@ -38,21 +38,25 @@ Any warning fails a test (`filterwarnings = error`). Coverage runs only under `m
 
 ## Architecture
 
-`uv run --project packages/earnest earnest check [--judge] [--evidence]` checks the folder it runs in, so run it in the
-project's top folder. It writes SARIF to stdout and a summary to stderr. It exits 1 when any finding is error-level, and 2
-when it cannot run, among others in a folder with no `openspec/specs/` and no open change. `cli.py` reads (specs, adapters,
-record), then analyses (index → trace levels → judge → evidence → structural checks), then reports.
+`uv run --project packages/earnest earnest lint` and `uv run --project packages/earnest earnest check` check the folder
+they run in, so run them in the project's top folder. Both write SARIF to stdout and a summary to stderr. They exit 1 when any finding is
+error-level, and 2 when they cannot run, among others in a folder with no `openspec/specs/` and no open change.
+`earnest lint` is the checks of the files: it needs no model, writes no file and runs no test. `earnest check` loads the
+model `EARNEST_JUDGE` names first, and exits 2 with a message that names `EARNEST_JUDGE` when it has none. It then runs
+lint, the judge and the evidence each time, and writes the record. In `cli.py`, `_read` reads (specs, adapters, record)
+and analyses (index → trace levels → structural checks). `_lint` adds the evidence levels from the record, and `_check`
+adds judge → evidence and the record write. Each then reports.
 
 Non-obvious rules:
 
 - Requirements and scenarios come from every `spec.md` below `openspec/specs/`. Each has an ID on the first non-blank line
-  under its heading, as `shop-req-12~1` or `shop-scn-3~1`: project, `req` or `scn`, number, `~`, revision. Code and tests
-  tag a requirement as `[impl->shop-req-12~1]`, `[utest->...]` or `[itest->...]`. A requirement needs code and a unit
+  under its heading, as `shop-req-12` or `shop-scn-3`: project, `req` or `scn`, number. Code and tests
+  tag a requirement as `[impl->shop-req-12]`, `[utest->...]` or `[itest->...]`. A requirement needs code and a unit
   test, or the types of its `Needs: impl, itest` line, and a statement with SHALL or MUST and a scenario.
 - An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the tagged regions. A finding prints the one to copy.
-- `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The judge's
-  cache key includes the code and test regions, so editing either re-asks.
+- `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The record keeps one
+  entry per requirement, and the judge asks again, from diffs, only about what changed since its entry.
 - A test fixture is a folder copied into `tmp_path`, with an overlay copied over it. `.claude/skills/verify-earnest/scripts/build-fixture.sh` mirrors that, so keep its exclude list and `_BESIDE` in `tests/conftest.py` in step.
 
 ## Planning

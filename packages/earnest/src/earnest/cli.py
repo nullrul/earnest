@@ -1,16 +1,16 @@
-"""Command surface: `earnest check`, which wires the scanner, the index and the checks."""
+"""Command surface: `earnest lint`, the checks of the files, and `earnest check`, which adds the judge and the evidence."""
 
 import argparse
 import os
 import signal
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from earnest import adapters, evidence, judge, reporter, specs, structural
-from earnest.index import build_index
-from earnest.reporter import Finding, Run
+from earnest.index import Index, build_index
+from earnest.reporter import Finding, Record, Run
 
 
 @dataclass(frozen=True)
@@ -27,8 +27,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: the folder has
     no OpenSpec specs or changes, a folder, a file or the record cannot be read or written, the record is corrupt or
-    newer, the judge's model or mutmut cannot run, or the reader of the log or the summary goes away. An interrupt
-    (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
+    newer, `earnest check` has no model in `EARNEST_JUDGE` or the model or mutmut cannot run, or the reader of the log or
+    the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
     """
     if sys.stdout is None or sys.stderr is None:  # Python leaves a closed fd 1 or 2 as None, with nowhere to write
         return 2
@@ -71,18 +71,20 @@ def _quiet() -> None:
 
 def _main(argv: Sequence[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="earnest", description="Requirements traceability for LLM-written code.")
-    # main never dispatches on the bare command, so a bare `earnest` must stop here rather than run the check
+    # main never dispatches on the bare command, so a bare `earnest` must stop here rather than run a command
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser(
-        "check", help="trace the project in this folder; SARIF 2.1.0 on stdout, a summary on stderr"
+    commands.add_parser(
+        "lint",
+        help="check the files of the project in this folder, with no model; SARIF 2.1.0 on stdout, a summary on stderr",
     )
-    check.add_argument("--judge", action="store_true", help="ask the model EARNEST_JUDGE names each judge question")
-    check.add_argument(
-        "--evidence", action="store_true", help="run the tests and mutmut on the tagged code; implies --judge"
+    commands.add_parser(
+        "check",
+        help="lint, then ask the model EARNEST_JUDGE names and run the tests and mutmut on the tagged code, each time",
     )
     args = parser.parse_args(argv)
     try:
-        result = _check(args)
+        root = Path.cwd()
+        result = _lint(root) if args.command == "lint" else _check(root)
     except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         _say(str(error))
         return 2
@@ -100,37 +102,39 @@ def _main(argv: Sequence[str] | None) -> int:
     return result.code
 
 
-def _check(args: argparse.Namespace) -> _Result:
-    root = Path.cwd()
+def _read(root: Path) -> tuple[Index, dict[str, str], list[Finding], Record]:
+    """Read the specs, the code and the record, and return the index, its trace levels, the ID findings and the record."""
     found = specs.read(root)
     sources = adapters.scan(root)
     record = reporter.read_record(root)
-    model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root) if args.judge or args.evidence else None
     index = build_index(found, sources)
     levels = structural.traced(index)
-    asked: list[Finding] = []
-    cache: dict[str, object] | None = None
-    observations: tuple[Mapping[str, object], ...] | None = None
-    if model is not None:
-        judged = judge.judge(index, levels, model, root, record)
-        levels, asked, cache, observations = judged.levels, judged.findings, judged.cache, tuple(judged.observations)
-    proof = evidence.gather(root, index, levels) if args.evidence else None  # after the judge
-    failed = evidence.evidence_failed(root, index, proof) if proof is not None else []
-    entries = record.evidence
-    if proof is not None:
-        kept = evidence.entries(root, index, levels, proof, failed)
-        entries = evidence.merged(record.evidence, kept, index, levels)
+    return index, levels, structural.check(index), record
+
+
+def _lint(root: Path) -> _Result:
+    """Run the checks of the files, with the evidence levels the record holds, and write nothing."""
+    index, levels, findings, record = _read(root)
+    current = evidence.keys(root, index, record.evidence)  # a held key counts only when the tree still gives it
+    levels = evidence.evidenced(levels, record.evidence, current, judged=False)
+    code = 1 if any(found.level == "error" for found in findings) else 0
+    return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), code)
+
+
+def _check(root: Path) -> _Result:
+    """Run the lint step, the judge and the evidence, and write the record."""
+    model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
+    index, levels, findings, record = _read(root)
+    judged = judge.judge(index, levels, model, root, record)
+    proof = evidence.gather(root, index, judged.levels)  # after the judge
+    failed = evidence.evidence_failed(root, index, proof)
+    kept = evidence.entries(root, index, judged.levels, proof, failed)
+    entries = evidence.merged(record.evidence, kept, index, judged.levels)
     current = evidence.keys(root, index, entries)  # a held key counts only when the tree still gives it
-    levels = evidence.evidenced(levels, entries, current, judged=model is not None)
-    findings = [*structural.check(index), *asked, *failed]
-    if cache is not None:
-        record.judge, record.evidence = cache, entries
-        reporter.write_record(root, record)
-    run = Run(
-        model=None if model is None else model.id,
-        prompt=None if model is None else judge.PROMPT_HASH,
-        observations=observations,
-        evidence=args.evidence,
-    )
+    levels = evidence.evidenced(judged.levels, entries, current, judged=True)
+    findings = [*findings, *judged.findings, *failed]
+    record.judge, record.evidence = judged.slot, entries
+    reporter.write_record(root, record)
+    run = Run(model=model.id, prompt=judge.PROMPT_HASH, observations=tuple(judged.observations), evidence=True)
     code = 1 if any(found.level == "error" for found in findings) else 0
     return _Result(reporter.sarif(findings, levels, run), reporter.summary(findings, levels), code)

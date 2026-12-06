@@ -1,8 +1,10 @@
 """Shared fixtures: fixture projects copied into tmp_path, and the steps that several features use."""
 
 import json
+import os
 import re
 import shutil
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -30,7 +32,6 @@ def stub_judge(monkeypatch, name):
 # The paths a fixture keeps beside its project: the overlays laid over a copy, and the canned verdicts.
 _BESIDE = (
     "override",
-    "override-change",
     "evidence",
     "judge-verdicts.json",
     "evidence-verdicts.json",
@@ -68,8 +69,35 @@ def lay_over(repo: Path, name: str, overlay: str) -> Path:
     return repo
 
 
-# An ID tag such as `@earnest-scn-3~1` names a scenario in its spec; it is no pytest marker.
-_ID_TAG = re.compile(r"[a-z][a-z0-9-]*-(?:req|scn)-\d+~\d+")
+# One author and date for every commit; GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM keep the user's Git configuration out.
+_GIT_FIXED = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "earnest-tests",
+    "GIT_AUTHOR_EMAIL": "tests@earnest.invalid",
+    "GIT_AUTHOR_DATE": "2000-01-01T00:00:00+00:00",
+    "GIT_COMMITTER_NAME": "earnest-tests",
+    "GIT_COMMITTER_EMAIL": "tests@earnest.invalid",
+    "GIT_COMMITTER_DATE": "2000-01-01T00:00:00+00:00",
+}
+
+
+def git(repo: Path, *args: str) -> str:
+    """Run git with args in repo, with no inherited GIT_* variable and no user configuration, and return its stdout."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | _GIT_FIXED
+    return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True, check=True).stdout
+
+
+def commit_all(repo: Path) -> Path:
+    """Make repo a new Git repository with all its files in one commit, and return repo."""
+    git(repo, "init")
+    git(repo, "add", "--all")
+    git(repo, "commit", "--message", "fixture")
+    return repo
+
+
+# An ID tag such as `@earnest-scn-3` names a scenario in its spec; it is no pytest marker.
+_ID_TAG = re.compile(r"[a-z][a-z0-9-]*-(?:req|scn)-\d+")
 
 
 def pytest_bdd_apply_tag(tag, function):
@@ -99,6 +127,11 @@ def _cell(column, text):
 @when("the coding agent runs earnest check", target_fixture="run")
 def agent_runs_check(repo):
     return run_earnest(repo, "check")
+
+
+@when("the coding agent runs earnest lint", target_fixture="run")
+def agent_runs_lint(repo):
+    return run_earnest(repo, "lint")
 
 
 @then("the SARIF log holds exactly these findings:")

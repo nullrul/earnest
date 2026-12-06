@@ -1,4 +1,4 @@
-"""Integration: `check --judge` writes the judge cache to the record's `judge` slot and answers a rerun from it."""
+"""Integration: `earnest check` keeps one entry per requirement in the record and answers a rerun from it."""
 
 import json
 
@@ -15,31 +15,32 @@ def judged_repo(fixture_repo, monkeypatch):
     return repo
 
 
-def test_the_judge_slot_round_trips_and_a_rerun_with_an_unchanged_key_reuses_it(fixture_repo, monkeypatch):
+def test_the_judge_slot_round_trips_and_a_rerun_with_an_unchanged_requirement_reuses_it(fixture_repo, monkeypatch):
     repo = judged_repo(fixture_repo, monkeypatch)
-    first = run_earnest(repo, "check", "--judge")
+    first = run_earnest(repo, "check")
     assert first.returncode == 1, first.stderr
-    slot = record(repo)["judge"]
-    assert sorted((entry["item"], entry["question"]) for entry in slot["cache"].values()) == [
-        ("checkout-req-1~1", "tested"),
-        ("checkout-req-2~1", "tested"),
+    entries = record(repo)["judge"]["requirements"]
+    assert sorted((req, question) for req, entry in entries.items() for question in entry["verdicts"]) == [
+        ("checkout-req-1", "tested"),
+        ("checkout-req-2", "tested"),
     ]
-    # an edited reasoning shows only if the second run reads the cached entry instead of asking the model again
+    # an edited reasoning shows only if the second run reads the saved verdict instead of asking the model again
     data = record(repo)
-    (key,) = [key for key, entry in data["judge"]["cache"].items() if entry["item"] == "checkout-req-1~1"]
-    data["judge"]["cache"][key]["reasoning"] = "edited in the cache"
+    data["judge"]["requirements"]["checkout-req-1"]["verdicts"]["tested"]["reasoning"] = "edited in the record"
     (repo / ".earnest" / "assessment.json").write_text(json.dumps(data), encoding="utf-8")
-    second = run_earnest(repo, "check", "--judge")
+    second = run_earnest(repo, "check")
     observations = json.loads(second.stdout)["runs"][0]["properties"]["observations"]
-    (cached,) = [each for each in observations if (each["subject"], each["question"]) == ("checkout-req-1~1", "tested")]
-    assert cached["reasoning"] == "edited in the cache"
-    assert "edited in the cache" in second.stdout
-    assert record(repo)["judge"]["cache"][key]["reasoning"] == "edited in the cache"
+    (saved,) = [each for each in observations if (each["subject"], each["question"]) == ("checkout-req-1", "tested")]
+    assert saved["reasoning"] == "edited in the record"
+    assert "edited in the record" in second.stdout
+    assert record(repo)["judge"]["requirements"]["checkout-req-1"]["verdicts"]["tested"]["reasoning"] == (
+        "edited in the record"
+    )
 
 
-def test_a_plain_check_writes_no_record_and_reports_no_judge(fixture_repo, monkeypatch):
+def test_lint_writes_no_record_and_reports_no_judge_with_a_model_set(fixture_repo, monkeypatch):
     repo = judged_repo(fixture_repo, monkeypatch)
-    done = run_earnest(repo, "check")
+    done = run_earnest(repo, "lint")
     assert not (repo / ".earnest").exists()
     run = json.loads(done.stdout)["runs"][0]
     assert "observations" not in run["properties"]

@@ -21,10 +21,7 @@ RuleId = Literal[
     "earnest/no-statement",
     "earnest/orphaned",
     "earnest/other-project",
-    "earnest/outdated",
     "earnest/override-drift",
-    "earnest/override-expired",
-    "earnest/predated",
     "earnest/unwanted",
 ]
 RULES: dict[RuleId, str] = {
@@ -38,10 +35,7 @@ RULES: dict[RuleId, str] = {
     "earnest/no-statement": "error",
     "earnest/orphaned": "error",
     "earnest/other-project": "error",
-    "earnest/outdated": "error",
     "earnest/override-drift": "warning",
-    "earnest/override-expired": "warning",
-    "earnest/predated": "error",
     "earnest/unwanted": "error",
 }
 LEVELS = ("untraced", "traced", "judged", "evidenced")
@@ -168,7 +162,7 @@ def _result(finding: Finding) -> dict[str, object]:
 
 
 RECORD = ".earnest/assessment.json"
-VERSION = 2
+VERSION = 3
 _KNOWN = frozenset({"version", "judge", "evidence"})
 _VERSION_1_ONLY = frozenset({"runs", "bodies", "coverage", "calibration"})  # read and dropped
 
@@ -179,31 +173,28 @@ class RecordError(Exception):
 
 @dataclass
 class Record:
-    """The assessment record: the judge's saved answers and each requirement's evidence.
+    """The assessment record: the judge's entry for each requirement, under `judge["requirements"]`, and the evidence.
 
     `extra` holds the top-level keys another tool added, so a write does not lose them. `Record()` is the empty record.
     """
 
     version: int = VERSION
-    judge: dict[str, object] = field(default_factory=lambda: {"cache": {}})
-    # each requirement's evidence entry, by id with revision: its key and result
+    judge: dict[str, object] = field(default_factory=lambda: {"requirements": {}})
+    # each requirement's evidence entry, by id: its key and result
     evidence: dict[str, dict[str, object]] = field(default_factory=dict)
     extra: dict[str, object] = field(default_factory=dict)
 
 
-def canonical(obj: object, *, pretty: bool = False) -> str:
-    """Return obj as canonical JSON: sorted keys, ASCII, integers only.
+def canonical(obj: object) -> str:
+    """Return obj as canonical JSON, what the record file holds: sorted keys, two-space indent, ASCII, integers only.
 
-    The compact form has no trailing newline and is used only for the judge's cache key; the pretty form
-    indents two spaces and ends with one newline, and is what the record file holds.
+    The text ends with one newline.
 
     Raises:
         TypeError: obj holds a float.
     """
     _integers_only(obj)
-    if pretty:
-        return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
 
 
 def _refuse_symlink(root: Path) -> None:
@@ -236,7 +227,8 @@ def write_record(root: Path, record: Record) -> None:
     """Replace the assessment record under root with record, whole or not at all.
 
     The text goes to a temporary file in `.earnest/` and replaces the record, so a crash or a second writer leaves a
-    whole file. A new `.earnest/` gets a `.gitignore` holding `*`; an existing one is left as it is.
+    whole file. The record is committed, so `.earnest/` holds nothing else; a `.gitignore` from an earlier release stays
+    as it is.
 
     Raises:
         OSError: the directory or the file cannot be written, or `.earnest` or the record file is a symlink; the old
@@ -244,23 +236,19 @@ def write_record(root: Path, record: Record) -> None:
     """
     _refuse_symlink(root)
     directory = root / ".earnest"
-    created = not directory.exists()
     directory.mkdir(exist_ok=True)
-    if created:
-        (directory / ".gitignore").write_text("*\n", encoding="utf-8")
     body = {
         **record.extra,
         "version": VERSION,
         "judge": record.judge,
         "evidence": record.evidence,
     }
-    # ponytail: mkstemp makes the file mode 0600 (Git tracks 100644 either way), and a write that fails after the
-    # directory is new leaves its `.gitignore` behind; chmod and clean up if either ever matters
+    # ponytail: mkstemp makes the file mode 0600 (Git tracks 100644 either way); chmod if that ever matters
     descriptor, name = tempfile.mkstemp(dir=directory, prefix="assessment.", suffix=".tmp")
     temp = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(canonical(body, pretty=True))
+            handle.write(canonical(body))
         temp.replace(root / RECORD)
     except BaseException:
         temp.unlink(missing_ok=True)
@@ -290,9 +278,12 @@ def _record(data: object) -> Record:
         raise RecordError(msg)
     _integers_only(data)  # a float would pass the read and crash the next write
     known = _KNOWN | _VERSION_1_ONLY if data["version"] == 1 else _KNOWN
+    extra = {key: value for key, value in data.items() if key not in known}
+    if data["version"] < VERSION:  # the slots key on IDs with `~N` and the old prompt, so the next check judges in full
+        return Record(version=data["version"], extra=extra)
     return Record(
         version=data["version"],
         judge=dict(data["judge"]),
-        evidence={req: dict(entry) for req, entry in data.get("evidence", {}).items()},  # none before M5
-        extra={key: value for key, value in data.items() if key not in known},
+        evidence={req: dict(entry) for req, entry in data["evidence"].items()},
+        extra=extra,
     )

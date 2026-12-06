@@ -4,8 +4,8 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `check`, `override` for the judge. The doctor must list the five files.
-- `EARNEST_JUDGE` is unset except `stub:<verdicts.json>`. Never an `anthropic:` model.
+- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `lint`, `override` for `check`. The doctor must list the five files.
+- `EARNEST_JUDGE` is unset for `lint` and the no-model recipe, and `stub:<verdicts.json>` for `check`. Never an `anthropic:` model.
 - Never drive a folder this run did not build.
 
 ## Driving conventions
@@ -27,7 +27,7 @@ Each feature file has an H1, one paragraph, then the H2s `Sub-features`, `How to
 
 ## Features
 
-- [check](./check.md): `earnest check`, with no judge.
-- [judge](./judge.md): `check --judge` with the stub model, its cache and its exit codes.
+- [lint](./check.md): `earnest lint`, with no model.
+- [judge](./judge.md): `earnest check` with the stub model, the record's `judge.requirements` (one entry per requirement) and its exit codes.
 
-Not mapped: `check --evidence` (runs tests and mutmut; heavy).
+Not mapped: the evidence that `earnest check` runs (tests and mutmut; heavy).

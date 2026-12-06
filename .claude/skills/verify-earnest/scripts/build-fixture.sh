@@ -24,7 +24,7 @@ scratch=$(mktemp -d "$ROOT/scratch.XXXXXX")
 touch "$scratch/$MARK"
 repo="$scratch/seeded-change"
 
-EXCL=(--exclude=/override --exclude=/override-change --exclude=/evidence
+EXCL=(--exclude=/override --exclude=/evidence
       --exclude=/judge-verdicts.json --exclude=/evidence-verdicts.json --exclude=__pycache__ --exclude='*.pyc')
 rsync -a "${EXCL[@]}" "$SRC/" "$repo/"
 

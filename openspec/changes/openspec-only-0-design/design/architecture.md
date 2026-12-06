@@ -268,7 +268,7 @@ the new form by the next run that writes it.
   The change question sends only the old and the new text. Text from the repository is marked as untrusted data in the
   prompt, as it is today.
 - `earnest check` reads the old text of an edited spec from Git, in `src/earnest/specs.py`: one batched
-  `git cat-file --batch` process for the whole check and one `git rev-parse HEAD`, through `subprocess`. It calls Git for
+  `git cat-file --batch` process for the whole check and one `git rev-parse --verify HEAD`, through `subprocess`. It calls Git for
   nothing else. Without Git it
   judges a changed requirement in full ([D9](#d9)).
 - `earnest check` runs the repository's tests in a temporary copy and deletes the copy at the end.
@@ -345,7 +345,7 @@ mutmut fills with copies of the code. The report no longer names a commit or say
 
 One exception: `earnest check` reads the old text of an edited spec from Git ([D15](#d15)), and only that. The call sits in
 `src/earnest/specs.py` (the spec reader): one batched `git cat-file --batch` process for each check and one
-`git rev-parse HEAD`, through `subprocess`. Code and tests never come from Git. Without Git, or without the commit, earnest still runs and judges a changed requirement in full.
+`git rev-parse --verify HEAD`, through `subprocess`. Code and tests never come from Git. Without Git, or without the commit, earnest still runs and judges a changed requirement in full.
 
 The evidence runs the tests in a copy that holds more than the scanner reads, because a test may read `.github` or a fixture
 with a hidden folder. The copy leaves out the other hidden folders at the project's top, checkouts inside the project, caches

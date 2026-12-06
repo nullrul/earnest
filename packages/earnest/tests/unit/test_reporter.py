@@ -12,10 +12,10 @@ from tests.sarif import sarif_run
 
 
 FINDINGS = [
-    Finding("src/b.py", 3, "earnest/override-drift", "shop-req-2~1", "b"),
-    Finding("docs/a b.md", 9, "earnest/gap", "shop-req-1~1", "a"),
+    Finding("src/b.py", 3, "earnest/override-drift", "shop-req-2", "b"),
+    Finding("docs/a b.md", 9, "earnest/gap", "shop-req-1", "a"),
 ]
-LEVELS = {"shop-req-1~1": "traced", "shop-req-2~1": "untraced", "shop-req-3~1": "traced"}
+LEVELS = {"shop-req-1": "traced", "shop-req-2": "untraced", "shop-req-3": "traced"}
 
 
 def test_each_rule_has_its_sarif_level():
@@ -28,11 +28,8 @@ def test_each_rule_has_its_sarif_level():
         "earnest/no-statement": "error",
         "earnest/orphaned": "error",
         "earnest/other-project": "error",
-        "earnest/outdated": "error",
-        "earnest/predated": "error",
         "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",
-        "earnest/override-expired": "warning",
         "earnest/override-drift": "warning",
         "earnest/evidence-failed": "error",
     }
@@ -44,17 +41,15 @@ def test_a_finding_has_the_level_of_its_rule(rule):
 
 
 def test_the_evidence_failed_message_names_the_requirement_the_file_and_line_and_the_mutation():
-    message = reporter.evidence_message(
-        "shop-req-1~1", "src/a.py", 7, "the mutants x_f__mutmut_1, x_f__mutmut_2 survive"
-    )
-    assert "`shop-req-1~1`" in message
+    message = reporter.evidence_message("shop-req-1", "src/a.py", 7, "the mutants x_f__mutmut_1, x_f__mutmut_2 survive")
+    assert "`shop-req-1`" in message
     assert "src/a.py:7" in message
     assert "x_f__mutmut_1, x_f__mutmut_2 survive" in message
 
 
 def test_percentages_round_down_so_100_means_every_requirement():
     assert reporter.percentages(LEVELS) == {"traced": 66, "judged": 0, "evidenced": 0}
-    almost = {f"shop-req-{number}~1": "traced" for number in range(199)} | {"shop-req-999~1": "untraced"}
+    almost = {f"shop-req-{number}": "traced" for number in range(199)} | {"shop-req-999": "untraced"}
     assert reporter.percentages(almost)["traced"] == 99
     assert reporter.percentages({}) == {"traced": 0, "judged": 0, "evidenced": 0}
 
@@ -81,7 +76,7 @@ def test_each_result_sits_at_its_percent_encoded_file_with_its_message_over_its_
     assert first["message"] == {"text": "a"}
     assert first["properties"] == {
         "observations": [
-            {"method": "trace", "subject": "shop-req-1~1", "result": "gap", "reasoning": "a", "location": location},
+            {"method": "trace", "subject": "shop-req-1", "result": "gap", "reasoning": "a", "location": location},
         ],
     }
 
@@ -100,13 +95,13 @@ def test_the_log_is_one_line_that_ends_in_a_single_newline():
 
 def test_the_summary_lists_the_levels_by_requirement_id_whatever_their_order():
     lines = reporter.summary([], dict(reversed(LEVELS.items()))).splitlines()
-    assert lines[1:4] == ["  shop-req-1~1: traced", "  shop-req-2~1: untraced", "  shop-req-3~1: traced"]
+    assert lines[1:4] == ["  shop-req-1: traced", "  shop-req-2: untraced", "  shop-req-3: traced"]
 
 
 def test_the_summary_leads_with_the_three_percentages():
     lines = reporter.summary(FINDINGS, LEVELS).splitlines()
     assert lines[0] == "traced 66%, judged 0%, evidenced 0%; requirements: 3"
-    assert lines[1:4] == ["  shop-req-1~1: traced", "  shop-req-2~1: untraced", "  shop-req-3~1: traced"]
+    assert lines[1:4] == ["  shop-req-1: traced", "  shop-req-2: untraced", "  shop-req-3: traced"]
     assert lines[4] == "docs/a b.md:9: error earnest/gap: a"
     assert lines[-1] == "findings: 2, errors: 1"
 
@@ -115,14 +110,9 @@ def stored(root):
     return json.loads((root / ".earnest" / "assessment.json").read_text(encoding="utf-8"))
 
 
-def test_canonical_compact_bytes_have_no_trailing_newline():
-    assert reporter.canonical({"b": [1, 2], "a": "caf\u00e9", "c": None}) == '{"a":"caf\\u00e9","b":[1,2],"c":null}'
-    assert reporter.canonical({"t": (1, 2), "f": False}) == '{"f":false,"t":[1,2]}'
-
-
-def test_canonical_pretty_bytes_end_with_one_newline():
-    pretty = reporter.canonical({"b": 1, "a": {"c": 2}, "e": "\u00e9"}, pretty=True)
-    assert pretty == '{\n  "a": {\n    "c": 2\n  },\n  "b": 1,\n  "e": "\\u00e9"\n}\n'
+def test_canonical_bytes_are_indented_and_end_with_one_newline():
+    text = reporter.canonical({"b": 1, "a": {"c": 2}, "e": "\u00e9"})
+    assert text == '{\n  "a": {\n    "c": 2\n  },\n  "b": 1,\n  "e": "\\u00e9"\n}\n'
 
 
 def test_canonical_rejects_floats_and_nan():
@@ -131,18 +121,45 @@ def test_canonical_rejects_floats_and_nan():
             reporter.canonical({"value": value})
 
 
+JUDGE_ENTRY = {
+    "commit": "a" * 40,
+    "text": "sha256:" + "4" * 64,
+    "model": "stub:abc123",
+    "prompt": "sha256:" + "5" * 64,
+    "regions": [{"type": "impl", "path": "src/checkout/auth.py", "first": 9, "last": 13, "text": "def sign_in():\n"}],
+    "verdicts": {
+        "implemented": {
+            "result": "not-satisfied",
+            "reasoning": "no lockout",
+            "location": {"file": "src/checkout/auth.py", "line": 11},
+        },
+        "tested": {"result": "satisfied", "reasoning": "covers it", "location": {"file": "tests/t.py", "line": 4}},
+    },
+}
+REQUIREMENTS = {"checkout-req-2": JUDGE_ENTRY, "checkout-req-3": {**JUDGE_ENTRY, "commit": None}}  # null: not committed
+
+
 def test_record_round_trips(tmp_path):
-    record = Record(judge={"cache": {"key": {"result": "satisfied"}}})
+    record = Record(judge={"requirements": REQUIREMENTS})
     reporter.write_record(tmp_path, record)
     assert reporter.read_record(tmp_path) == record
     text = (tmp_path / ".earnest" / "assessment.json").read_text(encoding="utf-8")
-    assert text == reporter.canonical(stored(tmp_path), pretty=True)
+    assert text == reporter.canonical(stored(tmp_path))
+
+
+def test_the_record_is_version_3_with_one_entry_per_requirement_under_judge_requirements(tmp_path):
+    reporter.write_record(tmp_path, Record(judge={"requirements": REQUIREMENTS}))
+    data = stored(tmp_path)
+    assert data["version"] == 3
+    assert data["judge"] == {"requirements": REQUIREMENTS}
+    assert data["judge"]["requirements"]["checkout-req-3"]["commit"] is None
+    assert reporter.read_record(tmp_path).version == 3
 
 
 def test_missing_record_is_empty_with_the_slot_defaults(tmp_path):
     record = reporter.read_record(tmp_path)
     assert record == Record()
-    assert (record.version, record.judge, record.evidence) == (2, {"cache": {}}, {})
+    assert (record.version, record.judge, record.evidence) == (3, {"requirements": {}}, {})
     assert not (tmp_path / ".earnest").exists()  # reading writes nothing
 
 
@@ -183,16 +200,18 @@ def test_a_record_that_is_not_utf8_keeps_its_bytes_out_of_the_error(tmp_path):
 
 def test_corrupt_record_raises_and_names_the_file(tmp_path):
     (tmp_path / ".earnest").mkdir()
-    slots = '"judge": {}, "evidence": {}'  # a whole record's slots
+    slots = '"judge": {"requirements": {}}, "evidence": {}'  # a whole record's slots
     for text in (
         "{not json",
         "[]",
-        '{"version": 2}',
+        '{"version": 3}',
         '{"version": 0}',
-        '{"version": "2"}',
-        '{"version": 2, "judge": 5}',
-        f'{{"version": 2, {slots}, "x": 1.5}}',  # a float or NaN would crash the next write
-        f'{{"version": 2, {slots}, "x": NaN}}',
+        '{"version": "3"}',
+        '{"version": 3, "judge": 5}',
+        '{"version": 3, "judge": {"requirements": {}}}',
+        f'{{"version": 3, {slots}, "x": 1.5}}',  # a float or NaN would crash the next write
+        f'{{"version": 3, {slots}, "x": NaN}}',
+        '{"version": 2, "x": 1.5}',  # an older record's extra keys survive its read, so the float counts too
         "[" * 100_000,  # RecursionError
         "\xff",
     ):
@@ -206,8 +225,8 @@ def test_corrupt_record_raises_and_names_the_file(tmp_path):
 
 def test_newer_version_raises(tmp_path):
     (tmp_path / ".earnest").mkdir()
-    (tmp_path / ".earnest" / "assessment.json").write_text('{"version": 3}', encoding="utf-8")
-    with pytest.raises(RecordError, match=r"version 3.*update earnest"):
+    (tmp_path / ".earnest" / "assessment.json").write_text('{"version": 4}', encoding="utf-8")
+    with pytest.raises(RecordError, match=r"version 4.*reads up to version 3.*update earnest"):
         reporter.read_record(tmp_path)
 
 
@@ -215,25 +234,29 @@ def test_unknown_top_level_keys_survive_a_write_at_the_same_version(tmp_path):
     reporter.write_record(tmp_path, Record(extra={"future": {"a": [1, 2]}}))
     record = reporter.read_record(tmp_path)
     assert record.extra == {"future": {"a": [1, 2]}}
-    record.judge["cache"]["key"] = "answer"
+    record.judge["requirements"]["checkout-req-2"] = JUDGE_ENTRY
     reporter.write_record(tmp_path, record)
     data = stored(tmp_path)
     assert data["future"] == {"a": [1, 2]}
-    assert data["judge"] == {"cache": {"key": "answer"}}
-    assert data["version"] == 2
+    assert data["judge"] == {"requirements": {"checkout-req-2": JUDGE_ENTRY}}
+    assert data["version"] == 3
 
 
-def test_write_creates_the_marker_once_and_never_rewrites_an_existing_directory(tmp_path):
+def test_write_leaves_a_new_earnest_directory_with_the_record_alone(tmp_path):
     reporter.write_record(tmp_path, Record())
+    assert sorted(path.name for path in (tmp_path / ".earnest").iterdir()) == ["assessment.json"]
+
+
+def test_write_keeps_an_existing_gitignore_as_it_is(tmp_path):
+    (tmp_path / ".earnest").mkdir()
     marker = tmp_path / ".earnest" / ".gitignore"
+    marker.write_text("*\n", encoding="utf-8")  # what an earlier release wrote
+    reporter.write_record(tmp_path, Record())
     assert marker.read_text(encoding="utf-8") == "*\n"
     marker.write_text("custom\n", encoding="utf-8")  # a repository's own choice
     reporter.write_record(tmp_path, Record())
     assert marker.read_text(encoding="utf-8") == "custom\n"
-    other = tmp_path / "other"
-    (other / ".earnest").mkdir(parents=True)
-    reporter.write_record(other, Record())
-    assert not (other / ".earnest" / ".gitignore").exists()
+    assert sorted(path.name for path in (tmp_path / ".earnest").iterdir()) == [".gitignore", "assessment.json"]
 
 
 def test_write_is_atomic_when_replace_fails(tmp_path, monkeypatch):
@@ -247,7 +270,7 @@ def test_write_is_atomic_when_replace_fails(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         reporter.write_record(tmp_path, Record(extra={"n": 5}))
     assert (tmp_path / ".earnest" / "assessment.json").read_bytes() == before
-    assert sorted(path.name for path in (tmp_path / ".earnest").iterdir()) == [".gitignore", "assessment.json"]
+    assert sorted(path.name for path in (tmp_path / ".earnest").iterdir()) == ["assessment.json"]
 
 
 def test_reporter_imports_no_earnest_module():
@@ -277,47 +300,65 @@ ENTRY = {
 
 
 def test_the_evidence_slot_round_trips_in_canonical_json(tmp_path):
-    record = Record(evidence={"shop-req-1~1": ENTRY, "shop-req-2~1": {**ENTRY, "result": "failed"}})
+    record = Record(evidence={"shop-req-1": ENTRY, "shop-req-2": {**ENTRY, "result": "failed"}})
     reporter.write_record(tmp_path, record)
     assert reporter.read_record(tmp_path) == record
     data = stored(tmp_path)
-    assert data["evidence"] == {"shop-req-1~1": ENTRY, "shop-req-2~1": {**ENTRY, "result": "failed"}}
-    assert (tmp_path / ".earnest" / "assessment.json").read_text(encoding="utf-8") == reporter.canonical(
-        data, pretty=True
-    )
+    assert data["evidence"] == {"shop-req-1": ENTRY, "shop-req-2": {**ENTRY, "result": "failed"}}
+    assert (tmp_path / ".earnest" / "assessment.json").read_text(encoding="utf-8") == reporter.canonical(data)
     assert Record().evidence == {}
 
 
 def test_a_record_an_older_earnest_wrote_without_evidence_reads_as_the_empty_slot(tmp_path):
     (tmp_path / ".earnest").mkdir()
-    slots = '"runs": {}, "bodies": {}, "coverage": {"commit": null}, "judge": {"cache": {}}, "calibration": null'
+    slots = '"runs": {}, "bodies": {}, "coverage": {"commit": null}, "judge": {"cache": {"k": 1}}, "calibration": null'
     (tmp_path / ".earnest" / "assessment.json").write_text(f'{{"version": 1, {slots}}}', encoding="utf-8")
     record = reporter.read_record(tmp_path)
-    assert (record.evidence, record.extra) == ({}, {})
+    assert record == Record(version=1)
     reporter.write_record(tmp_path, record)
     assert stored(tmp_path)["evidence"] == {}
 
 
-def test_a_version_1_record_is_read_without_its_removed_parts_and_written_as_version_2(tmp_path):
-    judge = {"cache": {"key": {"result": "satisfied"}}}
+def test_a_version_2_record_is_read_without_its_judge_and_evidence_slots_and_written_as_version_3(tmp_path):
     older = {
-        "version": 1,
-        "runs": {"intents/one/construction/code-generation": {"stage": "construction/code-generation"}},
-        "bodies": {"shop-req-1~1": "sha256:" + "3" * 64},
-        "coverage": {"commit": "c" * 40},
-        "judge": judge,
-        "calibration": {"model": "stub:x", "prompt": "sha256:p", "matches": 8, "total": 10, "pass": True},
-        "evidence": {"shop-req-1~1": ENTRY},
+        "version": 2,
+        "judge": {"cache": {"key": {"result": "satisfied"}}},
+        "evidence": {"shop-req-1": ENTRY},
         "future": {"a": [1, 2]},
     }
     (tmp_path / ".earnest").mkdir()
     (tmp_path / ".earnest" / "assessment.json").write_text(json.dumps(older), encoding="utf-8")
     record = reporter.read_record(tmp_path)
-    assert record == Record(version=1, judge=judge, evidence={"shop-req-1~1": ENTRY}, extra={"future": {"a": [1, 2]}})
+    assert record == Record(version=2, extra={"future": {"a": [1, 2]}})
     reporter.write_record(tmp_path, record)
     assert stored(tmp_path) == {
-        "version": 2,
+        "version": 3,
+        "judge": {"requirements": {}},
+        "evidence": {},
+        "future": {"a": [1, 2]},
+    }
+
+
+def test_a_version_1_record_is_read_without_its_removed_parts_and_slots_and_written_as_version_3(tmp_path):
+    judge = {"cache": {"key": {"result": "satisfied"}}}
+    older = {
+        "version": 1,
+        "runs": {"intents/one/construction/code-generation": {"stage": "construction/code-generation"}},
+        "bodies": {"shop-req-1": "sha256:" + "3" * 64},
+        "coverage": {"commit": "c" * 40},
         "judge": judge,
-        "evidence": {"shop-req-1~1": ENTRY},
+        "calibration": {"model": "stub:x", "prompt": "sha256:p", "matches": 8, "total": 10, "pass": True},
+        "evidence": {"shop-req-1": ENTRY},
+        "future": {"a": [1, 2]},
+    }
+    (tmp_path / ".earnest").mkdir()
+    (tmp_path / ".earnest" / "assessment.json").write_text(json.dumps(older), encoding="utf-8")
+    record = reporter.read_record(tmp_path)
+    assert record == Record(version=1, extra={"future": {"a": [1, 2]}})
+    reporter.write_record(tmp_path, record)
+    assert stored(tmp_path) == {
+        "version": 3,
+        "judge": {"requirements": {}},
+        "evidence": {},
         "future": {"a": [1, 2]},
     }
