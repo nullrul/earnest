@@ -11,6 +11,11 @@ commands, the judge is part of `earnest check` and finds changed text itself, an
 one requirement is dropped, because earnest does not judge how changes depend on each other. The user made these
 decisions the same day.
 
+Revised on 2026-12-06 at the Layer review of change 4 (user decision): the judge calls the spec reader for old spec text,
+the change question lives in `judge/change.py` and `judge/change.txt`, a changed text with an unchanged verdict still
+gets a new judgement when code or tests changed, the one Git call is a batched `git cat-file --batch` in `specs.py`, and
+the assessment record is committed to the repository.
+
 Revised again on 2026-12-05: the old text of an edited spec comes from Git, and the record keeps no spec text. The
 record keeps the judged code and test regions and, per requirement, the commit of the spec it judged. The user decided
 this the same day.

@@ -119,7 +119,8 @@ The plan component and the EARS parser are removed.
 | Layer | Its one job | May call |
 | --- | --- | --- |
 | Command surface | Order the work of one run | Every layer below |
-| Judge, Evidence | Add an opinion or a proof that needs a model or a test run | Index, Reporter's finding and record types, Scanner |
+| Judge | Add an opinion that needs a model | Index, Reporter's finding and record types, Scanner, Spec reader (for the old text of an edited spec, [D9](#d9)) |
+| Evidence | Add a proof that needs a test run | Index, Reporter's finding and record types, Scanner |
 | ID checks | Decide findings from the index alone | Index, Reporter's finding types |
 | Index | Hold the joined graph | Nothing |
 | Spec reader | Turn the spec files into plain values | Index's value types, Scanner's folder walk |
@@ -172,7 +173,8 @@ flowchart TD
   same -- "no" --> text
   text -- "yes" --> ask
   text -- "no: code or tests changed" --> judge
-  ask -- "no" --> keep
+  ask -- "no, and code and tests the same" --> keep
+  ask -- "no, but code or tests changed: judge again from the diff" --> judge
   ask -- "yes" --> judge
   cached --> tests
   keep --> tests
@@ -205,7 +207,7 @@ run.
 | Read the specs | Spec reader | Main specs, open changes | Effective specs, and findings for what it cannot read | Reads the work tree |
 | Build the index | Index | Effective specs, tags | The joined graph | Neither |
 | Check the IDs | ID checks | Index | Findings | Neither |
-| Judge the requirements | Judge | Index, record, Git, model | Findings, levels, answers, judged regions, and per requirement a commit and a digest to keep | Reads code and tests; reads old spec text from Git; asks the model |
+| Judge the requirements | Judge | Index, record, Spec reader, model | Findings, levels, answers, judged regions, and per requirement a commit and a digest to keep | Reads code and tests; gets old spec text from the Spec reader, which reads Git; asks the model |
 | Gather evidence | Evidence | Index, levels | Findings, evidence entries | Writes only its temporary copy |
 | Report | Reporter | Findings, levels, run details | SARIF, summary, record | Writes the record in an `earnest check` run |
 
@@ -265,7 +267,9 @@ the new form by the next run that writes it.
 - `earnest check` sends requirement text, scenarios and tagged code and tests to the model that `EARNEST_JUDGE` names.
   The change question sends only the old and the new text. Text from the repository is marked as untrusted data in the
   prompt, as it is today.
-- `earnest check` reads the old text of an edited spec with `git show`, and calls Git for nothing else. Without Git it
+- `earnest check` reads the old text of an edited spec from Git, in `src/earnest/specs.py`: one batched
+  `git cat-file --batch` process for the whole check and one `git rev-parse HEAD`, through `subprocess`. It calls Git for
+  nothing else. Without Git it
   judges a changed requirement in full ([D9](#d9)).
 - `earnest check` runs the repository's tests in a temporary copy and deletes the copy at the end.
 - Only `earnest check` writes, and it writes only the assessment record.
@@ -339,8 +343,9 @@ live there and only the specs live in `openspec/`. It leaves out the folders tha
 folders, `node_modules`, `build`, `dist` and virtual environments. It also leaves out a top-level `mutants` folder, which
 mutmut fills with copies of the code. The report no longer names a commit or says whether files changed.
 
-One exception: `earnest check` reads the old text of an edited spec from Git ([D15](#d15)), and only that. Code and tests
-never come from Git. Without Git, or without the commit, earnest still runs and judges a changed requirement in full.
+One exception: `earnest check` reads the old text of an edited spec from Git ([D15](#d15)), and only that. The call sits in
+`src/earnest/specs.py` (the spec reader): one batched `git cat-file --batch` process for each check and one
+`git rev-parse HEAD`, through `subprocess`. Code and tests never come from Git. Without Git, or without the commit, earnest still runs and judges a changed requirement in full.
 
 The evidence runs the tests in a copy that holds more than the scanner reads, because a test may read `.github` or a fixture
 with a hidden folder. The copy leaves out the other hidden folders at the project's top, checkouts inside the project, caches
@@ -406,7 +411,8 @@ change as small: the author decides, as with the revision that [D5](#d5) dropped
 The assessment record keeps the text of each code and test region that it judged, so that earnest can send the diff of
 a changed region. Per requirement, it keeps a commit whose spec holds the text it last judged, beside the digest of that
 text, and it keeps no spec text. Git gives [D14](#d14) the old text of an edit made straight in a main spec, at that
-commit. The user decided this on 2026-12-05: the specs are versioned in Git, and Git is used for specs only.
+commit, through the spec reader ([D9](#d9)). The record is a file that people commit to the repository; earnest writes no
+`.gitignore` for it. The user decided this on 2026-12-05: the specs are versioned in Git, and Git is used for specs only.
 
 Alternatives it beat: the full spec text in the record: a second copy of text that Git already keeps. The digest alone,
 as today: it shows that the text changed, not how, so every change needs a full judgement. Code and tests from Git: the
