@@ -1,6 +1,7 @@
 """What changed in a requirement since its record entry: the judged text, its region pairs and their diffs (C4, C7, C8)."""
 
 import difflib
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -95,11 +96,28 @@ def pair(old: Sequence[Part], new: Sequence[Part]) -> tuple[Pair, ...]:
     )
 
 
-def diff(old: str, new: str) -> str:
-    """Return the unified diff of two region texts with as many context lines as the longer one, and no file header."""
+def diff(old: str, new: str, old_first: int = 1, new_first: int = 1) -> str:
+    """Return the unified diff of two region texts with as many context lines as the longer one, and no file header.
+
+    The header counts from each region's first file line, so a line it gives is a line of the file.
+    """
     before, after = (text.split("\n") if text else [] for text in (old, new))
-    lines = difflib.unified_diff(before, after, n=max(len(before), len(after)), lineterm="")
-    return "\n".join(list(lines)[2:])  # the first two lines name the files, and there are none
+    lines = list(difflib.unified_diff(before, after, n=max(len(before), len(after)), lineterm=""))
+    lines = lines[2:]  # the first two lines name the files, and there are none
+    if not lines:
+        return ""
+    lines[0] = re.sub(
+        r"-(\d+)(,\d+)? \+(\d+)",
+        lambda m: f"-{_start(m[1], old_first)}{m[2] or ''} +{_start(m[3], new_first)}",
+        lines[0],
+        count=1,
+    )
+    return "\n".join(lines)
+
+
+def _start(shown: str, first: int) -> int:
+    """Return a hunk start counted from a region's first file line; a side with no lines shows 0 and keeps that line."""
+    return first if shown == "0" else int(shown) + first - 1
 
 
 def _places(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:

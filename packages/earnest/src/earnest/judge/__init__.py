@@ -604,7 +604,10 @@ def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict:
 def _diffs(pairs: Sequence[Pair], state: Literal["changed", "removed"]) -> tuple[Part, ...]:
     """Return each pair in a state as a part that holds its diff, at the current lines, or at the old ones if gone."""
     return tuple(
-        replace(pair.new or pair.old, text=diff(pair.old.text, pair.new.text if pair.new else ""))
+        replace(
+            shown := pair.new or pair.old,
+            text=diff(pair.old.text, pair.new.text if pair.new else "", pair.old.first, shown.first),
+        )
         for pair in pairs
         if pair.old and pair.state == state
     )

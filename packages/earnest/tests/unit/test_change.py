@@ -294,7 +294,19 @@ def test_a_diff_of_a_long_region_with_changes_far_apart_is_one_hunk_of_every_lin
 
 
 def test_a_removed_region_is_a_diff_that_removes_each_line():
-    assert diff("x\ny\nz", "") == "@@ -1,3 +0,0 @@\n-x\n-y\n-z"
+    assert diff("x\ny\nz", "") == "@@ -1,3 +1,0 @@\n-x\n-y\n-z"
+
+
+def test_a_diff_header_counts_from_the_first_file_line_of_each_region():
+    assert diff("a\nb\nc", "a\nb\nX", 40, 40).split("\n")[0] == "@@ -40,3 +40,3 @@"
+
+
+def test_a_diff_header_of_a_moved_region_starts_at_each_regions_own_line():
+    assert diff("a\nb\nc", "a\nb\nX", 40, 42).split("\n")[0] == "@@ -40,3 +42,3 @@"
+
+
+def test_a_diff_header_of_a_gone_region_has_no_new_lines_at_its_old_first_line():
+    assert diff("x\ny\nz", "", 40, 40) == "@@ -40,3 +40,0 @@\n-x\n-y\n-z"
 
 
 def test_a_diff_of_two_equal_texts_is_empty():

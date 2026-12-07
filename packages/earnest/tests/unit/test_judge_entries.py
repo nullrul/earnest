@@ -299,7 +299,7 @@ def test_a_region_that_is_gone_is_sent_as_a_diff_that_removes_each_line(tmp_path
     gone = {"type": "utest", "path": "tests/old.py", "first": 1, "last": 2, "text": "one\ntwo"}
     counted, _ = again(tmp_path, model, edited_slot(run, regions=[*entry_of(run.slot)["regions"], gone]))
     assert counted.asked == BOTH
-    removal = (Part("utest", "tests/old.py", 1, 2, "@@ -1,2 +0,0 @@\n-one\n-two"),)
+    removal = (Part("utest", "tests/old.py", 1, 2, "@@ -1,2 +1,0 @@\n-one\n-two"),)
     assert all(question.gone == removal and question.diffs == () for question in counted.questions)
 
 
@@ -310,7 +310,7 @@ def test_a_retagged_region_is_sent_in_full_and_its_old_tag_as_a_diff_after_it(tm
     ]
     counted, _ = again(tmp_path, model, edited_slot(run, regions=old))
     text = judge.question_text(tmp_path, counted.questions[1])
-    lines, gone = "line 1\nline 2\nline 3\nline 4", "@@ -1,4 +0,0 @@\n-line 1\n-line 2\n-line 3\n-line 4"
+    lines, gone = "line 1\nline 2\nline 3\nline 4", "@@ -1,4 +1,0 @@\n-line 1\n-line 2\n-line 3\n-line 4"
     tests = text.split("Test regions:\n")[1]
     assert tests.startswith(f"BEGIN {judge.digest(lines.encode())[7:23]} tests/a.py:1-4\n{lines}\nEND ")
     assert tests.endswith(
