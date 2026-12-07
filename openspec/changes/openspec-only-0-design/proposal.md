@@ -14,12 +14,14 @@ earnestly implemented, including those of a change that is still open.
 
 - earnest reads its requirements, with their scenarios, from the OpenSpec main specs and from every open change.
 - A requirement that an open change adds or modifies is checked before the change is archived.
-- The existing checks run on those requirements: links to code and tests, missing code or tests, the model's judgement,
-  and evidence from deliberately broken code.
+- The existing checks run on those requirements: links to tests, missing tests, tests that run no code, the model's
+  judgement, and evidence from deliberately broken code.
 - The check on how a requirement is worded follows OpenSpec's form: a SHALL statement with scenarios.
 - earnest's requirement ID stays, because OpenSpec identifies a requirement only by its heading. Each OpenSpec
   requirement carries its ID line, for example `earnest-req-12`: the project name, the kind and a counter.
-  Code and tests point to that ID, for example `[impl->earnest-req-12]`.
+  Tests point to that ID, for example `[utest->earnest-req-12]`.
+- **BREAKING**: code carries no ID. A requirement's code is the lines that its tests run, which `earnest check` measures
+  with per-test coverage. The `[impl->...]` tag is removed, and so is the `impl` entry of a `Needs:` line.
 - **BREAKING**: this form replaces today's `req~login~1`, where a person had to invent a name that nobody else used.
 - Every scenario in a spec carries an ID too, and the BDD scenario that tests it, in a `.feature` file, carries the same
   ID.
@@ -27,8 +29,8 @@ earnestly implemented, including those of a change that is still open.
   tags and overrides.
 - `earnest lint` runs the ID checks: it reads files only, with no model and no test run, so it fits an editor hook, a
   pre-commit hook and CI.
-- **BREAKING**: `earnest check` runs the lint step, then the judge, then the evidence, on demand. The `--judge` option is
-  removed, and the evidence always runs. The judge asks the model only about a requirement whose text, code or tests changed since it last judged
+- **BREAKING**: `earnest check` runs the lint step, then the tests, then the judge, then the mutation evidence, on
+  demand. The `--judge` option is removed, and the evidence always runs. The judge asks the model only about a requirement whose text, code or tests changed since it last judged
   it, and a reworded requirement keeps its verdicts.
 - A requirement that an unfinished open change adds or modifies, and that lacks code or a test, is shown as pending, not
   as an error. An unfinished change has an unticked box in its `tasks.md`.
@@ -84,7 +86,7 @@ In a folder with no OpenSpec specs or changes, earnest says so and exits with th
 
 ### SC8
 
-Code or a test whose tag names an ID that no requirement or scenario holds is reported with its file and line.
+A test whose tag names an ID that no requirement or scenario holds is reported with its file and line.
 
 ### SC9
 
@@ -105,7 +107,8 @@ new text.
 ## Scope
 
 - The main specs and all open changes of one project, read from its top folder. An archived change counts through the main specs it updated.
-- The languages and test formats that earnest reads today.
+- The languages and test formats that earnest reads today. A requirement's code comes from the per-test coverage of
+  Python tests that pytest runs.
 - The judge and its overrides, and the mutation evidence, working from OpenSpec requirements.
 - The project's own guidance and test fixtures, updated to describe and use OpenSpec.
 
@@ -113,6 +116,8 @@ new text.
 
 - A settings file, such as `.earnest.yaml`, that marks the project's top folder and can name another place for the specs.
 - Run the judge and the mutation evidence on this repository in CI.
+- Per-test coverage of TypeScript tests, such as Jest's, so that a TypeScript requirement gets its code.
+- Report code that no test runs, and code that stays behind when a scenario is removed.
 
 ## Capabilities
 
@@ -122,7 +127,7 @@ This change plans the feature and holds its design. The build changes that follo
 
 - **Users**: a repository that keeps its requirements in other Markdown files moves them into OpenSpec
   specs before it upgrades. Its requirements, and the tags that point to them, get IDs in the
-  new form.
+  new form. Its code loses its `[impl->...]` tags.
 - **Command line**: the plan report, `earnest calibrate` and the options for stages, intents, tasks and `--judge` are
   removed. `earnest lint` is new.
 - **Reports**: consumers of the stage, intent and unit fields lose those fields.

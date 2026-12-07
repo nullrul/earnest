@@ -50,9 +50,11 @@ adds judge → evidence and the record write. Each then reports.
 Non-obvious rules:
 
 - Requirements and scenarios come from every `spec.md` below `openspec/specs/`. Each has an ID on the first non-blank line
-  under its heading, as `shop-req-12` or `shop-scn-3`: project, `req` or `scn`, number. Code and tests
-  tag a requirement as `[impl->shop-req-12]`, `[utest->...]` or `[itest->...]`. A requirement needs code and a unit
+  under its heading, as `shop-req-12` or `shop-scn-3`: project, `req` or `scn`, number. Tests
+  tag a requirement as `[utest->shop-req-12]` or `[itest->...]`; until change 9 removes it, the code also reads an
+  `[impl->...]` tag in code. A requirement needs code and a unit
   test, or the types of its `Needs: impl, itest` line, and a statement with SHALL or MUST and a scenario.
+- Never tag code. A requirement's code is the lines its tests run, from per-test coverage ([D17](/openspec/changes/openspec-only-0-design/design/architecture.md#d17)).
 - An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the tagged regions. A finding prints the one to copy.
 - `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The record keeps one
