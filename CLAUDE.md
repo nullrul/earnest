@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**earnest**: requirements traceability and verification for LLM-written code: EARS requirements in Markdown, traced to code and tests, judged for earnest implementation.
+**earnest**: requirements traceability and verification for LLM-written code: requirements in OpenSpec specs, traced to code and tests, judged for earnest implementation.
 
 ## Working model
 
@@ -30,29 +30,43 @@ target or CI step runs it.
 Single test or scenario, from `packages/earnest`:
 
 ```bash
-uv run pytest tests/unit/test_ears.py::<test_name>
-uv run pytest tests/steps/test_judge_check.py -k "<scenario title>"
+uv run pytest tests/unit/test_structural.py::<test_name>
+uv run pytest tests/steps/test_spec_lint.py -k gives_the_id_to_write
 ```
 
 Any warning fails a test (`filterwarnings = error`). Coverage runs only under `make test`.
 
 ## Architecture
 
-`uv run earnest check` (from `packages/earnest`, or `uv run --project packages/earnest` from the
-root) writes SARIF to stdout and a summary to stderr. It exits 1 only for an
-error-level finding at plan position behind or current, and 2 when it cannot run. `cli.py` reads
-(git → adapters → intents), then analyses (index → trace levels → judge → plan stages →
-structural and EARS checks, placed on the plan), then reports.
-Module detail is in `docs/design/02-structural-design.md`, milestones in
-`docs/design/03-implementation-plan.md`.
+`uv run --project packages/earnest earnest lint` and `uv run --project packages/earnest earnest check` check the folder
+they run in, so run them in the project's top folder. Both write SARIF to stdout and a summary to stderr. They exit 1 when any finding is
+error-level, and 2 when they cannot run, among others in a folder with no `openspec/specs/` and no open change.
+`earnest lint` is the checks of the files: it needs no model, writes no file and runs no test. `earnest check` loads the
+model `EARNEST_JUDGE` names first, and exits 2 with a message that names `EARNEST_JUDGE` when it has none. It then runs
+lint, the judge and the evidence each time, and writes the record. In `cli.py`, `_read` reads (specs, adapters, record)
+and analyses (index → trace levels → structural checks). `_lint` adds the evidence levels from the record, and `_check`
+adds judge → evidence and the record write. Each then reports.
 
 Non-obvious rules:
 
-- An override sha resolves by object, never by ref (`git rev-parse --disambiguate`).
-- Any `aidlc-state.md` in the work tree marks an intent.
-- `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The judge's
-  cache key includes the code and test regions, so editing either re-asks.
-- `tests/conftest.py` pins the git identity and dates so fixture commit shas stay stable.
+- Requirements and scenarios come from every `spec.md` below `openspec/specs/`. Each has an ID on the first non-blank line
+  under its heading, as `shop-req-12` or `shop-scn-3`: project, `req` or `scn`, number. Code and tests
+  tag a requirement as `[impl->shop-req-12]`, `[utest->...]` or `[itest->...]`. A requirement needs code and a unit
+  test, or the types of its `Needs: impl, itest` line, and a statement with SHALL or MUST and a scenario.
+- An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
+  text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the tagged regions. A finding prints the one to copy.
+- `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The record keeps one
+  entry per requirement, and the judge asks again, from diffs, only about what changed since its entry.
+- A test fixture is a folder copied into `tmp_path`, with an overlay copied over it. `.claude/skills/verify-earnest/scripts/build-fixture.sh` mirrors that, so keep its exclude list and `_BESIDE` in `tests/conftest.py` in step.
+
+## Planning
+
+Plan work with OpenSpec. `openspec/config.yaml` holds the way of working: how a feature splits into changes,
+where to stop for the user's approval, and the definition of done. The CLI is pinned in `mise.toml`; run it as
+`mise exec -- openspec <command>`.
+
+`docs/design/` and `docs/superpowers/plans/` are stale history. Take no facts or tasks from them, and leave them
+unchanged. The code and `openspec/specs/` describe the system as it is.
 
 ## Project hooks
 
@@ -65,8 +79,6 @@ Non-obvious rules:
   make variable, so it cannot inject shell or make code. Symlinks are skipped.
   Bash heredoc writes bypass this hook; the git pre-commit hook still catches
   those. It fails with `pnpm: command not found` unless the `mise.toml` tools are installed.
-- PostToolUse on Agent: reminds the orchestrator to update the Task List and
-  dispatch the next pending task after a subagent finishes.
 - PreToolUse on Bash, pre-PR review gate: blocks `gh pr create`/`new`/`ready`
   (any path to `gh`, global flags such as `-R`, env prefixes, `bash -c`,
   subshells) and POSTs to `gh api .../pulls`, unless every checkout the command may run in
@@ -92,15 +104,19 @@ purpose; re-stage and commit again.
 Markdown is linted with `markdownlint-cli2` (MD013 off, config
 `.markdownlint-cli2.jsonc`), YAML with `yamllint` (config `.yamllint.yml`).
 
-Never commit `.diff` or `.patch` files: a plan either has the change made or writes the exact code
-into its task steps. A milestone run's `scope.paths` input
+Every Markdown run goes through `scripts/markdownlint.sh` (Makefile, pre-commit, CI), the one place that pins
+`markdownlint-cli2` and its two custom rules (needs Node >= 22): `relative-links` fails on a link to a missing file or
+heading, and `search-replace` fails on a plain ID such as `SC1` or `D1`. `docs/design/` and `docs/superpowers/plans/`
+switch only those two off, through a `.markdownlint-cli2.jsonc` in each folder.
+
+In every Markdown document we write, an ID that refers to another place (a success criterion, decision, requirement
+or scenario) is a link to the exact spot that defines it, such as `[SC1](proposal.md#sc1)`. Give each ID its own heading
+where it is defined, so that the link has a target.
+
+Never commit `.diff` or `.patch` files. A milestone run's `scope.paths` input
 (`.pi/workflows/milestone.workflow.ts`) sets the allowed paths, and paths changed outside it end the
-run `needs_approval`; the workflow never opens the plan file. Copy the plan's `## Scope paths` JSON
-block into `scope.paths` when you start the run, and keep that block in the plan. The M6 and M9 plans have
-one; the M7 and M8 plans do not yet. The unfinished milestones' plans, in
-`docs/superpowers/plans/`, are M6 `2026-10-25-calibration-gate.md`, M7 `2026-11-20-aidlc-fork.md`,
-M8 `2026-11-25-typescript-evidence.md` and M9 `2026-11-27-openspec-package.md`. Decisions are recorded
-as `DECIDED (user, 2026-11-25)`. The order is in `03`'s "Critical path (2026-11-28)". v1 includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
+run `needs_approval`; the workflow never opens the plan. Copy the `## Scope paths` JSON block from the
+change's `tasks.md` into `scope.paths` when you start the run.
 
 ## CI/CD
 

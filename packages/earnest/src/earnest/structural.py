@@ -1,81 +1,71 @@
-"""Structural checks: the link findings the index decides without a model, and each requirement's trace level."""
+"""Structural checks: the ID findings the index decides without a model, and each requirement's trace level."""
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator
 
-from earnest.index import Index, Item, Resolution
-from earnest.reporter import Finding
+from earnest.index import Id, Index, Item, Link, Resolution
+from earnest.reporter import Finding, RuleId
 
 
-DEFAULT_NEEDS: dict[str, tuple[str, ...]] = {
-    "tenet": ("goal",),
-    "goal": ("feat",),
-    "feat": ("req", "stest"),
-    "req": ("impl", "utest"),
-    "dsn": ("impl",),
-}
-# The parent edge of each item type, from the Edges of the logic design: its key, the parent types, and the fix.
-_PARENTS = {
-    "goal": ("Covers", ("tenet",), "add a `Covers:` line naming the `tenet` it serves"),
-    "feat": ("Covers", ("goal",), "add a `Covers:` line naming the `goal` it refines"),
-    "req": ("Covers", ("feat",), "add a `Covers:` line naming the `feat` it derives from"),
-    "dsn": ("Drivers", ("req", "goal"), "add a `Drivers:` line naming the `req` or `goal` that drives it"),
-}
 _COVER_HINTS = {
     "impl": "tag the code that implements it with `[impl->{id}]`",
     "utest": "tag a unit test that verifies it with `[utest->{id}]`",
     "itest": "tag an integration test that verifies it with `[itest->{id}]`",
-    "stest": "tag a scenario that verifies it with `@stest:{id}`",
+}
+_PROBLEMS: dict[str, tuple[RuleId, str]] = {
+    "no-id": ("earnest/no-id", "has no ID"),
+    "no-statement": ("earnest/no-statement", "has no statement with SHALL or MUST"),
+    "no-scenario": ("earnest/no-scenario", "has no scenario"),
 }
 
 
-def needs(item: Item, produces: frozenset[str] | None = None) -> tuple[str, ...]:
-    """Return the types on the item's `Needs:` line, or its type's default, less those the route does not produce."""
-    wanted = item.needs if item.needs is not None else DEFAULT_NEEDS.get(item.id.type, ())
-    return _produced(wanted, produces)
+def needs(item: Item) -> tuple[str, ...]:
+    """Return the types on the item's `Needs:` line, or the default of its kind: code and a unit test for a requirement."""
+    if item.needs is not None:
+        return item.needs
+    return ("impl", "utest") if item.id.kind == "req" else ()
 
 
-def check(
-    index: Index, *, produces: frozenset[str] | None = None, frozen: Mapping[str, str] | None = None
-) -> list[Finding]:
-    """Return the link findings, in the order of the index; the reporter sorts them.
+def check(index: Index) -> list[Finding]:
+    """Return the ID findings, in the order of the index; the reporter sorts them.
 
-    Near-misses, duplicate ids, links that resolve to no item or to another revision, covers that count toward
-    nothing, items that name no parent of their type, needs that no cover meets, and bodies that changed after an
-    approval froze their hash. `produces` is the set of item types some stage on the route produces: needs, parents
-    and links that name any other type are dropped, as the route rule of Stages says. `None` is no route. `frozen`
-    maps `type~name~revision` to the body hash that an approval froze.
+    The spec reader's problems and near-misses, repeated numbers, project names, links that resolve to no item, covers
+    that count toward nothing, and needs that no cover meets.
     """
     return [
+        *_problems(index),
         *_near_misses(index),
         *_duplicates(index),
-        *_links(index, produces),
-        *_parentless(index, produces),
-        *_gaps(index, produces),
-        *_unbumped(index, frozen or {}),
+        *_other_projects(index),
+        *_links(index),
+        *_gaps(index),
     ]
 
 
 def resolved_covers(index: Index) -> set[tuple[str, Item]]:
-    """Return each cover that resolves at its item's current revision, as its artifact type and the item."""
-    return {
-        (kind, resolution.item)
-        for kind, resolution in _covers(index)
-        if resolution.status == "resolved" and resolution.item is not None
-    }
+    """Return each cover that resolves to an item, as its artifact type and the item."""
+    return {(kind, resolution.item) for kind, resolution in _covers(index) if resolution.item is not None}
 
 
-def traced(index: Index, produces: frozenset[str] | None = None) -> dict[str, str]:
-    """Give each requirement its trace level, keyed by its id: traced when a cover of every type it needs resolves."""
+def traced(index: Index) -> dict[str, str]:
+    """Give each requirement its trace level, keyed by its ID: traced when a cover of every type it needs resolves."""
     resolved = resolved_covers(index)
     return {
-        str(item.id): "traced" if all((kind, item) in resolved for kind in needs(item, produces)) else "untraced"
+        str(item.id): "traced" if all((kind, item) in resolved for kind in needs(item)) else "untraced"
         for item in index.defined.values()
-        if item.id.type == "req"
+        if item.id.kind == "req"
     }
 
 
-def _produced(types: Iterable[str], produces: frozenset[str] | None) -> tuple[str, ...]:
-    return tuple(types) if produces is None else tuple(kind for kind in types if kind in produces)
+def _titled(subject: Id | str, name: str) -> str:
+    """Return an ID as a message shows it, with the heading beside it, since an ID alone says nothing of its item."""
+    return f"`{subject}` ({name})" if name else f"`{subject}`"
+
+
+def _problems(index: Index) -> Iterator[Finding]:
+    for problem in index.problems:
+        rule, reason = _PROBLEMS[problem.rule]
+        message = f"{_titled(problem.subject, problem.name)} {reason}: {problem.fix}"
+        yield Finding(problem.path, problem.line, rule, problem.subject, message)
 
 
 def _near_misses(index: Index) -> Iterator[Finding]:
@@ -86,86 +76,73 @@ def _near_misses(index: Index) -> Iterator[Finding]:
 def _duplicates(index: Index) -> Iterator[Finding]:
     for item in index.items:
         first = index.defined[item.id.key]
-        if item != first:
-            message = f"`{item.id}` is already defined at {first.path}:{first.line}: give one of them another name"
+        if item is not first:
+            message = (
+                f"{_titled(item.id, item.name)} is already defined at {first.path}:{first.line}:"
+                " give one of them another number"
+            )
             yield Finding(item.path, item.line, "earnest/duplicate", str(item.id), message)
 
 
-def _links(index: Index, produces: frozenset[str] | None) -> Iterator[Finding]:
-    """Turn each link's resolution into its findings: orphaned, outdated or predated, and unwanted."""
-    for link in [link for link in index.links if produces is None or link.target.type in produces]:
+def _other_projects(index: Index) -> Iterator[Finding]:
+    for item in index.defined.values():
+        if index.project is not None and item.id.project != index.project:
+            message = (
+                f"{_titled(item.id, item.name)} is not of the project `{index.project}`:"
+                f" write `{item.id.of(index.project)}`"
+            )
+            yield Finding(item.path, item.line, "earnest/other-project", str(item.id), message)
+
+
+def _links(index: Index) -> Iterator[Finding]:
+    """Turn each link's resolution into its findings: orphaned, and unwanted."""
+    for link in index.links:
         resolution = index.resolutions[link.target]
         subject = str(link.target)
         item = resolution.item
         if item is None:
-            close = (
-                f"did you mean `{resolution.closest}`?"
-                if resolution.closest
-                else "define the item, or name one that exists"
-            )
+            close = _closest(index, link.target, resolution.closest)
             yield Finding(link.path, link.line, "earnest/orphaned", subject, f"`{subject}` names no item: {close}")
             continue
-        if resolution.status == "outdated":
-            message = (
-                f"`{subject}` names revision {link.target.revision}, and the item is at revision {item.id.revision}:"
-                f" check the change, then write `{item.id}`"
-            )
-            yield Finding(link.path, link.line, "earnest/outdated", subject, message)
-        elif resolution.status == "predated":
-            message = (
-                f"`{subject}` names revision {link.target.revision}, above the item's revision {item.id.revision}:"
-                f" write `{item.id}`, or bump the item if its meaning changed"
-            )
-            yield Finding(link.path, link.line, "earnest/predated", subject, message)
-        if link.key == "Covers" and link.type not in needs(item, produces):
-            wanted = ", ".join(f"`{kind}`" for kind in needs(item, produces)) or "no cover"
-            message = (
-                f"`{link.type}` covers `{subject}` and counts toward nothing, because the item needs {wanted}:"
-                f" use a type it needs, or add `{link.type}` to its `Needs:` line"
-            )
-            yield Finding(link.path, link.line, "earnest/unwanted", subject, message)
+        if link.type not in needs(item):
+            yield Finding(link.path, link.line, "earnest/unwanted", subject, _unwanted(item, link))
 
 
-def _parentless(index: Index, produces: frozenset[str] | None) -> Iterator[Finding]:
-    """An item whose parent key names no id of a parent type, itself included, covers no parent.
-
-    On a route that produces none of an item's parent types the item is the chain root, and covers no parent.
-    """
-    named = {(link.owner, link.key, link.target.type) for link in index.links if link.owner is not None}
-    for item in index.defined.values():
-        if item.id.type not in _PARENTS:
-            continue
-        key, all_parents, fix = _PARENTS[item.id.type]
-        parents = _produced(all_parents, produces)
-        if parents and not any((item.id, key, parent) in named for parent in parents):
-            yield Finding(
-                item.path, item.line, "earnest/orphaned", str(item.id), f"`{item.id}` covers no parent: {fix}"
-            )
+def _unwanted(item: Item, link: Link) -> str:
+    shown = _titled(link.target, item.name)
+    if item.id.kind == "scn":  # a scenario has no `Needs:` line to add the type to
+        return (
+            f"{shown} is a scenario, which needs no cover, so it counts toward nothing:"
+            " tag the requirement that it belongs to instead"
+        )
+    return (
+        f"{shown} does not need a `{link.type}` cover, so it counts toward nothing:"
+        f" use a type it needs, or add `{link.type}` to its `Needs:` line"
+    )
 
 
-def _gaps(index: Index, produces: frozenset[str] | None) -> Iterator[Finding]:
-    """A need no cover meets at any revision is a gap; a cover at another revision is outdated or predated instead."""
+def _closest(index: Index, target: Id, closest: Item | None) -> str:
+    """Return the advice for a link that names no item: the item with its number, as that item is to be written."""
+    if closest is None:
+        return "name a requirement that a spec defines, or add it to a spec"
+    fixed = closest.id.of(index.project)
+    if fixed.project == target.project:  # the link is right, and the item's own finding says what to write
+        shown = _titled(closest.id, closest.name)
+        return f"the item {shown} has this number under another project name: write `{fixed}` there"
+    return f"did you mean {_titled(fixed, closest.name)}?"
+
+
+def _gaps(index: Index) -> Iterator[Finding]:
+    """A need that no cover meets is a gap."""
     covered = {(kind, resolution.item) for kind, resolution in _covers(index)}
     for item in index.defined.values():
-        for kind in needs(item, produces):
+        for kind in needs(item):
             if (kind, item) not in covered:
-                hint = _COVER_HINTS.get(kind, "add a `{kind}` item with `Covers: {id}`").format(kind=kind, id=item.id)
-                message = f"`{item.id}` needs a `{kind}` cover and has none: {hint}"
-                yield Finding(item.path, item.line, "earnest/gap", str(item.id), message, child=kind)
-
-
-def _unbumped(index: Index, frozen: Mapping[str, str]) -> Iterator[Finding]:
-    """A body whose hash differs from the one an approval froze for its id and revision changed without a bump."""
-    for item in index.defined.values():
-        held = frozen.get(str(item.id))
-        if held is not None and held != item.body_hash:
-            message = (
-                f"`{item.id}` changed its body after its approval and is still at revision {item.id.revision}:"
-                f" bump the revision to {item.id.revision + 1}, or restore the text"
-            )
-            yield Finding(item.path, item.line, "earnest/unbumped-change", str(item.id), message)
+                hint = _COVER_HINTS[kind].format(id=item.id.of(index.project))
+                message = f"{_titled(item.id, item.name)} needs a `{kind}` cover and has none: {hint}"
+                yield Finding(item.path, item.line, "earnest/gap", str(item.id), message)
 
 
 def _covers(index: Index) -> set[tuple[str, Resolution]]:
-    """Return each cover as its artifact type and the resolution of the id it names."""
-    return {(link.type, index.resolutions[link.target]) for link in index.links if link.key == "Covers"}
+    """Return each cover as its artifact type and the resolution of the ID it names."""
+    return {(link.type, index.resolutions[link.target]) for link in index.links}
