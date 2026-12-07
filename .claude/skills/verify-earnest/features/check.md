@@ -1,31 +1,29 @@
-# lint
+# check
 
-`earnest lint` reads the files below the folder it runs in, which is the project's top folder. It leaves out hidden folders, `node_modules`, `build`, `dist`, virtual environments, a top-level `mutants` folder and folders that hold an `openspec/` folder. It reads the requirements and scenarios of every `spec.md` below `openspec/specs/`, traces requirements to code and tests, and reports findings as SARIF 2.1.0 on stdout with a summary on stderr. It asks no model and writes no file.
+`earnest check` reads the repo's work tree (tracked files plus untracked files that are not ignored) and its AI-DLC record, traces requirements to code and tests, and reports findings as SARIF 2.1.0 on stdout with a summary on stderr. Without `--judge` it asks no model.
 
 ## Sub-features
 
-- `lint-trace` reports each requirement's trace level in the stderr summary.
-- `lint-finding` reports a finding as a SARIF result with a `ruleId` and `level`.
-- `lint-exit` exits 0 when no finding is error-level.
-- `lint-no-record` leaves no `.earnest/` in a project it lints.
-- `lint-no-specs` exits 2 in a folder with no main spec and no open change.
+- `check-trace` reports each requirement's trace level in the stderr summary.
+- `check-finding` reports a finding as a SARIF result with a `ruleId` and `level`.
+- `check-exit` exits 0 when no error-level finding sits at plan position behind or current.
+- `check-no-record` leaves no `.earnest/` in a repo it only checks.
 
 ## How to get to it (user POV)
 
-- Run `uv run --quiet --project <repo>/packages/earnest earnest lint` inside the project's top folder, which holds `openspec/specs/`.
+- Run `uv run --quiet --project <repo>/packages/earnest earnest check` inside a committed repo that holds `aidlc/spaces/default/intents/<intent>/`.
 
 ## Driving it with run-earnest.sh
 
-Preconditions: a `build-fixture.sh` folder, `EARNEST_JUDGE` unset.
+Preconditions: `build-fixture.sh base` repo at `89f3937`, `EARNEST_JUDGE` unset.
 
-- **Run.** `run-earnest.sh "$REPO" "$EV" lint lint`. The helper prints `exit=0`, and `lint.exit` holds `0`.
-- **Summary.** `lint.stderr` starts `traced 100%, judged 0%, evidenced 0%; requirements: 3`, has the lines `checkout-req-1: traced`, `checkout-req-2: traced`, `checkout-req-3: traced`, and ends `findings: 0, errors: 0`.
-- **SARIF.** `lint.stdout` has `version` `2.1.0`, no results and the layer `trace` alone.
-- **No record.** `ls -a "$REPO"` shows no `.earnest/` and the stderr has no `record:` line.
-- **No specs.** In a new empty folder `$D` with one file `src/a.py`, `run-earnest.sh "$D" "$EV" nospecs lint` exits `2`, with empty stdout and stderr ``earnest: this folder has no OpenSpec specs or changes: earnest needs a spec in `openspec/specs/` or a change in `openspec/changes/` ``. Adding `openspec/changes/c/proposal.md` makes it exit `0` with `requirements: 0`.
+- **Run.** `run-earnest.sh "$REPO" "$EV" check check`. The helper prints `exit=0`, and `check.exit` holds `0`.
+- **Summary.** `check.stderr` starts `traced 100%, judged 0%, evidenced 0%; requirements: 3`, has the lines `req~audit-log~1: traced`, `req~lockout-notice~1: traced`, `req~rate-limit~1: traced`, and ends `findings: 1, errors: 0`.
+- **SARIF.** `check.stdout` has `version` `2.1.0` and one result: `earnest/unplanned`, level `warning`, at `requirements.md:13`, saying `req~audit-log~1` is delivered by no task.
+- **No record.** `ls -a "$REPO"` shows no `.earnest/` and the stderr says `record: absent, body-hash baseline unavailable`.
 
 ## Gotchas
 
-- The bare fixture is clean: any finding is a failure of this recipe.
-- Exit 0 with a warning is correct; only an error-level finding exits 1.
-- Run earnest in the project's top folder; `run-earnest.sh` does.
+- The base fixture has a warning, not a clean slate: zero findings is a failure of this recipe.
+- Exit 0 with a warning is correct; only an error at position behind or current exits 1.
+- A repo with no commit, or no AI-DLC record, is not a valid target; build it with the helper.

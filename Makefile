@@ -30,7 +30,7 @@ clean:
 lint-file:
 	@case "$$LINT_FILE" in \
 		*.py) uv run --project packages/earnest ruff format --force-exclude -- "$$LINT_FILE" && uv run --project packages/earnest ruff check --force-exclude --fix -- "$$LINT_FILE" ;; \
-		*.md) scripts/markdownlint.sh --fix -- "$$LINT_FILE" ;; \
+		*.md) pnpm dlx markdownlint-cli2 --fix -- "$$LINT_FILE" ;; \
 		*.yml|*.yaml) yamllint -c .yamllint.yml -- "$$LINT_FILE" ;; \
 		*.sh) bash -n -- "$$LINT_FILE" ;; \
 		*) ;; \

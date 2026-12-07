@@ -1,5 +1,5 @@
 {
-  "checkout-req-3": {
+  "req~audit-log~1": {
     "implemented": {
       "location": {"file": "src/checkout/auth.py", "line": 24},
       "reasoning": "audit_lockout returns the member's key for the audit log.",
@@ -11,7 +11,7 @@
       "result": "not-satisfied"
     }
   },
-  "checkout-req-2": {
+  "req~lockout-notice~1": {
     "implemented": {
       "location": {"file": "src/checkout/auth.py", "line": 15},
       "reasoning": "lockout_message tells the member how many minutes to wait before trying again.",
@@ -23,7 +23,7 @@
       "result": "satisfied"
     }
   },
-  "checkout-req-1": {
+  "req~rate-limit~1": {
     "implemented": {
       "location": {"file": "src/checkout/auth.py", "line": 10},
       "reasoning": "count_failed_logins counts the failed logins in the window, never below zero.",
