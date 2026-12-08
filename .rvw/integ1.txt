@@ -1,0 +1,17 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.1.1, pluggy-1.6.0 -- /Users/rc/Projects/earnest/.claude/worktrees/wf_405bfcce-09e-7/packages/earnest/.venv/bin/python3
+hypothesis profile 'default'
+rootdir: /Users/rc/Projects/earnest/.claude/worktrees/wf_405bfcce-09e-7/packages/earnest
+configfile: pyproject.toml
+plugins: cov-7.1.0, asyncio-1.4.0, hypothesis-6.168.1, bdd-8.1.0, anyio-4.15.1
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 6 items
+
+tests/integration/test_typescript_evidence.py::test_pin_the_stryker_run_on_ts_evidence PASSED [ 16%]
+tests/integration/test_typescript_evidence.py::test_a_committed_incremental_file_of_forged_kills_is_not_reused PASSED [ 33%]
+tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[settings] PASSED [ 50%]
+tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest] PASSED [ 66%]
+tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[checker] PASSED [ 83%]
+tests/integration/test_typescript_evidence.py::test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced PASSED [100%]
+
+============================== 6 passed in 44.51s ==============================

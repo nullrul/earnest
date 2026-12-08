@@ -1,0 +1,43 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+.....................F.................................................. [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed[Ignored-ignored \\(a Stryker disable comment\\)] _
+
+files_repo = <function files_repo.<locals>.build at 0x10e1e7d80>
+tmp_path = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-433/test_a_strykerjs_mutant_that_e1')
+status = 'Ignored', reading = 'ignored \\(a Stryker disable comment\\)'
+
+    @pytest.mark.parametrize(
+        ("status", "reading"),
+        [("RuntimeError", r"errored \(RuntimeError\)"), ("Ignored", r"ignored \(a Stryker disable comment\)")],
+    )
+    def test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed(
+        files_repo, tmp_path, status, reading
+    ):
+        location = '"location": {"start": {"line": 3}, "end": {"line": 3}}'
+        errored = f'{{"id": "2", "mutatorName": "BlockStatement", "status": "S", {location}}}'
+        killed = errored.replace('"2"', '"1"').replace('"S"', '"Killed"')
+        errored = errored.replace('"S"', f'"{status}"')
+        (tmp_path / "mutation.json").write_text(f'{{"files": {{"src/x.ts": {{"mutants": [{killed}, {errored}]}}}}}}')
+        repo = files_repo(TYPESCRIPT)
+        proof = impact.Evidence("", (), tuple(impact.stryker_mutants(tmp_path / "mutation.json")), "StrykerJS 10.1.1")
+        message = rf"^evidence: the mutation run left BlockStatement#2 at src/x\.ts:3 {reading}, so it is"
+>       with pytest.raises(impact.EvidenceError, match=message):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE EvidenceError
+
+tests/unit/test_impact.py:902: Failed
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_strykerjs_mutant_that_errored_beside_a_kill_in_its_region_exits_2_not_passed[Ignored-ignored \\(a Stryker disable comment\\)]
+1 failed, 911 passed in 51.22s

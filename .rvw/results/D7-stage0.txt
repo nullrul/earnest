@@ -1,0 +1,34 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+..........................................F............................. [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regions _
+
+files_repo = <function files_repo.<locals>.build at 0x109a78cc0>
+
+    def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regions(files_repo):
+        repo = files_repo(EVIDENCE)
+        levels = {"req~a~1": "judged", "req~u~1": "judged"}
+        outside = impact.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1),))  # killed, in req~u~1 only
+>       assert {req: entry["result"] for req, entry in entries(repo, levels, outside).items()} == {"req~u~1": "passed"}
+E       AssertionError: assert {'req~a~1': '...~1': 'passed'} == {'req~u~1': 'passed'}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Left contains 1 more item:
+E         {'req~a~1': 'passed'}
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:1261: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regions
+1 failed, 911 passed in 53.17s

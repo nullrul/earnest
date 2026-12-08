@@ -1,0 +1,66 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+................................FF...................................... [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2[src/x.ts] _
+
+files_repo = <function files_repo.<locals>.build at 0x10c258360>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10c268b90>
+name = 'src/x.ts'
+
+    @pytest.mark.parametrize("name", ["src/x.ts", "web/.Next/x.ts"])  # the second under a directory StrykerJS ignores
+    def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files_repo, monkeypatch, name):
+        repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")  # src/limits.ts and notice.ts
+    
+        def run(command, root, env):
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return 0
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+>       with pytest.raises(impact.EvidenceError, match=rf"^evidence: StrykerJS reported no mutant of {re.escape(name)},"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE EvidenceError
+
+tests/unit/test_impact.py:1113: Failed
+_ test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2[web/.Next/x.ts] _
+
+files_repo = <function files_repo.<locals>.build at 0x10c33bf60>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10c132090>
+name = 'web/.Next/x.ts'
+
+    @pytest.mark.parametrize("name", ["src/x.ts", "web/.Next/x.ts"])  # the second under a directory StrykerJS ignores
+    def test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2(files_repo, monkeypatch, name):
+        repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")  # src/limits.ts and notice.ts
+    
+        def run(command, root, env):
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return 0
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+>       with pytest.raises(impact.EvidenceError, match=rf"^evidence: StrykerJS reported no mutant of {re.escape(name)},"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE EvidenceError
+
+tests/unit/test_impact.py:1113: Failed
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2[src/x.ts]
+FAILED tests/unit/test_impact.py::test_a_typescript_file_the_strykerjs_report_gives_no_mutant_of_exits_2[web/.Next/x.ts]
+2 failed, 910 passed in 52.36s

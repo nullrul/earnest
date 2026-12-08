@@ -1,0 +1,38 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+..............F......................................................... [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+___ test_the_stryker_reader_gives_each_mutant_the_mutmut_code_of_its_status ____
+
+    def test_the_stryker_reader_gives_each_mutant_the_mutmut_code_of_its_status():
+        report = Path(__file__).with_name("stryker-report.json")
+>       assert [(m.path, m.line, m.key, m.code) for m in impact.stryker_mutants(report)] == [
+            ("src/limits.ts", 4, "BlockStatement#3", 0),
+            ("src/limits.ts", 5, "ArithmeticOperator#2", 1),
+            ("src/limits.ts", 9, "ConditionalExpression#1", 0),
+            ("src/limits.ts", 9, "EqualityOperator#4", 0),
+            ("src/limits.ts", 12, "StringLiteral#5", 36),  # Timeout: a kill
+            ("src/limits.ts", 13, "ObjectLiteral#8", 34),  # CompileError: neither a survivor nor a kill
+            ("src/limits.ts", 14, "BooleanLiteral#9", None),  # Pending: not checked
+            ("src/notice.ts", 2, "StringLiteral#6", 0),
+            ("src/notice.ts", 5, "BooleanLiteral#7", 33),  # NoCoverage: no test reaches it, so it survives
+        ]
+E       AssertionError: assert [('src/limits...#8', 34), ...] == [('src/limits...#8', 34), ...]
+E         
+E         At index 6 diff: ('src/limits.ts', 14, 'BooleanLiteral#9', 34) != ('src/limits.ts', 14, 'BooleanLiteral#9', None)
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:854: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_the_stryker_reader_gives_each_mutant_the_mutmut_code_of_its_status
+1 failed, 911 passed in 51.95s

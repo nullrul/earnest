@@ -1,0 +1,38 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+........................F............................................... [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_strykerjs_mutant_on_the_code_line_a_tag_ends_counts_in_the_region_that_line_starts _
+
+files_repo = <function files_repo.<locals>.build at 0x109f78400>
+tmp_path = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-445/test_a_strykerjs_mutant_on_the0')
+
+    def test_a_strykerjs_mutant_on_the_code_line_a_tag_ends_counts_in_the_region_that_line_starts(files_repo, tmp_path):
+        repo = files_repo(
+            {
+                **SHIPPING,
+                "src/cart.ts": "export function free(amount: number): boolean {\n  return amount >= 50; // [impl->req~s~1]\n}\n",
+            }
+        )  # the region is lines 2-3, its first line the tagged code line
+        survived = stryker_proof(tmp_path, ("EqualityOperator#1", "Survived", 2, 2))
+        found = [(f.path, f.line, f.subject) for f in impact.evidence_failed(repo, scanned(repo), survived)]
+>       assert found == [("src/cart.ts", 2, "req~s~1")]
+E       AssertionError: assert [] == [('src/cart.t...2, 'req~s~1')]
+E         
+E         Right contains one more item: ('src/cart.ts', 2, 'req~s~1')
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:967: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_strykerjs_mutant_on_the_code_line_a_tag_ends_counts_in_the_region_that_line_starts
+1 failed, 911 passed in 52.05s

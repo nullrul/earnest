@@ -1,0 +1,12 @@
+burners=0 exit=0 seconds=40
+src/cart.ts 3 BlockStatement Timeout  None ['2']
+src/cart.ts 4 MethodExpression Timeout  None ['2']
+src/cart.ts 4 MethodExpression Timeout  None ['2']
+src/cart.ts 8 BlockStatement Timeout  None ['0']
+src/cart.ts 9 ArithmeticOperator Timeout  None ['0']
+src/cart.ts 9 ArrowFunction Timeout  None ['0']
+src/cart.ts 13 BlockStatement Timeout  None ['1']
+src/cart.ts 14 ConditionalExpression Timeout  None ['1']
+src/cart.ts 14 ConditionalExpression Timeout  None ['1']
+src/cart.ts 14 EqualityOperator Timeout  None ['1']
+src/cart.ts 14 EqualityOperator Timeout  None ['1']

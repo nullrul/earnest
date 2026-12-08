@@ -1,0 +1,192 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+............................FF.F........................................ [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[0] _
+
+files_repo = <function files_repo.<locals>.build at 0x10d904360>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10d91b440>, code = 0
+
+    @pytest.mark.parametrize("code", [0, 1])  # 1: a non-zero exit after a fresh report still gives the report's verdict
+    def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
+        files_repo, monkeypatch, code
+    ):
+        repo = files_repo({**TYPESCRIPT, "stryker.config.json": HOSTILE, "stryker.conf.mjs": "export default {};\n"})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+        report = report.replace("src/limits.ts", "src/x.ts")  # src/notice.ts, not asked for, is left out
+        seen = {}
+    
+        def run(command, root, env):
+            seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
+            seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return code
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+>       found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_impact.py:1052: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:515: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/earnest/impact.py:573: in _stryker_run
+    code = _run([*command, "run"], copy, _environment())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/unit/test_impact.py:1045: in run
+    seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/rc/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('run'), mode = 'r', buffering = -1, encoding = 'utf-8'
+errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: 'run'
+
+/Users/rc/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py:1013: FileNotFoundError
+_ test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[1] _
+
+files_repo = <function files_repo.<locals>.build at 0x10d9cbc40>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10d800290>, code = 1
+
+    @pytest.mark.parametrize("code", [0, 1])  # 1: a non-zero exit after a fresh report still gives the report's verdict
+    def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
+        files_repo, monkeypatch, code
+    ):
+        repo = files_repo({**TYPESCRIPT, "stryker.config.json": HOSTILE, "stryker.conf.mjs": "export default {};\n"})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+        report = report.replace("src/limits.ts", "src/x.ts")  # src/notice.ts, not asked for, is left out
+        seen = {}
+    
+        def run(command, root, env):
+            seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
+            seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return code
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+>       found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_impact.py:1052: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:515: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/earnest/impact.py:573: in _stryker_run
+    code = _run([*command, "run"], copy, _environment())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/unit/test_impact.py:1045: in run
+    seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/rc/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('run'), mode = 'r', buffering = -1, encoding = 'utf-8'
+errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: 'run'
+
+/Users/rc/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py:1013: FileNotFoundError
+_ test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it _
+
+files_repo = <function files_repo.<locals>.build at 0x10d969e40>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10d8fb230>
+
+    def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(files_repo, monkeypatch):
+        name = "src/[x]{a,b}*!.ts"  # StrykerJS reads mutate as globs, which the raw name never matches
+        repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", name)
+        seen = {}
+    
+        def run(command, root, env):
+            seen["mutate"] = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["mutate"]
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return 0
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+>       found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_impact.py:1095: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:515: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/earnest/impact.py:573: in _stryker_run
+    code = _run([*command, "run"], copy, _environment())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/unit/test_impact.py:1088: in run
+    seen["mutate"] = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["mutate"]
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/rc/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('run'), mode = 'r', buffering = -1, encoding = 'utf-8'
+errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: 'run'
+
+/Users/rc/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/pathlib.py:1013: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[0]
+FAILED tests/unit/test_impact.py::test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[1]
+FAILED tests/unit/test_impact.py::test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it
+3 failed, 909 passed in 53.69s

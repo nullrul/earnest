@@ -1,0 +1,3 @@
+codes [(3, 'BlockStatement', 36), (4, 'MethodExpression', 36), (4, 'MethodExpression', 36), (8, 'BlockStatement', 36), (9, 'ArithmeticOperator', 36), (9, 'ArrowFunction', 36), (13, 'BlockStatement', 36), (14, 'ConditionalExpression', 36), (14, 'ConditionalExpression', 36), (14, 'EqualityOperator', 36), (14, 'EqualityOperator', 36)]
+evidence-failed []
+entries {'req~cart-total~1': 'passed', 'req~free-shipping~1': 'passed'}

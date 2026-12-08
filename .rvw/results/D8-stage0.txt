@@ -1,0 +1,40 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+......................F................................................. [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_surviving_strykerjs_block_that_empties_a_tagged_region_fails_it_though_it_starts_above _
+
+files_repo = <function files_repo.<locals>.build at 0x109a342c0>
+tmp_path = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-449/test_a_surviving_strykerjs_blo0')
+
+    def test_a_surviving_strykerjs_block_that_empties_a_tagged_region_fails_it_though_it_starts_above(files_repo, tmp_path):
+        repo = files_repo(SHIPPING)
+        proof = stryker_proof(tmp_path, ("BlockStatement#0", "Survived", 3, 7), INNER_KILLED)
+        found = [(f.path, f.line, f.subject) for f in impact.evidence_failed(repo, scanned(repo), proof)]
+        assert found == [("src/cart.ts", 3, "req~s~1")]
+        assert entries(repo, {"req~s~1": "judged"}, proof)["req~s~1"]["result"] == "failed"
+        enclosing = stryker_proof(tmp_path, ("BlockStatement#0", "Killed", 3, 7))  # a kill counts at its first line only
+>       assert entries(repo, {"req~s~1": "judged"}, enclosing) == {}
+E       AssertionError: assert {'req~s~1': {...t': 'passed'}} == {}
+E         
+E         Left contains 1 more item:
+E         {'req~s~1': {'key': {'regions': 'sha256:364e8fca875af4ec9a1aeb0461c8d3f5191553c775e2babe28fb0a8ca7b84535',
+E                              'tests': 'sha256:2192efc6b8ad6a937ef73f08e3507218331e4b47d638a01ad00475ed3c770fda',
+E                              'tool': 'StrykerJS 10.1.1'},
+E                      'result': 'passed'}}
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:945: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_surviving_strykerjs_block_that_empties_a_tagged_region_fails_it_though_it_starts_above
+1 failed, 911 passed in 52.26s

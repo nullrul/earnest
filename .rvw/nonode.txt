@@ -1,0 +1,395 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.1.1, pluggy-1.6.0
+rootdir: /Users/rc/Projects/earnest/.claude/worktrees/wf_405bfcce-09e-7/packages/earnest
+configfile: pyproject.toml
+plugins: cov-7.1.0, asyncio-1.4.0, hypothesis-6.168.1, bdd-8.1.0, anyio-4.15.1
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 9 items
+
+tests/integration/test_typescript_evidence.py FFFFFF                     [ 66%]
+tests/steps/test_typescript_evidence.py FFF                              [100%]
+
+=================================== FAILURES ===================================
+___________________ test_pin_the_stryker_run_on_ts_evidence ____________________
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bd2cd60>
+
+    def test_pin_the_stryker_run_on_ts_evidence(fixture_repo):
+        """A pin: all 11 mutants are pinned, since a build that skips StrykerJS on a region would still pass the feature."""
+        if not (INSTALLED / "@stryker-mutator" / "core" / "package.json").exists():
+            pytest.fail("StrykerJS is not installed in tests/fixtures/ts-evidence: run `npm ci` there")
+        repo = fixture_repo("ts-evidence")
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:509: in evidence
+    stryker = _stryker(root) if typescript else None
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-455/test_pin_the_stryker_run_on_ts0/ts-evidence')
+
+    def _stryker(root: Path) -> tuple[str, list[str]]:
+        """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+        node = shutil.which("node")
+        if node is None:
+            msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: node is not on the PATH, so StrykerJS cannot run
+
+src/earnest/impact.py:541: EvidenceError
+_______ test_a_committed_incremental_file_of_forged_kills_is_not_reused ________
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bda8cc0>
+
+    def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo):
+        """Earnest's configuration turns incremental off, so statuses forged in a committed incremental file never count."""
+        repo = fixture_repo("ts-evidence")
+        config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
+        (repo / "stryker.config.json").write_text(json.dumps({**config, "incremental": True}), encoding="utf-8")
+        (repo / "node_modules").symlink_to(INSTALLED)
+>       subprocess.run([*impact._stryker(repo)[1], "run"], cwd=repo, check=False, capture_output=True, timeout=600)
+                         ^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:53: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-455/test_a_committed_incremental_f0/ts-evidence')
+
+    def _stryker(root: Path) -> tuple[str, list[str]]:
+        """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+        node = shutil.which("node")
+        if node is None:
+            msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: node is not on the PATH, so StrykerJS cannot run
+
+src/earnest/impact.py:541: EvidenceError
+______ test_a_hostile_repository_configuration_changes_nothing[settings] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bda98a0>
+name = 'stryker.config.json'
+config = '{"timeoutMS": 1, "testRunner": "command", "coverageAnalysis": "off", "commandRunner": {"command": "node -e \\"process...gnorePatterns": ["src/cart.ts"], "mutator": {"excludedMutations": ["EqualityOperator"]}, "thresholds": {"break": 100}}'
+plugin = None
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:509: in evidence
+    stryker = _stryker(root) if typescript else None
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-455/test_a_hostile_repository_conf0/ts-evidence')
+
+    def _stryker(root: Path) -> tuple[str, list[str]]:
+        """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+        node = shutil.which("node")
+        if node is None:
+            msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: node is not on the PATH, so StrykerJS cannot run
+
+src/earnest/impact.py:541: EvidenceError
+_ test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest] _
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bda8d60>
+name = 'stryker.conf.mjs'
+config = 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Fake { static inject = []; capab...rged", nrOfTests: 1 }; } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.TestRunner, "jest", Fake)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:509: in evidence
+    stryker = _stryker(root) if typescript else None
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-455/test_a_hostile_repository_conf1/ts-evidence')
+
+    def _stryker(root: Path) -> tuple[str, list[str]]:
+        """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+        node = shutil.which("node")
+        if node is None:
+            msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: node is not on the PATH, so StrykerJS cannot run
+
+src/earnest/impact.py:541: EvidenceError
+_______ test_a_hostile_repository_configuration_changes_nothing[checker] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bda9e40>
+name = 'stryker.config.json'
+config = '{"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Forge { static inject = []; asyn... reason: "forged" }])); } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.Checker, "forge", Forge)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:509: in evidence
+    stryker = _stryker(root) if typescript else None
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-455/test_a_hostile_repository_conf2/ts-evidence')
+
+    def _stryker(root: Path) -> tuple[str, list[str]]:
+        """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+        node = shutil.which("node")
+        if node is None:
+            msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: node is not on the PATH, so StrykerJS cannot run
+
+src/earnest/impact.py:541: EvidenceError
+___ test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced ____
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bdabb00>
+
+    def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixture_repo):
+        """A disable comment turns the surviving mutant Ignored, which no test then has to kill, so the run is refused."""
+        repo = fixture_repo("ts-evidence")
+        cart = repo / "src" / "cart.ts"
+        disabled = "  // Stryker disable next-line EqualityOperator\n  return amount >= 50;"
+        cart.write_text(cart.read_text(encoding="utf-8").replace("  return amount >= 50;", disabled), encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:132: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:509: in evidence
+    stryker = _stryker(root) if typescript else None
+              ^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-455/test_a_stryker_disable_comment0/ts-evidence')
+
+    def _stryker(root: Path) -> tuple[str, list[str]]:
+        """Return the StrykerJS tool installed in root and the command that runs it under the node on the PATH."""
+        node = shutil.which("node")
+        if node is None:
+            msg = "evidence: node is not on the PATH, so StrykerJS cannot run"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: node is not on the PATH, so StrykerJS cannot run
+
+src/earnest/impact.py:541: EvidenceError
+_ test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3 _
+
+fixturefunc = <function ts_repository at 0x10bd2bb00>
+request = <FixtureRequest for <Function test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3>>
+kwargs = {'name': 'ts-evidence', 'fixture_repo': <function fixture_repo.<locals>.build at 0x10bdab420>}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -> FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+>           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bdab420>
+name = 'ts-evidence'
+
+    @given(
+        parsers.parse('the repo maintainer\'s "{name}" repository, with its npm packages installed'),
+        target_fixture="repo",
+    )
+    def ts_repository(fixture_repo, name):
+        installed = FIXTURES / name / "node_modules"
+>       assert shutil.which("node"), "node is not on the PATH: install Node 22 or later"
+E       AssertionError: node is not on the PATH: install Node 22 or later
+E       assert None
+E        +  where None = <function which at 0x105a66020>('node')
+E        +    where <function which at 0x105a66020> = shutil.which
+
+tests/steps/test_typescript_evidence.py:27: AssertionError
+____ test_each_typescript_requirement_lands_at_exactly_one_trace_level_sc3 _____
+
+fixturefunc = <function ts_repository at 0x10bd2bb00>
+request = <FixtureRequest for <Function test_each_typescript_requirement_lands_at_exactly_one_trace_level_sc3>>
+kwargs = {'name': 'ts-evidence', 'fixture_repo': <function fixture_repo.<locals>.build at 0x10bd2c540>}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -> FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+>           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bd2c540>
+name = 'ts-evidence'
+
+    @given(
+        parsers.parse('the repo maintainer\'s "{name}" repository, with its npm packages installed'),
+        target_fixture="repo",
+    )
+    def ts_repository(fixture_repo, name):
+        installed = FIXTURES / name / "node_modules"
+>       assert shutil.which("node"), "node is not on the PATH: install Node 22 or later"
+E       AssertionError: node is not on the PATH: install Node 22 or later
+E       assert None
+E        +  where None = <function which at 0x105a66020>('node')
+E        +    where <function which at 0x105a66020> = shutil.which
+
+tests/steps/test_typescript_evidence.py:27: AssertionError
+_________ test_without_node_on_the_path_the_evidence_check_cannot_run __________
+
+fixturefunc = <function ts_repository at 0x10bd2bb00>
+request = <FixtureRequest for <Function test_without_node_on_the_path_the_evidence_check_cannot_run>>
+kwargs = {'name': 'ts-evidence', 'fixture_repo': <function fixture_repo.<locals>.build at 0x10bda9bc0>}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -> FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+>           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10bda9bc0>
+name = 'ts-evidence'
+
+    @given(
+        parsers.parse('the repo maintainer\'s "{name}" repository, with its npm packages installed'),
+        target_fixture="repo",
+    )
+    def ts_repository(fixture_repo, name):
+        installed = FIXTURES / name / "node_modules"
+>       assert shutil.which("node"), "node is not on the PATH: install Node 22 or later"
+E       AssertionError: node is not on the PATH: install Node 22 or later
+E       assert None
+E        +  where None = <function which at 0x105a66020>('node')
+E        +    where <function which at 0x105a66020> = shutil.which
+
+tests/steps/test_typescript_evidence.py:27: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_typescript_evidence.py::test_pin_the_stryker_run_on_ts_evidence
+FAILED tests/integration/test_typescript_evidence.py::test_a_committed_incremental_file_of_forged_kills_is_not_reused
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[settings]
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest]
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[checker]
+FAILED tests/integration/test_typescript_evidence.py::test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced
+FAILED tests/steps/test_typescript_evidence.py::test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3
+FAILED tests/steps/test_typescript_evidence.py::test_each_typescript_requirement_lands_at_exactly_one_trace_level_sc3
+FAILED tests/steps/test_typescript_evidence.py::test_without_node_on_the_path_the_evidence_check_cannot_run
+============================== 9 failed in 2.48s ===============================

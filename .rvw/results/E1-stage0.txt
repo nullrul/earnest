@@ -1,0 +1,39 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+...................................F.................................... [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_strykerjs_run_that_times_out_or_fails_exits_2[2-StrykerJS exited 2 without a report] _
+
+files_repo = <function files_repo.<locals>.build at 0x10a5f0540>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5e5730>, code = 2
+message = 'StrykerJS exited 2 without a report'
+
+    @pytest.mark.parametrize(
+        ("code", "message"), [(None, "StrykerJS run timed out"), (2, "StrykerJS exited 2 without a report")]
+    )
+    def test_a_strykerjs_run_that_times_out_or_fails_exits_2(files_repo, monkeypatch, code, message):
+        stale = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+        repo = files_repo({**TYPESCRIPT, "reports/mutation/mutation.json": stale})  # a committed report is no verdict
+        installed(repo)
+        monkeypatch.setattr(impact, "_run", lambda *_: code)
+        with_node(monkeypatch)
+>       with pytest.raises(impact.EvidenceError, match=message):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'StrykerJS exited 2 without a report'
+E         Actual message: 'evidence: StrykerJS reported no mutant of src/x.ts, so no test is shown to kill one'
+
+tests/unit/test_impact.py:1126: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_strykerjs_run_that_times_out_or_fails_exits_2[2-StrykerJS exited 2 without a report]
+1 failed, 911 passed in 51.31s

@@ -1,0 +1,139 @@
+..................................................................FFF... [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 19%]
+........................................................................ [ 26%]
+........................................................................ [ 33%]
+........................................................................ [ 39%]
+........................................................................ [ 46%]
+........................................................................ [ 52%]
+........................................................................ [ 59%]
+........................................................................ [ 66%]
+........................................................................ [ 72%]
+........................................................................ [ 79%]
+........................................................................ [ 85%]
+........................................................................ [ 92%]
+........................................................................ [ 99%]
+.........                                                                [100%]
+=================================== FAILURES ===================================
+______ test_a_hostile_repository_configuration_changes_nothing[settings] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10f97d440>
+name = 'stryker.config.json'
+config = '{"timeoutMS": 1, "testRunner": "command", "coverageAnalysis": "off", "commandRunner": {"command": "node -e \\"process...gnorePatterns": ["src/cart.ts"], "mutator": {"excludedMutations": ["EqualityOperator"]}, "thresholds": {"break": 100}}'
+plugin = None
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+        proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+>       assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert [0, 1, 1, 1, 36, 36, ...] == [0, 0, 0, 1, 1, 1, ...]
+E         
+E         At index 1 diff: 1 != 0
+E         Use -v to get more diff
+
+tests/integration/test_typescript_evidence.py:119: AssertionError
+_ test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest] _
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10f97d3a0>
+name = 'stryker.conf.mjs'
+config = 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Fake { static inject = []; capab...rged", nrOfTests: 1 }; } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.TestRunner, "jest", Fake)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+        proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+>       assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert [0, 1, 1, 1, 1, 36, ...] == [0, 0, 0, 1, 1, 1, ...]
+E         
+E         At index 1 diff: 1 != 0
+E         Use -v to get more diff
+
+tests/integration/test_typescript_evidence.py:119: AssertionError
+_______ test_a_hostile_repository_configuration_changes_nothing[checker] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0x10e1de480>
+name = 'stryker.config.json'
+config = '{"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Forge { static inject = []; asyn... reason: "forged" }])); } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.Checker, "forge", Forge)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+        proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+>       assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert [0, 1, 1, 1, 1, 1, ...] == [0, 0, 0, 1, 1, 1, ...]
+E         
+E         At index 1 diff: 1 != 0
+E         Use -v to get more diff
+
+tests/integration/test_typescript_evidence.py:119: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[settings]
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest]
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[checker]
+3 failed, 1086 passed in 270.82s (0:04:30)

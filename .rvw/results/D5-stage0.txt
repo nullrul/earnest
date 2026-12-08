@@ -1,0 +1,109 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+..................................................................FFFF.. [ 31%]
+........................................F............................... [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_surviving_mutant_outside_every_region_or_in_a_design_region_raises_nothing _
+
+files_repo = <function files_repo.<locals>.build at 0x10e373420>
+
+    def test_a_surviving_mutant_outside_every_region_or_in_a_design_region_raises_nothing(files_repo):
+        repo = files_repo(REGIONS)
+>       assert raised(repo, mutant("src/pkg/lines.py", 2, 0), mutant("src/pkg/design.py", 3, 0)) == []
+E       AssertionError: assert [('src/pkg/de...', 'req~u~1')] == []
+E         
+E         Left contains 4 more items, first extra item: ('src/pkg/design.py', 3, 'earnest/evidence-failed', 'req~a~1')
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:824: AssertionError
+_ test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing[0-1] _
+
+files_repo = <function files_repo.<locals>.build at 0x10e50e2a0>, code = 0
+count = 1
+
+    @pytest.mark.parametrize(
+        ("code", "count"),
+        [(0, 1), (5, 1), (33, 1), (1, 0), (3, 0), (36, 0), (24, 0), (-24, 0), (152, 0), (255, 0), (37, 0), (34, 0)],
+    )
+    def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing(files_repo, code, count):
+        repo = files_repo(REGIONS)
+>       assert len(raised(repo, mutant("src/pkg/core.py", 3, code))) == count
+E       AssertionError: assert 2 == 1
+E        +  where 2 = len([('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~a~1'), ('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~u~1')])
+E        +    where [('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~a~1'), ('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~u~1')] = raised(PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-446/test_the_status_map_counts_sur0/repo'), Mutant(path='src/pkg/core.py', line=3, key='pkg.mod.x_f__mutmut_1', code=0, end=3))
+E        +      where Mutant(path='src/pkg/core.py', line=3, key='pkg.mod.x_f__mutmut_1', code=0, end=3) = mutant('src/pkg/core.py', 3, 0)
+
+tests/unit/test_impact.py:833: AssertionError
+_ test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing[5-1] _
+
+files_repo = <function files_repo.<locals>.build at 0x10e50e980>, code = 5
+count = 1
+
+    @pytest.mark.parametrize(
+        ("code", "count"),
+        [(0, 1), (5, 1), (33, 1), (1, 0), (3, 0), (36, 0), (24, 0), (-24, 0), (152, 0), (255, 0), (37, 0), (34, 0)],
+    )
+    def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing(files_repo, code, count):
+        repo = files_repo(REGIONS)
+>       assert len(raised(repo, mutant("src/pkg/core.py", 3, code))) == count
+E       AssertionError: assert 2 == 1
+E        +  where 2 = len([('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~a~1'), ('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~u~1')])
+E        +    where [('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~a~1'), ('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~u~1')] = raised(PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-446/test_the_status_map_counts_sur1/repo'), Mutant(path='src/pkg/core.py', line=3, key='pkg.mod.x_f__mutmut_1', code=5, end=3))
+E        +      where Mutant(path='src/pkg/core.py', line=3, key='pkg.mod.x_f__mutmut_1', code=5, end=3) = mutant('src/pkg/core.py', 3, 5)
+
+tests/unit/test_impact.py:833: AssertionError
+_ test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing[33-1] _
+
+files_repo = <function files_repo.<locals>.build at 0x10e50ede0>, code = 33
+count = 1
+
+    @pytest.mark.parametrize(
+        ("code", "count"),
+        [(0, 1), (5, 1), (33, 1), (1, 0), (3, 0), (36, 0), (24, 0), (-24, 0), (152, 0), (255, 0), (37, 0), (34, 0)],
+    )
+    def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing(files_repo, code, count):
+        repo = files_repo(REGIONS)
+>       assert len(raised(repo, mutant("src/pkg/core.py", 3, code))) == count
+E       AssertionError: assert 2 == 1
+E        +  where 2 = len([('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~a~1'), ('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~u~1')])
+E        +    where [('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~a~1'), ('src/pkg/core.py', 3, 'earnest/evidence-failed', 'req~u~1')] = raised(PosixPath('/private/var/folders/v3/fszfpghn741_s3djl8qx7nk00000gp/T/pytest-of-rc/pytest-446/test_the_status_map_counts_sur2/repo'), Mutant(path='src/pkg/core.py', line=3, key='pkg.mod.x_f__mutmut_1', code=33, end=3))
+E        +      where Mutant(path='src/pkg/core.py', line=3, key='pkg.mod.x_f__mutmut_1', code=33, end=3) = mutant('src/pkg/core.py', 3, 33)
+
+tests/unit/test_impact.py:833: AssertionError
+_ test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool _
+
+files_repo = <function files_repo.<locals>.build at 0x10e373420>
+
+    def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool(files_repo):
+        repo = files_repo(EVIDENCE)
+        found = scanned(repo)
+        proof = impact.Evidence("mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0)))  # survives in req~u~1
+        held = entries(repo, {"req~a~1": "judged", "req~u~1": "judged"}, proof)
+        item = requirement(found, "req~a~1")
+        code = judge.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
+        tests = judge.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
+>       assert held["req~a~1"] == {"key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0"}, "result": "passed"}
+E       AssertionError: assert {'key': {'reg...lt': 'failed'} == {'key': {'reg...lt': 'passed'}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'result': 'failed'} != {'result': 'passed'}
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:1241: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_surviving_mutant_outside_every_region_or_in_a_design_region_raises_nothing
+FAILED tests/unit/test_impact.py::test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing[0-1]
+FAILED tests/unit/test_impact.py::test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing[5-1]
+FAILED tests/unit/test_impact.py::test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing[33-1]
+FAILED tests/unit/test_impact.py::test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool
+5 failed, 907 passed in 52.08s

@@ -1,0 +1,12 @@
+burners=0 exit=0 seconds=10
+src/cart.ts 3 BlockStatement Timeout  None ['2']
+src/cart.ts 4 MethodExpression Timeout  None ['2']
+src/cart.ts 4 MethodExpression Timeout  None ['2']
+src/cart.ts 8 BlockStatement Timeout  None ['0']
+src/cart.ts 9 ArithmeticOperator Timeout  None ['0']
+src/cart.ts 9 ArrowFunction Killed Error: expect(received).toBe(expected) // Object.is equality  Expected: 15 Received: undefined     at Object.<anonymous> (/Users/rc/Projects/earnest/.claude/wor ['0'] ['0']
+src/cart.ts 13 BlockStatement Killed Error: expect(received).toBe(expected) // Object.is equality  Expected: true Received: undefined     at Object.<anonymous> (/Users/rc/Projects/earnest/.claude/w ['1'] ['1']
+src/cart.ts 14 ConditionalExpression Killed Error: expect(received).toBe(expected) // Object.is equality  Expected: false Received: true     at Object.<anonymous> (/Users/rc/Projects/earnest/.claude/workt ['1'] ['1']
+src/cart.ts 14 ConditionalExpression Killed Error: expect(received).toBe(expected) // Object.is equality  Expected: true Received: false     at Object.<anonymous> (/Users/rc/Projects/earnest/.claude/workt ['1'] ['1']
+src/cart.ts 14 EqualityOperator Survived  None ['1']
+src/cart.ts 14 EqualityOperator Killed Error: expect(received).toBe(expected) // Object.is equality  Expected: true Received: false     at Object.<anonymous> (/Users/rc/Projects/earnest/.claude/workt ['1'] ['1']

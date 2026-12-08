@@ -1,0 +1,60 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+.................................................................F...... [ 31%]
+........................................F............................... [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_a_surviving_mutant_in_a_tagged_region_raises_evidence_failed_per_line_against_each_requirement _
+
+files_repo = <function files_repo.<locals>.build at 0x10c34ad40>
+
+    def test_a_surviving_mutant_in_a_tagged_region_raises_evidence_failed_per_line_against_each_requirement(files_repo):
+        repo = files_repo(REGIONS)
+        found = raised(
+            repo,
+            mutant("src/pkg/lines.py", 8, 0, "x_both__mutmut_1"),
+            mutant("src/pkg/lines.py", 8, 0, "x_both__mutmut_2"),
+            mutant("src/pkg/lines.py", 7, 1),
+        )
+>       assert found == [
+            ("src/pkg/lines.py", 8, "earnest/evidence-failed", "req~a~1"),
+            ("src/pkg/lines.py", 8, "earnest/evidence-failed", "req~u~1"),
+        ]
+E       AssertionError: assert [] == [('src/pkg/li...', 'req~u~1')]
+E         
+E         Right contains 2 more items, first extra item: ('src/pkg/lines.py', 8, 'earnest/evidence-failed', 'req~a~1')
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:808: AssertionError
+_ test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool _
+
+files_repo = <function files_repo.<locals>.build at 0x10c4ebe20>
+
+    def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool(files_repo):
+        repo = files_repo(EVIDENCE)
+        found = scanned(repo)
+        proof = impact.Evidence("mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0)))  # survives in req~u~1
+        held = entries(repo, {"req~a~1": "judged", "req~u~1": "judged"}, proof)
+        item = requirement(found, "req~a~1")
+        code = judge.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
+        tests = judge.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
+        assert held["req~a~1"] == {"key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0"}, "result": "passed"}
+>       assert held["req~u~1"]["result"] == "failed"
+E       AssertionError: assert 'passed' == 'failed'
+E         
+E         - failed
+E         + passed
+
+tests/unit/test_impact.py:1242: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_a_surviving_mutant_in_a_tagged_region_raises_evidence_failed_per_line_against_each_requirement
+FAILED tests/unit/test_impact.py::test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool
+2 failed, 910 passed in 51.79s

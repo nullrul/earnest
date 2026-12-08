@@ -1,0 +1,126 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+............................FF.F........................................ [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+_ test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[0] _
+
+files_repo = <function files_repo.<locals>.build at 0x109c38360>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109c44620>, code = 0
+
+    @pytest.mark.parametrize("code", [0, 1])  # 1: a non-zero exit after a fresh report still gives the report's verdict
+    def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
+        files_repo, monkeypatch, code
+    ):
+        repo = files_repo({**TYPESCRIPT, "stryker.config.json": HOSTILE, "stryker.conf.mjs": "export default {};\n"})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+        report = report.replace("src/limits.ts", "src/x.ts")  # src/notice.ts, not asked for, is left out
+        seen = {}
+    
+        def run(command, root, env):
+            seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
+            seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return code
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+        found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+        core = repo.joinpath(*CORE)
+        assert seen["command"][:3] == ["/usr/bin/node", str(core / "./bin/stryker.js"), "run"]
+        assert len(seen["command"]) == 4  # the config file as `run`'s argument, so StrykerJS looks for no other
+        assert not Path(seen["command"][3]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
+        assert seen["config"] == {**OWNED, "mutate": ["src/x.ts"]}  # the repository's own configuration is never read
+        assert seen["linked"]
+>       assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
+E       AssertionError: assert ('', 'Stryker...0.1.1', (), 9) == ('', 'Stryker...0.1.1', (), 7)
+E         
+E         At index 3 diff: 9 != 7
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:1059: AssertionError
+_ test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[1] _
+
+files_repo = <function files_repo.<locals>.build at 0x109d23b00>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109b12ab0>, code = 1
+
+    @pytest.mark.parametrize("code", [0, 1])  # 1: a non-zero exit after a fresh report still gives the report's verdict
+    def test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked(
+        files_repo, monkeypatch, code
+    ):
+        repo = files_repo({**TYPESCRIPT, "stryker.config.json": HOSTILE, "stryker.conf.mjs": "export default {};\n"})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8")
+        report = report.replace("src/limits.ts", "src/x.ts")  # src/notice.ts, not asked for, is left out
+        seen = {}
+    
+        def run(command, root, env):
+            seen.update(command=command, linked=(root / "node_modules").resolve() == repo.joinpath(CORE[0]).resolve())
+            seen.update(config=json.loads(Path(command[-1]).read_text(encoding="utf-8")), copy=root)
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return code
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+        found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+        core = repo.joinpath(*CORE)
+        assert seen["command"][:3] == ["/usr/bin/node", str(core / "./bin/stryker.js"), "run"]
+        assert len(seen["command"]) == 4  # the config file as `run`'s argument, so StrykerJS looks for no other
+        assert not Path(seen["command"][3]).is_relative_to(seen["copy"])  # beside the copy: no repository file is it
+        assert seen["config"] == {**OWNED, "mutate": ["src/x.ts"]}  # the repository's own configuration is never read
+        assert seen["linked"]
+>       assert (found.tool, found.stryker, found.failing, len(found.mutants)) == ("", "StrykerJS 10.1.1", (), 7)
+E       AssertionError: assert ('', 'Stryker...0.1.1', (), 9) == ('', 'Stryker...0.1.1', (), 7)
+E         
+E         At index 3 diff: 9 != 7
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:1059: AssertionError
+_ test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it _
+
+files_repo = <function files_repo.<locals>.build at 0x109d07d80>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109c46b10>
+
+    def test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it(files_repo, monkeypatch):
+        name = "src/[x]{a,b}*!.ts"  # StrykerJS reads mutate as globs, which the raw name never matches
+        repo = files_repo({**{k: v for k, v in TYPESCRIPT.items() if k != "src/x.ts"}, name: TYPESCRIPT["src/x.ts"]})
+        installed(repo)
+        report = Path(__file__).with_name("stryker-report.json").read_text(encoding="utf-8").replace("src/limits.ts", name)
+        seen = {}
+    
+        def run(command, root, env):
+            seen["mutate"] = json.loads(Path(command[-1]).read_text(encoding="utf-8"))["mutate"]
+            (root / "reports" / "mutation").mkdir(parents=True)
+            (root / "reports" / "mutation" / "mutation.json").write_text(report, encoding="utf-8")
+            return 0
+    
+        monkeypatch.setattr(impact, "_run", run)
+        with_node(monkeypatch)
+        found = impact.evidence(repo, scanned(repo), {"req~t~1": "judged"})
+        assert seen["mutate"] == ["src/?x??a,b???.ts"]
+>       assert {m.path for m in found.mutants} == {name}  # src/notice.ts, which no requested file is, is left out
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert {'src/[x]{a,b...rc/notice.ts'} == {'src/[x]{a,b}*!.ts'}
+E         
+E         Extra items in the left set:
+E         'src/notice.ts'
+E         Use -v to get more diff
+
+tests/unit/test_impact.py:1097: AssertionError
+=========================== short test summary info ============================
+FAILED tests/unit/test_impact.py::test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[0]
+FAILED tests/unit/test_impact.py::test_the_strykerjs_run_mutates_the_typescript_files_in_the_copy_with_node_modules_linked[1]
+FAILED tests/unit/test_impact.py::test_a_typescript_file_named_with_glob_characters_is_mutated_by_a_pattern_that_matches_it
+3 failed, 909 passed in 51.34s
