@@ -24,6 +24,7 @@ flowchart LR
   M4 --> M5
   M4 --> M6["M6 calibration_gate"]
   M5 --> M8["M8 typescript_evidence"]
+  M5 --> M9["M9 openspec_host"]
   classDef done fill:#d4edda,stroke:#2e7d32
   class M1,M2,M2b,M3,M4,M5,M6 done
 ```
@@ -42,6 +43,9 @@ M6 continues the judge branch. Evidence has its own milestone so that M6 waits
 on the judge alone, and the out-of-task check and impact have theirs so that M2
 carries only the record, the stage engine and the Region rule. M8 follows M5
 and adds TypeScript evidence through StrykerJS and Jest; it is part of v1.
+M9 also follows M5. It runs trace, judge and evidence over a repository that
+OpenSpec drives, so OpenSpec becomes a second host method beside AI-DLC. M9 is
+proposed, and its first gating row decides whether it joins v1.
 
 M1 is the first runnable milestone, and no open question gates it or M2. The
 rows of the Open questions sections that gate later milestones are named in
@@ -336,6 +340,115 @@ gains the `done` class, and the graph doubles as the loop's progress board.
   tests; to be added to `01` or `02` when M8 is next.
 - Task plan: `docs/superpowers/plans/<date>-typescript-evidence.md`, written
   when M8 is next.
+
+### M9 `openspec_host`
+
+- Status: proposed 2026-11-20 at the maintainer's request. It waits for
+  ratification, for the rows it adds to `00`, `01` and `02`, and for the
+  scenarios `04` writes.
+- Goal: run trace, judge and evidence over a repository that OpenSpec drives.
+  Their findings back OpenSpec's verify step, and OpenSpec itself stays
+  unmodified.
+- Fit: what each tool supplies, as of OpenSpec 2.1.1 (2026-11-19).
+  - OpenSpec authors requirements (`### Requirement:` headings) and their
+    WHEN/THEN scenarios.
+  - It proposes changes as ADDED, MODIFIED, REMOVED and RENAMED deltas under
+    `openspec/changes/<id>/`, and archives them into `openspec/specs/`.
+  - It counts the typed checkboxes in `tasks.md` and validates spec structure.
+  - Its verify step, the `openspec-verify-change` skill, is an agent prompt.
+    It looks for implementation by "keyword search, file path analysis,
+    reasonable inference", so the agent that wrote the code also judges it.
+  - Earnest supplies what sits behind that step: links from each requirement
+    to code and tests, a calibrated judge, test and mutation evidence,
+    revision propagation and computed status.
+  - So OpenSpec is a host method, a peer of AI-DLC. Earnest reads its files and
+    leaves OpenSpec's own workflow in place.
+- Depends on: M5.
+- Exit behavior: the `openspec-change` fixture is a repository at the pinned
+  OpenSpec version. It holds main specs, one change in flight and one archived
+  change, and its code and tests are tagged.
+  - `openspec validate --all --strict` passes, so earnest's syntax leaves
+    OpenSpec's own checks clean.
+  - Two `earnest check` runs give identical SARIF.
+  - Each requirement of the main specs and the change's delta lands at exactly
+    one level, with a located reason for each level it missed.
+  - A tag naming a missing requirement, and a requirement that no tag reaches,
+    appear as findings at file and line.
+  - A MODIFIED requirement whose text changed without a new revision raises
+    `unbumped-change`. This check reads the assessment record that a stage
+    check writes, so this bullet waits on the Changes and Stages rows.
+  - A requirement of more than one sentence raises `req-not-ears` at its file
+    and line.
+  - The feature runs the `openspec` CLI. If the CLI or Node is missing, the
+    feature fails.
+- Exit command: `uv run pytest tests/steps/test_openspec_host.py`.
+- Deliverable:
+  - `ears.py` accepts `SHALL` as well as `shall`. Under `--strict`, OpenSpec's
+    validator requires the uppercase keyword. All 318 requirements in OpenSpec's
+    own specs write `SHALL`, and 246 of them parse as EARS once the keyword's
+    case is ignored.
+  - The OpenSpec layout in `adapters/__init__.py` and `plan.py`, as the change
+    rows below settle it.
+  - The OpenSpec-side guidance, in the form the Hook row settles. It has the
+    agent write earnest's id lines, key lines and tags, and run
+    `earnest check --judge --evidence` before a change is archived.
+  - `tests/fixtures/openspec-change/`, and `openspec_host.feature` with its
+    step module.
+- Spec coverage: SC1, SC2, SC3 and SC5 on an OpenSpec repository; T8; the
+  Trace, Judge, Evidence and Revision propagation capabilities.
+- Context to load:
+  - `00`: T8 and SC1 to SC5.
+  - `01`: Grammar, Revision lifecycle, Trace levels, Evidence rule and D2,
+    plus the OpenSpec section that the gating rows add.
+  - `02`: Scanner, Index, `ears.py` and `plan.py` in Module boundaries, plus
+    the OpenSpec layout rows.
+  - The pinned OpenSpec checkout: `docs/writing-specs.md`,
+    `docs/agent-contract.md`, `docs/customization.md` and
+    `src/core/templates/workflows/verify-change.ts`.
+- Gating open questions, to be added to `00`, `01` and `02` when M9 is next:
+  - Scope: whether T8 and the Scope of `00`, which name one delivery
+    lifecycle, widen to a second host method. The maintainer ratifies this in
+    `00`.
+  - EARS keyword: accepting `SHALL` changes the grammar of D2 in `01`, which
+    the maintainer ratifies there.
+  - Ids and revisions. Earnest can either read an id line written under each
+    `### Requirement:` heading, or derive ids from requirement names.
+    - The id line works with today's grammar. A probe on 2026-11-20 put a
+      `req` id line under a `### Requirement:` heading, with WHEN/THEN
+      scenario bullets after it and no intent marker. The requirement reached
+      traced, and the headings and bullets raised no `near-miss`.
+    - The same probe raised `orphaned`, because the `req` covers no `feat`.
+      Each capability's `spec.md` therefore needs a `feat` id line, and each
+      requirement a `Covers:` line naming it.
+    - A name carries no revision, so a derived id leaves `unbumped-change`
+      with nothing to compare. Renaming a scenario already breaks OpenSpec's
+      MODIFIED merge (OpenSpec issue #1697).
+    - OpenSpec issue #2167 proposes stable ids upstream.
+    - `openspec show --json` carries no line numbers, so earnest reads the
+      files itself, which SC2's file and line need.
+  - Changes: how `openspec/changes/<id>/` maps onto earnest. Possible maps:
+    - the change as an intent;
+    - its `tasks.md` items as tasks, with earnest computing done-status beside
+      the typed checkbox;
+    - a rule for how the MODIFIED delta's copy of a requirement, and the
+      copies under `openspec/changes/archive/`, sit beside the main spec's
+      definition.
+  - Stages and approvals: whether the schema's artifact graph (proposal,
+    specs, design, tasks) becomes a route. OpenSpec records approvals nowhere,
+    so SC9 stays with AI-DLC unless the maintainer adds a record.
+  - Toolchain:
+    - the OpenSpec version the fixture pins. Version 2.0.0 of 2026-11-11
+      renamed every slash command.
+    - where `openspec` and its Node runtime come from in `make test` and CI,
+      beside M8's Node question.
+  - Hook: how OpenSpec's workflow calls earnest. `config.yaml` operation
+    guidance reaches apply and archive. Verify is a workflow skill that has
+    no config hook. A custom schema can add a verify artifact, as the
+    community `anvil` schema does. The answer also fixes where the guidance
+    lives and how a project installs it.
+- Scenarios: `04` writes `openspec_host.feature` before its code.
+- Task plan: `docs/superpowers/plans/<date>-openspec-host.md`, written when M9
+  is next.
 
 ## Future directions
 
