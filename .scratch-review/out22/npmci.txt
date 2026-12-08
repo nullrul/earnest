@@ -1,0 +1,653 @@
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-async-generators@7.8.4
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-async-generators@7.8.4
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-async-generators
+npm WARN   @babel/plugin-syntax-async-generators@"^7.8.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-async-generators@7.8.4
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-async-generators
+npm WARN     @babel/plugin-syntax-async-generators@"^7.8.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-bigint@7.8.3
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-bigint@7.8.3
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-bigint
+npm WARN   @babel/plugin-syntax-bigint@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-bigint@7.8.3
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-bigint
+npm WARN     @babel/plugin-syntax-bigint@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-class-properties@7.12.13
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-properties@7.12.13
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-properties
+npm WARN   @babel/plugin-syntax-class-properties@"^7.12.13" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-properties@7.12.13
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-properties
+npm WARN     @babel/plugin-syntax-class-properties@"^7.12.13" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-class-static-block@7.14.5
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-static-block@7.14.5
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-static-block
+npm WARN   @babel/plugin-syntax-class-static-block@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-static-block@7.14.5
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-static-block
+npm WARN     @babel/plugin-syntax-class-static-block@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-import-attributes@7.29.7
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-attributes@7.29.7
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-attributes
+npm WARN   @babel/plugin-syntax-import-attributes@"^7.24.7" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-attributes@7.29.7
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-attributes
+npm WARN     @babel/plugin-syntax-import-attributes@"^7.24.7" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-import-meta@7.10.4
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-meta@7.10.4
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-meta
+npm WARN   @babel/plugin-syntax-import-meta@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-meta@7.10.4
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-meta
+npm WARN     @babel/plugin-syntax-import-meta@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-json-strings@7.8.3
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-json-strings@7.8.3
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-json-strings
+npm WARN   @babel/plugin-syntax-json-strings@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-json-strings@7.8.3
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-json-strings
+npm WARN     @babel/plugin-syntax-json-strings@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-logical-assignment-operators@7.10.4
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-logical-assignment-operators@7.10.4
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-logical-assignment-operators
+npm WARN   @babel/plugin-syntax-logical-assignment-operators@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-logical-assignment-operators@7.10.4
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-logical-assignment-operators
+npm WARN     @babel/plugin-syntax-logical-assignment-operators@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-nullish-coalescing-operator@7.8.3
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-nullish-coalescing-operator@7.8.3
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-nullish-coalescing-operator
+npm WARN   @babel/plugin-syntax-nullish-coalescing-operator@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-nullish-coalescing-operator@7.8.3
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-nullish-coalescing-operator
+npm WARN     @babel/plugin-syntax-nullish-coalescing-operator@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-numeric-separator@7.10.4
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-numeric-separator@7.10.4
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-numeric-separator
+npm WARN   @babel/plugin-syntax-numeric-separator@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-numeric-separator@7.10.4
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-numeric-separator
+npm WARN     @babel/plugin-syntax-numeric-separator@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-object-rest-spread@7.8.3
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-object-rest-spread@7.8.3
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-object-rest-spread
+npm WARN   @babel/plugin-syntax-object-rest-spread@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-object-rest-spread@7.8.3
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-object-rest-spread
+npm WARN     @babel/plugin-syntax-object-rest-spread@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-optional-catch-binding@7.8.3
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-catch-binding@7.8.3
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-catch-binding
+npm WARN   @babel/plugin-syntax-optional-catch-binding@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-catch-binding@7.8.3
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-catch-binding
+npm WARN     @babel/plugin-syntax-optional-catch-binding@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-optional-chaining@7.8.3
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-chaining@7.8.3
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-chaining
+npm WARN   @babel/plugin-syntax-optional-chaining@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-chaining@7.8.3
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-chaining
+npm WARN     @babel/plugin-syntax-optional-chaining@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-private-property-in-object@7.14.5
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-private-property-in-object@7.14.5
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-private-property-in-object
+npm WARN   @babel/plugin-syntax-private-property-in-object@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-private-property-in-object@7.14.5
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-private-property-in-object
+npm WARN     @babel/plugin-syntax-private-property-in-object@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN ERESOLVE overriding peer dependency
+npm WARN While resolving: @babel/plugin-syntax-top-level-await@7.14.5
+npm WARN Found: @babel/core@8.0.10
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm WARN   node_modules/@babel/helper-create-class-features-plugin
+npm WARN     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm WARN     node_modules/@babel/plugin-proposal-decorators
+npm WARN     1 more (@babel/plugin-transform-typescript)
+npm WARN   22 more (@babel/helper-module-transforms, ...)
+npm WARN 
+npm WARN Could not resolve dependency:
+npm WARN peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-top-level-await@7.14.5
+npm WARN node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-top-level-await
+npm WARN   @babel/plugin-syntax-top-level-await@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm WARN   node_modules/babel-preset-current-node-syntax
+npm WARN 
+npm WARN Conflicting peer dependency: @babel/core@7.29.13
+npm WARN node_modules/@babel/core
+npm WARN   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-top-level-await@7.14.5
+npm WARN   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-top-level-await
+npm WARN     @babel/plugin-syntax-top-level-await@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm WARN     node_modules/babel-preset-current-node-syntax
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/code-frame@8.0.6',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/compat-data@8.0.5',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/core@8.0.10',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/generator@8.0.10',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-annotate-as-pure@8.0.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-compilation-targets@8.0.7',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-create-class-features-plugin@8.0.10',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-globals@8.0.6',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-member-expression-to-functions@8.0.5',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-module-imports@8.0.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-module-transforms@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/generator@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/parser@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/traverse@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-optimise-call-expression@8.0.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-plugin-utils@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-replace-supers@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-skip-transparent-expression-wrappers@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/generator@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/parser@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/traverse@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-string-parser@8.0.8',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-validator-identifier@8.0.6',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helper-validator-option@8.0.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/helpers@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/parser@8.0.10',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-proposal-decorators@8.0.2',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-syntax-decorators@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-syntax-jsx@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-syntax-typescript@8.0.3',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-destructuring@8.0.5',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-explicit-resource-management@8.0.5',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-modules-commonjs@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-react-display-name@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-react-jsx@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-react-jsx-development@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-react-pure-annotations@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/plugin-transform-typescript@8.0.6',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/preset-react@8.0.1',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/preset-typescript@8.0.7',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/template@8.0.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/traverse@8.0.10',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@babel/types@8.1.0',
+npm WARN EBADENGINE   required: { node: '^22.18.0 || >=24.11.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/ansi@2.0.10',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/checkbox@5.2.8',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/confirm@6.3.5',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/core@12.0.6',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/editor@5.3.6',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/expand@5.1.8',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/external-editor@3.0.7',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/figures@2.0.10',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/input@5.1.9',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/number@4.2.6',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/password@5.2.5',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/prompts@8.7.5',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/rawlist@5.3.8',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/search@4.3.6',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/select@5.2.8',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: '@inquirer/type@4.2.1',
+npm WARN EBADENGINE   required: { node: '>=23.5.0 || ^22.13.0 || ^20.17.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN EBADENGINE Unsupported engine {
+npm WARN EBADENGINE   package: 'mute-stream@3.0.0',
+npm WARN EBADENGINE   required: { node: '^20.17.0 || >=22.9.0' },
+npm WARN EBADENGINE   current: { node: 'v22.0.0', npm: '10.5.1' }
+npm WARN EBADENGINE }
+npm WARN deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+
+added 563 packages in 7s
+npm notice 
+npm notice New major version of npm available! 10.5.1 -> 12.2.2
+npm notice Changelog: <https://github.com/npm/cli/releases/tag/v12.2.2>
+npm notice Run `npm install -g npm@12.2.2` to update!
+npm notice 

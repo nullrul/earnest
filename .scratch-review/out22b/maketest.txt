@@ -1,0 +1,100 @@
+bash .claude/hooks/test-pre-pr-gate.sh
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL ungated command (rc=2 want 0)
+ok   non-JSON input blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   no jq blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL cwd fresh (rc=2 want 0)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cwd stale
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd WT stale, cwd fresh
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   multi-line cd WT stale
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd stale after gh (stricter)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   gh api POST pulls, cd stale
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd "$VAR" blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd non-repo blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   chained relative cd blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   attached -fkey=val is a POST
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   bare cd checks HOME
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   CDPATH blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   zsh cd OLD NEW blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   backslash in gh word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   backslash in pr word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   quoted cd keyword
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   single-quoted cd keyword
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   backslash mid gh word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   backslash mid create word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   backslash mid cd word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   quoted gh word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   quoted pr word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   quoted create word
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd spliced with ''
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd spliced with ""
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   zsh chdir
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   pulls followed by )
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   pulls followed by |
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   false cd hit cancels a miss
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   cd split by line continuation
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   gh split by line continuation
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   env -C stale
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   uv run --directory stale
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   env -C<dir> attached
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   env --chdi= abbreviation
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   POST pulls/ trailing slash
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   relative cd in a loop blocks
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   relative cd in a function
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   GIT_DIR= stale
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   env CDPATH, relative cd
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL cd WT fresh, cwd fresh (rc=2 want 0)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL quoted body cd fresh (rc=2 want 0)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL cd ~/wt expands (rc=2 want 0)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+ok   quoted ~ not expanded
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL env CDPATH, no cd (rc=2 want 0)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL message: /work/.claude/hooks/pre-pr-gate.sh: line 11: jq: command not found
+pre-PR gate: jq missing or input not JSON
+make: *** [Makefile:17: test-pre-pr-gate] Error 1

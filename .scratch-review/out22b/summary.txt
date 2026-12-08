@@ -1,0 +1,16 @@
+node v22.0.0 npm 10.5.1 uv uv 0.9.18 Linux aarch64
+NPM_CI_EXIT=0
+UV_SYNC_EXIT=0
+Python 3.12.12
+TS_TESTS_EXIT=1
+
+tests/integration/test_typescript_evidence.py:160: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[checker]
+=================== 1 failed, 19 passed in 778.67s (0:12:58) ===================
+MAKE_TEST_EXIT=2
+FAIL env CDPATH, no cd (rc=2 want 0)
+.claude/hooks/test-pre-pr-gate.sh: line 22: jq: command not found
+FAIL message: /work/.claude/hooks/pre-pr-gate.sh: line 11: jq: command not found
+pre-PR gate: jq missing or input not JSON
+make: *** [Makefile:17: test-pre-pr-gate] Error 1

@@ -1,0 +1,876 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.12, pytest-9.1.1, pluggy-1.6.0
+rootdir: /work/packages/earnest
+configfile: pyproject.toml
+plugins: asyncio-1.4.0, anyio-4.15.1, cov-7.1.0, hypothesis-6.168.1, bdd-8.1.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 20 items
+
+tests/steps/test_typescript_evidence.py FF.                              [ 15%]
+tests/integration/test_typescript_evidence.py FF..FFFF...FFF...          [100%]
+
+=================================== FAILURES ===================================
+_ test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3 _
+
+fixturefunc = <function exact_findings at 0xffff8034b9c0>
+request = <FixtureRequest for <Function test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3>>
+kwargs = {'datatable': [['rule', 'file', 'line', 'level'], ['earnest/judge-uncalibrated', '.earnest/assessment.json', '1', 'war...stderr='earnest: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed\n')}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -> FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+>           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/conftest.py:264: in exact_findings
+    _exact(run, datatable, _COLUMNS)
+tests/conftest.py:258: in _exact
+    actual = [tuple(read_column[c](result) for c in columns) for result in sarif_run(run.stdout)["results"]]
+                                                                           ^^^^^^^^^^^^^^^^^^^^^
+tests/sarif.py:20: in sarif_run
+    (run,) = json.loads(text)["runs"]
+             ^^^^^^^^^^^^^^^^
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/json/decoder.py:338: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0xffff80ed65a0>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/json/decoder.py:356: JSONDecodeError
+____ test_each_typescript_requirement_lands_at_exactly_one_trace_level_sc3 _____
+
+fixturefunc = <function trace_levels at 0xffff7ff93a60>
+request = <FixtureRequest for <Function test_each_typescript_requirement_lands_at_exactly_one_trace_level_sc3>>
+kwargs = {'datatable': [['requirement', 'level'], ['req~cart-total~1', 'evidenced'], ['req~free-shipping~1', 'judged']], 'run':...stderr='earnest: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed\n')}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -> FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+>           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/steps/test_judge_check.py:117: in trace_levels
+    assert sarif_run(run.stdout)["properties"]["traceLevels"] == expected
+           ^^^^^^^^^^^^^^^^^^^^^
+tests/sarif.py:20: in sarif_run
+    (run,) = json.loads(text)["runs"]
+             ^^^^^^^^^^^^^^^^
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/json/decoder.py:338: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0xffff80ed65a0>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/json/decoder.py:356: JSONDecodeError
+___________________ test_pin_the_stryker_run_on_ts_evidence ____________________
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7f9a1760>
+
+    def test_pin_the_stryker_run_on_ts_evidence(fixture_repo):
+        """A pin: all 11 mutants are pinned, since a build that skips StrykerJS on a region would still pass the feature."""
+        if not (INSTALLED / "@stryker-mutator" / "core" / "package.json").exists():
+            pytest.fail("StrykerJS is not installed in tests/fixtures/ts-evidence: run `npm ci` there")
+        repo = fixture_repo("ts-evidence")
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:27: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_pin_the_stryker_run_on_ts0/ts-evidence')
+copy = PosixPath('/tmp/earnest-evidence-5mbah8h5/tree'), files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_pin_the_stryker_run_on_ts0/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+_______ test_a_committed_incremental_file_of_forged_kills_is_not_reused ________
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa251c0>
+
+    def test_a_committed_incremental_file_of_forged_kills_is_not_reused(fixture_repo):
+        """Earnest's configuration turns incremental off, so statuses forged in a committed incremental file never count."""
+        repo = fixture_repo("ts-evidence")
+        config = json.loads((repo / "stryker.config.json").read_text(encoding="utf-8"))
+        (repo / "stryker.config.json").write_text(json.dumps({**config, "incremental": True}), encoding="utf-8")
+        (repo / "node_modules").symlink_to(INSTALLED)
+        subprocess.run([*impact._stryker(repo)[1], "run"], cwd=repo, check=False, capture_output=True, timeout=600)
+        incremental = repo / "reports" / "stryker-incremental.json"  # StrykerJS's default incrementalFile
+>       forged = json.loads(incremental.read_text(encoding="utf-8"))
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:59: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/pathlib.py:1027: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_committed_incremental_f0/ts-evidence/reports/stryker-incremental.json')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed to by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pytest-of-root/pytest-0/test_a_committed_incremental_f0/ts-evidence/reports/stryker-incremental.json'
+
+/root/.local/share/uv/python/cpython-3.12.12-linux-aarch64-gnu/lib/python3.12/pathlib.py:1013: FileNotFoundError
+______ test_a_hostile_repository_configuration_changes_nothing[settings] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa6b240>
+name = 'stryker.config.json'
+config = '{"timeoutMS": 1, "testRunner": "command", "coverageAnalysis": "off", "commandRunner": {"command": "node -e \\"process...gnorePatterns": ["src/cart.ts"], "mutator": {"excludedMutations": ["EqualityOperator"]}, "thresholds": {"break": 100}}'
+plugin = None
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:159: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_hostile_repository_conf0/ts-evidence')
+copy = PosixPath('/tmp/earnest-evidence-pqlyp203/tree'), files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_a_hostile_repository_conf0/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+_ test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest] _
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa6b6a0>
+name = 'stryker.conf.mjs'
+config = 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Fake { static inject = []; capab...rged", nrOfTests: 1 }; } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.TestRunner, "jest", Fake)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:159: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_hostile_repository_conf1/ts-evidence')
+copy = PosixPath('/tmp/earnest-evidence-guy0bzy3/tree'), files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_a_hostile_repository_conf1/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+_______ test_a_hostile_repository_configuration_changes_nothing[checker] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa6b740>
+name = 'stryker.config.json'
+config = '{"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Forge { static inject = []; asyn... reason: "forged" }])); } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.Checker, "forge", Forge)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:159: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_hostile_repository_conf2/ts-evidence')
+copy = PosixPath('/tmp/earnest-evidence-dib7k5on/tree'), files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_a_hostile_repository_conf2/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+___ test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced ____
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa8ca40>
+
+    def test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced(fixture_repo):
+        """A disable comment turns the surviving mutant Ignored, which no test then has to kill, so the run is refused."""
+        repo = fixture_repo("ts-evidence")
+        cart = repo / "src" / "cart.ts"
+        disabled = "  // Stryker disable next-line EqualityOperator\n  return amount >= 50;"
+        cart.write_text(cart.read_text(encoding="utf-8").replace("  return amount >= 50;", disabled), encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:173: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_stryker_disable_comment0/ts-evidence')
+copy = PosixPath('/tmp/earnest-evidence-uut0pd0p/tree'), files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_a_stryker_disable_comment0/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+______ test_a_hostile_repository_runs_and_reads_nothing_beyond_its_tests _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa8f600>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xffff7fe88740>
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_hostile_repository_runs0')
+
+    def test_a_hostile_repository_runs_and_reads_nothing_beyond_its_tests(fixture_repo, monkeypatch, tmp_path):
+        """Every Babel, browserslist and StrykerJS configuration that StrykerJS's run could find, then node_modules Git lists.
+    
+        Each code file leaves a mark if it runs, each JSON configuration names a plugin that does, browserslist's would
+        `extends` a package that is missing, and its stats file is not JSON, so a read fails the run; the first run finds
+        the survivor at src/cart.ts:14 as the pin does. Files Git lists under node_modules then refuse the run by name.
+        """
+        for name in ("BROWSERSLIST", "BROWSERSLIST_CONFIG", "BROWSERSLIST_STATS"):
+            monkeypatch.delenv(name, raising=False)  # one of the user's own would hide the repository's from browserslist
+        monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file('ts-evidence')}")
+        repo = fixture_repo("ts-evidence")
+        marks = tmp_path / "marks"
+        marks.mkdir()
+    
+        def mark(name, esm=False):
+            head = 'import fs from "node:fs";\n' if esm else 'const fs = require("node:fs");\n'
+            return f"{head}fs.writeFileSync({json.dumps(str(marks / name))}, '');\n"
+    
+        plugin = {"plugins": ["./agent/plugin.cjs"]}
+        files = {
+            "agent/plugin.cjs": mark("plugin") + "module.exports = () => ({ visitor: {} });\n",
+            "agent/plugin.mjs": mark("stryker-plugin", esm=True) + "export const strykerPlugins = [];\n",
+            ".babelrc": json.dumps(plugin),
+            ".babelrc.json": json.dumps(plugin),
+            "babel.config.json": json.dumps(plugin),
+            "src/.babelrc.json": json.dumps({"plugins": ["../agent/plugin.cjs"]}),
+            ".browserslistrc": "extends browserslist-config-agent\n",
+            "browserslist": "extends browserslist-config-agent\n",
+            "browserslist-stats.json": "not JSON\n",
+            "src/legacy.js": "// @ts-check\nmodule.exports = { legacy: true };\n",  # a `@ts-` directive outside TypeScript
+        }
+        for name in [".babelrc.js", ".babelrc.cjs", "babel.config.js", "babel.config.cjs", "babel.config.cts"]:
+            files[name] = mark(name) + "module.exports = {};\n"
+        for name in ["stryker.conf.js", "stryker.config.cjs", ".stryker.conf.cjs"]:
+            files[name] = mark(name) + "module.exports = {};\n"
+        for name in [".babelrc.mjs", "babel.config.mjs", "babel.config.mts", "stryker.conf.mjs", ".stryker.config.mjs"]:
+            files[name] = mark(name, esm=True) + "export default {};\n"
+        package = json.loads((repo / "package.json").read_text(encoding="utf-8"))
+        keys = {
+            "babel": plugin,
+            "browserslist": ["extends browserslist-config-agent"],
+            "imports": {"#agent": "./agent/plugin.cjs"},
+            "stryker": {"plugins": ["./agent/plugin.mjs"]},
+        }
+        files["package.json"] = json.dumps(package | keys)
+        for path, text in files.items():
+            write(repo, path, text)
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        run = run_earnest(repo, "check", "--evidence")
+>       assert run.returncode == 1, run.stderr
+E       AssertionError: earnest: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+E         
+E       assert 2 == 1
+E        +  where 2 = CompletedProcess(args=['/work/packages/earnest/.venv/bin/earnest', 'check', '--evidence'], returncode=2, stdout='', stderr='earnest: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed\n').returncode
+
+tests/integration/test_typescript_evidence.py:279: AssertionError
+______ test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run ______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa8d6c0>
+
+    def test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run(fixture_repo):
+        """The report is written beside the copy and the temp directory named per run, so no repository file blocks either."""
+        repo = fixture_repo("ts-evidence")
+        shutil.rmtree(repo / "reports", ignore_errors=True)  # a hand run's in the fixture, copied with it though ignored
+        (repo / "reports").write_text("a file where StrykerJS's default report directory goes\n", encoding="utf-8")
+        (repo / ".stryker-tmp").write_text("a file where StrykerJS's default temp directory goes\n", encoding="utf-8")
+        _git(repo, "add", "-f", "reports", ".stryker-tmp")  # committed though the fixture ignores both
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:311: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_committed_reports_or_st0/ts-evidence')
+copy = PosixPath('/tmp/earnest-evidence-4jofw9iy/tree'), files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_a_committed_reports_or_st0/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+____ test_a_tmpdir_named_with_glob_characters_still_mutates_the_tagged_file ____
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff7fa6b600>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xffff7fdf0620>
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_tmpdir_named_with_glob_0')
+
+    def test_a_tmpdir_named_with_glob_characters_still_mutates_the_tagged_file(fixture_repo, monkeypatch, tmp_path):
+        """StrykerJS reads `mutate` as an absolute glob, so the copy's path under TMPDIR must match as written."""
+        repo = fixture_repo("ts-evidence")
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+        temporary = tmp_path / "t[p]{a,b}"
+        temporary.mkdir()
+        monkeypatch.setenv("TMPDIR", str(temporary))
+        monkeypatch.setattr(tempfile, "tempdir", None)  # so tempfile reads TMPDIR again
+>       proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/integration/test_typescript_evidence.py:325: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/earnest/impact.py:577: in evidence
+    mutants += _stryker_run(root, copy, typescript, stryker[1], tests)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_tmpdir_named_with_glob_0/ts-evidence')
+copy = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_tmpdir_named_with_glob_0/t[p]{a,b}/earnest-evidence-1km_xsub/tree')
+files = ['src/cart.ts']
+command = ['/usr/local/bin/node', '--experimental-require-module', '--import', 'data:text/javascript,import%20dns%20from%20%22no...pytest-of-root/pytest-0/test_a_tmpdir_named_with_glob_0/ts-evidence/node_modules/@stryker-mutator/core/bin/stryker.js']
+tests = {'tests/cart.test.ts'}
+
+    def _stryker_run(
+        root: Path, copy: Path, files: Sequence[str], command: Sequence[str], tests: Collection[str]
+    ) -> list[Mutant]:
+        """Run StrykerJS on files in the copy, its node_modules linked to root's, under Earnest's configuration.
+    
+        Jest runs on the copy first, and any failing test, or file of tests it did not run, refuses the run. The
+        configuration file and the report sit beside the copy, the configuration file as `run`'s argument, so StrykerJS
+        looks for no repository one and no repository file blocks or passes for the report; the report counts only when
+        StrykerJS exits 0.
+        """
+        for path in files:
+            # Babel counts a lone CR, U+2028 and U+2029 as line ends and Earnest counts `\n` alone, so a mutant's line
+            # would shift against the regions, whose lines the adapters number by `\n` alone; refused, not remapped
+            text = (copy / path).read_bytes().decode("utf-8-sig", errors="replace")  # as the adapters decode it
+            if terminator := re.search(r"\r(?!\n)|[\u2028\u2029]", text):
+                line = text.count("\n", 0, terminator.start()) + 1
+                msg = f"evidence: {path}:{line} holds a line terminator that StrykerJS counts and Earnest does not"
+                raise EvidenceError(msg)
+        # StrykerJS reads each `\` in a path as `/`, so a file named such as `src\x.ts` reports its mutants as src/x.ts's
+        for name in sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*")):
+            if "\\" in name and (alias := name.replace("\\", "/")) in files:
+                msg = f"evidence: StrykerJS reads the file {name} as {alias}, so its mutants would pass for that file's"
+                raise EvidenceError(msg)
+        _jest(root, copy, command[0], tests)
+        report = copy.parent / "mutation.json"
+        # mutate takes globs, resolved against StrykerJS's cwd, the copy's real path: each glob character of the absolute
+        # path, the temporary directory's among them, matches as any one character
+        mutate = [_GLOB.sub("?", str(copy.resolve() / path)) for path in files]
+        # disableTypeChecks parses each file it matches, so a .js, .html or .vue one, which may need the repository's Babel
+        # configuration to parse, is left out
+        checks = _GLOB.sub("?", str(copy.resolve())) + "/**/*.{ts,tsx,mts,cts}"
+        config = copy.parent / "stryker.config.json"
+        # a temporary directory named for the run, which no repository file holds; one outside the copy finds no jest
+        temporary = f".stryker-tmp-{os.urandom(8).hex()}"
+        # shortcut: no repository setting passes through, so Jest finds its own configuration from the copy's root and
+        # jest.projectType stays custom; pass jest.configFile, jest.projectType and tsconfigFile when a repository needs them
+        owned = {
+            **_STRYKER_CONFIG,
+            "mutate": mutate,
+            "disableTypeChecks": checks,
+            "jsonReporter": {"fileName": str(report)},
+            "tempDirName": temporary,
+        }
+        config.write_text(json.dumps(owned), encoding="utf-8")
+        code = _run([*command, "run", str(config)], copy, _environment())
+        if code is None:
+            msg = f"evidence: the StrykerJS run timed out after {MAP_TIMEOUT} s"
+            raise EvidenceError(msg)
+        # Earnest's configuration sets no thresholds.break, so a run that finishes exits 0; any other exit is no verdict
+        if code != 0:
+            msg = f"evidence: StrykerJS exited {code}, so its run did not finish, such as when its initial test run failed"
+>           raise EvidenceError(msg)
+E           earnest.impact.EvidenceError: evidence: StrykerJS exited 1, so its run did not finish, such as when its initial test run failed
+
+src/earnest/impact.py:720: EvidenceError
+=========================== short test summary info ============================
+FAILED tests/steps/test_typescript_evidence.py::test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3
+FAILED tests/steps/test_typescript_evidence.py::test_each_typescript_requirement_lands_at_exactly_one_trace_level_sc3
+FAILED tests/integration/test_typescript_evidence.py::test_pin_the_stryker_run_on_ts_evidence
+FAILED tests/integration/test_typescript_evidence.py::test_a_committed_incremental_file_of_forged_kills_is_not_reused
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[settings]
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[module loading a runner registered as jest]
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[checker]
+FAILED tests/integration/test_typescript_evidence.py::test_a_stryker_disable_comment_in_a_tagged_region_exits_2_not_evidenced
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_runs_and_reads_nothing_beyond_its_tests
+FAILED tests/integration/test_typescript_evidence.py::test_a_committed_reports_or_stryker_tmp_file_does_not_stop_the_run
+FAILED tests/integration/test_typescript_evidence.py::test_a_tmpdir_named_with_glob_characters_still_mutates_the_tagged_file
+=================== 11 failed, 9 passed in 132.78s (0:02:12) ===================

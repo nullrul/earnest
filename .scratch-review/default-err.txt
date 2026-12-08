@@ -1,0 +1,7 @@
+traced 100%, judged 100%, evidenced 66%; requirements: 3
+  req~cart-total~1: evidenced
+  req~double~1: evidenced
+  req~free-shipping~1: judged
+.earnest/assessment.json:1: warning earnest/judge-uncalibrated: in scope: no passing calibration exists for the model stub:sha256:73d2c500588eb55a271d7b0abb0a68f26262e3f192d935aa84946822b97e802e and the prompt sha256:94db4a9d47417c69a26d450d6b74e0ab7dfff4d17288cbdaf76bf1c7ef9c20a6: run earnest calibrate <fixture> before relying on the judge's verdicts
+src/cart.ts:14: error earnest/evidence-failed: in scope: `req~free-shipping~1` is not evidenced at src/cart.ts:14: the mutant EqualityOperator#9 survives the tests: add a test that kills it
+findings: 2, errors: 1

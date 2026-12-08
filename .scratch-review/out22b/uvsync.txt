@@ -1,0 +1,90 @@
+Downloading cpython-3.12.12-linux-aarch64-gnu (download) (27.4MiB)
+ Downloaded cpython-3.12.12-linux-aarch64-gnu (download)
+Using CPython 3.12.12
+Creating virtual environment at: .venv
+Resolved 66 packages in 1ms
+   Building earnest @ file:///work/packages/earnest
+Downloading pygments (1.2MiB)
+Downloading ruff (9.6MiB)
+Downloading pydantic-core (2.0MiB)
+Downloading libcst (2.1MiB)
+Downloading ast-serialize (1.2MiB)
+Downloading anthropic (2.1MiB)
+Downloading mypy (13.6MiB)
+Downloading virtualenv (5.2MiB)
+Downloading hypothesis (1.1MiB)
+ Downloaded ast-serialize
+ Downloaded hypothesis
+ Downloaded pygments
+ Downloaded pydantic-core
+ Downloaded libcst
+ Downloaded virtualenv
+ Downloaded ruff
+ Downloaded anthropic
+      Built earnest @ file:///work/packages/earnest
+ Downloaded mypy
+Prepared 63 packages in 1.57s
+Installed 63 packages in 30ms
+ + annotated-types==0.8.0
+ + anthropic==2.3.0
+ + anyio==4.15.1
+ + ast-serialize==0.11.2
+ + cfgv==3.5.0
+ + click==8.5.0
+ + coverage==7.16.1
+ + distlib==0.4.3
+ + docstring-parser==0.18.0
+ + earnest==0.1.0 (from file:///work/packages/earnest)
+ + filelock==4.0.3
+ + gherkin-official==29.0.0
+ + h11==0.16.0
+ + httpcore2==2.16.0
+ + httpx2==2.16.0
+ + hypothesis==6.168.1
+ + identify==2.6.19
+ + idna==3.20
+ + iniconfig==2.3.0
+ + jiter==0.18.0
+ + libcst==1.9.0
+ + librt==0.15.0
+ + linkify-it-py==2.2.0
+ + mako==1.4.3
+ + markdown-it-py==4.2.0
+ + markupsafe==3.0.4
+ + mdit-py-plugins==0.6.1
+ + mdurl==0.1.2
+ + mutmut==3.8.0
+ + mypy==2.3.1
+ + mypy-extensions==1.1.0
+ + nodeenv==1.10.0
+ + opentelemetry-api==1.45.1
+ + packaging==26.3
+ + parse==1.22.2
+ + parse-type==0.6.6
+ + pathspec==1.1.1
+ + platformdirs==4.11.14
+ + pluggy==1.6.0
+ + pre-commit==4.6.2
+ + pydantic==2.14.1
+ + pydantic-core==2.50.1
+ + pygments==2.21.0
+ + pytest==9.1.1
+ + pytest-asyncio==1.4.0
+ + pytest-bdd==8.1.0
+ + pytest-cov==7.1.0
+ + python-discovery==1.6.1
+ + pyyaml==6.0.3
+ + rich==15.0.0
+ + ruff==0.16.9
+ + setproctitle==1.3.8
+ + six==1.17.0
+ + sniffio==1.3.1
+ + sortedcontainers==2.4.0
+ + textual==8.2.8
+ + tree-sitter==0.25.2
+ + tree-sitter-typescript==0.23.2
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+ + typing-inspection==0.4.4
+ + virtualenv==21.12.1
+ + vulture==2.16

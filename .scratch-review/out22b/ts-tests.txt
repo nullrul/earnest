@@ -1,0 +1,54 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.12, pytest-9.1.1, pluggy-1.6.0
+rootdir: /work/packages/earnest
+configfile: pyproject.toml
+plugins: asyncio-1.4.0, anyio-4.15.1, cov-7.1.0, hypothesis-6.168.1, bdd-8.1.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 20 items
+
+tests/steps/test_typescript_evidence.py ...                              [ 15%]
+tests/integration/test_typescript_evidence.py ......F..........          [100%]
+
+=================================== FAILURES ===================================
+_______ test_a_hostile_repository_configuration_changes_nothing[checker] _______
+
+fixture_repo = <function fixture_repo.<locals>.build at 0xffff835827a0>
+name = 'stryker.config.json'
+config = '{"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}'
+plugin = 'import { PluginKind, declareClassPlugin } from "@stryker-mutator/api/plugin";\nclass Forge { static inject = []; asyn... reason: "forged" }])); } }\nexport const strykerPlugins = [declareClassPlugin(PluginKind.Checker, "forge", Forge)];\n'
+
+    @pytest.mark.parametrize(
+        ("name", "config", "plugin"),
+        [
+            ("stryker.config.json", json.dumps(HOSTILE), None),
+            # a JavaScript module first in StrykerJS's search order, which would run in its process
+            ("stryker.conf.mjs", 'export default { testRunner: "jest", plugins: ["./plugin.mjs"] };\n', FAKE_JEST),
+            (
+                "stryker.config.json",
+                json.dumps({"testRunner": "jest", "appendPlugins": ["./plugin.mjs"], "checkers": ["forge"]}),
+                FORGE,
+            ),
+        ],
+        ids=["settings", "module loading a runner registered as jest", "checker"],
+    )
+    def test_a_hostile_repository_configuration_changes_nothing(fixture_repo, name, config, plugin):
+        """Earnest runs StrykerJS on its own configuration, so the repository's never reaches the run."""
+        repo = fixture_repo("ts-evidence")
+        (repo / name).write_text(config, encoding="utf-8")
+        if plugin is not None:
+            (repo / "plugin.mjs").write_text(plugin, encoding="utf-8")
+        _commit(repo)
+        (repo / "node_modules").symlink_to(INSTALLED)
+        index = build_index(adapters.scan(repo, git.work_tree_files(repo)))
+        proof = impact.evidence(repo, index, {"req~cart-total~1": "judged", "req~free-shipping~1": "judged"})
+>       assert sorted(m.code for m in proof.mutants) == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]  # the pin's 3 survivors
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert [-3, -3, 0, 0, 0, 1, ...] == [0, 0, 0, 1, 1, 1, ...]
+E         
+E         At index 0 diff: -3 != 0
+E         Use -v to get more diff
+
+tests/integration/test_typescript_evidence.py:160: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_typescript_evidence.py::test_a_hostile_repository_configuration_changes_nothing[checker]
+=================== 1 failed, 19 passed in 778.67s (0:12:58) ===================

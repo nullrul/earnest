@@ -1,0 +1,6 @@
+node v22.0.0 npm 10.5.1 Linux aarch64 jq jq-1.6
+MAKE_TEST_EXIT=2
+=================================== FAILURES ===================================
+FAILED tests/steps/test_typescript_evidence.py::test_against_the_stub_model_the_evidence_check_reports_a_surviving_strykerjs_mutant_in_a_tagged_region_sc3
+FAILED tests/unit/test_judge.py::test_a_verdict_location_at_a_symlink_or_unreadable_file_falls_back_to_the_id_line[unreadable]
+============ 2 failed, 1146 passed, 2 skipped in 828.64s (0:13:48) =============
