@@ -1,0 +1,11 @@
+=== packages/earnest: lint ===
+uv sync
+Resolved 66 packages in 11ms
+Audited 63 packages in 20ms
+uv run ruff check --force-exclude src/ tests/
+[1;32mAll checks passed![0m
+uv run ruff format --check src/ tests/
+55 files already formatted
+uv run mypy src/
+Success: no issues found in 15 source files
+uv run vulture

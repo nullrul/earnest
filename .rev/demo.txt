@@ -1,0 +1,33 @@
+== 1. The source the check mutates
+1:// Checkout cart totals.
+2:
+3:export function label(name: string): string {
+4:  return name.trim().toUpperCase();
+5:}
+6:
+7:// [impl->req~cart-total~1]
+8:export function total(prices: number[]): number {
+9:  return prices.reduce((sum, price) => sum + price, 0);
+10:}
+11:
+12:// [impl->req~free-shipping~1]
+13:export function freeShipping(amount: number): boolean {
+14:  return amount >= 50;
+15:}
+== 2. The evidence check over the TypeScript repository
+check --evidence exit: 1
+earnest/judge-uncalibrated .earnest/assessment.json:1 warning
+earnest/evidence-failed src/cart.ts:14 error
+== 3. The summary
+traced 100%, judged 100%, evidenced 50%; requirements: 2
+record: absent, body-hash baseline unavailable
+  req~cart-total~1: evidenced
+  req~free-shipping~1: judged
+.earnest/assessment.json:1: warning earnest/judge-uncalibrated: in scope: no passing calibration exists for the model stub:sha256:66f8b73a821bafb8e95c410b195681836bd1c2eede174ae7725cc30b8d5e69e9 and the prompt sha256:94db4a9d47417c69a26d450d6b74e0ab7dfff4d17288cbdaf76bf1c7ef9c20a6: run earnest calibrate <fixture> before relying on the judge's verdicts
+src/cart.ts:14: error earnest/evidence-failed: in scope: `req~free-shipping~1` is not evidenced at src/cart.ts:14: the mutant EqualityOperator#9 survives the tests: add a test that kills it
+findings: 2, errors: 1
+== 4. Node is not on the PATH
+earnest: evidence: node is not on the PATH, so StrykerJS cannot run
+check --evidence exit: 2
+stdout bytes: 0
+== done

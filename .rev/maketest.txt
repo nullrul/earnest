@@ -1,0 +1,487 @@
+bash .claude/hooks/test-pre-pr-gate.sh
+ok   ungated command
+ok   non-JSON input blocks
+ok   no jq blocks
+ok   cwd fresh
+ok   cwd stale
+ok   cd WT stale, cwd fresh
+ok   multi-line cd WT stale
+ok   cd stale after gh (stricter)
+ok   gh api POST pulls, cd stale
+ok   cd "$VAR" blocks
+ok   cd non-repo blocks
+ok   chained relative cd blocks
+ok   attached -fkey=val is a POST
+ok   bare cd checks HOME
+ok   CDPATH blocks
+ok   zsh cd OLD NEW blocks
+ok   backslash in gh word
+ok   backslash in pr word
+ok   quoted cd keyword
+ok   single-quoted cd keyword
+ok   backslash mid gh word
+ok   backslash mid create word
+ok   backslash mid cd word
+ok   quoted gh word
+ok   quoted pr word
+ok   quoted create word
+ok   cd spliced with ''
+ok   cd spliced with ""
+ok   zsh chdir
+ok   pulls followed by )
+ok   pulls followed by |
+ok   false cd hit cancels a miss
+ok   cd split by line continuation
+ok   gh split by line continuation
+ok   env -C stale
+ok   uv run --directory stale
+ok   env -C<dir> attached
+ok   env --chdi= abbreviation
+ok   POST pulls/ trailing slash
+ok   relative cd in a loop blocks
+ok   relative cd in a function
+ok   GIT_DIR= stale
+ok   env CDPATH, relative cd
+ok   cd WT fresh, cwd fresh
+ok   quoted body cd fresh
+ok   cd ~/wt expands
+ok   quoted ~ not expanded
+ok   env CDPATH, no cd
+ok   message names sha and dir
+=== packages/earnest: test ===
+uv sync
+Resolved 66 packages in 8ms
+Audited 63 packages in 10ms
+cd tests/fixtures/ts-evidence && npm ci --no-audit --no-fund
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-async-generators@7.8.4
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-async-generators@7.8.4
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-async-generators
+npm warn   @babel/plugin-syntax-async-generators@"^7.8.4" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-async-generators@7.8.4
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-async-generators
+npm warn     @babel/plugin-syntax-async-generators@"^7.8.4" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-bigint@7.8.3
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-bigint@7.8.3
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-bigint
+npm warn   @babel/plugin-syntax-bigint@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-bigint@7.8.3
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-bigint
+npm warn     @babel/plugin-syntax-bigint@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-class-properties@7.12.13
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-properties@7.12.13
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-properties
+npm warn   @babel/plugin-syntax-class-properties@"^7.12.13" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-properties@7.12.13
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-properties
+npm warn     @babel/plugin-syntax-class-properties@"^7.12.13" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-class-static-block@7.14.5
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-static-block@7.14.5
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-static-block
+npm warn   @babel/plugin-syntax-class-static-block@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-class-static-block@7.14.5
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-class-static-block
+npm warn     @babel/plugin-syntax-class-static-block@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-import-attributes@7.29.7
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-attributes@7.29.7
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-attributes
+npm warn   @babel/plugin-syntax-import-attributes@"^7.24.7" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-attributes@7.29.7
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-attributes
+npm warn     @babel/plugin-syntax-import-attributes@"^7.24.7" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-import-meta@7.10.4
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-meta@7.10.4
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-meta
+npm warn   @babel/plugin-syntax-import-meta@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-import-meta@7.10.4
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-import-meta
+npm warn     @babel/plugin-syntax-import-meta@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-json-strings@7.8.3
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-json-strings@7.8.3
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-json-strings
+npm warn   @babel/plugin-syntax-json-strings@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-json-strings@7.8.3
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-json-strings
+npm warn     @babel/plugin-syntax-json-strings@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-logical-assignment-operators@7.10.4
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-logical-assignment-operators@7.10.4
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-logical-assignment-operators
+npm warn   @babel/plugin-syntax-logical-assignment-operators@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-logical-assignment-operators@7.10.4
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-logical-assignment-operators
+npm warn     @babel/plugin-syntax-logical-assignment-operators@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-nullish-coalescing-operator@7.8.3
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-nullish-coalescing-operator@7.8.3
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-nullish-coalescing-operator
+npm warn   @babel/plugin-syntax-nullish-coalescing-operator@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-nullish-coalescing-operator@7.8.3
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-nullish-coalescing-operator
+npm warn     @babel/plugin-syntax-nullish-coalescing-operator@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-numeric-separator@7.10.4
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-numeric-separator@7.10.4
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-numeric-separator
+npm warn   @babel/plugin-syntax-numeric-separator@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-numeric-separator@7.10.4
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-numeric-separator
+npm warn     @babel/plugin-syntax-numeric-separator@"^7.10.4" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-object-rest-spread@7.8.3
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-object-rest-spread@7.8.3
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-object-rest-spread
+npm warn   @babel/plugin-syntax-object-rest-spread@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-object-rest-spread@7.8.3
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-object-rest-spread
+npm warn     @babel/plugin-syntax-object-rest-spread@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-optional-catch-binding@7.8.3
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-catch-binding@7.8.3
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-catch-binding
+npm warn   @babel/plugin-syntax-optional-catch-binding@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-catch-binding@7.8.3
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-catch-binding
+npm warn     @babel/plugin-syntax-optional-catch-binding@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-optional-chaining@7.8.3
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-chaining@7.8.3
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-chaining
+npm warn   @babel/plugin-syntax-optional-chaining@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-optional-chaining@7.8.3
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-optional-chaining
+npm warn     @babel/plugin-syntax-optional-chaining@"^7.8.3" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-private-property-in-object@7.14.5
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-private-property-in-object@7.14.5
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-private-property-in-object
+npm warn   @babel/plugin-syntax-private-property-in-object@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-private-property-in-object@7.14.5
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-private-property-in-object
+npm warn     @babel/plugin-syntax-private-property-in-object@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: @babel/plugin-syntax-top-level-await@7.14.5
+npm warn Found: @babel/core@8.0.10
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^8.0.0" from @babel/helper-create-class-features-plugin@8.0.10
+npm warn   node_modules/@babel/helper-create-class-features-plugin
+npm warn     @babel/helper-create-class-features-plugin@"^8.0.1" from @babel/plugin-proposal-decorators@8.0.2
+npm warn     node_modules/@babel/plugin-proposal-decorators
+npm warn     1 more (@babel/plugin-transform-typescript)
+npm warn   22 more (@babel/helper-module-transforms, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-top-level-await@7.14.5
+npm warn node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-top-level-await
+npm warn   @babel/plugin-syntax-top-level-await@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm warn   node_modules/babel-preset-current-node-syntax
+npm warn
+npm warn Conflicting peer dependency: @babel/core@7.29.13
+npm warn node_modules/@babel/core
+npm warn   peer @babel/core@"^7.0.0-0" from @babel/plugin-syntax-top-level-await@7.14.5
+npm warn   node_modules/babel-preset-current-node-syntax/node_modules/@babel/plugin-syntax-top-level-await
+npm warn     @babel/plugin-syntax-top-level-await@"^7.14.5" from babel-preset-current-node-syntax@1.2.0
+npm warn     node_modules/babel-preset-current-node-syntax
+npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+
+added 563 packages in 3s
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   @parcel/watcher@2.6.0 (install: node scripts/build-from-source.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+uv run pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.1.1, pluggy-1.6.0
+rootdir: /Users/rc/Projects/earnest/.claude/worktrees/wf_5b14371f-332-58/packages/earnest
+configfile: pyproject.toml
+testpaths: tests
+plugins: cov-7.1.0, asyncio-1.4.0, hypothesis-6.168.1, bdd-8.1.0, anyio-4.15.1
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 1156 items
+
+tests/integration/test_calibration_gate.py ...                           [  0%]
+tests/integration/test_check.py .....                                    [  0%]
+tests/integration/test_evidence_check.py .                               [  0%]
+tests/integration/test_judge_check.py ..                                 [  0%]
+tests/integration/test_seeded_change.py ........................         [  3%]
+tests/integration/test_stage.py .......................                  [  5%]
+tests/integration/test_task_change.py ......                             [  5%]
+tests/integration/test_typescript_evidence.py .................          [  7%]
+tests/steps/test_calibration_gate.py .......                             [  7%]
+tests/steps/test_evidence_check.py ......                                [  8%]
+tests/steps/test_judge_check.py ..........                               [  8%]
+tests/steps/test_stage_status.py ..........................              [ 11%]
+tests/steps/test_task_change.py ...............                          [ 12%]
+tests/steps/test_trace_check.py .....                                    [ 12%]
+tests/steps/test_typescript_evidence.py ...                              [ 13%]
+tests/steps/test_unit_status.py ...................................      [ 16%]
+tests/unit/adapters/test_gherkin.py ......                               [ 16%]
+tests/unit/adapters/test_markdown.py .........                           [ 17%]
+tests/unit/adapters/test_python.py .......                               [ 18%]
+tests/unit/adapters/test_typescript.py ................................. [ 21%]
+.............                                                            [ 22%]
+tests/unit/test_adapters.py ................                             [ 23%]
+tests/unit/test_cli.py ................................................. [ 27%]
+...................................                                      [ 30%]
+tests/unit/test_conftest.py .....                                        [ 31%]
+tests/unit/test_ears.py ..................                               [ 32%]
+tests/unit/test_git.py .........................................         [ 36%]
+tests/unit/test_impact.py .............................................. [ 40%]
+........................................................................ [ 46%]
+..................................................                       [ 50%]
+tests/unit/test_index.py ............................................... [ 54%]
+....................................                                     [ 58%]
+tests/unit/test_init.py .                                                [ 58%]
+tests/unit/test_judge.py ............................................... [ 62%]
+..................................................                       [ 66%]
+tests/unit/test_judge_anthropic.py .......................               [ 68%]
+tests/unit/test_plan.py ................................................ [ 72%]
+........................................................................ [ 78%]
+........................................................................ [ 85%]
+........................................................................ [ 91%]
+..............                                                           [ 92%]
+tests/unit/test_reporter.py ............................................ [ 96%]
+.............                                                            [ 97%]
+tests/unit/test_structural.py .............................              [100%]
+
+================================ tests coverage ================================
+______________ coverage: platform darwin, python 3.12.12-final-0 _______________
+
+Name                                 Stmts   Miss Branch BrPart  Cover   Missing
+--------------------------------------------------------------------------------
+src/earnest/__init__.py                  1      0      0      0   100%
+src/earnest/adapters/__init__.py        48      1     10      1    97%   99
+src/earnest/adapters/gherkin.py         29      0     10      0   100%
+src/earnest/adapters/markdown.py        17      0      8      0   100%
+src/earnest/adapters/python.py          19      0      4      0   100%
+src/earnest/adapters/typescript.py      38      0     10      0   100%
+src/earnest/cli.py                     282     14     52      1    96%   67, 86-87, 95-96, 100-102, 150-155
+src/earnest/ears.py                     32      0      6      0   100%
+src/earnest/git.py                     107      2     24      0    98%   198-199
+src/earnest/impact.py                  630     18    212     11    97%   189, 191, 240, 249, 280-281, 379->378, 386-387, 431->419, 446->445, 493-494, 617-619, 666-668, 753->756, 873, 895, 907->906
+src/earnest/index.py                   283      0     78      1    99%   357->359
+src/earnest/judge/__init__.py          378      2     90      0    99%   524-525
+src/earnest/plan.py                    783      1    242      5    99%   600->592, 613->611, 1128->1125, 1171->1166, 1204
+src/earnest/reporter.py                234      0     52      0   100%
+src/earnest/structural.py               71      0     32      0   100%
+--------------------------------------------------------------------------------
+TOTAL                                 2952     38    830     19    98%
+Coverage XML written to file coverage.xml
+======================= 1156 passed in 424.63s (0:07:04) =======================
+EXIT=0
