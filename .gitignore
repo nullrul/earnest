@@ -18,3 +18,7 @@ node_modules/
 .claude/settings.local.json
 .claude/worktrees/
 .DS_Store
+
+# Local-only notes and hook logs, never pushed
+CLAUDE.local.md
+.codex/hooks/.logs/

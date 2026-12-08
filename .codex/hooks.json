@@ -1,0 +1,48 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-pr-gate.sh; [ -f \"$f\" ] && { bash \"$f\" || exit 2; exit 0; }; grep -q gh || exit 0; echo \"pre-PR gate script missing: $f\" >&2; exit 2",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); [ -n \"$f\" ] || exit 0; [ -L \"$f\" ] && exit 0; case \"$f\" in *.py|*.md|*.yml|*.yaml|*.sh) ;; *) exit 0 ;; esac; case \"$f\" in \"$CLAUDE_PROJECT_DIR\"/*) ;; *) exit 0 ;; esac; rel=\"${f#\"$CLAUDE_PROJECT_DIR\"/}\"; case \"$rel\" in ''|*[!A-Za-z0-9._/-]*) exit 0 ;; esac; case \"$rel\" in *..*) exit 0 ;; esac; cd \"$CLAUDE_PROJECT_DIR\" && LINT_FILE=\"$rel\" make -s lint-file >&2 || exit 2",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"Subagent finished. NEXT STEP: Call TaskList to see the task list, mark this task done with TaskUpdate, then immediately dispatch the next pending task to a new subagent. Do not stop until all tasks are complete.\"}}'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git status --short; git diff --stat; fi"
+          }
+        ]
+      }
+    ]
+  }
+}
