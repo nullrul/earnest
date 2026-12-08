@@ -359,7 +359,8 @@ gains the `done` class, and the graph doubles as the loop's progress board.
   toolchain under `packages/earnest/` with `tests/node.py` and `tests/tools.py`;
   a TypeScript fixture with Jest, jest-cucumber and StrykerJS;
   `typescript_evidence.feature` and its step module in `packages/ai-dlc`.
-- Spec coverage: SC3 for TypeScript; the Evidence capability.
+- Spec coverage: SC3 for TypeScript; the Evidence capability, its
+  surviving-mutant half (a failing Jest test exits 2 in v1).
 - Context to load: `01`: Evidence rule, D4, Region rule. `02`: `impact.py`;
   L1, L4, L5. The M9 plan's decisions 13, 15 to 18, 23 and 24.
 - Gating open questions: where the fixture's Node, Jest and StrykerJS come
@@ -373,6 +374,14 @@ gains the `done` class, and the graph doubles as the loop's progress board.
   (user, 2026-11-28): jest-cucumber.
 - Task plan:
   [2026-11-25-typescript-evidence.md](../superpowers/plans/2026-11-25-typescript-evidence.md).
+- Built first to the 2026-11-04 task plan
+  [2026-11-04-typescript-evidence.md](../superpowers/plans/2026-11-04-typescript-evidence.md),
+  on tagged regions in `packages/earnest`. Its gating answer: the fixture's
+  Node, Jest and StrykerJS come from its committed `package.json` and
+  `package-lock.json`, installed with `npm ci` by `make test` and by CI after
+  `actions/setup-node`, and the feature fails rather than skips without them,
+  settled in L5 of `02` by the maintainer's decision of 2026-11-04 (N1 of
+  that task plan).
 
 ### M9 `openspec_host`
 

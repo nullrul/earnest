@@ -49,7 +49,7 @@ milestone in `03`.
 | M8 `typescript_evidence` | `typescript_evidence.feature` | `test_typescript_evidence.py` | `ts-evidence`                          | SC3 for TypeScript                                                   |
 | M9 `openspec_host`       | `openspec_check.feature`      | `test_openspec_check.py`      | `openspec-repo`                        | change completion check; its v1 scope is in Scope (v1)               |
 
-M7's scenarios are PROPOSED in its plan (merged in PR #18); the maintainer decided that plan's answers on 2026-11-25, so its Task 0 Step 2 can add them here; the sections of M6 and M8 follow, M8's PROPOSED, and M9's scenarios stay in its plan.
+M7's scenarios are PROPOSED in its plan (merged in PR #18); the maintainer decided that plan's answers on 2026-11-25, so its Task 0 Step 2 can add them here; the sections of M6 and M8 follow, M8's PROPOSED beside the scenarios built to its 2026-11-04 plan, and M9's scenarios stay in its plan.
 
 ## How scenarios are written
 
@@ -1953,6 +1953,55 @@ Feature: TypeScript evidence
     And the one line on stderr names "Jest"
 ```
 
+### TypeScript evidence feature, as built to the 2026-11-04 plan
+
+The code in `packages/earnest` runs these three scenarios, written to the
+2026-11-04 task plan on tagged regions.
+
+- Feature: `packages/earnest/tests/features/typescript_evidence.feature`, bound by
+  `tests/steps/test_typescript_evidence.py`.
+- Fixture: `tests/fixtures/ts-evidence/`, a TypeScript repository tested with
+  Jest, whose Node packages `npm ci` installs. The plan is
+  [the TypeScript evidence plan](../superpowers/plans/2026-11-04-typescript-evidence.md).
+- Success criteria asserted: SC3 for TypeScript.
+
+```gherkin
+Feature: TypeScript evidence
+  Against the stub model, on a TypeScript repository tested with Jest, the
+  coding agent learns from the check which tagged regions hold a surviving
+  StrykerJS mutant and which level each requirement reaches (SC3 for
+  TypeScript).
+
+  Scenario: Against the stub model the evidence check reports a surviving StrykerJS mutant in a tagged region (SC3)
+    Given the repo maintainer's "ts-evidence" repository, with its npm packages installed
+    And the judge is the stub model with the canned verdicts of "ts-evidence"
+    When the coding agent runs earnest check --evidence
+    Then the SARIF log holds exactly these findings:
+      | rule                       | file                     | line | level   |
+      | earnest/judge-uncalibrated | .earnest/assessment.json | 1    | warning |
+      | earnest/evidence-failed    | src/cart.ts              | 14   | error   |
+    And the SARIF log holds no finding at "src/cart.ts" line 4
+    And the check exits non-zero
+
+  Scenario: Each TypeScript requirement lands at exactly one trace level (SC3)
+    Given the repo maintainer's "ts-evidence" repository, with its npm packages installed
+    And the judge is the stub model with the canned verdicts of "ts-evidence"
+    When the coding agent runs earnest check --evidence
+    Then the SARIF log gives each requirement one trace level:
+      | requirement         | level     |
+      | req~cart-total~1    | evidenced |
+      | req~free-shipping~1 | judged    |
+    And the summary leads with "traced 100%, judged 100%, evidenced 50%; requirements: 2"
+
+  Scenario: Without Node on the PATH the evidence check cannot run
+    Given the repo maintainer's "ts-evidence" repository, with its npm packages installed
+    And the judge is the stub model with the canned verdicts of "ts-evidence"
+    And Node is not on the PATH
+    When the coding agent runs earnest check --evidence
+    Then the check exits with code 2, with empty stdout
+    And the check says "node is not on the PATH"
+```
+
 ## M9 `openspec_host`
 
 Status: REPLANNED (DECIDED, user, 2026-11-27; Q14 to Q17 DECIDED, user,
@@ -1969,7 +2018,8 @@ keeps its own scenarios for history.
 ## Scope (v1)
 
 - One behavior feature per milestone of `03`, ten in all, with the scenarios
-  of M1, M2, M2b, M3, M4, M5 and M6 in full, those of M8 PROPOSED, and those of
+  of M1, M2, M2b, M3, M4, M5 and M6 in full, those of M8 PROPOSED beside the three built to
+  its 2026-11-04 plan, and those of
   M7 held PROPOSED in its plan until its Task 0 writes them here. v1
   includes M9's Tasks 1 to 14, which M8 builds on; only M9's Tasks 15 and 16 stay outside v1, though Tasks 4 to 11 build the `earnest-openspec` package inside it.
   M9's `openspec_check.feature`, created by its Task 11, is the tenth v1
@@ -1977,7 +2027,8 @@ keeps its own scenarios for history.
 - Three test tiers under one runner, pytest, with pytest-bdd for the features.
 - Four fixture repositories, `broken-links`, `seeded-change`, `calibration`
   and `calibration-dev` (synthetic), each plain files with its history built
-  at test time, and `ts-evidence` at M8, in `packages/ai-dlc`. M9's fixture is
+  at test time, and `ts-evidence`, the TypeScript fixture of M8, in `packages/ai-dlc`
+  (built first to the 2026-11-04 plan in `packages/earnest/tests/fixtures/ts-evidence/`). M9's fixture is
   `openspec-repo` in `packages/earnest-openspec`, built by its Task 11.
 
 ## Future directions

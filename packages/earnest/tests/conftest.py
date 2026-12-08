@@ -104,6 +104,7 @@ _OVERLAYS = (
     "override-change",
     "evidence",
     "evidence-units",
+    "node_modules",
     "judge-verdicts.json",
     "evidence-verdicts.json",
     "stub-pass.json",

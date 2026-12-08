@@ -1,0 +1,10 @@
+{
+  "req~cart-total~1": {
+    "implemented": {"location": {"file": "src/cart.ts", "line": 9}, "reasoning": "total sums the prices of the items.", "result": "satisfied"},
+    "tested": {"location": {"file": "tests/cart.test.ts", "line": 5}, "reasoning": "the test asserts the sum of two prices and of none.", "result": "satisfied"}
+  },
+  "req~free-shipping~1": {
+    "implemented": {"location": {"file": "src/cart.ts", "line": 14}, "reasoning": "freeShipping compares the amount with fifty.", "result": "satisfied"},
+    "tested": {"location": {"file": "tests/cart.test.ts", "line": 11}, "reasoning": "the test asserts an amount above fifty and one below.", "result": "satisfied"}
+  }
+}

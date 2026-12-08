@@ -624,6 +624,18 @@ def test_a_changed_file_whose_blob_git_cannot_read_drifts_the_override(tmp_path)
     assert "cannot read" in found.message
 
 
+def test_a_changed_typescript_file_that_did_not_parse_at_the_commit_drifts_the_override(tmp_path):
+    write_code(tmp_path)
+    (tmp_path / "src/c.ts").write_text("const = 1;\n// [impl->req~greet~1]\n")
+    at = commit_code(tmp_path)
+    (tmp_path / "src/c.ts").write_text("const x = 1;\n// [impl->req~greet~1]\n")
+    model = stub(tmp_path, {"req~greet~1": GREET})
+    result = ask(overridden(f"Override: req~greet~1 implemented at {at}, why"), model, tmp_path)
+    found = one(result, "earnest/override-drift")
+    assert "src/c.ts" in found.message
+    assert "cannot read" in found.message
+
+
 def test_a_file_added_since_the_commit_is_absent_there_and_does_not_drift(tmp_path):
     at = commit_code(tmp_path)
     (tmp_path / "src/new.py").write_text("x = 1\n")

@@ -8,6 +8,8 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.3.0",
+    "tree-sitter==0.25.2",
+    "tree-sitter-typescript==0.23.2",
 ]
 
 [project.scripts]

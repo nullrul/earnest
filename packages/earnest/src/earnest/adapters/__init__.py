@@ -1,6 +1,7 @@
 """Host adapters: each listed file's adapter, picked by suffix, hands its lines to the grammar."""
 
 from collections.abc import Callable, Collection, Iterable
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from earnest.adapters import gherkin, markdown, python, typescript
@@ -25,7 +26,7 @@ _SCANS: dict[str, tuple[str, _Scan, _Code | None]] = {
     ".feature": (GHERKIN, _unfenced(gherkin.scan), gherkin.code_lines),
     ".py": (COMMENT, _unfenced(python.scan), python.code_lines),
     ".ts": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
-    ".tsx": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
+    ".tsx": (COMMENT, _unfenced(partial(typescript.scan, jsx=True)), partial(typescript.code_lines, jsx=True)),
     ".mts": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
     ".cts": (COMMENT, _unfenced(typescript.scan), typescript.code_lines),
 }
@@ -73,6 +74,7 @@ def scan(root: Path, paths: Iterable[str]) -> list[Source]:
 
     Raises:
         OSError: a file cannot be read.
+        typescript.ParseError: a TypeScript file that holds tag-shaped text does not parse; see `source`.
     """
     listed = list(paths)
     directories = record_directories(listed)
@@ -87,7 +89,11 @@ def scan(root: Path, paths: Iterable[str]) -> list[Source]:
 
 
 def source(path: str, data: bytes) -> Source | None:
-    """Return the source of a file's bytes by its suffix's adapter, or None: no adapter, binary, or code with no `~`."""
+    """Return the source of a file's bytes by its suffix's adapter, or None: no adapter, binary, or code with no `~`.
+
+    Raises:
+        typescript.ParseError: a TypeScript file that holds tag-shaped text does not parse; the message names path.
+    """
     adapter = _SCANS.get(PurePosixPath(path).suffix)
     if adapter is None:
         return None
@@ -95,7 +101,11 @@ def source(path: str, data: bytes) -> Source | None:
     if b"\0" in data[:8000] or (surface == COMMENT and b"~" not in data):
         return None
     text = data.decode("utf-8-sig", errors="replace")
-    lines, fenced = read(text)
+    try:
+        lines, fenced = read(text)
+    except typescript.ParseError as error:
+        msg = f"cannot read the tags of {path}: {error}"
+        raise typescript.ParseError(msg) from None
     return Source(
         path=path,
         surface=surface,

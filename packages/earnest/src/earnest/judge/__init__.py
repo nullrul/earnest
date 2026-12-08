@@ -515,7 +515,8 @@ class Past:
         """Return the tag links of path at a full commit id; none when its tree holds no such file.
 
         Returns:
-            None when Git cannot read the commit's tree or the path's object: fail closed, so the caller drifts.
+            None when Git cannot read the commit's tree or the path's object, or the TypeScript adapter cannot read
+            its tags: fail closed, so the caller drifts.
         """
         if commit not in self.trees:
             try:
@@ -531,10 +532,9 @@ class Past:
 
     def _read(self, commit: str, path: str) -> tuple[Link, ...] | None:
         try:
-            data = git.blob(self.root, commit, path)
-        except git.GitError:
+            source = adapters.source(path, git.blob(self.root, commit, path))
+        except (git.GitError, adapters.typescript.ParseError):
             return None
-        source = adapters.source(path, data)
         return () if source is None else build_index([source]).links
 
 
@@ -566,7 +566,9 @@ def _lost_tag(past: Past, index: Index, written: Override, commit: str) -> str |
     for path in git.changed_files(past.root, commit):
         before = past.links(commit, path)
         if before is None:
-            return f"Git cannot read {path} at {written.commit}, so nothing shows its tags held still {since}"
+            return (
+                f"Earnest cannot read the tags of {path} at {written.commit}, so nothing shows they held still {since}"
+            )
         if count(before) > count(link for link in index.links if link.path == path):
             return f"{path} lost a tag of its {written.kind} regions {since}"
     return None

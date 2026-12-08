@@ -966,8 +966,114 @@ running.
 
 The evidence layer runs mutmut for Python and StrykerJS for TypeScript on the
 files that hold tagged regions, and leaves test selection to those tools. A
-failing tagged test, or a surviving mutant inside a tagged region, raises
-`evidence-failed` against every requirement that region's tags cover.
+failing tagged test, or a surviving mutant that changes a line of a tagged
+region, raises `evidence-failed` against every requirement that region's tags
+cover. A mutant changes the lines from its first to its last, so a surviving
+StrykerJS block that empties a region counts though it starts above the tag; a
+kill counts only on the mutant's first line, so a killed enclosing block
+evidences no region inside it. The
+tagged pytest tests run whenever any exist, even when only TypeScript files are
+mutated, and Jest runs whenever a TypeScript test is tagged, even when only
+Python files are mutated. For TypeScript in v1 any failing Jest test, tagged or not, instead
+refuses the run (exit 2, cannot run), as Earnest runs Jest on the copy, after
+mutmut and before StrykerJS, and refuses any non-zero exit, a `shortcut:` in `impact.py`; StrykerJS's
+own initial test run would miss a test under a directory its sandbox leaves out,
+such as `.next`. A tagged TypeScript test in a file Jest does not run, such as
+one its `testMatch` leaves out, refuses the run too, as Earnest reads the files
+Jest ran from its JSON report, written beside the copy. StrykerJS runs on
+Earnest's own configuration, a JSON file written beside the work-tree copy and
+passed as the config-file argument of `stryker run`, so StrykerJS reads none of
+the repository's (`stryker.config.*`, `stryker.conf.*`, with or without a
+leading dot; StrykerJS 10 reads no `package.json` key). It sets the `jest`
+runner with `jest.enableFindRelatedTests` off, so the initial test run runs the
+whole Jest suite rather than only the tests that import a mutated file,
+`@stryker-mutator/jest-runner` by name as the one `plugins` entry, since
+StrykerJS's default `@stryker-mutator/*` imports every package installed in
+that directory, no `appendPlugins` and no `checkers`,
+`incremental` off, the `json` reporter and the tagged TypeScript files as
+`mutate`, by their absolute real paths in the copy with each glob character
+matched as any one character, so a `[` or `{` in a file name or in `TMPDIR`
+matches as written, and a `timeoutMS` of 60000, so a loaded machine seldom times a mutant
+out; `timeoutFactor` and ignore patterns stay at StrykerJS's defaults. The JSON
+report is written beside the copy, outside it, and StrykerJS's temporary
+directory in the copy gets a random name per run (`.stryker-tmp-<hex>`), so no
+repository file can pass for the report or block either path; a temporary
+directory outside the copy would leave StrykerJS's sandbox without Jest. The
+report counts only when StrykerJS exits 0: Earnest's configuration sets no
+`thresholds.break`, so a run that finishes exits 0, and any other exit refuses
+the run whatever sits at the report path. No repository setting passes through,
+so Jest finds its own configuration. StrykerJS's own process, not its
+workers, starts with a preload, as no StrykerJS setting does what it does.
+StrykerJS's logging server, which its workers report to, calls `listen` with
+no host, which listens on every network interface, so the preload binds such a
+call to `localhost`, where the workers connect. StrykerJS parses with Babel,
+which would read the repository's Babel configuration (`babel.config.*`,
+`.babelrc*`, a `package.json` `babel` key) and its browserslist configuration
+(`.browserslistrc`, `browserslist`, a `package.json` key,
+`browserslist-stats.json`), and run the plugin or load the package an
+`extends` there names, so the preload's module hooks give StrykerJS's
+instrumenter a `@babel/core` whose `parseAsync` and `parseSync`, the calls it
+makes, pass `babelrc: false`, `configFile: false` and
+`browserslistConfigFile: false`, a `shortcut:` in `impact.py`. The Jest that
+StrykerJS's workers run reads the repository's Babel configuration as Jest
+alone does. StrykerJS strips the `@ts-` directives of each file its
+`disableTypeChecks` matches by parsing it, so Earnest's configuration matches
+the TypeScript files in the copy alone, as a `.js`, `.html` or `.vue` one may
+need the repository's Babel configuration to parse. A path Git lists under a
+`node_modules` directory, at any depth and in any case, as macOS's file system
+ignores case, refuses a run that mutates a TypeScript file before StrykerJS
+starts, and one that runs Jest alone before Jest starts, naming each such
+directory, since a file there would pass for an installed package, which
+StrykerJS loads its plugin and Babel from and links into its sandbox where
+running the tests alone may not, and would stand in the copy where the Jest run
+links the repository's `node_modules`; so does an installed
+`node_modules` that Git does not ignore, a `shortcut:` in `impact.py`. A
+file whose name, each `\` read as `/` as StrykerJS reads every path, is that of
+a tagged TypeScript file refuses the run before it starts, since StrykerJS
+would report that file's mutants as the tagged file's. A tagged TypeScript file that holds a lone
+CR, U+2028 or U+2029 refuses the run before it starts: Babel,
+which StrykerJS parses with, counts each as a line end and Earnest counts `\n`
+alone, so a mutant's reported line would shift out of its region; CRLF counts
+once on both sides. The run is refused rather than remapped: the TypeScript
+adapter ends a `//` comment at such a character, as JavaScript does, but
+numbers lines by `\n` alone. A tagged Python file that
+holds a lone CR, the one such character Python's tokenizer counts, refuses the
+run before mutmut starts for the same reasons: the Python adapter reads it as a
+space, so a `#` comment runs on through it where Python ends the comment. A
+tagged TypeScript file the report gives no mutant of refuses the run after it
+ends, such as one under a directory StrykerJS always ignores (`node_modules`,
+`.git`, `.next`, `.nuxt`, `.svelte-kit`), and so does one StrykerJS makes no
+mutant of, such as a file of constants, a `shortcut:` in `impact.py`. So does an
+`Ignored` mutant, which a `// Stryker disable` comment in the source gives, and
+a `RuntimeError` or `Timeout` mutant that changes a line of a tagged region, on
+which no test gave a verdict. A `Timeout` is no kill, since a slow machine gives one to a mutant the tests let survive,
+and neither is mutmut's `timeout`, which reads the same; so
+a mutant that loops forever in a tagged region refuses the run too, a
+`shortcut:` in `impact.py`. A `RuntimeError` or `Timeout` mutant outside every
+tagged region, such as an untagged `new URL(...)` that throws when its module
+loads, is passed over, as a survivor there would raise nothing. A tagged Python
+file with a line that holds both `# pragma:` and `no mutate`, the test mutmut
+applies to a comment, refuses the run before mutmut starts: mutmut makes no
+mutant of the code such a pragma names and reports none, so, unlike an
+`Ignored` mutant, no result would show it. The copy holds every file Git lists
+for the work tree, so pytest and Jest find every test Git lists, and the Jest
+run links the copy's `node_modules` to the repository's. A listed link to a directory refuses the run before either tool
+starts, as StrykerJS's sandbox cannot copy one and mutmut would copy the files
+it links to, a `shortcut:` in `impact.py`. A listed `mutants/`, where
+mutmut writes its results, refuses a run that mutates a Python file before
+mutmut starts, as mutmut would reuse the results it holds and leaving it out of
+the copy would hide its tests; a hand run's `mutants/` that Git does not ignore
+refuses it too, until it is deleted or ignored.
+
+The run carries the same trust as running the test suite (see Runtime and
+permission model). Its trusted and untrusted inputs are the Scope of
+`.claude/rules/review-severity.md`, which alone defines P0 and P1: the
+repository's tests, trusted to be deterministic and isolated, their runner's configuration,
+the installed packages and what source and tests do as the runner runs them are
+trusted; static content an agent could commit and honest failures, such as a
+slow machine, a timeout or a failing test, are guarded against. A
+false green is a requirement shown passed or evidenced, or no `evidence-failed`,
+while a mutant in its tagged region was not killed by the tests.
 
 ### Invariants
 
@@ -1055,6 +1161,33 @@ A doc string opens on a line whose text starts with `"""` or three backticks
 right after a step, blank lines and comments aside, and closes on the next line
 that starts with the same delimiter. A tag line ends at its first `#` after
 whitespace, which starts a Gherkin comment.
+
+On the comment surface, a TypeScript file is read through tree-sitter's
+TypeScript grammar, or its TSX grammar for a `.tsx` file, pinned with the
+binding in `pyproject.toml`. Its tags are read from the grammar's comment
+nodes, so text inside a string, a template, a regular expression or JSX text
+is no comment, and a line holds code when a token other than a comment spans
+it. The grammar reads past a syntax error rather than stopping, so a file
+whose text holds a tag candidate anywhere (see Near-miss), and whose parse
+holds an error, a missing token, an HTML-like comment, which the grammar
+reads as a comment and TypeScript as code, a `/` after an arrow function,
+which the grammar reads as division and TypeScript never does, a `!`, `++`
+or `--` after type arguments, which the grammar reads as a postfix operator
+and TypeScript never does, as in `x < y > !/…/` or `x < y > ++/…/`, or an
+anonymous `export default` function or class that the grammar reads on past
+its `}`, whatever follows, where TypeScript ends the statement, or a `>`, `>>`
+or `>>>` operator followed, comments aside, by a line break, after a `<` or `<<` operator
+anywhere earlier in the same statement, which the grammar reads as
+comparisons and TypeScript can read as type arguments, as in `f<T>` at the
+end of a line, whether or not TypeScript does, refuses the
+check: Earnest exits 2
+naming the file and the line of the first. That is a limit: the grammar, not
+the TypeScript compiler, decides what parses, so a tagged file in syntax the
+pinned grammar lacks, such as `export type *` or the `in` and `out` variance
+annotations, refuses too. A file with no tag candidate is read as far as the
+grammar reads it, since its comments and code lines matter only to its tags.
+An override whose commit holds a copy of a changed file that does not parse
+drifts, as nothing shows that file's tags there.
 
 The five EARS forms fall out of which optional clauses are present:
 ubiquitous (none), event-driven (`When`), state-driven (`While`), unwanted
@@ -1149,8 +1282,8 @@ place of `req`.
 ### D4 Evidence through mutmut and StrykerJS on tagged files
 
 - Decision: mutmut and StrykerJS mutate the files that hold tagged regions and
-  select the tests themselves; a surviving mutant inside a tagged region raises
-  `evidence-failed`.
+  select the tests themselves; a surviving mutant that changes a line of a
+  tagged region raises `evidence-failed`.
 - Alternatives considered: Earnest's own mutation runner with per-region test
   selection; mutation per file, reported against every requirement in it.
 - Rationale: the tagged region is the unit a requirement claims, so a mutant
