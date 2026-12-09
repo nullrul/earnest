@@ -1,0 +1,4 @@
+{
+  // Stale history: plain IDs and old links stay; every other rule still applies.
+  "config": { "relative-links": false, "search-replace": false }
+}

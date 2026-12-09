@@ -47,7 +47,7 @@ repos:
     hooks:
       - id: markdownlint
         name: markdownlint --fix
-        entry: pnpm dlx markdownlint-cli2 --fix
+        entry: scripts/markdownlint.sh --fix
         language: system
         types: [markdown]
         stages: [pre-commit]

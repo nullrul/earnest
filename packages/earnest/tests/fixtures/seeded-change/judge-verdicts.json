@@ -1,5 +1,5 @@
 {
-  "req~lockout-notice~1": {
+  "checkout-req-2": {
     "implemented": {
       "location": {"file": "src/checkout/auth.py", "line": 11},
       "reasoning": "lockout_message returns a fixed text that never says when the member may try again.",
@@ -11,7 +11,7 @@
       "result": "satisfied"
     }
   },
-  "req~rate-limit~1": {
+  "checkout-req-1": {
     "tested": {
       "location": {"file": "tests/test_auth.py", "line": 6},
       "reasoning": "test_count_failed_logins counts three failed logins and never reaches the fifth, so no lockout is asserted.",

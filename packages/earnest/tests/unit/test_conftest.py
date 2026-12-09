@@ -1,69 +1,59 @@
-"""Tests for the conftest helpers that build fixture repositories."""
-
-from pathlib import Path
-
-import pytest
+"""Tests for the conftest helpers that build fixture projects."""
 
 import tests.conftest
-from tests.conftest import _is_bytecode, _leave_out
-from tests.sarif import git_output
 
 
-def test_fixture_copy_leaves_out_overlays_and_bytecode_but_keeps_ordinary_files(tmp_path: Path):
-    ignore = _leave_out(tmp_path, "change")
-    names = ["change", "__pycache__", "mod.cpython-312.pyc", "README.md"]
-    assert sorted(ignore(str(tmp_path), names)) == ["__pycache__", "change", "mod.cpython-312.pyc"]
+def test_a_fixture_copy_and_an_overlay_hold_the_project_s_files_alone(tmp_path, monkeypatch, fixture_repo):
+    fixture = tmp_path / "fixtures" / "fx"
+    for path in ("src/a.py", "override/src/b.py", "judge-verdicts.json"):
+        tests.conftest.write(fixture, path, "x = 1\n")
+    for path in ("src", "override/src"):
+        (fixture / path / "__pycache__").mkdir()
+        (fixture / path / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+    monkeypatch.setattr(tests.conftest, "FIXTURES", fixture.parent)
+
+    def held(repo):
+        return sorted(path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file())
+
+    repo = fixture_repo("fx")
+    assert held(repo) == ["src/a.py"]
+    assert held(tests.conftest.lay_over(repo, "fx", "override")) == ["src/a.py", "src/b.py"]
 
 
-def _plant_bytecode(directory: Path) -> None:
-    (directory / "__pycache__").mkdir(parents=True)
-    (directory / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+def test_commit_all_puts_a_fixture_copy_in_a_new_repository_with_one_commit_and_a_clean_work_tree(files_repo):
+    repo = files_repo({"a.txt": "a\n", "dir/b.txt": "b\n"})
+
+    assert tests.conftest.commit_all(repo) == repo
+
+    assert tests.conftest.git(repo, "rev-list", "--count", "HEAD").strip() == "1"
+    assert tests.conftest.git(repo, "ls-files").split() == ["a.txt", "dir/b.txt"]
+    assert tests.conftest.git(repo, "status", "--porcelain") == ""
 
 
-def _overlay_with_bytecode(root: Path) -> None:
-    overlay = root / "fx" / "change" / "src"
-    overlay.mkdir(parents=True)
-    (overlay / "a.py").write_text("x = 1\n")
-    _plant_bytecode(overlay)
+def test_commit_all_gives_the_commit_a_fixed_author_and_date_whatever_the_user_s_git_configuration(
+    files_repo, tmp_path, monkeypatch
+):
+    hostile = tmp_path / "hostile-gitconfig"
+    hostile.write_text(
+        "[user]\n\tname = Intruder\n\temail = intruder@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(hostile))
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Intruder")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00+00:00")
+    repo = tests.conftest.commit_all(files_repo({"a.txt": "a\n"}))
+
+    log = tests.conftest.git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%at|%ct")
+    author = "earnest-tests <tests@earnest.invalid>"
+    assert log.strip() == f"{author}|{author}|946684800|946684800"
 
 
-def test_write_overlays_copies_no_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    _overlay_with_bytecode(tmp_path)
-    monkeypatch.setattr(tests.conftest, "FIXTURES", tmp_path)
-    repo = tmp_path / "repo"
-    assert tests.conftest.write_overlays(repo, "fx", "change") == ["src/a.py"]
-    assert not (repo / "src" / "__pycache__").exists()
+def test_commit_all_makes_its_own_repository_when_the_environment_names_another_git_directory(
+    files_repo, tmp_path, monkeypatch
+):
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setenv("GIT_DIR", str(elsewhere))
+    repo = tests.conftest.commit_all(files_repo({"a.txt": "a\n"}))
 
-
-def test_leave_out_matches_a_nested_path(tmp_path: Path):
-    ignore = _leave_out(tmp_path, "units/aidlc")
-    assert ignore(str(tmp_path / "units"), ["aidlc", "other"]) == ["aidlc"]
-
-
-def _tracked(repo: Path) -> list[str]:
-    return git_output(repo, "ls-files").splitlines()
-
-
-def test_commit_overlay_tracks_no_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files_repo, commit_overlay):
-    _overlay_with_bytecode(tmp_path)
-    monkeypatch.setattr(tests.conftest, "FIXTURES", tmp_path)
-    repo = commit_overlay(files_repo({"base.txt": "base\n"}), "fx", "branch")
-    tracked = _tracked(repo)
-    assert "src/a.py" in tracked
-    assert not [path for path in tracked if _is_bytecode(Path(path))]
-    assert not (repo / "src" / "__pycache__").exists()
-
-
-def test_units_repo_tracks_no_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, units_repo):
-    fixtures = tmp_path / "fixtures"
-    aidlc = fixtures / "seeded-change" / "units" / "aidlc"
-    aidlc.mkdir(parents=True)
-    (aidlc / "state.md").write_text("state\n")
-    _plant_bytecode(aidlc)
-    (fixtures / "seeded-change" / "base.txt").write_text("base\n")
-    monkeypatch.setattr(tests.conftest, "FIXTURES", fixtures)
-    repo = units_repo()
-    tracked = _tracked(repo)
-    assert "aidlc/state.md" in tracked
-    assert not [path for path in tracked if _is_bytecode(Path(path))]
-    assert not (repo / "aidlc" / "__pycache__").exists()
+    assert (repo / ".git").is_dir()
+    assert not elsewhere.exists()

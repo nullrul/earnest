@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -263,35 +263,37 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "mutmut" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
-    { name = "mutmut" },
     { name = "mypy" },
     { name = "pre-commit" },
-    { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-bdd" },
-    { name = "pytest-cov" },
     { name = "ruff" },
     { name = "vulture" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "anthropic", specifier = ">=2.3.0" }]
+requires-dist = [
+    { name = "anthropic", specifier = ">=2.3.0" },
+    { name = "mutmut", specifier = ">=3.8,<4" },
+    { name = "pytest", specifier = ">=9,<10" },
+    { name = "pytest-cov", specifier = ">=7,<8" },
+]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "hypothesis", specifier = ">=6.100" },
-    { name = "mutmut", specifier = ">=3.8,<4" },
     { name = "mypy" },
     { name = "pre-commit" },
-    { name = "pytest", specifier = ">=9,<10" },
     { name = "pytest-asyncio" },
     { name = "pytest-bdd", specifier = ">=8.1.0,<9" },
-    { name = "pytest-cov" },
     { name = "ruff" },
     { name = "vulture", specifier = ">=2.14" },
 ]
