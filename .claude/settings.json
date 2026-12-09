@@ -53,6 +53,16 @@
             "timeout": 60
           }
         ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"Subagent finished. NEXT STEP: Call TaskList to see the task list, mark this task done with TaskUpdate, then immediately dispatch the next pending task to a new subagent. Do not stop until all tasks are complete.\"}}'",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [
