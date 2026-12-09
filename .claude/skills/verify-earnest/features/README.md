@@ -4,9 +4,9 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: `base` for most features, `base override` for the judge. The doctor needs `git status --porcelain | wc -l` to give `0`.
-- `EARNEST_JUDGE` is unset except `stub:<verdicts.json>`. Never an `anthropic:` model.
-- Never drive a repo this run did not build.
+- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `lint`, `override` for `check`. The doctor must list the five files.
+- `EARNEST_JUDGE` is unset for `lint` and the no-model recipe, and `stub:<verdicts.json>` for `check`. Never an `anthropic:` model.
+- Never drive a folder this run did not build.
 
 ## Driving conventions
 
@@ -14,7 +14,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Start every recipe from a freshly built fixture unless its preconditions say otherwise (a run writes `.earnest/`).
 - Assert on exit code, `ruleId` and `level` in `runs[0].results`, summary lines on stderr, and record keys, not on message prose.
 - Treat each command literally.
-- Cleanup removes scratch repos, never the evidence directory.
+- Cleanup removes scratch folders, never the evidence directory.
 
 ## Proof and skip reporting
 
@@ -27,9 +27,7 @@ Each feature file has an H1, one paragraph, then the H2s `Sub-features`, `How to
 
 ## Features
 
-- [check](./check.md): `earnest check` over the whole intent, with no judge.
-- [check-stage](./check-stage.md): `check --stage` (full stage id or its slug) and `--intent`, the record header, the coverage map, and the exit-2 input errors.
-- [plan](./plan.md): `earnest plan`, the route, stage status and the frontier.
-- [judge](./judge.md): `check --judge` with the stub model, its cache and its exit codes.
+- [lint](./check.md): `earnest lint`, with no model.
+- [judge](./judge.md): `earnest check` with the stub model, the record's `judge.requirements` (one entry per requirement) and its exit codes.
 
-Not mapped: `calibrate <fixture>` (see `docs/demo/m6-calibrate.sh`, which drives the `calibration-dev` fixture) and `check --evidence` (runs tests and mutmut; heavy).
+Not mapped: the evidence that `earnest check` runs (tests and mutmut; heavy).

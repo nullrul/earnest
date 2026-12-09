@@ -8,6 +8,9 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.3.0",
+    "pytest>=9,<10",
+    "pytest-cov>=7,<8",
+    "mutmut>=3.8,<4",
 ]
 
 [project.scripts]
@@ -18,15 +21,10 @@ dev = [
     "mypy",
     "pre-commit",
     "ruff",
-    # pytest-bdd 8.1 calls pytest APIs that pytest 9 deprecates and pytest 10 removes: the
-    # "Passing (nodeid|baseid) to" warning filter below matches pytest 9, and this pin keeps the run on pytest 9.
-    "pytest>=9,<10",
-    "pytest-cov",
     "pytest-asyncio",
     "hypothesis>=6.100",
     "vulture>=2.14",
     "pytest-bdd>=8.1.0,<9",
-    "mutmut>=3.8,<4",
 ]
 
 [tool.hatch.build.targets.wheel]

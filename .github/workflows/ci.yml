@@ -25,9 +25,9 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - run: pip install yamllint
-      - run: pnpm dlx markdownlint-cli2 "**/*.md" --ignore node_modules --ignore dist
+      - run: scripts/markdownlint.sh "**/*.md" --ignore node_modules --ignore dist
       - run: yamllint -c .yamllint.yml .
       - run: make test-pre-pr-gate
 
@@ -37,6 +37,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The version that mise.toml pins: test_openspec_cli.py fails when the two differ
+      - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install test
 
   build-earnest:
