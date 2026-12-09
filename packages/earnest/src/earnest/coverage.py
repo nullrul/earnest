@@ -1,7 +1,6 @@
 """Measure the production statements executed by each requirement's tagged tests."""
 
 import argparse
-import glob
 import inspect
 import json
 import os
@@ -27,16 +26,14 @@ from earnest.index import Id, Index, Link, Region
 
 
 _NO_TESTS = 5  # pytest's exit status for an empty collection
-_TEST_FOLDERS = {"acceptance", "checks", "qa", "spec", "specs", "test", "testing", "tests"}
 
 
-def _project_config(copy: Path) -> tuple[list[str], list[str]]:
+def _project_options(copy: Path) -> list[str]:
     """Keep pytest's project options except coverage settings that conflict with the measurement."""
     try:
         # Use pytest's own discovery order for pytest.ini, pyproject.toml, setup.cfg, and native TOML.
         config = locate_config(copy, [copy])[2]
         options = _arguments(config["addopts"].value) if "addopts" in config else []
-        testpaths = _arguments(config["testpaths"].value) if "testpaths" in config else []
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
         parser.add_argument("--cov", nargs="?")
         for name in ("report", "config", "fail-under", "precision", "context"):
@@ -47,13 +44,13 @@ def _project_config(copy: Path) -> tuple[list[str], list[str]]:
     except (argparse.ArgumentError, ValueError, pytest.UsageError, pytest.fail.Exception) as error:
         msg = f"coverage: cannot read pytest options: {error}"
         raise evidence.EvidenceError(msg) from error
-    return _enabled_plugins(remaining), testpaths
+    return _enabled_plugins(remaining)
 
 
 def _arguments(value: object) -> list[str]:
     args = shlex.split(value) if isinstance(value, str) else value
     if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
-        msg = "coverage: pytest addopts and testpaths must contain strings"
+        msg = "coverage: pytest addopts must contain strings"
         raise evidence.EvidenceError(msg)
     return args
 
@@ -80,7 +77,6 @@ def discover(root: Path, index: Index) -> tuple[Index, tuple[str, ...]]:
         junit = directory / "junit.xml"
         report = directory / "coverage.json"
         env = evidence._environment() | {"COVERAGE_FILE": str(directory / "coverage.db")}
-        options, testpaths = _project_config(copy)
         command = [
             sys.executable,
             "-m",
@@ -97,7 +93,7 @@ def discover(root: Path, index: Index) -> tuple[Index, tuple[str, ...]]:
             "-p",
             "no:cacheprovider",
             "-o",
-            f"addopts={shlex.join(options)}",
+            f"addopts={shlex.join(_project_options(copy))}",
             "-q",
         ]
         run = evidence._process(command, copy, env)
@@ -128,7 +124,7 @@ def discover(root: Path, index: Index) -> tuple[Index, tuple[str, ...]]:
         for tag, ids in evidence._test_tags(root, index, index.defined.keys()):
             for node in ids:
                 nodes[node].add(tag.target)
-        regions = _read_regions(copy, report, nodes, tests, testpaths)
+        regions = _read_regions(copy, report, nodes, tests)
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
     return replace(index, links=index.links + links, regions=index.regions + tuple(regions)), failing
 
@@ -143,35 +139,6 @@ def _collected_files(junit: Path) -> set[str]:
         msg = "coverage: cannot read collected test paths: expected a JUnit test suite"
         raise evidence.EvidenceError(msg)
     return {case.get("file", "") for case in suite.iter("testcase")}
-
-
-def _test_folders(root: Path, tests: set[str], testpaths: list[str]) -> set[Path]:
-    """Find test-only subtrees without excluding source beside a collected test in a mixed directory."""
-    collected = [(root / test).resolve() for test in tests if test]
-    # A configured root or source container can hold both roles. Exclude individual test files there.
-    folders = {
-        folder
-        for pattern in testpaths
-        for match in glob.iglob(pattern, root_dir=root, recursive=True)  # noqa: PTH207 - matches pytest testpaths semantics
-        if (folder := (root / match).resolve()).is_dir()
-        and folder.is_relative_to(root)
-        and folder != root
-        and folder.relative_to(root).parts[0] not in {"src", "lib"}
-        and (not (folder / "__init__.py").is_file() or _test_folder_name(folder))
-        and any(test.is_relative_to(folder) for test in collected)
-    }
-    for test in collected:
-        for folder in test.parents:
-            if folder == root or not folder.is_relative_to(root):
-                break
-            if _test_folder_name(folder):
-                folders.add(folder)
-    return folders
-
-
-def _test_folder_name(folder: Path) -> bool:
-    name = folder.name.lower()
-    return name in _TEST_FOLDERS or name.endswith("_tests")
 
 
 def _line_numbers(value: object) -> set[int]:
@@ -192,11 +159,8 @@ def _contexts(value: object) -> dict[str, list[str]]:
     return value
 
 
-def _read_regions(
-    root: Path, report: Path, nodes: dict[str, set[Id]], tests: set[str], testpaths: list[str]
-) -> list[Region]:
+def _read_regions(root: Path, report: Path, nodes: dict[str, set[Id]], tests: set[str]) -> list[Region]:
     root = root.resolve()
-    folders = _test_folders(root, tests, testpaths)
     regions: list[Region] = []
     try:
         files = json.loads(report.read_text(encoding="utf-8"))["files"]
@@ -205,13 +169,11 @@ def _read_regions(
             if not path.is_relative_to(root):
                 continue
             relative = path.relative_to(root).as_posix()
+            # Project testpaths govern pytest discovery. They can point at a whole application or source tree.
             if (
                 relative in tests
                 or path.name == "conftest.py"
-                or path.name.startswith("test_")
-                or path.name.endswith("_test.py")
-                or "tests" in Path(relative).parts
-                or any(folder in folders for folder in path.parents)
+                or {"test", "tests"}.intersection(Path(relative).parts[:-1])
             ):
                 continue
             statements = sorted(_line_numbers(data["executed_lines"]) | _line_numbers(data["missing_lines"]))

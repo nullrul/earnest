@@ -40,13 +40,11 @@ def test_parameterized_and_shared_lines_belong_to_each_tagged_requirement(tmp_pa
         assert {line for region in regions for line in range(region.first, region.last + 1)} == expected
 
 
-@pytest.mark.parametrize("configured", [True, False])
-def test_multiline_regions_include_complete_headers_and_expressions_and_exclude_test_helpers(tmp_path, configured):
-    folder = tmp_path / ("acceptance" if configured else "qa")
+@pytest.mark.parametrize("name", ["test", "tests"])
+def test_multiline_regions_include_complete_headers_and_expressions_and_exclude_test_helpers(tmp_path, name):
+    folder = tmp_path / name
     folder.mkdir()
     (folder / "helper.py").write_text("def helper():\n    return True\n")
-    if configured:
-        (tmp_path / "pytest.ini").write_text("[pytest]\ntestpaths = acceptance\n")
     (tmp_path / "pricing.py").write_text(
         "def price(active):\n"
         "    if (\n"
@@ -84,26 +82,33 @@ def test_malformed_coverage_reports_raise_evidence_errors(tmp_path, contents):
     report = tmp_path / "coverage.json"
     report.write_text(contents)
     with pytest.raises(evidence.EvidenceError, match="cannot read measured source or coverage report"):
-        coverage._read_regions(tmp_path, report, {}, set(), [])
+        coverage._read_regions(tmp_path, report, {}, set())
 
 
-@pytest.mark.parametrize("source", ["src", "src/shop", "shop"])
-def test_configured_source_container_with_colocated_tests_retains_production_source(tmp_path, source):
+@pytest.mark.parametrize(
+    ("source", "testpaths"),
+    [("app", "app"), ("packages/shop", "packages/*"), ("lint/checks", "."), ("mylib/testing", "."), ("qa", "qa")],
+)
+def test_custom_pytest_collection_keeps_adjacent_application_code(tmp_path, source, testpaths):
     folder = tmp_path / source
     folder.mkdir(parents=True)
-    if source == "shop":
-        (folder / "__init__.py").touch()
-    (tmp_path / "pytest.ini").write_text(f"[pytest]\ntestpaths={source}\npythonpath={source}\n")
-    (folder / "calc.py").write_text("def total():\n    return 99\n")
-    (folder / "test_calc.py").write_text(
-        "from calc import total\n# [utest->app-req-1]\ndef test_total():\n    assert total() == 99\n"
+    (tmp_path / "pytest.ini").write_text(
+        f"[pytest]\ntestpaths={testpaths}\npython_files=verify_*.py\npythonpath={source}\n"
+    )
+    # Outside test/ and tests/, a helper and a production module can share any filename. Only the collected file is excluded.
+    (folder / "test_product.py").write_text("def total():\n    return 99\n")
+    (folder / "helper.py").write_text("def expected():\n    return 99\n")
+    (folder / "verify_calc.py").write_text(
+        "from test_product import total\nfrom helper import expected\n"
+        "# [utest->app-req-1]\ndef test_total():\n    assert total() == expected()\n"
     )
     item = Item(Id("app", "req", 1), "spec.md", 1)
     index = build_index(Specs(items=(item,)), adapters.scan(tmp_path))
     measured, failing = coverage.discover(tmp_path, index)
     assert failing == ()
     assert {region.path for region in judge.regions(measured, item, judge.KINDS["implemented"])} == {
-        f"{source}/calc.py"
+        f"{source}/test_product.py",
+        f"{source}/helper.py",
     }
 
 

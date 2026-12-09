@@ -39,7 +39,7 @@ This change serves these criteria of the design change, for the main specs:
 [SC8](/openspec/changes/openspec-only-0-design/proposal.md#sc8).
 
 The existing scenario
-[earnest-scn-6](/openspec/specs/evidence-check/spec.md#scenario-against-the-stub-model-the-evidence-check-reports-a-surviving-mutant-in-a-tagged-region)
+[earnest-scn-6](/openspec/specs/evidence-check/spec.md#scenario-against-the-stub-model-the-evidence-check-reports-a-surviving-mutant-in-code-its-tagged-test-executes)
 proves [SC4](/openspec/changes/openspec-only-0-design/proposal.md#sc4) once its project keeps its requirements in OpenSpec.
 
 ## Scope
