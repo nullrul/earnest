@@ -58,6 +58,10 @@ Non-obvious rules:
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
 - `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The record keeps one
   entry per requirement, and the judge asks again, from diffs, only about what changed since its entry.
+- A live judge run uses the Claude subscription login that Claude Code uses, never an API key. Never add, require or
+  fall back to an API key, and never look for one. Earnest has no subscription judge yet: `anthropic:` goes through the
+  Messages API, and `stub:` calls no model. Propose a subscription backend as an OpenSpec change and get approval before
+  you build it.
 - A test fixture is a folder copied into `tmp_path`, with an overlay copied over it. `.claude/skills/verify-earnest/scripts/build-fixture.sh` mirrors that, so keep its exclude list and `_BESIDE` in `tests/conftest.py` in step.
 
 ## Planning
