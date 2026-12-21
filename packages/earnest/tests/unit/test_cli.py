@@ -291,9 +291,13 @@ def recording(monkeypatch):
         lines = (copy / path).read_text(encoding="utf-8").count("\n") + 1
         return [evidence.Mutant(path, line, f"m.x_f__mutmut_{line}", 1, subject) for line in range(1, lines + 1)]
 
+    def targets(copy, _python, req, regions):
+        paths = {region.path for region in regions}
+        return {path: {mutant.key for mutant in killed(copy, path, req)} for path in paths}
+
     monkeypatch.setattr(evidence, "_process", record)
     # This fake tool generates a mutant on every line and reports them all killed.
-    monkeypatch.setattr(evidence, "_has_targets", lambda *_: True)
+    monkeypatch.setattr(evidence, "_targets", targets)
     monkeypatch.setattr(evidence, "_mutants", killed)
     return calls
 
@@ -386,6 +390,36 @@ STALE = {
 }
 
 
+def test_an_edit_during_a_later_mutation_campaign_preserves_the_assessment(fixture_repo, monkeypatch, capsys, tmp_path):
+    canned_model(monkeypatch, tmp_path)
+    repo = fixture_repo("seeded-change")
+    seed_evidence(repo, {"checkout-req-2": STALE})
+    before = (repo / ASSESSMENT).read_bytes()
+    recording(monkeypatch)
+    killed = evidence._mutants
+    source = repo / "src/checkout/auth.py"
+    original = source.read_text(encoding="utf-8")
+    edited = original.replace('return "Try again later."', 'return "Try again later."  # edited')
+    assert edited != original
+    completed = set()
+
+    def edit_during_audit(copy, path, subject):
+        if subject == "checkout-req-3":
+            assert "checkout-req-2" in completed
+            source.write_text(edited, encoding="utf-8")
+        results = killed(copy, path, subject)
+        completed.add(subject)
+        return results
+
+    monkeypatch.setattr(evidence, "_mutants", edit_during_audit)
+    code, out, err = run(repo, monkeypatch, capsys, "check")
+    assert source.read_text(encoding="utf-8") == edited
+    assert (code, out) == (2, "")
+    assert "checkout-req-2" in err
+    assert "changed" in err
+    assert (repo / ASSESSMENT).read_bytes() == before
+
+
 def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
     fixture_repo, monkeypatch, capsys, tmp_path
 ):
@@ -422,7 +456,7 @@ def test_incomplete_mutation_work_preserves_the_assessment(
     process = evidence._process
 
     def incomplete(command, root, env):
-        if failure == "generator" and command[1:3] == ["-I", "-c"]:
+        if failure == "generator" and command[-1] == evidence._TARGETS:
             return subprocess.CompletedProcess(command, 1, b"False\n", b"")
         if failure == "job" and "mutmut" in command:
             return subprocess.CompletedProcess(command, 1, b"", b"")
@@ -464,7 +498,7 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
     for entry in slot.values():
         assert entry["result"] == "passed"
         assert sorted(entry["key"]) == ["detection", "regions", "tests", "tool"]
-        assert entry["key"]["detection"] == "linked-test-failure-v2"
+        assert entry["key"]["detection"] == "linked-test-failure-v3"
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check")
     assert (repo / ASSESSMENT).read_bytes() == first

@@ -430,6 +430,39 @@ def test_a_targetless_file_does_not_hide_a_second_files_mutations(files_repo):
     assert evidence.entries(repo, index, LEVELS, found, failed)["shop-req-1"]["result"] == "passed"
 
 
+def test_a_kill_in_one_file_cannot_cover_missing_variants_in_another(files_repo, monkeypatch):
+    core, other = "src/pkg/core.py", "src/pkg/other.py"
+    test = "tests/test_core.py"
+    body = EVIDENCE[test].replace("assert one() == 1", "assert (one(), other()) == (1, 3)")
+    repo = files_repo({**EVIDENCE, test: "from pkg.other import other\n" + body})
+    item = Id("shop", "req", 1)
+    index = measured(
+        build_index(specs.read(repo), adapters.scan(repo)),
+        [Region(item, path, 3, 3) for path in (core, other)],
+    )
+    run = evidence._run
+
+    def incomplete(command, root, env):
+        status = run(command, root, env)
+        if "mutmut" in command:
+            assert status == 0
+            results = root / "mutants"
+            first = json.loads((results / f"{core}.meta").read_text(encoding="utf-8"))
+            assert first["exit_code_by_key"]["pkg.core.x_one__mutmut_1"] == 1
+            report = results / f"{other}.meta"
+            data = json.loads(report.read_text(encoding="utf-8"))
+            assert data["exit_code_by_key"] == {"pkg.other.x_other__mutmut_1": 1}
+            # Omit the same file's variants from both outputs of the disposable job.
+            (results / other).write_bytes((root / other).read_bytes())
+            data["exit_code_by_key"] = {}
+            report.write_text(json.dumps(data), encoding="utf-8")
+        return status
+
+    monkeypatch.setattr(evidence, "_run", incomplete)
+    with pytest.raises(evidence.EvidenceError, match=r"other\.py.*incomplete"):
+        evidence.gather(repo, index, LEVELS)
+
+
 def test_an_excluded_line_and_unmeasured_mutable_lines_give_no_credit(files_repo, monkeypatch):
     core = EVIDENCE["src/pkg/core.py"].replace("return 1", "return 1  # pragma: no mutate")
     repo = files_repo({**EVIDENCE, "src/pkg/core.py": core})
@@ -452,7 +485,12 @@ def test_an_excluded_line_and_unmeasured_mutable_lines_give_no_credit(files_repo
 def test_an_unconfirmed_mutation_target_check_stops_before_a_job(files_repo, monkeypatch, done):
     repo = files_repo(EVIDENCE)
     calls = stub_run(monkeypatch)
-    monkeypatch.setattr(evidence, "_process", lambda *_: done)
+    process = evidence._process
+
+    def target_check(command, root, env):
+        return done if command[-1] == evidence._TARGETS else process(command, root, env)
+
+    monkeypatch.setattr(evidence, "_process", target_check)
     with pytest.raises(evidence.EvidenceError, match=r"mutmut.*target.*incomplete"):
         evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert calls == []
@@ -697,6 +735,16 @@ def test_mutmut_missing_or_of_another_major_exits_2(files_repo, monkeypatch, ver
     assert calls == []
 
 
+def test_the_default_python_must_have_the_same_mutmut_in_isolated_mode(monkeypatch):
+    def isolated(command, root, env):
+        assert command == [sys.executable, "-I", "-c", evidence._VERSION]
+        return subprocess.CompletedProcess(command, 0, b"3.0.0\n", b"")
+
+    monkeypatch.setattr(evidence, "_process", isolated)
+    with pytest.raises(evidence.EvidenceError, match=re.escape(f"mutmut under {sys.executable} is 3.0.0")):
+        evidence._tool(sys.executable)
+
+
 def test_a_python_that_does_not_exist_exits_2_naming_mutmut_missing_under_it(files_repo, monkeypatch, tmp_path):
     repo = files_repo(EVIDENCE)
     calls = stub_run(monkeypatch)
@@ -838,7 +886,7 @@ def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its
     code = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
     tests = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
     assert held["shop-req-1"] == {
-        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0", "detection": "linked-test-failure-v2"},
+        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0", "detection": "linked-test-failure-v3"},
         "result": "passed",
     }
     assert held["shop-req-2"]["result"] == "failed"
@@ -947,7 +995,7 @@ def test_legacy_pass_matches_the_files_but_cannot_prove_test_detection(files_rep
     held = entries(repo, {req: "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
     current = {req: held[req]["key"].copy()}
     assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "evidenced"}
-    for legacy in ("test-failure-v1", "linked-test-failure-v1"):
+    for legacy in ("test-failure-v1", "linked-test-failure-v1", "linked-test-failure-v2"):
         held[req]["key"]["detection"] = legacy
         assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
     held[req]["key"].pop("detection", None)

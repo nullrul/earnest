@@ -31,13 +31,17 @@
 - [x] 2.19 Review. Check that a mutation result missing a generated variant cannot give credit. Invalidate older passes that lacked the check.
 - [x] 2.20 Review. Verify the module that owns each variant. Reject a positive target check followed by a job with no variants, while allowing a file with none beside a file with targets.
 - [x] 2.21 Recheck the changed paths, runtime diagram, scenarios and reviews. Record the remaining project gates.
+- [x] 2.22 Unit. Reproduce a live source edit during a later campaign with the CLI stub. Require exit 2, the affected requirement and an unchanged assessment.
+- [x] 2.23 Unit. Remove one file’s variants from both outputs of a completed two-file fixture. Show that a real kill in the other file cannot establish detection.
+- [x] 2.24 Unit. Test a mismatched isolated tool version under the default interpreter. Include earlier keys in the stale controls.
+- [x] 2.25 Bind each campaign to its original inputs. Check the isolated version and independent per-file inventory. Verify all three regressions and update the runtime diagram.
 
 ## 3. Definition of done
 
 - [x] 3.1 Run all change scenarios including the named exit. Save commands, outputs and exit codes.
 - [ ] 3.2 Pass the full suite, lint and type checks.
 - [x] 3.3 Confirm every spec scenario has a passing test.
-- [x] 3.4 Independently review and simplify the diff and fix every defect.
+- [ ] 3.4 Independently review and simplify the diff and fix every defect.
 - [ ] 3.5 Run `openspec-verify-change` on the final diff. Resolve warnings, check omissions manually and verify the linked designs, layer review and runtime paths.
 - [x] 3.6 Record recurring lessons or explicitly record none.
 
@@ -57,8 +61,11 @@ The local wheel ran the packaged fixture with a stub. Its repeat asked no new qu
 the assessment untouched. Weak tests produced findings at lines 5, 10, 15 and 19. Five incomplete
 mutation cases returned 2 and preserved the previous assessment byte for byte.
 
-Static Python checks passed. The full suite remains unverified. File-only lint on this repository
-still reports 18 missing test links outside these three requirements. Keep this change open.
+[CI on the first draft](https://github.com/nullrul/earnest/actions/runs/50856038536) passed all 773 Python
+tests, both lint jobs and the build at `adce506`. Three follow-up controls then exposed an edit during a
+later job, a missing file’s variants and a mismatched isolated version. Each failed on that draft and
+passed individually after correction. Require CI and review on the revised tree before archiving.
+The initial file-only lint also identified 18 missing unit-test links outside these three requirements.
 
 ## Lessons
 
@@ -67,7 +74,8 @@ the wrong requirement. The unit controls distinguish a completed run with surviv
 run with readable results, and check that older evidence cannot earn credit under a different rule.
 Keep one fixture with a targetless function and a mutable sibling. Check target availability before
 launching a job and compare generated names against the report afterward. These controls distinguish
-a job that was unnecessary from one that returned incomplete evidence.
+a job that was unnecessary from one that returned incomplete evidence. Compare both job outputs with
+an independent inventory so a missing file cannot disappear from both sides of the comparison.
 
 ## Scope paths
 

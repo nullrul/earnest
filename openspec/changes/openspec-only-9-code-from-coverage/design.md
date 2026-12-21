@@ -54,9 +54,16 @@ sequenceDiagram
   J->>J: questions → _plan → _settle
   C->>E: gather
   opt Real runner (the timeout fixture supplies the gather result)
+    E->>E: _tool → _process (isolated version) → mutation_files
+    E->>E: _mutated → key for the original code and tests
     loop Each eligible requirement
-      E->>E: tagged_tests → _campaign (new) → _copy → _configure
-      E->>E: _has_targets (new) → _process
+      E->>E: _copy → _verified_key (new) → tagged_tests
+      break inputs differ in the copy
+        E-->>C: EvidenceError
+        C->>C: _main → _say
+        Note over C,R: Exit 2 before assessment writes
+      end
+      E->>E: _campaign (new) → _configure → _targets (new) → _process
       break generator failed or gave no clear answer
         E-->>C: EvidenceError
         C->>C: _main → _say
@@ -71,7 +78,7 @@ sequenceDiagram
           C->>C: _main → _say
           Note over C,R: Exit 2 before assessment writes
         end
-        E->>E: _mutants → _check_campaign (new) → _surviving
+        E->>E: _mutants → _check_campaign (new) → _surviving → compare file inventories
         break empty job, missing or mismatched variant, unconfirmed scope or incomplete status
           E-->>C: EvidenceError
           C->>C: _main → _say
@@ -89,8 +96,14 @@ sequenceDiagram
   else completed run
     E->>E: _mutant_findings → _test_findings
     C->>E: entries
+    E->>E: _verified_key → key for current code and tests
+    break inputs changed during a campaign
+      E-->>C: EvidenceError
+      C->>C: _main → _say
+      Note over C,R: Exit 2 before assessment writes
+    end
     opt Judged with no surviving mutation
-      E->>E: _killed → key on detection
+      E->>E: _killed
     end
     C->>E: merged → keys → evidenced
     C->>R: write_record → sarif → summary
@@ -189,9 +202,10 @@ The existing layers suffice. A shared line needs separate detection results with
   kills lose the identity of the detecting tests. Accept the extra time to avoid sharing credit or old results.
   Compare the mutation runner's recorded test set with the intended links. A mismatch or nonzero tool
   exit makes the run incomplete even if the process left readable files.
-  Use isolated Python for the version check, generator and job. Confirm one result for every generated
-  variant by its module and generated name, which includes the class for a method. One file can lack
-  variants. If the entire job produces none after a positive target check, stop without saving a result.
+  Use isolated Python for the version check, generator and job, including the default interpreter.
+  Before starting a job, obtain the full expected set of variant names for each configured file.
+  Compare this inventory with the generated source and results by file, module and variant name.
+  A file may lack variants only if the generator independently predicted none for that file.
 - Ask the installed mutmut generator about this requirement's measured lines inside the configured copy.
   A file may also contain mutable lines that only another test covers. When no measured line can change,
   skip this job and drop any previous pass for the requirement. An unclear answer stops the check.
@@ -200,8 +214,10 @@ The existing layers suffice. A shared line needs separate detection results with
   Only an actual test failure can support a pass. A skipped mutant supplies no detection. Preserve the existing
   no-test survivor rule. Abort on an inconclusive outcome even if other mutations completed. Counting the tool's
   aggregate kills would incorrectly promote untested code.
-- The evidence key uses `linked-test-failure-v2`. Earlier passes did not check that every generated
-  variant had a result from the correct module. Invalidate those passes while retaining unrelated verdicts.
+- The evidence key uses `linked-test-failure-v3`. Bind each run to the original measured lines and
+  linked tests. Check their contents against each working copy and again when building the record.
+  Reject a mismatch before writing. Earlier passes could miss a whole file or attach results to edited
+  contents. Invalidate those passes while retaining unrelated verdicts.
 - Use a single mutation worker to bound memory on development machines. Accept lower throughput in this path.
   Stop after the first inconclusive campaign. The process timeout bounds each invocation. The supervisor
   will enforce an overall deadline separately.
