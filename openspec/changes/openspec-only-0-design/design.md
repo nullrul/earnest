@@ -1,11 +1,9 @@
 # Design
 
-earnest reads requirements and scenarios from the OpenSpec main specs, lays each open change's deltas over them, and
-checks the result against the IDs in tests and BDD scenarios. Code carries no ID: a requirement's code is the lines its
-tests run ([D17](design/architecture.md#d17)). It checks the coverage and completeness of code and
-tests against the requirements only ([D16](design/architecture.md#d16)). `earnest lint` reads the files only. `earnest check`
-runs the lint step, then one test run with per-test coverage, then the judge, then the mutation evidence, and asks the
-model only where text, code or tests changed. Everything that reads AI-DLC records is removed.
+Earnest checks the main OpenSpec requirements from the project root, optionally with one selected open change.
+Lint checks files. Check measures each required test before judging, reusing verdicts or mutating code.
+A separate supervisor requires a timely run and independently validated outputs. The capacity example also
+requires a validated contract, checked proof and passing behavioral tests.
 
 Revised on 2026-12-07 (user decision): earnest never tags code. A requirement's code is the lines that its tests run, from
 per-test coverage, which restores the decision of PR #41 ([D17](design/architecture.md#d17)). Change 9 becomes
@@ -30,112 +28,134 @@ this the same day.
 
 | File | Question it answers | Status |
 | --- | --- | --- |
-| [proposal.md](proposal.md) | Why, for whom, and how success is measured | approved (user, 2026-12-02); Git, calibration, two criteria that only proved an absence removed and the ID form changed at the user's request the same day; revised 2026-12-05; revised 2026-12-07 (user decision, no code tags); review pending |
-| [design/architecture.md](design/architecture.md) | Which parts there are, what each one does and how data flows | approved (user, 2026-12-02), with calibration removed; revised 2026-12-05; revised 2026-12-07 (user decision, no code tags); review pending |
-| [design/structure.md](design/structure.md) | Where the code lives | approved (user, 2026-12-02); revised 2026-12-05; revised 2026-12-07 (user decision, no code tags); review pending |
-| [Change sequence](#change-sequence) | Which build changes there are, and in what order | approved (user, 2026-12-02); revised 2026-12-05; revised 2026-12-07 (user decision, no code tags); review pending |
+| [proposal.md](proposal.md) | What has to work and for whom? | approved (user, 2026-12-20) |
+| [design/architecture.md](design/architecture.md) | Which components make each decision? | approved (user, 2026-12-20) |
+| [design/structure.md](design/structure.md) | Where does each responsibility live? | approved (user, 2026-12-20) |
+| [Change sequence](#change-sequence) | What must each change prove before the next? | approved (Astra under owner delegation, 2026-12-21 UTC) |
+
+The first three decisions cover the agreed product and structure. The sequence records a delegated engineering
+decision. Implementation evidence, independent review and release authorization are separate.
 
 ## Key decisions
 
-- earnest reads the spec files itself: [D1](design/architecture.md#d1).
-- A scenario's ID is the same text in the spec and in the `.feature` file: [D2](design/architecture.md#d2).
-- `earnest lint` is the linter, and `earnest check` runs it, the tests, the judge and the mutation evidence:
-  [D3](design/architecture.md#d3).
-- Work that an unfinished change has yet to do is pending, not an error: [D4](design/architecture.md#d4).
-- Changed text keeps its ID, and `earnest check` finds the change itself: [D5](design/architecture.md#d5).
-- A folder with its own `openspec/` is a separate project: [D6](design/architecture.md#d6).
-- earnest runs without Git, and reads only the old text of an edited spec from it: [D9](design/architecture.md#d9).
-- An ID is the project name, the kind and a counter: [D11](design/architecture.md#d11).
-- A judge override names a fingerprint of the code: [D10](design/architecture.md#d10).
-- `earnest calibrate` is removed: [D12](design/architecture.md#d12).
-- `earnest check` asks the model only when text, code or tests changed: [D13](design/architecture.md#d13).
-- Changed text first gets one small question: does it alter what the requirement demands? [D14](design/architecture.md#d14).
-- The record keeps the judged code and test regions and, per requirement, the commit of the spec it judged, and no spec
-  text: [D15](design/architecture.md#d15).
-- earnest checks coverage and completeness against requirements only: [D16](design/architecture.md#d16).
-- Code carries no tag; a requirement's code is the lines its tests run, from per-test coverage:
-  [D17](design/architecture.md#d17).
+- [Read the specs](design/architecture.md#d1) and [apply one selected change](design/architecture.md#d16).
+  Keep [IDs stable](design/architecture.md#d5) and [allocate them once](design/architecture.md#d11).
+- [Match both sides of a scenario](design/architecture.md#d2) and [keep required tests mandatory](design/architecture.md#d8).
+  [Pending links](design/architecture.md#d4) guide authors without satisfying an obligation.
+- [Separate lint from execution](design/architecture.md#d3). [Measure the lines each test runs](design/architecture.md#d17).
+  [Skip nested projects](design/architecture.md#d6) and [use Git for prior spec text only](design/architecture.md#d9).
+- [Judge a requirement with its scenarios](design/architecture.md#d7) using the [configured judge](design/architecture.md#d12).
+  Check [compatible verdicts](design/architecture.md#d13), [changed obligations](design/architecture.md#d14)
+  and [override fingerprints](design/architecture.md#d10) against [saved inputs](design/architecture.md#d15).
+- [Validate outputs independently](design/architecture.md#independent-completion) and
+  [check the capacity counter](design/architecture.md#capacity-counter) on the actual definition.
 
 ## Change sequence
 
-Each build change leaves earnest working and all its BDD scenarios passing. It is done when its exit scenario passes.
-Changes 1 and 2 mostly remove things, so their exit scenarios are existing ones that have to keep working.
+Propose one eligible build change at a time. Arrows require dated archives. The final node combines the terminal
+branches on the same revision. Green marks archived changes. A passing exit is one of the
+[seven completion conditions](/openspec/config.yaml).
 
 ```mermaid
-flowchart LR
-  c1["1 remove-ai-dlc"]
-  c2["2 no-git"]
-  c3["3 main-specs"]
-  c4["4 lint-and-check"]
-  c5["5 open-changes"]
-  c6["6 bdd-scenarios"]
-  c7["7 judge-scenarios"]
-  c8["8 lint-itself"]
-  c9["9 code-from-coverage"]
+flowchart TB
+  c1["1 · Retire AI-DLC"]
+  c2["2 · Optional Git"]
+  c3["3 · Main specs"]
+  c4["4 · Lint and check"]
+  c5["5 · One open change"]
+  c6["6 · BDD links"]
+  c7["7 · Judge scenarios"]
+  c8["8 · Self-lint"]
+  c9["9 · Coverage baseline"]
+  c10["10 · Fresh evidence"]
+  c11["11 · Jest attribution"]
+  c12["12 · Coverage losses"]
+  c13["13 · Claude Code"]
+  c14["14 · Local completion"]
+  c15["15 · Remote cancellation"]
+  c16["16 · Contract validation"]
+  c17["17 · Checked proof"]
+  finish["Whole-project verification"]
   c1 --> c2
   c1 --> c3
   c3 --> c4
-  c4 --> c9
   c9 --> c5
-  c9 --> c7
-  c9 --> c8
+  c10 --> c5
   c5 --> c6
+  c9 --> c7
+  c10 --> c7
   c2 --> c8
   c6 --> c8
-  classDef done fill:#d4edda,stroke:#28a745,color:#155724
-  class c1,c2,c3,c4 done
+  c9 --> c8
+  c4 --> c9
+  c9 --> c10
+  c10 --> c11
+  c6 --> c12
+  c11 --> c12
+  c7 --> c13
+  c6 --> c14
+  c7 --> c14
+  c14 --> c15
+  c4 --> c16
+  c16 --> c17
+  c14 --> c17
+  c8 --> finish
+  c12 --> finish
+  c13 --> finish
+  c15 --> finish
+  c17 --> finish
+  classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
+  class c1,c2,c3,c4 archived
 ```
 
-Changes 2 and 3 can be built at the same time, and change 7 alongside 5 and 6.
+Start with change 9. PR #49 restored coverage discovery. Reconcile that work with the outstanding exit scenario
+and archive rules. Change 10 creates the shared evidence check used by changes 5, 7 and 11. Finish the judge
+before applying it to the selected asset example. Change 14 can use an offline judge.
 
-Change 9 comes next, after change 4. The user decided on 2026-12-07 that code carries no tag
-([D17](design/architecture.md#d17)), and change 9 ships in the pull request that re-lands PR #44, before changes 5 to 8.
-It blocks these changes, because each one builds on how a requirement finds its code:
+Change 16 can prepare its independent challenges after 4. Change 17 needs both a frozen contract and the
+output validator from 14. Change 15 must independently verify remote termination. No single branch justifies
+publication. Recheck the integrated candidate after all branches join and archive this design last.
 
-- 5: its pending rule for a requirement that lacks code becomes a finding of `earnest check`, not of `earnest lint`.
-- 6: through change 5.
-- 7: the judge reads the code regions that the test run gives.
-- 8: earnest's own tests carry the IDs of its specs, and its code carries none.
+| Change | Exit scenario | Criteria | Depends on |
+| --- | --- | --- | --- |
+| `openspec-only-1-remove-ai-dlc` | Every seeded broken link is a finding at its file and line | [Scope](proposal.md#scope) | none |
+| `openspec-only-2-no-git` | An override whose code has changed is reported, and both verdicts show | [Scope](proposal.md#scope) | 1 |
+| `openspec-only-3-main-specs` | Every broken ID and every gap in the main specs is a finding at its file and line | [SC1](proposal.md#sc1), [SC4](proposal.md#sc4), [SC5](proposal.md#sc5), [SC6](proposal.md#sc6), [SC8](proposal.md#sc8) | 1 |
+| `openspec-only-4-lint-and-check` | A reworded requirement keeps its verdict, and a requirement whose demand changed is judged again | [SC10](proposal.md#sc10), [SC11](proposal.md#sc11) | 3 |
+| `openspec-only-9-code-from-coverage` | The code that a requirement's tests run is judged and broken | [SC1](proposal.md#sc1), [SC4](proposal.md#sc4) | 4 |
+| `openspec-only-10-current-evidence` | Missing mandatory evidence blocks both fresh and cached judgement | [SC1](proposal.md#sc1), [SC12](proposal.md#sc12), [SC14](proposal.md#sc14) | 9 |
+| `openspec-only-7-judge-scenarios` | Code that meets the SHALL statement and breaks a scenario is reported | [SC3](proposal.md#sc3), [SC11](proposal.md#sc11) | 9, 10 |
+| `openspec-only-13-subscription-judge` | One valid CLI response supplies both verdicts and an unchanged repeat makes no call | [SC3](proposal.md#sc3), [SC11](proposal.md#sc11), [SC14](proposal.md#sc14) | 7 |
+| `openspec-only-5-open-changes` | Archiving a finished change leaves the findings the same | [SC2](proposal.md#sc2), [SC5](proposal.md#sc5), [SC6](proposal.md#sc6), [SC14](proposal.md#sc14) | 9, 10 |
+| `openspec-only-6-bdd-scenarios` | Every spec scenario and BDD scenario without its match is a finding | [SC8](proposal.md#sc8), [SC9](proposal.md#sc9), [SC12](proposal.md#sc12), [SC14](proposal.md#sc14) | 5 |
+| `openspec-only-14-local-completion` | An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes | [SC2](proposal.md#sc2), [SC14](proposal.md#sc14) | 6, 7 |
+| `openspec-only-11-jest-coverage` | Two Jest cases share one original TypeScript line and each owns only its branch | [SC4](proposal.md#sc4), [SC12](proposal.md#sc12), [SC14](proposal.md#sc14) | 10 |
+| `openspec-only-12-coverage-gaps` | Removing a scenario exposes only the lines that lost their final test | [SC12](proposal.md#sc12), [SC13](proposal.md#sc13) | 6, 11 |
+| `openspec-only-16-capacity-contract` | Independent checks reject both permissive and overstrict counter contracts | [SC15](proposal.md#sc15) | 4 |
+| `openspec-only-17-capacity-proof` | Lean verifies the actual executable counter while missing behavior evidence still blocks completion | [SC14](proposal.md#sc14), [SC16](proposal.md#sc16) | 16, 14 |
+| `openspec-only-8-lint-itself` | `earnest lint` passes on this repository and fails on a copy with a broken ID | [SC5](proposal.md#sc5), [SC8](proposal.md#sc8), [SC9](proposal.md#sc9), [SC10](proposal.md#sc10) | 2, 6, 9 |
+| `openspec-only-15-production-cancellation` | A restarted supervisor enforces the original deadline and confirms one cancellation | [SC14](proposal.md#sc14) and [production scope](proposal.md#scope) | 14 |
 
-It alters these changes:
-
-- 5: the proposal on branch `openspec-only-5-open-changes` is revised. Its `Depends on:` line names change 9. Its pending
-  rule splits: a missing test stays a finding of `earnest lint`, and a requirement whose tests run no code is a pending
-  finding of `earnest check`. Its `spec-lint` reference points to "A requirement needs a tagged test".
-- 6: the BDD scenarios of a requirement's scenarios join its tests, so the code they run joins its code regions.
-- 7: its exit scenario's code is the code that the tests run, with no tag.
-- 8: only earnest's tests carry IDs; `README.md`, `CLAUDE.md` and the `verify-earnest` skill say that code carries none.
-
-Reporting code that no test runs, and code left behind when a scenario is removed, the hardening that change 9 held
-before, is now a [future direction](proposal.md#future-directions).
-
-| Change | Exit scenario | Feature file | Criteria | Depends on |
-| --- | --- | --- | --- | --- |
-| `openspec-only-1-remove-ai-dlc` | Every seeded broken link is a finding at its file and line (existing) | `trace_check` | none, a removal | none |
-| `openspec-only-2-no-git` | An override whose code has changed is reported, and both verdicts show (existing, reworded for the fingerprint) | `judge_check` | none, a removal | 1 |
-| `openspec-only-3-main-specs` | Every broken ID and every gap in the main specs is a finding at its file and line | `spec_lint` | [SC1](proposal.md#sc1), [SC4](proposal.md#sc4), [SC5](proposal.md#sc5), [SC6](proposal.md#sc6), [SC8](proposal.md#sc8) | 1 |
-| `openspec-only-4-lint-and-check` | A reworded requirement keeps its verdict, and a requirement whose demand changed is judged again | `judge_check` | [SC10](proposal.md#sc10), [SC11](proposal.md#sc11) | 3 |
-| `openspec-only-5-open-changes` | Archiving a finished change leaves the findings the same | `open_changes` | [SC2](proposal.md#sc2), [SC5](proposal.md#sc5) | 9 |
-| `openspec-only-6-bdd-scenarios` | Every spec scenario and BDD scenario without its match is a finding | `spec_lint` | [SC9](proposal.md#sc9) | 5 |
-| `openspec-only-7-judge-scenarios` | Code that meets the SHALL statement and breaks a scenario is reported | `judge_check` | [SC3](proposal.md#sc3) | 9 |
-| `openspec-only-8-lint-itself` | `earnest lint` passes on this repository and fails on a copy with a broken ID | `spec_lint` | [SC10](proposal.md#sc10) | 2, 6, 9 |
-| `openspec-only-9-code-from-coverage` | The code that a requirement's tests run is judged and broken | `evidence_check` | [SC1](proposal.md#sc1), [SC4](proposal.md#sc4) | 4 |
-
-What each one delivers, and what a fresh session reads first besides this index, the proposal and the architecture.
-Source paths are below `packages/earnest/`.
+Read the change's own documents, this index, the proposal and both linked designs in a fresh session.
+Paths below start at the repository root. A build proposal names the full prerequisite names, capability,
+exit command and expected outcome.
 
 | Change | Delivers | Read first |
 | --- | --- | --- |
-| 1 | The plan, the stage, intent and task options, the three approval checks and `earnest calibrate` are gone ([D12](design/architecture.md#d12)), with their tests, fixtures, demo and skill pages. `impact.py` becomes `evidence.py`. The ID rule is in `openspec/config.yaml` and pytest-bdd accepts ID tags, so every change from here on writes IDs in its specs and `.feature` files. | `src/earnest/cli.py`, `plan.py`, `impact.py`, `reporter.py`, `tests/conftest.py` |
-| 2 | The folder walk that leaves out nested projects and generated folders, the override with a fingerprint, the evidence copy without Git ([D6](design/architecture.md#d6), [D9](design/architecture.md#d9), [D10](design/architecture.md#d10)). `git.py` is gone. | `src/earnest/git.py`, `adapters/__init__.py`, `judge/__init__.py`, `evidence.py` |
-| 3 | `specs.py` reads requirements and scenarios from the main specs, with the new IDs and the next free number ([D1](design/architecture.md#d1), [D11](design/architecture.md#d11)). The other item types, `ears.py` and `adapters/markdown.py` are gone. The judge reads the SHALL statement. The fixtures hold `openspec/`. | `src/earnest/index.py`, `structural.py`, `ears.py`, `adapters/markdown.py`, `tests/fixtures/` |
-| 4 | IDs without the revision ([D11](design/architecture.md#d11)): the ID grammar, the tags and overrides, and every `~N` in code, tests, fixtures, docs, `openspec/specs/` and the ID rule in `openspec/config.yaml`. `earnest lint` for the ID checks, and `earnest check` for the lint step, the judge and the evidence, without `--judge`, and the evidence always runs ([D3](design/architecture.md#d3)). Change 4 edits only the ID rule in `openspec/config.yaml`, to drop `~N`. The judge asks only when text, code or tests changed, and asks first whether changed text alters what the requirement demands ([D5](design/architecture.md#d5), [D13](design/architecture.md#d13), [D14](design/architecture.md#d14), [D15](design/architecture.md#d15)) | `src/earnest/cli.py`, `index.py`, `judge/__init__.py`, `reporter.py`, `openspec/config.yaml` |
-| 5 | Deltas laid over the main specs, the pending level of open work in an unfinished change ([D4](design/architecture.md#d4)), and the lint errors for a dropped ID and for a REMOVED delta that names a requirement the main spec does not hold. A requirement whose tests run no code is a pending finding of `earnest check` in an unfinished change | `src/earnest/specs.py`, `structural.py`, `reporter.py` |
-| 6 | Spec scenarios and BDD scenarios matched one to one, in main specs and open changes ([D2](design/architecture.md#d2), [D8](design/architecture.md#d8)). The BDD scenarios of a requirement's scenarios join its tests, so the code they run joins its code regions ([D17](design/architecture.md#d17)) | `src/earnest/adapters/gherkin.py` as it was before change 3 deleted it (in Git's history), `index.py`, `structural.py`, `evidence.py` |
-| 7 | One question for the statement and all its scenarios ([D7](design/architecture.md#d7)), about the code regions that the test run gives ([D17](design/architecture.md#d17)) | `src/earnest/judge/`, `tests/features/judge_check.feature` |
-| 8 | `earnest lint` in the Makefile, the pre-commit hook and CI ([D3](design/architecture.md#d3)). earnest's own tests carry the IDs of its specs, and its code carries none ([D17](design/architecture.md#d17)). `README.md`, `CLAUDE.md` and the `verify-earnest` skill describe OpenSpec alone. | `Makefile`, `.pre-commit-config.yaml` and `.github/workflows/ci.yml` at the top level, `openspec/specs/` |
-| 9 | No tag in code ([D17](design/architecture.md#d17)). `earnest check` runs the tests once in the temporary copy with per-test coverage, turns the coverage into each requirement's code regions, and gives them to the judge and to mutmut. `earnest lint` checks that a requirement has the tests it needs, and `earnest check` reports a requirement whose tests run no code. The `impl` tag type, its `Needs:` entry and its hint are gone. Every `[impl->...]` leaves the code, tests, fixtures, `README.md` and `CLAUDE.md`, and the `verify-earnest` skill's `features/judge.md` gives the new run order. The main specs that name tagged code (`spec-lint`, `judge-check`, `evidence-check`) are reworded, each `Override:` line gets its new fingerprint, and the saved verdicts are judged again | `src/earnest/evidence.py`, `index.py`, `structural.py`, `specs.py`, `judge/__init__.py`, `judge/change.py`, `cli.py`, `tests/features/evidence_check.feature`; `src/earnest/impact.py` at commit `59fe03a` (in Git's history: `take_map`, `read_map`); decisions 2 and 8, Task 12 and the known costs in `/docs/superpowers/plans/2026-11-27-openspec-package.md` |
-
-Of the 21 BDD scenarios in the three feature files that stay, change 1 deletes two: the judge without a calibration, and
-the plan after an evidence run. Change 3 replaces one, the requirement that is not an EARS sentence. A change that
-alters what one of the others expects also writes its spec scenario, and change 8 writes the ones still missing.
+| 1 | Retired AI-DLC, calibration and their reports. Keep the trace diagnostics. | `openspec/specs/trace-check/spec.md`, `packages/earnest/tests/features/trace_check.feature` |
+| 2 | Kept project reads independent of Git and tied overrides to measured content. | `openspec/specs/trace-check/spec.md`, `openspec/specs/judge-check/spec.md`, `packages/earnest/src/earnest/adapters/__init__.py` |
+| 3 | Moved requirement and scenario identity into OpenSpec and located broken links at their source. | `openspec/specs/spec-lint/spec.md`, `packages/earnest/src/earnest/specs.py`, `packages/earnest/src/earnest/structural.py` |
+| 4 | Separated file checks from execution and removed revision suffixes from IDs. | `packages/earnest/src/earnest/cli.py`, `openspec/specs/judge-check/spec.md`, `packages/earnest/src/earnest/judge/change.py` |
+| 9 | Compare merged behavior with the named exit. Show tagged pytest tests reaching untagged production lines. Locate missing tests and no-code gaps at the requirement and a surviving mutation at its line. An expected CLI exit 1 can make a negative BDD test pass. | `openspec/specs/evidence-check/spec.md`, `packages/earnest/tests/features/evidence_check.feature`, `packages/earnest/src/earnest/coverage.py`, `packages/earnest/src/earnest/evidence.py` |
+| 10 | Bind required cases independently of reported outcomes. Confirm shared and distinct Python lines. Detect a passing case with no production hits even when a sibling reaches the code. Stop before fresh judgement, reuse and mutation when mandatory evidence fails. Migrate compatible history atomically. | `packages/earnest/src/earnest/cli.py`, `packages/earnest/src/earnest/reporter.py`, `packages/earnest/src/earnest/evidence.py`, `packages/earnest/src/earnest/coverage.py` |
+| 7 | Evaluate the statement and every scenario together. Retain verdicts for wording alone with unchanged code and tests. Judge new demands in full and changed regions by diff. Check overrides by fingerprint. Show both verdicts when a changed fingerprint invalidates an override. Removing scenario text alone can preserve a verdict. Removing its matching test changes the inputs. | `openspec/specs/judge-check/spec.md`, `packages/earnest/src/earnest/judge/__init__.py`, `packages/earnest/src/earnest/judge/change.py`, `packages/earnest/src/earnest/judge/prompt.txt` |
+| 13 | Retire the SDK route and align the package and lockfile. Use an offline CLI process fixture through Earnest’s real entry point. Require one validated verdict pair and no automatic retry on refusal, timeout or malformed response. Missing or different reported model identity alone cannot invalidate a valid pair. | `CLAUDE.md`, `packages/earnest/src/earnest/judge/__init__.py`, `packages/earnest/tests/features/judge_check.feature`, `packages/earnest/pyproject.toml` |
+| 5 | At the project root, `earnest lint` and `earnest check` gain `--change <name>` (new). Apply one change to main. Preserve IDs and unaffected requirements. Verify first additions without a baseline. Invalid selections, missing targets, conflicting edits and lost IDs must return nonzero with source diagnostics. | `openspec/specs/spec-lint/spec.md`, `packages/earnest/src/earnest/specs.py`, `packages/earnest/src/earnest/structural.py`, `packages/earnest/tests/integration/test_openspec_cli.py` |
+| 6 | Match each spec scenario to exactly one BDD scenario by stable ID and matching title. Locate missing, duplicate, ambiguous and orphan links in both directions at the file and line. Credit BDD coverage to the parent requirement. Required unit and integration tests remain mandatory. | `openspec/specs/spec-lint/spec.md`, `packages/earnest/src/earnest/adapters/__init__.py`, `packages/earnest/src/earnest/index.py`, `packages/earnest/src/earnest/structural.py` |
+| 14 | Combine the selected Stake change, measured tests and a deadline. Bind worker, inputs, outputs and evidence to one attempt. A separate validator must reject a real fixture defect even if the worker reports success. | `packages/earnest/src/earnest/cli.py`, `packages/earnest/tests/integration/test_check.py`, `packages/earnest/src/earnest/reporter.py`, `.pi/workflows/milestone.workflow.ts` |
+| 11 | Prove original TypeScript attribution before choosing Jest instrumentation. Reject missing measurements, aggregate-only reports and a real wrong branch. A surviving mutation is a finding. Compilation and runner errors cannot count as detected mutations. | `packages/earnest/src/earnest/adapters/typescript.py`, `packages/earnest/src/earnest/coverage.py`, `packages/earnest/tests/integration/test_coverage_regions.py`, `openspec/specs/evidence-check/spec.md` |
+| 12 | Report gaps in both languages, including unloaded files. Remove a scenario and its BDD test in a real delta. Subtract every remaining test’s hits from comparable prior regions. Keep shared lines covered, existing gaps distinct and source unchanged. | `packages/earnest/src/earnest/coverage.py`, `packages/earnest/src/earnest/reporter.py`, `openspec/specs/evidence-check/spec.md`, `packages/earnest/tests/integration/test_coverage_regions.py` |
+| 16 | Derive a candidate Lean contract. Independently record permitted, forbidden and boundary cases from the same OpenSpec text before disclosing the candidate, implementation or proof. Refer ambiguity to the maintainer. Review, validate and freeze the corrected version. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/specs.py` |
+| 17 | Generate a proof for the frozen contract. Have Lean check the theorem against the same definition the behavior tests call. Reject missing, invalid, unfinished, unrelated and stale proofs. Record contract validation, checked proof and test execution separately. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/reporter.py`, `packages/earnest/tests/integration/test_check.py`, frozen evidence from 16 and `outputs.py` (new in 14) |
+| 8 | Run file-only lint via Make, pre-commit and CI on the repository and a broken copy. For missing, malformed, duplicate or unreadable IDs and unmatched test tags, require nonzero exits with file and line. Align README, agent guidance and the verification skill. Repeat on the final tree. | `Makefile`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `.claude/skills/verify-earnest/SKILL.md` |
+| 15 | Verify authenticated wake, status and idempotent cancellation on an authorized isolated worker. Require an independent terminal receipt for the same run, attempt and worker. Replayed or late events from another attempt cannot decide the result. | `.pi/workflows/milestone.workflow.ts`, `.pi/workflows/milestone.test.mjs`, `packages/earnest/src/earnest/cli.py`, `supervisor.py` and `outputs.py` (new in 14) |
