@@ -11,8 +11,8 @@ import anthropic
 import pytest
 
 from earnest import adapters, cli, evidence, judge, reporter, specs
-from tests.conftest import lay_over
-from tests.sarif import located, sarif_run, write
+from tests.conftest import lay_over, verdicts_file
+from tests.sarif import REQUIREMENTS, located, sarif_run, write
 from tests.spec_text import block, code, spec
 from tests.unit.test_judge_anthropic import MODEL, Messages, reply
 
@@ -151,20 +151,6 @@ def test_check_without_a_model_that_can_run_exits_two_with_one_line(fixture_repo
     assert err.startswith("earnest: ")
     if value is None:
         assert "EARNEST_JUDGE" in err
-
-
-def test_check_without_a_model_exits_two_naming_the_variable_before_it_reads_a_file(fixture_repo, monkeypatch, capsys):
-    def read(*_):
-        message = "a file was read before the model was loaded"
-        raise AssertionError(message)
-
-    for module, name in ((specs, "read"), (adapters, "scan"), (reporter, "read_record")):
-        monkeypatch.setattr(module, name, read)
-    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
-    code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
-    assert (code, out) == (2, "")
-    assert "EARNEST_JUDGE" in err
-    assert len(err.splitlines()) == 1
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -626,3 +612,47 @@ def test_lint_does_not_load_the_model_that_EARNEST_JUDGE_names(fixture_repo, mon
     monkeypatch.setenv("EARNEST_JUDGE", "foo:x")  # a value that load_model refuses
     code, _, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "lint")
     assert code in (0, 1), err
+
+
+# [utest->earnest-req-25]
+def test_check_without_a_model_exits_two_naming_the_variable_before_it_reads_a_file(fixture_repo, monkeypatch, capsys):
+    def read(*_):
+        message = "a file was read before the model was loaded"
+        raise AssertionError(message)
+
+    for module, name in ((specs, "read"), (adapters, "scan"), (reporter, "read_record")):
+        monkeypatch.setattr(module, name, read)
+    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
+    code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
+    assert (code, out) == (2, "")
+    assert "EARNEST_JUDGE" in err
+    assert len(err.splitlines()) == 1
+
+
+def test_check_runs_the_layers_in_order_and_reports_their_findings_together(fixture_repo, monkeypatch, capsys):
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
+    source = repo / REQUIREMENTS
+    source.write_text(source.read_text().replace("The system SHALL lock a member out", "The system locks a member out"))
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file('seeded-change', 'evidence-verdicts.json')}")
+    layers = []
+
+    def observe(layer, function):
+        def call(*args, **kwargs):
+            layers.append(layer)
+            return function(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(cli.structural, "check", observe("trace", cli.structural.check))
+    monkeypatch.setattr(judge, "judge", observe("judge", judge.judge))
+    monkeypatch.setattr(evidence, "gather", observe("evidence", evidence.gather))
+    status, log, err = run(repo, monkeypatch, capsys, "check")
+    assert status == 1, err
+    assert layers == ["trace", "judge", "evidence"]
+    shown = sarif_run(log)
+    assert shown["invocations"][0]["properties"]["layers"] == layers
+    assert {(f["ruleId"], f["level"]) for f in shown["results"]} == {
+        ("earnest/no-statement", "error"),
+        ("earnest/judge-not-satisfied", "warning"),
+        ("earnest/evidence-failed", "error"),
+    }
