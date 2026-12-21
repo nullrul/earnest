@@ -117,6 +117,23 @@ def test_walk_raises_on_a_folder_it_cannot_read_and_names_it(tmp_path):
         (tmp_path / "locked").chmod(0o755)
 
 
+def test_source_carries_line_count_as_git_counts_it(tmp_path):
+    files = {"a.py": b"# -req-\n# -req-\n", "b.py": b"# -req-\n# -req-", "c.py": b"# -req-\r# -req-\n"}
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
+    counts = {source.path: source.line_count for source in adapters.scan(tmp_path)}
+    assert counts == {"a.py": 2, "b.py": 2, "c.py": 1}
+
+
+def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
+    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [utest->shop-req-1]\nlet x = 1;\n"}
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    found = {source.path: source.code_lines for source in adapters.scan(tmp_path)}
+    assert found == {"a.py": {2}, "a.ts": {2}}
+
+
+# [utest->earnest-req-8]
 @pytest.mark.parametrize("folder", [".agent", "node_modules", "build", "dist", "env", "shop"])
 @pytest.mark.parametrize("above", ["", "packages/app/"])
 def test_scan_leaves_out_generated_folders_and_nested_projects(tmp_path, above, folder):
@@ -137,19 +154,3 @@ def test_scan_reads_the_project_it_is_given_with_its_own_openspec_folder(tmp_pat
     root = tmp_path / "build"
     plant(root, "openspec/tools/a.py", "src/a.py")
     assert [source.path for source in adapters.scan(root)] == ["openspec/tools/a.py", "src/a.py"]
-
-
-def test_source_carries_line_count_as_git_counts_it(tmp_path):
-    files = {"a.py": b"# -req-\n# -req-\n", "b.py": b"# -req-\n# -req-", "c.py": b"# -req-\r# -req-\n"}
-    for name, data in files.items():
-        (tmp_path / name).write_bytes(data)
-    counts = {source.path: source.line_count for source in adapters.scan(tmp_path)}
-    assert counts == {"a.py": 2, "b.py": 2, "c.py": 1}
-
-
-def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
-    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [utest->shop-req-1]\nlet x = 1;\n"}
-    for name, text in files.items():
-        (tmp_path / name).write_text(text, encoding="utf-8")
-    found = {source.path: source.code_lines for source in adapters.scan(tmp_path)}
-    assert found == {"a.py": {2}, "a.ts": {2}}

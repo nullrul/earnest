@@ -63,7 +63,10 @@ def measured(index: Index, levels: dict[str, str]) -> list[Finding]:
         subject = str(item.id)
         if levels.get(subject) == "traced" and ("impl", item) not in covered:
             levels[subject] = "untraced"
-            message = f"{_titled(item.id, item.name)}: its tagged tests ran no implementation code"
+            message = (
+                f"{_titled(item.id, item.name)}: its tagged tests ran no implementation code."
+                " To fix it, update the tagged test to exercise the implementation."
+            )
             findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
     return findings
 

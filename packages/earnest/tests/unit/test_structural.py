@@ -2,8 +2,8 @@
 
 import pytest
 
-from earnest import structural
-from earnest.index import Id, Index, Item, Link, NearMiss, Problem
+from earnest import adapters, specs, structural
+from earnest.index import Id, Index, Item, Link, NearMiss, Problem, build_index
 
 
 SPEC = "openspec/specs/orders/spec.md"
@@ -247,3 +247,53 @@ def test_a_problem_of_a_block_with_an_id_shows_its_heading_beside_the_id():
     assert message("earnest/no-scenario", check(UTEST, problems=(problem,))) == (
         "`shop-req-2` (Login) has no scenario: write it"
     )
+
+
+# [utest->earnest-req-1]
+def test_each_broken_link_keeps_its_own_rule_level_and_location():
+    path = "tests/test_b.py"
+    wrong_project = Link("utest", Id("other", "req", 2), path, 4)
+    missing = Link("utest", Id("shop", "req", 99), path, 5)
+    extra = Link("itest", REQ, path, 6)
+    malformed = NearMiss(path, 7, "[utest-shop-req-2]", "write the arrow")
+    found = check(wrong_project, missing, extra, misses=(malformed,))
+    assert sorted((f.path, f.line, f.rule, f.level) for f in found) == [
+        (SPEC, 9, "earnest/gap", "error"),
+        (path, 4, "earnest/orphaned", "error"),
+        (path, 5, "earnest/orphaned", "error"),
+        (path, 6, "earnest/unwanted", "error"),
+        (path, 7, "earnest/near-miss", "error"),
+    ]
+
+
+# [utest->earnest-req-15]
+def test_each_seeded_trace_finding_suggests_an_edit_for_its_rule(fixture_repo):
+    repo = fixture_repo("broken-links")
+    findings = structural.check(build_index(specs.read(repo), adapters.scan(repo)))
+    edits = {
+        "earnest/duplicate": "give one of them another number",
+        "earnest/gap": "tag a unit test that verifies it with",
+        "earnest/near-miss": "write ",
+        "earnest/no-id": "on the first line under the heading",
+        "earnest/no-scenario": "add a `#### Scenario:` with an ID line",
+        "earnest/no-statement": "write what the system does with the word SHALL or MUST",
+        "earnest/orphaned": "name a requirement that a spec defines, or add it to a spec",
+        "earnest/other-project": "write `shop-req-8`",
+        "earnest/unwanted": "use a type it needs, or add `itest` to its `Needs:` line",
+    }
+    assert {finding.rule for finding in findings} == edits.keys()
+    for finding in findings:
+        assert edits[finding.rule] in finding.message
+        if finding.rule == "earnest/gap":
+            assert f"[utest->{finding.subject}]" in finding.message
+        if finding.rule == "earnest/near-miss":
+            correction = "write `->`" if finding.path.endswith(".py") else "write the types separated by `, `"
+            assert correction in finding.message
+
+
+def test_a_no_code_gap_tells_the_author_how_to_fix_the_tagged_test():
+    linked = index(UTEST)
+    (finding,) = structural.measured(linked, structural.traced(linked))
+    assert finding.rule == "earnest/gap"
+    assert "ran no implementation code" in finding.message
+    assert "update the tagged test to exercise the implementation" in finding.message
