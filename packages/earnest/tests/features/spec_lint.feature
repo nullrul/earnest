@@ -92,3 +92,15 @@ Feature: Spec lint
     And the finding at "openspec/specs/lockout/spec.md" line 43 says "has no statement with SHALL or MUST"
     And the assessment record is the same as before the run
     And the check exits with code 1
+
+  @earnest-scn-46
+  Scenario: A tagged test with no production hits leaves a gap at the requirement
+    Given the repo maintainer has a linked test that passes without running production code
+    When the coding agent confirms the link with lint and runs earnest check
+    Then the SARIF log holds exactly these findings:
+      | rule        | file                          | line | level |
+      | earnest/gap | openspec/specs/orders/spec.md | 9    | error |
+    And the SARIF log gives each requirement one trace level:
+      | requirement | level     |
+      | shop-req-1  | untraced |
+    And the check exits with code 1

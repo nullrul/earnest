@@ -1,9 +1,15 @@
 """Steps for tests/features/evidence_check.feature: `earnest check` over seeded-change's evidence overlay."""
 
+import json
+from types import SimpleNamespace
+
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from earnest import cli, evidence, reporter
 from tests.conftest import FIXTURES, lay_over
+from tests.judge_support import answer
 from tests.sarif import located, read, record, results, run_earnest, sarif_run, write
+from tests.spec_text import SPEC, block, spec
 
 
 scenarios("evidence_check.feature")
@@ -62,3 +68,120 @@ def finding_at(run, rule, path, line):
 @then(parsers.parse('the level of "{req}" is traced'))
 def level_is_traced(run, req):
     assert sarif_run(run.stdout)["properties"]["traceLevels"][req] == "traced"
+
+
+@then("both notice verdicts are based on the notice and duration bodies only")
+def judged_notice(repo, run):
+    subject = "checkout-req-2"
+    props = sarif_run(run.stdout)["properties"]
+    observed = [
+        (obs["question"], obs["author"], obs["result"]) for obs in props["observations"] if obs["subject"] == subject
+    ]
+    assert sorted(observed) == [("implemented", "judge", "satisfied"), ("tested", "judge", "satisfied")]
+    parts = record(repo)["judge"]["requirements"][subject]["regions"]
+    measured = [part for part in parts if part["type"] == "impl"]
+    assert {part["path"] for part in measured} == {"src/checkout/auth.py"}
+    lines = {line for part in measured for line in range(part["first"], part["last"] + 1)}
+    # Import-time declarations can appear too. Compare the executable bodies of all six functions.
+    assert lines & {5, 10, 15, 19, 24, 28} == {15, 19}
+
+
+@then("the only surviving mutations attributed to the notice are on lines 15 and 19")
+def notice_survivors(run):
+    survivors = [
+        located(item)
+        for item in results(run)
+        if item["ruleId"] == "earnest/evidence-failed"
+        and item["properties"]["observations"][0]["subject"] == "checkout-req-2"
+    ]
+    assert sorted(survivors) == [("src/checkout/auth.py", 15), ("src/checkout/auth.py", 19)]
+
+
+@given("the repo maintainer has a previous assessment", target_fixture="previous")
+def previous_assessment(repo):
+    write(repo, reporter.RECORD, '{"version": 3, "judge": {}, "evidence": {}, "marker": "previous"}\n')
+    return (repo / reporter.RECORD).read_bytes()
+
+
+@when("the coding agent runs earnest check and the mutation runner reports a timeout", target_fixture="run")
+def timed_out_mutation(repo, monkeypatch, capsys):
+    def timed_out(root, index, levels, *, failing):
+        assert not failing
+        assert levels["checkout-req-1"] == "judged"
+        mutant = evidence.Mutant("src/checkout/auth.py", 10, "x_count_failed_logins__mutmut_1", 36, "checkout-req-1")
+        return evidence.Evidence("mutmut 3.8.0", (), (mutant,))
+
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(evidence, "gather", timed_out)
+    code = cli.main(["check"])
+    output = capsys.readouterr()
+    return SimpleNamespace(returncode=code, stdout=output.out, stderr=output.err)
+
+
+@then("the diagnostic identifies the incomplete mutation run")
+def incomplete_mutation(run):
+    assert "timeout" in run.stderr
+    assert "src/checkout/auth.py:10" in run.stderr
+    assert "incomplete" in run.stderr
+    assert not run.stdout
+
+
+@given("the repo maintainer holds only the legacy evidence key for the rate limit", target_fixture="previous")
+def legacy_key(repo):
+    pristine = run_earnest(repo, "lint")
+    assert pristine.returncode == 0, pristine.stderr
+    assert sarif_run(pristine.stdout)["properties"]["traceLevels"]["checkout-req-1"] == "evidenced"
+    held = record(repo)
+    entry = held["evidence"]["checkout-req-1"]
+    entry["key"] = {name: entry["key"][name] for name in ("regions", "tests", "tool")}
+    write(repo, reporter.RECORD, json.dumps(held))
+    return (repo / reporter.RECORD).read_bytes()
+
+
+@then("the previous assessment has not changed")
+def assessment_unchanged(repo, previous):
+    assert (repo / reporter.RECORD).read_bytes() == previous
+
+
+@given("the repo maintainer has a weak and an exact test of the same result", target_fixture="repo")
+def shared_line(files_repo, monkeypatch):
+    source = "src/pkg/value.py"
+    tests = "tests/test_value.py"
+    verdicts = {
+        req: {"implemented": answer(file=source, line=2), "tested": answer(file=tests, line=line)}
+        for req, line in [("shop-req-1", 5), ("shop-req-2", 9)]
+    }
+    repo = files_repo(
+        {
+            SPEC: spec(
+                block("Initial count", "shop-req-1", "shop-scn-1", statement="The initial count SHALL be 1."),
+                block("Default count", "shop-req-2", "shop-scn-2", statement="The default count SHALL be 1."),
+            ),
+            "pytest.ini": "[pytest]\npythonpath = src\n",
+            "src/pkg/__init__.py": "",
+            source: "def value():\n    return 1\n",
+            tests: (
+                "from pkg.value import value\n\n"
+                "# [utest->shop-req-1]\ndef test_positive():\n    assert value() > 0\n\n"
+                "# [utest->shop-req-2]\ndef test_exact():\n    assert value() == 1\n"
+            ),
+            "stub.json": json.dumps(verdicts),
+        }
+    )
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    return repo
+
+
+@then("only the weak requirement misses the mutation on the shared line")
+def one_survivor(repo, run):
+    assert run.returncode != 2, run.stderr
+    levels = sarif_run(run.stdout)["properties"]["traceLevels"]
+    assert levels == {"shop-req-1": "judged", "shop-req-2": "evidenced"}
+    (finding,) = results(run)
+    assert finding["ruleId"] == "earnest/evidence-failed"
+    assert located(finding) == ("src/pkg/value.py", 2)
+    assert finding["properties"]["observations"][0]["subject"] == "shop-req-1"
+    assert {req: row["result"] for req, row in record(repo)["evidence"].items()} == {
+        "shop-req-1": "failed",
+        "shop-req-2": "passed",
+    }

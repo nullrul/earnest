@@ -1,5 +1,6 @@
 """Tests for earnest.cli: the two commands, and the exit code when a run cannot start or loses its reader."""
 
+import configparser
 import json
 import signal
 import subprocess
@@ -10,7 +11,7 @@ import anthropic
 import pytest
 
 from earnest import adapters, cli, evidence, judge, reporter, specs
-from tests.sarif import sarif_run, write
+from tests.sarif import located, sarif_run, write
 from tests.spec_text import block, spec
 from tests.unit.test_judge_anthropic import MODEL, Messages, reply
 
@@ -276,16 +277,23 @@ def recording(monkeypatch):
     def record(command, root, env):
         if command[1:3] == ["-m", "pytest"]:
             calls.append(command)
-        if command[1:3] == ["-m", "mutmut"]:
+        if command[1:4] == ["-I", "-m", "mutmut"]:
             calls.append(command)
+            cfg = configparser.ConfigParser()
+            cfg.read(root / "setup.cfg")
+            targets = cfg["mutmut"]["pytest_add_cli_args_test_selection"].splitlines()
+            stats = {"duration_by_test": {node.removeprefix("./"): 0.1 for node in targets if node}}
+            write(root, "mutants/mutmut-stats.json", json.dumps(stats))
             return subprocess.CompletedProcess(command, 0, b"", b"")
         return process(command, root, env)
 
-    def killed(copy, path):
+    def killed(copy, path, subject):
         lines = (copy / path).read_text(encoding="utf-8").count("\n") + 1
-        return [evidence.Mutant(path, line, f"m.x_f__mutmut_{line}", 1) for line in range(1, lines + 1)]
+        return [evidence.Mutant(path, line, f"m.x_f__mutmut_{line}", 1, subject) for line in range(1, lines + 1)]
 
     monkeypatch.setattr(evidence, "_process", record)
+    # This fake tool generates a mutant on every line and reports them all killed.
+    monkeypatch.setattr(evidence, "_has_targets", lambda *_: True)
     monkeypatch.setattr(evidence, "_mutants", killed)
     return calls
 
@@ -296,14 +304,33 @@ def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture
     calls = recording(monkeypatch)
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
-    suite, mutmut = calls
+    suite, *campaigns = calls
     assert any(part.startswith("--junitxml=") for part in suite)
-    assert mutmut[1:] == ["-m", "mutmut", "run"]
-    run(repo, monkeypatch, capsys, "check")
-    assert len(calls) == 4  # a second check runs the suite and mutmut again
+    assert [cmd[1:] for cmd in campaigns] == [["-I", "-m", "mutmut", "run", "--max-children", "1"]] * len(CANNED)
+    calls.clear()
+    code, _, err = run(repo, monkeypatch, capsys, "check")
+    assert code == 0, err
+    assert calls[0][1:3] == ["-m", "pytest"]
+    assert calls[1:] == campaigns
     calls.clear()
     run(repo, monkeypatch, capsys, "lint")
     assert calls == []
+
+
+def test_an_incomplete_mutation_stops_before_the_next_requirement(fixture_repo, monkeypatch, capsys, tmp_path):
+    canned_model(monkeypatch, tmp_path)
+    repo = fixture_repo("seeded-change")
+    calls = recording(monkeypatch)
+
+    def incomplete(copy, path, subject):
+        return [evidence.Mutant(path, 5, "m.x_f__mutmut_1", 36, subject)]
+
+    monkeypatch.setattr(evidence, "_mutants", incomplete)
+    code, out, err = run(repo, monkeypatch, capsys, "check")
+    assert (code, out) == (2, "")
+    assert "timeout" in err
+    assert [cmd[cmd.index("-m") + 1] for cmd in calls] == ["pytest", "mutmut"]
+    assert not (repo / ASSESSMENT).exists()
 
 
 def test_check_raises_each_judged_requirement_with_no_surviving_mutant_to_evidenced(
@@ -359,6 +386,70 @@ STALE = {
 }
 
 
+def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
+    fixture_repo, monkeypatch, capsys, tmp_path
+):
+    canned_model(monkeypatch, tmp_path)
+    repo = fixture_repo("seeded-change")
+    seed_evidence(repo, {"checkout-req-1": STALE, "checkout-req-3": STALE})
+    code, out, err = run(repo, monkeypatch, capsys, "check")
+    assert code == 0, err
+    assert sarif_run(out)["properties"]["traceLevels"] == {
+        "checkout-req-1": "judged",
+        "checkout-req-2": "evidenced",
+        "checkout-req-3": "judged",
+    }
+    assert set(held_evidence(repo)) == {"checkout-req-2"}
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("generator", "targets for checkout-req-1"),
+        ("job", "exited with 1 for checkout-req-2"),
+        ("partial", "auth.py"),
+        ("wrong module", "auth.py"),
+        ("empty", "no mutants for checkout-req-2"),
+    ],
+)
+def test_incomplete_mutation_work_preserves_the_assessment(
+    fixture_repo, monkeypatch, capsys, tmp_path, *, failure, reason
+):
+    canned_model(monkeypatch, tmp_path)
+    repo = fixture_repo("seeded-change")
+    seed_evidence(repo, {"checkout-req-1": STALE})
+    before = (repo / ASSESSMENT).read_bytes()
+    process = evidence._process
+
+    def incomplete(command, root, env):
+        if failure == "generator" and command[1:3] == ["-I", "-c"]:
+            return subprocess.CompletedProcess(command, 1, b"False\n", b"")
+        if failure == "job" and "mutmut" in command:
+            return subprocess.CompletedProcess(command, 1, b"", b"")
+        result = process(command, root, env)
+        if failure in ("partial", "wrong module") and "mutmut" in command:
+            # Keep genuine kills in the disposable report. Change one association only.
+            report = root / "mutants/src/checkout/auth.py.meta"
+            data = json.loads(report.read_text(encoding="utf-8"))
+            codes = data["exit_code_by_key"]
+            assert len(codes) > 1
+            key, code = codes.popitem()
+            if failure == "wrong module":
+                codes["unrelated." + key.rpartition(".")[2]] = code
+            report.write_text(json.dumps(data), encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(evidence, "_process", incomplete)
+    if failure == "empty":
+        monkeypatch.setattr(evidence, "_mutants", lambda *_: [])
+    code, out, err = run(repo, monkeypatch, capsys, "check")
+    assert (code, out) == (2, "")
+    assert "mutmut" in err
+    assert "incomplete" in err
+    assert reason in err
+    assert (repo / ASSESSMENT).read_bytes() == before
+
+
 def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_the_same_record(
     fixture_repo, monkeypatch, capsys, tmp_path
 ):
@@ -372,7 +463,8 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
     assert sorted(slot) == sorted(CANNED)
     for entry in slot.values():
         assert entry["result"] == "passed"
-        assert sorted(entry["key"]) == ["regions", "tests", "tool"]
+        assert sorted(entry["key"]) == ["detection", "regions", "tests", "tool"]
+        assert entry["key"]["detection"] == "linked-test-failure-v2"
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check")
     assert (repo / ASSESSMENT).read_bytes() == first
@@ -418,3 +510,39 @@ def test_lint_reports_the_evidence_levels_the_record_holds_and_leaves_the_slot_a
     assert shown["invocations"][0]["properties"]["layers"] == ["trace"]  # the layers it ran, not the levels it read
     assert err.startswith("traced 100%, judged 33%, evidenced 33%; requirements: 3\n")
     assert held_evidence(repo) == {"checkout-req-1": entry}
+
+
+# [utest->earnest-req-11]
+@pytest.mark.parametrize(("present", "missing"), [("utest", "itest"), ("itest", "utest")])
+def test_lint_requires_each_listed_test_kind_and_recognizes_its_repair(
+    files_repo, monkeypatch, capsys, present, missing
+):
+    source = "openspec/specs/orders/spec.md"
+    req = "shop-req-1"
+    repo = files_repo(
+        {
+            source: spec(block("Placed", req, "shop-scn-1", keys=("Needs: utest, itest",))),
+            "orders.py": "def place(count):\n    return count > 0\n",
+        }
+    )
+
+    def link(kind):
+        write(
+            repo,
+            f"tests/test_{kind}.py",
+            f"# [{kind}->{req}]\nfrom orders import place\n\ndef test_order():\n    assert place(1)\n",
+        )
+
+    link(present)
+    status, log, err = run(repo, monkeypatch, capsys, "lint")
+    assert status == 1, err
+    (finding,) = sarif_run(log)["results"]
+    assert finding["ruleId"] == "earnest/gap"
+    assert located(finding) == (source, 9)
+    assert f"[{missing}->{req}]" in finding["message"]["text"]
+
+    link(missing)
+    status, log, err = run(repo, monkeypatch, capsys, "lint")
+    assert status == 0, err
+    assert sarif_run(log)["properties"]["traceLevels"] == {req: "traced"}
+    assert not (repo / ASSESSMENT).exists()

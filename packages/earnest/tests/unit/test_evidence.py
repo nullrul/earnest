@@ -1,5 +1,7 @@
 """Tests for earnest.evidence: the evidence layer, which runs the tagged tests and mutmut on a copy of the work tree."""
 
+import configparser
+import json
 import os
 import re
 import signal
@@ -346,7 +348,9 @@ def tree(root):
 
 
 def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_project_as_it_was(files_repo):
-    repo = files_repo(EVIDENCE)
+    test_file = "tests/test_core.py"
+    tests = EVIDENCE[test_file].replace("def test_size()", "# [utest->shop-req-1]\ndef test_size()")
+    repo = files_repo({**EVIDENCE, test_file: tests})
     before = tree(repo)
     found = evidence.gather(repo, scanned(repo), LEVELS)
     assert tree(repo) == before
@@ -372,7 +376,7 @@ def stub_run(monkeypatch, junit=JUNIT_PASS, mutmut=None):
         report = next((part.partition("=")[2] for part in command if part.startswith("--junitxml=")), None)
         if report is not None and junit is not None:
             Path(report).write_text(junit, encoding="utf-8")
-        if command[1:4] == ["-m", "mutmut", "run"] and mutmut is not None:
+        if command[1:5] == ["-I", "-m", "mutmut", "run"] and mutmut is not None:
             return mutmut(root)
         return 0
 
@@ -394,12 +398,105 @@ def test_the_copy_holds_the_project_s_files_and_merges_mutmut_s_section_into_set
     (suite, _, listed), (run, root, _) = calls
     assert suite[1:3] == ["-m", "pytest"]
     assert suite[suite.index("junit_family=xunit1") - 1] == "-o"
-    assert run == [sys.executable, "-m", "mutmut", "run"]
+    assert run == [sys.executable, "-I", "-m", "mutmut", "run", "--max-children", "1"]
     assert {"notes.txt", "src/pkg/core.py"} <= listed
     assert not str(root).startswith(str(repo))
     assert "[tool:pytest]\naddopts = -q %(here)s\n" in seen["setup"]
+    assert "pytest_add_cli_args_test_selection = \n\t./tests/test_core.py::test_one\n" in seen["setup"]
     assert "source_paths = \n\tsrc/pkg/core.py\n" in seen["setup"]
     assert "also_copy = \n\tnotes.txt\n\topenspec\n\tpytest.ini\n\tsetup.cfg\n\tsrc\n\ttests\n\tweb\n" in seen["setup"]
+
+
+def test_a_targetless_file_does_not_hide_a_second_files_mutations(files_repo):
+    source = "src/pkg/identity.py"
+    test = "tests/test_core.py"
+    body = EVIDENCE[test].replace("assert one()", "assert identity(one())")
+    repo = files_repo(
+        {
+            **EVIDENCE,
+            source: "def identity(value):\n    return value\n",
+            test: "from pkg.identity import identity\n" + body,
+        }
+    )
+    item = Id("shop", "req", 1)
+    index = measured(
+        build_index(specs.read(repo), adapters.scan(repo)),
+        [Region(item, source, 2, 2), Region(item, "src/pkg/core.py", 3, 3)],
+    )
+    found = evidence.gather(repo, index, LEVELS)
+    assert {mutant.path for mutant in found.mutants} == {"src/pkg/core.py"}
+    failed = evidence.evidence_failed(repo, index, found)
+    assert not failed
+    assert evidence.entries(repo, index, LEVELS, found, failed)["shop-req-1"]["result"] == "passed"
+
+
+def test_an_excluded_line_and_unmeasured_mutable_lines_give_no_credit(files_repo, monkeypatch):
+    core = EVIDENCE["src/pkg/core.py"].replace("return 1", "return 1  # pragma: no mutate")
+    repo = files_repo({**EVIDENCE, "src/pkg/core.py": core})
+    calls = stub_run(monkeypatch)
+    index = scanned(repo)
+    found = evidence.gather(repo, index, LEVELS, failing=())
+    assert calls == []
+    assert found.mutants == ()
+    assert evidence.entries(repo, index, LEVELS, found, []) == {}
+
+
+@pytest.mark.parametrize(
+    "done",
+    [
+        None,
+        subprocess.CompletedProcess([], 1, b"False\n", b""),
+        subprocess.CompletedProcess([], 0, b"unknown\n", b""),
+    ],
+)
+def test_an_unconfirmed_mutation_target_check_stops_before_a_job(files_repo, monkeypatch, done):
+    repo = files_repo(EVIDENCE)
+    calls = stub_run(monkeypatch)
+    monkeypatch.setattr(evidence, "_process", lambda *_: done)
+    with pytest.raises(evidence.EvidenceError, match=r"mutmut.*target.*incomplete"):
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
+    assert calls == []
+
+
+@pytest.mark.parametrize("status", [-15, 1])
+def test_a_failed_mutation_process_invalidates_even_readable_results(files_repo, monkeypatch, status):
+    repo = files_repo(EVIDENCE)
+    stub_run(monkeypatch, mutmut=lambda _: status)
+    monkeypatch.setattr(evidence, "_mutants", lambda *_: [mutant("src/pkg/core.py", 3, 1)])
+    with pytest.raises(evidence.EvidenceError, match=rf"mutmut.*{status}.*incomplete"):
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
+
+
+@pytest.mark.parametrize("observed", [None, {}, {"tests/test_other.py::test_unrelated": 0.1}])
+def test_a_mutation_result_requires_the_linked_campaign(files_repo, monkeypatch, observed):
+    repo = files_repo(EVIDENCE)
+
+    def unrelated(copy):
+        if observed is not None:
+            write(copy, "mutants/mutmut-stats.json", json.dumps({"duration_by_test": observed}))
+        return 0
+
+    stub_run(monkeypatch, mutmut=unrelated)
+    monkeypatch.setattr(evidence, "_mutants", lambda *_: [mutant("src/pkg/core.py", 3, 1)])
+    with pytest.raises(evidence.EvidenceError, match=r"mutmut.*test scope.*incomplete"):
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
+
+
+def test_a_mutation_campaign_keeps_literal_brackets_and_percent_in_paths(tmp_path):
+    node = "tests/[example]/test_100%.py::test_value"
+    evidence._configure(tmp_path, ["src/100%.py"], [node])
+    cfg = configparser.ConfigParser()
+    cfg.read(tmp_path / "setup.cfg")
+    assert cfg["mutmut"]["source_paths"].strip() == "src/100%.py"
+    assert cfg["mutmut"]["pytest_add_cli_args_test_selection"].strip() == f"./{node}"
+    write(tmp_path, "mutants/mutmut-stats.json", json.dumps({"duration_by_test": {node: 0.1}}))
+    evidence._check_campaign(tmp_path, "shop-req-1", [node])
+
+
+def test_mutation_settings_refuse_line_breaks_in_paths(tmp_path):
+    with pytest.raises(evidence.EvidenceError, match="line break"):
+        evidence._configure(tmp_path, ["src/value.py"], ["tests/example\ncopy.py::test_value"])
+    assert not (tmp_path / "setup.cfg").exists()
 
 
 def test_the_merged_setup_cfg_keeps_the_case_of_other_sections_keys(files_repo, monkeypatch):
@@ -634,8 +731,8 @@ REGIONS = {
 }
 
 
-def mutant(path, line, code, name="x_f__mutmut_1"):
-    return evidence.Mutant(path, line, f"pkg.mod.{name}", code)
+def mutant(path, line, code, name="x_f__mutmut_1", *, subject="shop-req-1"):
+    return evidence.Mutant(path, line, f"pkg.mod.{name}", code, subject)
 
 
 def raised(repo, *mutants, failing=()):
@@ -649,6 +746,7 @@ def test_a_surviving_mutant_in_a_tagged_region_raises_evidence_failed_per_line_a
         repo,
         mutant("src/pkg/lines.py", 8, 0, "x_both__mutmut_1"),
         mutant("src/pkg/lines.py", 8, 0, "x_both__mutmut_2"),
+        mutant("src/pkg/lines.py", 8, 0, "x_both__mutmut_1", subject="shop-req-2"),
         mutant("src/pkg/lines.py", 7, 1),
     )
     assert found == [
@@ -672,7 +770,7 @@ def test_a_surviving_mutant_outside_every_region_or_in_a_design_region_raises_no
 
 @pytest.mark.parametrize(
     ("code", "count"),
-    [(0, 1), (5, 1), (33, 1), (1, 0), (3, 0), (36, 0), (24, 0), (-24, 0), (152, 0), (255, 0), (37, 0), (34, 0)],
+    [(0, 1), (5, 1), (33, 1), (1, 0), (34, 0)],
 )
 def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing(files_repo, code, count):
     repo = files_repo(REGIONS)
@@ -687,6 +785,17 @@ def test_an_incomplete_or_unlisted_mutmut_status_exits_2(files_repo, code, statu
     repo = files_repo(REGIONS)
     with pytest.raises(evidence.EvidenceError, match=status):
         raised(repo, mutant("src/pkg/lines.py", 2, code))  # outside every region, still an incomplete run
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [(3, "internal error"), (37, "type check"), *[(code, "timeout") for code in (36, 24, -24, 152, 255)]],
+)
+def test_a_tool_failure_cannot_establish_detection_even_among_completed_mutations(files_repo, code, status):
+    repo = files_repo(REGIONS)
+    path = "src/pkg/core.py"
+    with pytest.raises(evidence.EvidenceError, match=rf"{path}:3 .*{status}.*incomplete"):
+        raised(repo, mutant(path, 3, 0), mutant(path, 3, 1), mutant(path, 3, code))
 
 
 def test_a_failing_tagged_test_raises_evidence_failed_at_its_tag_line(files_repo):
@@ -712,7 +821,7 @@ def requirement(found, name):
     return next(item for item in found.defined.values() if str(item.id) == name)
 
 
-KILLED = (mutant("src/pkg/core.py", 3, 1), mutant("src/pkg/other.py", 3, 1))  # one killed in each requirement
+KILLED = (mutant("src/pkg/core.py", 3, 1), mutant("src/pkg/other.py", 3, 1, subject="shop-req-2"))
 
 
 def entries(repo, levels, proof):
@@ -723,13 +832,13 @@ def entries(repo, levels, proof):
 def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool(files_repo):
     repo = files_repo(EVIDENCE)
     found = scanned(repo)
-    proof = evidence.Evidence("mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0)))  # survives in shop-req-2
+    proof = evidence.Evidence("mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0, subject="shop-req-2")))
     held = entries(repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, proof)
     item = requirement(found, "shop-req-1")
     code = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
     tests = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
     assert held["shop-req-1"] == {
-        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0"},
+        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0", "detection": "linked-test-failure-v2"},
         "result": "passed",
     }
     assert held["shop-req-2"]["result"] == "failed"
@@ -750,7 +859,7 @@ def test_only_a_judged_requirement_with_no_failure_passes_and_one_the_run_reache
 def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regions(files_repo):
     repo = files_repo(EVIDENCE)
     levels = {"shop-req-1": "judged", "shop-req-2": "judged"}
-    outside = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1),))  # killed, in shop-req-2 only
+    outside = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1, subject="shop-req-2"),))
     assert {req: entry["result"] for req, entry in entries(repo, levels, outside).items()} == {"shop-req-2": "passed"}
     assert entries(repo, levels, evidence.Evidence("mutmut 3.8.0", (), ())) == {}
 
@@ -811,6 +920,38 @@ def test_each_requirement_keeps_exactly_one_level():
     raised = evidence.evidenced(levels, dict.fromkeys(levels, PASSED), {req: {} for req in levels}, judged=True)
     assert list(raised) == list(levels)
     assert all(level in reporter.LEVELS for level in raised.values())
+
+
+# [utest->earnest-req-4]
+@pytest.mark.parametrize(("weak", "strong"), [("shop-req-1", "shop-req-2"), ("shop-req-2", "shop-req-1")])
+def test_a_mutation_kill_belongs_only_to_its_own_requirement(files_repo, weak, strong):
+    repo = files_repo(REGIONS)
+    path = "src/pkg/lines.py"
+    killed = mutant(path, 8, 1, subject=strong)
+    missed = mutant(path, 8, 0, subject=weak)
+    assert raised(repo, killed, missed) == [(path, 8, "earnest/evidence-failed", weak)]
+    levels = dict.fromkeys((weak, strong), "judged")
+    only_strong = evidence.Evidence("mutmut 3.8.0", (), (killed,))
+    assert set(entries(repo, levels, only_strong)) == {strong}
+    both = evidence.Evidence("mutmut 3.8.0", (), (missed, killed))
+    assert {req: data["result"] for req, data in entries(repo, levels, both).items()} == {
+        strong: "passed",
+        weak: "failed",
+    }
+
+
+# [utest->earnest-req-5]
+def test_legacy_pass_matches_the_files_but_cannot_prove_test_detection(files_repo):
+    repo = files_repo(EVIDENCE)
+    req = "shop-req-1"
+    held = entries(repo, {req: "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
+    current = {req: held[req]["key"].copy()}
+    assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "evidenced"}
+    for legacy in ("test-failure-v1", "linked-test-failure-v1"):
+        held[req]["key"]["detection"] = legacy
+        assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
+    held[req]["key"].pop("detection", None)
+    assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
 
 
 STALE = {

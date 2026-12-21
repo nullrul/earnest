@@ -152,6 +152,7 @@ Feature: Judge check
       | earnest/no-statement        | openspec/specs/lockout/spec.md | 9    | error   |
       | earnest/judge-not-satisfied | tests/test_auth.py             | 17   | warning |
       | earnest/evidence-failed     | src/checkout/auth.py           | 5    | error   |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 10   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py           | 15   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py           | 19   | error   |
     And the check exits with code 1

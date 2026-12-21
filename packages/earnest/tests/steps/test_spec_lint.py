@@ -191,3 +191,25 @@ def stderr_says_no_specs(run):
 @then(parsers.parse("the summary counts {count:d} requirements"))
 def summary_counts(run, count):
     assert run.stderr.splitlines()[0].endswith(f"requirements: {count}")
+
+
+@given("the repo maintainer has a linked test that passes without running production code", target_fixture="repo")
+def no_production_hits(files_repo, monkeypatch):
+    repo = files_repo(
+        {
+            SPEC: spec(block("Placed", "shop-req-1", "shop-scn-1")),
+            "src/orders.py": "def place():\n    return True\n",
+            "tests/test_orders.py": "# [utest->shop-req-1]\ndef test_example():\n    assert 2 + 2 == 4\n",
+            "stub.json": "{}",
+        }
+    )
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    return repo
+
+
+@when("the coding agent confirms the link with lint and runs earnest check", target_fixture="run")
+def check_after_lint(repo):
+    lint = run_earnest(repo, "lint")
+    assert lint.returncode == 0, lint.stderr
+    assert sarif_run(lint.stdout)["properties"]["traceLevels"] == {"shop-req-1": "traced"}
+    return run_earnest(repo, "check")
