@@ -24,25 +24,27 @@ uv run --project packages/earnest python examples/capacity-counter/validate.py v
 
 | Operation | Home | Input | Output | Reads or writes |
 | --- | --- | --- | --- | --- |
-| `main` | `validate.py` | Mode, optional review fingerprint | Report, exit 0 on success or nonzero with reason | Reads exact spec and case bytes and calls `earnest.specs.read` on the example root |
-| `derive` | `validate.py` | Statement, scenarios and IDs from the spec alone | Candidate bytes with source IDs, or unresolved rule | Memory only |
-| `challenge` | `validate.py` | Exact candidate bytes and ordered triples of capacity, occupancy and proposed result | One Lean program for three translations | Memory only |
-| `run_lean` | `lean.py` | Generated program and expected dimensions | Checked build and boolean matrix, or tool error | Runs installed Lean with a timeout |
-| `validate` | `lean.py` | Snapshot, expectations and fresh observations | Disagreements by case, validation evidence and fingerprint | Memory only |
-| `freeze` | `validate.py` | Validated candidate, explicit review and pinned fingerprint | Reviewed version | Creates only `frozen-v1/Contract.lean` then `frozen-v1/validation.json` (both new) |
-| `verify` | `lean.py` | Fresh candidate and evidence, pinned fingerprint, frozen bytes | Match or specific discrepancy | Read only |
+| `main` | `validate.py` | Command arguments | JSON report and exit 0, or a reason on stderr and nonzero exit | Reads the spec and cases before and after Lean. Reads frozen files for verify |
+| `derive` | `validate.py` | Parsed example from `earnest.specs.read` | Contract bytes, requirement ID and ordered scenario IDs | Memory only |
+| `_cases` | `validate.py` | Case file bytes and requirement ID | Ordered numeric triples and a separate map of expected answers by case ID | Memory only |
+| `challenge` | `validate.py` | Exact contract bytes and ordered triples | One Lean program for three translations | Memory only |
+| `run_lean` | `lean.py` | Program and case count | Three rows of boolean decisions | Checks the installed build and runs the program with a timeout |
+| `validate` | `lean.py` | `Inputs`, expected answers and fresh decisions | Evidence on success or an error listing disagreements by translation | Memory only |
+| `fingerprint` | `lean.py` | Evidence | Digest of the deterministic JSON encoding | Memory only |
+| `record` | `lean.py` | Evidence and reviewed fingerprint | Record bytes if the fingerprint matches | Memory only |
+| `freeze` | `validate.py` | Contract bytes, evidence and explicit review fingerprint | Returns after creating the reviewed version | Checks `REVIEWED_V1` and creates `frozen-v1/Contract.lean` then `frozen-v1/validation.json` (both new) |
+| `verify` | `lean.py` | `Inputs`, fresh evidence, pinned fingerprint, frozen contract and record bytes | Returns on an exact match or reports the discrepancy | Memory only |
 
 `IndependentCases.json` (new) records 26 cases derived from OpenSpec alone before the checker sees a contract,
 implementation or proof. Each case has a unique ID, natural-number capacity, occupancy and proposed result,
-and a permit or forbid expectation. Preserve their order. Lean returns one JSON matrix of three rows
-(weak, overstrict, candidate) with one boolean per case.
+and a permit or forbid expectation. Lean returns one JSON matrix in case order with one boolean per case
+for each translation (weak, overstrict, candidate).
 
-Use `earnest.index.digest` on exact spec, case and candidate bytes. Fingerprint deterministic JSON containing
-those digests, version, requirement and scenario IDs, Lean version and build, case IDs, decisions and rejected
-cases per translation. The final JSON adds the reviewed fingerprint outside the data it covers.
-Preparation returns `contract`, `evidence` and `fingerprint`. The evidence maps `weak`, `overstrict` and
-`candidate` to their decisions and `rejected` to the disagreeing case IDs by translation. A failure gives
-a reason on stderr and cannot supply validation evidence.
+`lean.Inputs` holds the exact spec, case and contract bytes, the requirement ID and the scenario IDs.
+Evidence includes the `earnest.index.digest` of each byte sequence, version, IDs, Lean version and build,
+case IDs, expected answers, the three decision rows and the disagreeing case IDs by translation in `rejected`.
+The record adds `reviewed` outside the evidence it covers. On success every command reports `contract`,
+`evidence` and `fingerprint`. A failure gives no validation evidence.
 
 Under `packages/earnest/tests/`, `features/capacity_contract.feature` and `steps/test_capacity_contract.py`
 (both new) exercise the protocol with a bounded offline double. `unit/test_capacity_contract.py` (new)
@@ -64,24 +66,45 @@ sequenceDiagram
     participant S as earnest.specs
     participant V as earnest.lean
     participant L as Lean
-    M->>S: read(example root)
-    S-->>M: Statement, blocks, IDs and steps
-    M->>M: derive(spec)
-    break Missing equality rule or unresolved case
-        M-->>M: Name the full-capacity case or ambiguity for the maintainer and stop before Lean
+    M->>M: main(argv) reads the spec bytes
+    M->>S: read(ROOT)
+    S-->>M: Parsed example
+    M->>M: derive(source) returns contract, requirement and scenarios
+    break Missing rule or unresolved scenario
+        M-->>M: Refer the rule to the maintainer, including full capacity if equality is missing
     end
-    M->>M: challenge(candidate bytes, ordered triples)
-    M->>V: run_lean(program, dimensions)
-    V->>L: Check build and run one program with #eval decide
-    L-->>V: Decisions or failure
-    break Wrong build, timeout, nonzero exit, warning or malformed matrix
+    M->>M: Read case bytes and call _cases(cases, requirement)
+    break Ambiguity, invalid cases or missing permitted or forbidden example
+        M-->>M: Stop before Lean and refer ambiguities to the maintainer
+    end
+    M-->>M: Ordered triples and separate expected answers
+    M->>V: Inputs(spec, cases, contract, requirement, scenarios)
+    V-->>M: inputs
+    M->>M: challenge(contract, triples) builds the program without answer flags
+    M->>V: run_lean(program, len(triples))
+    V->>L: _invoke runs lean --version
+    L-->>V: Version and build
+    V->>V: run_lean checks the pinned release build
+    break Missing tool, failed check or wrong build
+        V-->>M: Tool error before running the program
+    end
+    V->>L: _invoke runs one program with #eval and decide
+    L-->>V: JSON decisions or failure
+    V->>V: _matrix checks three boolean rows of the requested length
+    break Timeout, nonzero exit, diagnostics or invalid matrix
         V-->>M: Tool error, no verdict
     end
-    V-->>M: Build and complete matrix
-    M->>V: validate(snapshot, expectations, observations)
-    Note over V: Weak admits forbidden C02 (5,2,0). Overstrict excludes permitted C04 (5,5,0).
-    V-->>M: Report all disagreements and require both witnesses and every corrected decision
-    M->>M: Reject changed inputs or failed validation before reporting success
+    V-->>M: Complete boolean matrix only
+    M->>M: Reread the spec and cases and compare bytes
+    break Input changed
+        M-->>M: Stop before validation
+    end
+    M->>V: validate(inputs, expected, decisions)
+    Note over V: Weak must admit forbidden C02 (5,2,0). Overstrict must exclude permitted C04 (5,5,0).
+    break Missing counterexample or candidate disagreement
+        V-->>M: Report all disagreements by translation and stop
+    end
+    V-->>M: Evidence
 ```
 
 [earnest-req-32](specs/capacity-contract/spec.md#requirement-freeze-and-verify-a-reviewed-contract)
@@ -95,33 +118,52 @@ sequenceDiagram
     participant V as earnest.lean
     participant F as frozen-v1
     alt prepare
-        M-->>M: Print candidate, validation and review fingerprint without writing
+        Note over M: No frozen files needed
     else freeze
-        M->>M: freeze(candidate, validation, reviewed, pin)
-        break Absent or mismatched review, pin or existing destination conflict
-            M-->>M: Refuse without writing
+        M->>M: freeze(contract, evidence, reviewed)
+        break REVIEWED_V1 absent or different from reviewed
+            M-->>M: Refuse before writing
         end
-        M->>F: Create version and write contract, then review record last
+        M->>V: record(evidence, reviewed)
+        V->>V: Compare reviewed with fingerprint(evidence)
+        break Stale review
+            V-->>M: Refuse before writing
+        end
+        V-->>M: Record bytes
+        M->>F: Create version directory exclusively
+        break Version already exists
+            F-->>M: Stop without overwriting
+        end
+        M->>F: Create Contract.lean then validation.json exclusively
     else verify
-        M->>F: Read both files as bytes
-        M->>V: verify(fresh candidate, validation, pin, frozen bytes)
-        V-->>M: Confirm exact match or fail on missing, stale or altered evidence
+        M->>F: Read both frozen files or stop if missing
+        F-->>M: Frozen contract and record bytes
+        M->>V: verify(inputs, evidence, REVIEWED_V1, frozen_contract, frozen_record)
+        V->>V: Compare _identity(inputs) with evidence and frozen contract with inputs.contract
+        V->>V: record(evidence, pin) checks fingerprint(evidence) and returns the expected bytes
+        V->>V: Compare frozen_record with those bytes
+        V-->>M: Return on an exact match or stop on any discrepancy
     end
+    M->>V: fingerprint(evidence)
+    V-->>M: Fingerprint
+    M-->>M: main reports contract, evidence and fingerprint and exits 0
 ```
 
 ## Layer review
 
 Approved (Astra under owner delegation, 2026-12-21 UTC)
 
-- Derivation crosses the [reader](/openspec/changes/openspec-only-0-design/design/architecture.md#layers)
-  for OpenSpec structure. The example translates only the reviewed English form and refers gaps to the maintainer.
-  The challenge embeds the exact candidate bytes intended for review and freezing. Only the comparison
-  receives the recorded permit or forbid expectations.
-- Validation crosses the Lean process boundary once for all decisions. The package checks the tool result
-  before comparing it with independent expectations. The example rechecks input bytes before using the result.
-- Preparation prints the review material directly. Freeze owns exclusive creation. The example owns the
-  reviewed pin and passes it to `lean.py` to check the regenerated and frozen bytes. Neither path needs a
-  judge or assessment writer.
+The delegated review covers the unchanged layer boundaries. The contract has a separate technical review.
+
+- The [reader](/openspec/changes/openspec-only-0-design/design/architecture.md#layers) supplies the OpenSpec
+  structure. `derive` translates the reviewed form. Before Lean runs, `_cases` checks ambiguity, IDs, links
+  and both witnesses for each scenario. The exact inputs must have the specified permitted result and a
+  forbidden alternative. Only the contract and numeric triples enter `challenge`.
+- `run_lean` checks the pinned build and validates the matrix from one challenge program. `main` rechecks
+  the input bytes before `validate` compares each decision with its independent expectation.
+- `freeze` checks the caller's review against `REVIEWED_V1`. `record` checks the fresh fingerprint before
+  any write. `verify` regenerates the record and compares both files without writing. `main` computes the
+  fingerprint for the report after the selected operation succeeds. No path calls a judge or writes an assessment.
 
 ## Decisions
 
