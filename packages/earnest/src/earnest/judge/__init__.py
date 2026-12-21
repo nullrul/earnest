@@ -523,7 +523,10 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
     satisfied: dict[str, int] = {}
     requirements: dict[str, object] = {}
     for plan in plans:
-        full = _in_full(plan, old, model)
+        before = _item_at(old, plan.commit, plan.item) if plan.needs_history else None
+        full = _in_full(plan, before, model)
+        # A removed scenario can leave both verdicts valid while invalidating a scenario-bound extension.
+        keep_extensions = not full and (before is None or set(before.scenario_ids) == set(plan.item.scenario_ids))
         verdicts: dict[str, Verdict] = {}
         for question in plan.questions:
             override = standing.get((question.subject, question.kind))
@@ -545,7 +548,7 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
             observations.append(observed)
             satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
         requirements[str(plan.item.id)] = {
-            **plan.entry,  # Retain extensions, replacing all fields owned by the judge.
+            **(plan.entry if keep_extensions else {}),
             "scope": "main",
             "schema": SCHEMA_HASH,
             "scenario_ids": list(plan.item.scenario_ids),
@@ -616,14 +619,13 @@ def _item_at(old: _Old, commit: str | None, item: Item) -> Item | None:
     return matches[0] if len(matches) == 1 and identified(matches[0]) else None
 
 
-def _in_full(plan: _Plan, old: _Old, model: Model) -> bool:
+def _in_full(plan: _Plan, before: Item | None, model: Model) -> bool:
     """Return whether the requirement is judged in full: it has no usable entry or no old text, or its demand changed.
 
     The change question is asked here, when the text changed and more than scenarios were removed.
     """
     if not plan.needs_history:
         return plan.compared.text == "unusable"
-    before = _item_at(old, plan.commit, plan.item)
     if before is None or text_digest(before) != plan.entry.get("text"):
         return True
     if not matches_scenario_ids(plan.entry, before):

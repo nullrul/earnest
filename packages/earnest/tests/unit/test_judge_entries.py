@@ -161,6 +161,7 @@ def test_version_three_verifies_ids_at_the_saved_commit_and_version_four_then_ne
     tmp_path, git, scenarios, version_three
 ):
     counted, record = version_three
+    entry_of(record.judge)["review"] = {"scenario": SCENARIO_IDS[0]}
     git.head, git.files = OLD, {(OLD, SPEC): (scenarios,)}
     migrated = judge.judge(index(items=(scenarios, PROSE_ITEM)), LEVELS, counted, tmp_path, record)
     assert git.reads == [[(OLD, SPEC)]]
@@ -260,6 +261,35 @@ def test_rewording_a_third_scenario_cannot_hide_two_exchanged_bodies(tmp_path, g
     assert (counted.asked, counted.changes) == (BOTH, [])
     assert all(question.diffs == () for question in counted.questions)
     assert entry_of(second.slot)["text"] == text_digest(current)
+
+
+def test_unchanged_duplicates_cannot_hide_exchanged_scenario_bodies(tmp_path, git, scenarios):
+    original = replace(scenarios, steps=scenarios.steps * 2, scenario_ids=(*SCENARIO_IDS, "shop-scn-2", "shop-scn-4"))
+    model, run = first(tmp_path, git, original)
+    current = replace(original, steps=scenarios.steps[::-1] + scenarios.steps)
+    counted, second = again(tmp_path, model, run.slot, current, says=False)
+    assert (counted.asked, counted.changes) == (BOTH, [])
+    assert all(question.diffs == () for question in counted.questions)
+    assert entry_of(second.slot)["text"] == text_digest(current)
+
+
+def test_a_replacement_scenario_cannot_inherit_the_old_entry_extension(tmp_path, git, scenarios):
+    model, run = first(tmp_path, git, scenarios)
+    slot = edited_slot(run, review={"scenario": SCENARIO_IDS[0]})
+    current = replace(scenarios, scenario_ids=("shop-scn-4", SCENARIO_IDS[1]))
+    counted, second = again(tmp_path, model, slot, current)
+    assert (counted.asked, counted.changes) == (BOTH, [])
+    assert entry_of(second.slot)["scenario_ids"] == list(current.scenario_ids)
+    assert "review" not in entry_of(second.slot)
+
+
+def test_rewording_and_reordering_keep_a_compatible_entry_extension(tmp_path, git, scenarios):
+    model, run = first(tmp_path, git, scenarios)
+    review = {"scenario": SCENARIO_IDS[0]}
+    current = replace(scenarios, statement=REWORDED, steps=scenarios.steps[::-1], scenario_ids=SCENARIO_IDS[::-1])
+    counted, second = again(tmp_path, model, edited_slot(run, review=review), current, says=False)
+    assert (counted.asked, counted.changes) == ([], [(scenarios, current)])
+    assert entry_of(second.slot)["review"] == review
 
 
 def test_reordering_scenarios_with_their_ids_keeps_the_verdicts(tmp_path, git, scenarios):
@@ -483,6 +513,26 @@ def test_only_a_scenario_removed_with_the_same_code_asks_nothing_and_keeps_the_v
     assert entry_of(second.slot)["text"] == text_digest(item)
     assert entry_of(second.slot)["scenario_ids"] == list(SCENARIO_IDS[:1])
     assert entry_of(second.slot)["verdicts"] == entry_of(run.slot)["verdicts"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_scenario_removal_keeps_verdicts_but_drops_the_removed_scenario_review(
+    tmp_path, git, scenarios, version_three, version
+):
+    counted, record = version_three
+    git.head, git.files = OLD, {(OLD, SPEC): (scenarios,)}
+    if version == 4:
+        migrated = judge.judge(index(items=(scenarios, PROSE_ITEM)), LEVELS, counted, tmp_path, record)
+        record = Record(version=4, judge=migrated.slot)
+        git.reads.clear()
+    entry_of(record.judge)["review"] = {"scenario": SCENARIO_IDS[1]}
+    current = replace(scenarios, steps=scenarios.steps[:1], scenario_ids=SCENARIO_IDS[:1])
+    run = judge.judge(index(items=(current, PROSE_ITEM)), LEVELS, counted, tmp_path, record)
+    assert git.reads == [[(OLD, SPEC)]]
+    assert (counted.asked, counted.changes) == ([], [])
+    assert entry_of(run.slot)["scenario_ids"] == list(current.scenario_ids)
+    assert entry_of(run.slot)["verdicts"] == entry_of(record.judge)["verdicts"]
+    assert "review" not in entry_of(run.slot)
 
 
 def test_removing_a_scenario_and_transferring_its_steps_to_a_survivor_requires_a_change_question(

@@ -267,6 +267,13 @@ def _integers_only(obj: object) -> None:
             _integers_only(value)
 
 
+def _object(value: object, slot: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        msg = f"{slot} must be a JSON object"
+        raise TypeError(msg)
+    return value
+
+
 def _record(data: object) -> Record:
     if not isinstance(data, dict) or type(data["version"]) is not int or data["version"] < 1:
         msg = "the file is not a JSON object with a version"
@@ -279,9 +286,14 @@ def _record(data: object) -> Record:
     extra = {key: value for key, value in data.items() if key not in known}
     if data["version"] in (1, 2):  # Only these slots use IDs with `~N` and the old prompt.
         return Record(version=data["version"], extra=extra)
+    judge = _object(data["judge"], "judge")
+    requirements = _object(judge.get("requirements", {}), "judge.requirements")
+    for req, entry in requirements.items():
+        _object(entry, f"judge.requirements.{req}")
+    evidence = _object(data["evidence"], "evidence")
     return Record(
         version=data["version"],
-        judge=dict(data["judge"]),
-        evidence={req: dict(entry) for req, entry in data["evidence"].items()},
+        judge=judge,
+        evidence={req: _object(entry, f"evidence.{req}") for req, entry in evidence.items()},
         extra=extra,
     )

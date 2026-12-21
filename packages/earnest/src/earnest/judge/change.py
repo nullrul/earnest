@@ -74,15 +74,14 @@ def matches_scenario_ids(entry: Mapping[str, object], item: Item) -> bool:
 
 
 def scenarios_reassigned(old: Item, new: Item) -> bool:
-    """Detect replaced IDs or a unique intact body moving between surviving IDs."""
+    """Detect replaced IDs or an intact body moving between surviving IDs."""
     before = dict(zip(old.scenario_ids, old.steps, strict=True))
     after = dict(zip(new.scenario_ids, new.steps, strict=True))
     if before.keys() - after.keys() and after.keys() - before.keys():
         return True
     changed = [key for key in before.keys() & after.keys() if before[key] != after[key]]
-    moved = {before[key] for key in changed} & {after[key] for key in changed}
-    old_counts, new_counts = Counter(old.steps), Counter(new.steps)
-    return any(old_counts[body] == new_counts[body] == 1 for body in moved)
+    # A body on both sides of this subset must have changed IDs, even if an unchanged scenario shares it.
+    return bool({before[key] for key in changed} & {after[key] for key in changed})
 
 
 def scenarios_removed(old: Item, new: Item) -> bool:

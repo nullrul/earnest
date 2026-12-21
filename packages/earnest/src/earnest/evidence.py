@@ -534,7 +534,7 @@ def _verify_link(root: Path, path: str, mains: set[str] | None = None) -> None:
             return
         if (
             path in mains
-            and relative.name == "spec.md"
+            and relative.suffix == ".md"
             and not any(part.startswith(".") for part in relative.parts)
             and target.is_file()
         ):

@@ -25,6 +25,38 @@ def test_raw_hits_keep_the_shared_line_and_only_each_nodes_own_branch(files_repo
     }
 
 
+@pytest.mark.parametrize("folder", ["build", "dist"])
+def test_generated_code_supplies_no_credit_alone_or_beside_production_code(files_repo, folder):
+    repo = files_repo(
+        {
+            f"{folder}/__init__.py": "",
+            f"{folder}/generated.py": "def count():\n    return 2\n",
+            "calc.py": "def add_one(value):\n    return value + 1\n",
+            "tests/test_calc.py": (
+                f"from {folder}.generated import count\n"
+                "from calc import add_one\n"
+                "# [utest->app-req-1]\ndef test_generated():\n    assert count() == 2\n"
+                "# [utest->app-req-2]\ndef test_mixed():\n    assert add_one(count()) == 3\n"
+            ),
+        }
+    )
+    items = tuple(Item(Id("app", "req", number), "spec.md", number) for number in (1, 2))
+    index = build_index(Specs(items=items), adapters.scan(repo))
+    required = evidence.required_cases(repo, index)
+    version = evidence.input_version(repo)
+    measured = coverage.discover(repo, index, required, version=version)
+    assert measured.failing == ()
+    generated = "tests/test_calc.py::test_generated"
+    assert measured.hits == {generated: frozenset(), "tests/test_calc.py::test_mixed": {("calc.py", 2)}}
+    assert not judge.regions(measured.index, items[0], judge.KINDS["implemented"])
+    assert {region.path for region in judge.regions(measured.index, items[1], judge.KINDS["implemented"])} == {
+        "calc.py"
+    }
+    validation = evidence.validate(repo, version, required, measured)
+    assert validation.blocked
+    assert validation.empty == {items[0].id: (generated,)}
+
+
 def test_parameterized_and_shared_lines_belong_to_each_tagged_requirement(tmp_path, monkeypatch):
     # Preserve the project's test selection while isolating coverage from its own and the parent's options.
     monkeypatch.setenv("PYTEST_ADDOPTS", "--unknown-option")

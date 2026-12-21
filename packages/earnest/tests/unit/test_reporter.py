@@ -422,6 +422,44 @@ def version_3(tmp_path):
     return path, original
 
 
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize(
+    "slot", ["judge", "judge.requirements", "judge.requirements.checkout-req-2", "evidence", "evidence.checkout-req-2"]
+)
+@pytest.mark.parametrize("pairs", [False, True], ids=["empty", "pairs"])
+def test_assessment_rejects_arrays_in_object_slots_without_rewriting(tmp_path, version_3, version, slot, pairs):
+    path, original = version_3
+    data = json.loads(original)
+    data["version"] = version
+    if version == 4:
+        data["judge"]["requirements"]["checkout-req-2"].update(IDENTITY)
+    parent = data
+    *keys, field = slot.split(".")
+    for key in keys:
+        parent = parent[key]
+    parent[field] = list(parent[field].items()) if pairs else []
+    before = json.dumps(data).encode()
+    path.write_bytes(before)
+
+    with pytest.raises(RecordError, match=r"\.earnest/assessment\.json.*object") as error:
+        reporter.read_record(tmp_path)
+    assert slot in str(error.value)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_assessment_reads_objects_with_missing_cache_keys_without_rewriting(tmp_path, version):
+    path = tmp_path / ".earnest" / "assessment.json"
+    path.parent.mkdir()
+    judge = {"requirements": {"checkout-req-2": {}}, "notes": []}
+    evidence = {"checkout-req-2": {"result": "passed"}}
+    before = json.dumps({"version": version, "judge": judge, "evidence": evidence}).encode()
+    path.write_bytes(before)
+
+    assert reporter.read_record(tmp_path) == Record(version=version, judge=judge, evidence=evidence)
+    assert path.read_bytes() == before
+
+
 # [utest->earnest-req-34]
 def test_reading_version_3_preserves_history_and_only_writing_upgrades_it(tmp_path, version_3):
     path, original = version_3

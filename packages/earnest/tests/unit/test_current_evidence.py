@@ -223,10 +223,11 @@ def test_a_linked_specs_directory_binds_the_main_spec_at_its_logical_path(files_
 
 # [utest->earnest-req-33]
 @pytest.mark.skipif(os.name == "nt", reason="symlinks")
-def test_a_linked_main_spec_binds_an_in_project_spec_file_at_its_logical_path(files_repo, tmp_path):
-    repo = files_repo({"shared/total/spec.md": HEAD + requirement()})
+@pytest.mark.parametrize("target", ["shared/total/spec.md", "docs/total.md"], ids=["spec", "markdown"])
+def test_a_linked_main_spec_binds_an_in_project_spec_file_at_its_logical_path(files_repo, tmp_path, target):
+    repo = files_repo({target: HEAD + requirement()})
     (repo / SPEC).parent.mkdir(parents=True)
-    (repo / SPEC).symlink_to(repo / "shared/total/spec.md")
+    (repo / SPEC).symlink_to(repo / target)
     assert_spec_is_bound(repo, SPEC, tmp_path)
 
 

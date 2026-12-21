@@ -49,6 +49,22 @@ Use disposable projects and the offline stub throughout.
 - [x] 2.31 Unit. Exercise a main `spec.md` linked to another ordinary in-project spec file. Check original and copy binding and the existing outside-root refusal with synthetic files.
 - [x] 2.32 Align supported in-project spec file links with the main reader in the inventory. Keep out-of-project links ineligible. Verify 2.31.
 
+- [x] 2.33 Unit. Exchange two intact bodies while other unchanged scenarios duplicate those steps. Require new questions and retain the pure reordering control. Check compatible and incompatible entry extensions.
+- [x] 2.34 Detect body exchanges among changed surviving scenarios regardless of unaffected duplicates. Retain requirement extensions only for compatible identities. Check 2.33 and the full migration scenario.
+- [x] 2.35 Unit. Supply arrays in place of assessment objects. Require a clear read error for version 3 and version 4, with no change to the original bytes.
+- [x] 2.36 Validate object shapes before reading assessment slots. Run 2.35, malformed record CLI cases and the version 3 migration controls.
+- [x] 2.37 Integration. Exercise code excluded by the input inventory beside real production code. Verify it supplies no execution credit on its own or alongside measured lines. Keep spec names independent of source exclusions.
+- [x] 2.38 Require an input covered by the same inventory for every production hit. Run 2.37, ordinary coverage, input continuity and the change exit.
+
+- [x] 2.39 Unit. Link a logical main spec to an ordinary Markdown file with a different name inside the project. Verify that edits invalidate both the original and the measured copy.
+- [x] 2.40 Bind visible in-project Markdown targets at their logical spec path. Keep the existing restrictions on hidden and external inputs. Verify 2.39 and the outside-project refusal control.
+- [x] 2.41 Use the existing validation decision for the CLI stopping condition. Keep located, untraced findings for empty cases. Run the existing passing-sibling and zero-hit scenarios.
+
+- [x] 2.42 Check the final review corrections against the runtime diagrams. Document current source eligibility, object validation and extension lifetime. Recount diagram coverage and recheck all scenario links.
+
+- [x] 2.43 Unit. Remove one of two scenarios in confirmed version 3 and version 4 histories. Check the original verdicts remain reusable and an extension tied to the removed ID does not move to the remaining scenario.
+- [x] 2.44 Keep verdict reuse separate from the lifetime of requirement-specific extensions. Verify removal, unchanged migration, wording, complete pair reordering and incompatible replacement.
+
 ## 3. Definition of done
 
 - [ ] 3.1 Run all 20 change scenarios to green, including the exact [exit command](proposal.md#exit-scenario). Show commands, output and exit codes.
@@ -84,6 +100,12 @@ The definition of done also requires the independent report controls and full su
   ordinary reordering, reject the exchange and check that lint cannot credit mismatched history.
 - After a unit test exposed lost evidence extensions, the migration scenario now compares the
   complete saved object, including compatible entries inside each slot.
+- Generated directories are excluded by the source inventory. A test that imports generated code
+  receives credit only for the eligible production lines it also runs.
+- A saved verdict may remain valid when a scenario disappears. Its extra metadata can still refer to
+  the removed ID. The version 3 and 4 controls keep the answers and drop stale requirement fields.
+- An empty array converted to a dictionary hid malformed input. Twenty cases now check object fields.
+  Sixteen originally passed through the reader and four reported a conversion error without a field name.
 
 ## Scope paths
 

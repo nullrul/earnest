@@ -113,17 +113,19 @@ def _read_regions(
             path = (root / name).resolve()
             if not path.is_relative_to(root):
                 continue
-            relative = path.relative_to(root).as_posix()
+            project_path = path.relative_to(root)
+            relative = project_path.as_posix()
             cases, imports = _hits(data.contexts)
             # A context can measure a case without showing that it executed any production code.
             for node in cases:
                 observed.setdefault(node, set())
-            # Project testpaths can include application files. Exclude only the tests and their helpers.
+            # The copy can contain generated files that the input version does not bind.
             if (
                 not cases
+                or not evidence._input(project_path)
                 or relative in result.tests
                 or path.name == "conftest.py"
-                or {"test", "tests"}.intersection(Path(relative).parts[:-1])
+                or {"test", "tests"}.intersection(project_path.parts[:-1])
             ):
                 continue
             # Contexts name physical lines. A multiline statement can execute on a continuation line.

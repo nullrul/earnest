@@ -134,7 +134,7 @@ def _check(root: Path) -> _Result:
     gaps = structural.measured(index, levels, validation.empty)
     findings.extend(validation.findings)
     findings.extend(gaps)
-    if validation.blocked or gaps:
+    if validation.blocked:
         return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), 1)
 
     judged = judge.judge(index, levels, model, root, record)
