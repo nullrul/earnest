@@ -22,8 +22,8 @@ _PASS = (
 )
 
 
-def _phase(node, when, outcome, binding=_CURRENT):
-    return json.dumps({"binding": binding, "node": node, "when": when, "outcome": outcome}) + "\n"
+def _phase(node, when, outcome, binding=_CURRENT, **fields):
+    return json.dumps({"binding": binding, "node": node, "when": when, "outcome": outcome, **fields}) + "\n"
 
 
 def test_outcomes_keep_full_node_ids_and_individual_phase_results(tmp_path):
@@ -111,8 +111,8 @@ def test_a_current_context_does_not_excuse_an_invalid_one_on_the_same_line(tmp_p
         pytest_runner.read_contexts(report, _CURRENT)
 
 
-def _run_root_test(tmp_path, monkeypatch, junit, status=0):
-    """Supply one bound pass whose only measured line is in the test itself."""
+def _run_root_test(tmp_path, monkeypatch, junit, status=0, *, call="passed", call_file="test_slots.py"):
+    """Supply one bound case whose only measured line is in the test itself."""
     (tmp_path / "test_slots.py").write_text("def test_full():\n    assert 1 + 1 == 2\n", encoding="utf-8")
 
     def process(command, root, env):
@@ -120,7 +120,11 @@ def _run_root_test(tmp_path, monkeypatch, junit, status=0):
             assert "junit_family=xunit1" in command
             report = next(arg.partition("=")[2] for arg in command if arg.startswith("--junitxml="))
             Path(report).write_text(junit, encoding="utf-8")
-            phases = "".join(_phase(_ROOT_NODE, when, "passed") for when in ("setup", "call", "teardown"))
+            phases = (
+                _phase(_ROOT_NODE, "setup", "passed", location="test_slots.py")
+                + _phase(_ROOT_NODE, "call", call, location=call_file)
+                + _phase(_ROOT_NODE, "teardown", "passed", location="test_slots.py")
+            )
             Path(env["PYTEST_EARNEST_OUTCOMES"]).write_text(phases, encoding="utf-8")
             return CompletedProcess(command, status, b"", b"")
         assert command[1:4] == ["-m", "coverage", "json"]
@@ -140,6 +144,9 @@ def _run_root_test(tmp_path, monkeypatch, junit, status=0):
         pytest.param("<testsuites><testsuite/></testsuites>", id="empty-suite"),
         pytest.param(_PASS.replace(' file="test_slots.py"', ""), id="missing-file"),
         pytest.param(_PASS.replace('file="test_slots.py"', 'file="test_other.py"'), id="unrelated-file"),
+        pytest.param(_PASS.replace('tests="1"', 'tests="2"'), id="wrong-total"),
+        pytest.param(_PASS.replace('skipped="0"', 'skipped="1"'), id="wrong-skips"),
+        pytest.param(_PASS.replace('name="test_full"', 'name="test_empty"'), id="wrong-case-in-file"),
         pytest.param('<?xml version="1.0" encoding="invalid-encoding"?>' + _PASS, id="unknown-encoding"),
     ],
 )
@@ -155,9 +162,92 @@ def test_pytest_failure_exit_with_only_passes_is_not_valid_evidence(tmp_path, mo
 
 
 # [utest->earnest-req-33]
+def test_one_node_cannot_change_source_files_between_phases(tmp_path, monkeypatch):
+    with pytest.raises(evidence.EvidenceError, match="inconsistent pytest source locations"):
+        _run_root_test(tmp_path, monkeypatch, _PASS, call_file="test_other.py")
+
+
+# [utest->earnest-req-33]
+def test_success_exit_cannot_hide_a_matching_failed_call_and_report(tmp_path, monkeypatch):
+    failed = _PASS.replace('failures="0"', 'failures="1"').replace("/>", "><failure/></testcase>")
+    with pytest.raises(evidence.EvidenceError, match="pytest exited 0"):
+        _run_root_test(tmp_path, monkeypatch, failed, call="failed")
+
+
+# [utest->earnest-req-33]
+def test_split_junit_call_and_teardown_failures_keep_both_phases_for_one_node(tmp_path):
+    (tmp_path / "test_slots.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\n"
+        "def slots():\n"
+        "    yield 5\n"
+        "    pytest.fail('cleanup failed')\n"
+        "def test_full(slots):\n"
+        "    assert slots == 0\n"
+    )
+    result = pytest_runner.run(tmp_path, [], _CURRENT)
+    assert result.failing == (_ROOT_NODE,)
+    assert [(p.node, p.when) for p in result.phases if p.outcome == "failed"] == [
+        (_ROOT_NODE, "call"),
+        (_ROOT_NODE, "teardown"),
+    ]
+
+
+# [utest->earnest-req-33]
 def test_a_root_test_cannot_count_its_own_lines_as_production(tmp_path, monkeypatch):
     result = _run_root_test(tmp_path, monkeypatch, _PASS)
     assert result.tests == {"test_slots.py"}
+    regions, hits = coverage._read_regions(tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
+    assert regions == []
+    assert hits == {_ROOT_NODE: frozenset()}
+
+
+# [utest->earnest-req-33]
+def test_project_junit_prefix_preserves_the_original_case(tmp_path):
+    (tmp_path / "test_slots.py").write_text("def test_full():\n    assert 5 == 5\n")
+    result = pytest_runner.run(tmp_path, ["--junit-prefix=ci"], _CURRENT)
+    assert result.tests == {"test_slots.py"}
+    assert [(phase.node, phase.outcome) for phase in result.phases if phase.when == "call"] == [(_ROOT_NODE, "passed")]
+
+
+# [utest->earnest-req-33]
+def test_optional_teardown_skip_keeps_both_the_pass_and_the_skip(tmp_path):
+    (tmp_path / "test_slots.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\n"
+        "def optional():\n"
+        "    yield\n"
+        "    pytest.skip('optional cleanup')\n"
+        "def test_extra(optional):\n"
+        "    assert 1 + 1 == 2\n"
+        "def test_full():\n"
+        "    assert 5 == 5\n"
+    )
+    result = pytest_runner.run(tmp_path, [], _CURRENT)
+    assert not result.failing
+    assert [(phase.when, phase.outcome) for phase in result.phases if phase.node == "test_slots.py::test_extra"] == [
+        ("setup", "passed"),
+        ("call", "passed"),
+        ("teardown", "skipped"),
+    ]
+    assert [phase.outcome for phase in result.phases if phase.node == _ROOT_NODE] == ["passed"] * 3
+
+
+# [utest->earnest-req-33]
+def test_generated_bdd_case_excludes_its_wrapper_and_step_file(tmp_path):
+    (tmp_path / "slots.feature").write_text("Feature: Slots\n  Scenario: Full\n    Then the slots are full\n")
+    (tmp_path / "test_slots.py").write_text(
+        "from pytest_bdd import scenarios, then\n"
+        "scenarios('slots.feature')\n"
+        "@then('the slots are full')\n"
+        "def full():\n"
+        "    assert 2 + 3 == 5\n"
+    )
+    result = pytest_runner.run(tmp_path, [], _CURRENT)
+    assert not result.failing
+    assert [phase.outcome for phase in result.phases if phase.node == _ROOT_NODE] == ["passed"] * 3
+    assert "test_slots.py" in result.tests
+    assert any(path.endswith("pytest_bdd/scenario.py") for path in result.tests)
     regions, hits = coverage._read_regions(tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
     assert regions == []
     assert hits == {_ROOT_NODE: frozenset()}

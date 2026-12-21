@@ -33,7 +33,7 @@ Use disposable projects and the offline stub throughout.
 - [x] 2.19 Preserve execution data in `pytest_runner.py` and normalize production hits in `coverage.py` before attribution and import expansion. Reject inconsistent reports or withhold credit. Verify 2.18 and the real attribution controls.
 
 - [x] 2.20 Unit. Exercise incomplete or unreadable JUnit, a test file missing from the report and a nonzero pytest result with no failed case. Check that the test's own lines cannot count as production.
-- [ ] 2.21 Validate the JUnit summary against bound results in the pytest adapter. Check the malformed report cases and real-run controls without changing collection or selection.
+- [x] 2.21 Validate the JUnit summary against bound results in the pytest adapter. Check the malformed report cases and real-run controls without changing collection or selection.
 - [x] 2.22 Unit. Exercise lint on version 4 records with missing or incompatible scope, schema and scenario IDs. Verify unchanged assessment bytes. Cover exchanged scenario identities with an independent wording edit.
 - [x] 2.23 Share compatibility checks for version 4 history between lint and check. Preserve documented version 3 behavior. Reassess unambiguous scenario identity changes before any wording decision. Verify the controls from 2.22.
 
@@ -65,12 +65,31 @@ Use disposable projects and the offline stub throughout.
 - [x] 2.43 Unit. Remove one of two scenarios in confirmed version 3 and version 4 histories. Check the original verdicts remain reusable and an extension tied to the removed ID does not move to the remaining scenario.
 - [x] 2.44 Keep verdict reuse separate from the lifetime of requirement-specific extensions. Verify removal, unchanged migration, wording, complete pair reordering and incompatible replacement.
 
+- [x] 2.45 Unit. Edit a data fixture used by a required test in the original project and in the measured copy. Check both edits invalidate the input version. Keep assessment and generated outputs outside the version.
+- [x] 2.46 Include first-party test fixture data in the input inventory. Verify the fixture controls and the existing input and output exclusions.
+- [x] 2.47 Integration. Import a module inside each of two real linked cases. Check both requirements retain its executed constant and function declaration regardless of import order, while branch bodies remain separate.
+- [x] 2.48 Share executed module and class declarations across cases that exercised the file, including a first import within a test. Keep missed lines and other cases’ function bodies out. Verify both orders and the existing attribution controls.
+- [x] 2.49 Compare the JUnit cross-check, fixture inventory and import attribution with the runtime diagrams. Refresh the design and recheck all scenario links.
+
+- [x] 2.50 Exercise a real pytest project with a JUnit class prefix and one with an optional teardown skip. Verify malformed totals and a wrong case from the same file cannot pass.
+- [x] 2.51 Keep report names stable in Earnest’s private output and validate the event count for teardown skips. Preserve all failed cases. Repeat the real and synthetic JUnit controls.
+
+- [x] 2.52 Measure a passing generated BDD scenario with pytest’s own reported source location. Check the generated file cannot supply production hits. Preserve the unrelated-file rejection.
+- [x] 2.53 Use the observed phase location for the JUnit cross-check when it differs from the case path. Keep both paths out of production coverage and recheck all adapter controls.
+
+- [x] 2.54 Test fixture edits beside a root-level test and under a project-specific data folder. Cover original and measured copy and retain the output exclusions.
+- [x] 2.55 Bind ordinary copied fixture inputs outside conventionally named directories. Confirm the new edit cases and exclusion controls, and keep data out of production coverage.
+- [x] 2.56 Have two cases execute opposite branches of a module during separate loads. Confirm per-case attribution of the taken branch and unchanged lazy import behavior.
+- [x] 2.57 Keep observed branch choices local to each module load. Recheck both the shared import controls and the divergent module branch regression.
+
+- [x] 2.58 Test inconsistent phase locations, a failed call followed by teardown failure and a failed outcome reported with a success exit. Require exact agreement without dropping either failure.
+
 ## 3. Definition of done
 
-- [ ] 3.1 Run all 20 change scenarios to green, including the exact [exit command](proposal.md#exit-scenario). Show commands, output and exit codes.
+- [x] 3.1 Run all 20 change scenarios to green, including the exact [exit command](proposal.md#exit-scenario). Show commands, output and exit codes.
 - [ ] 3.2 Verify passing results for the full suite, lint and type checks on the final revision. Confirm strict OpenSpec validation and per-file lint for the changed paths.
 - [ ] 3.3 Match every effective spec scenario to a passing behaviour test by ID and title. Check for missing or duplicate matches.
-- [ ] 3.4 Independently review and simplify the diff. Fix every finding and check each correction against its regression test.
+- [x] 3.4 Independently review and simplify the diff. Fix every finding and check each correction against its regression test.
 - [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue and warning and verify omissions manually. Compare the implementation with the [linked designs](design.md#maps-to), [runtime paths](design.md#runtime) and [layer review](design.md#layer-review). Check for gaps and unnecessary forwarding layers. Repeat 3.1 through 3.5 after any fix.
 - [x] 3.6 Record recurring lessons or explicitly record none. Check the record against the failures and fixes from this change.
 
@@ -106,6 +125,74 @@ The definition of done also requires the independent report controls and full su
   the removed ID. The version 3 and 4 controls keep the answers and drop stale requirement fields.
 - An empty array converted to a dictionary hid malformed input. Twenty cases now check object fields.
   Sixteen originally passed through the reader and four reported a conversion error without a field name.
+
+### Current inputs and shared declarations
+
+- Editing fixture data in the project or the measured copy went undetected in six cases. All six
+  now fail the input check. The output exclusion control and all 24 cases in `unit/test_current_evidence.py`
+  passed. The CLI returned 0 for an unchanged JSON fixture, 2 when a passing test edited the copy
+  and 0 after restoring the test. The last two runs preserved the original assessment bytes.
+- Both import orders omitted the declaration from the second requirement when tests imported
+  a module inside each case. Both now include the executed constant and declarations while each
+  retains only its own branch. All 25 cases in `integration/test_coverage_regions.py` passed.
+
+### Independent report and attribution controls
+
+- The [five original report failures](https://github.com/nullrul/earnest/actions/runs/50909663766/job/157151065696)
+  covered an empty suite, a missing or unrelated path, unknown encoding and a failure exit with only
+  passes. The adapter now checks a complete suite against the bound phases before it reads coverage.
+  Tests also reject incorrect totals, a different case in the same file, mismatched source locations
+  and a success exit with a failed test.
+- A prefixed project report, an optional test skipped during teardown and a generated BDD wrapper
+  each initially made the installed CLI exit 2. All three projects now exit 0 with one evidenced
+  requirement each. The 27 adapter tests passed, including a failed call and teardown reported as
+  two cases for the same node.
+- Limiting data to named directories overlooked a root-level fixture and a JSON file in a custom
+  folder. Editing either in the project or copy now invalidates the run. All 28 inventory and policy
+  tests passed. The CLI with an offline judge preserved its assessment when the measured copy changed.
+- Separate module loads once credited both branches to both cases. The new control compares raw
+  per-case lines and the exact code regions read by the judge. All 26 coverage integration cases passed.
+- The independent reviewers checked each correction against the code and regression tests. The
+  runtime diagrams account for all 20 scenarios. All judge checks here use offline test doubles.
+
+#### Focused scenario commands
+
+From the repository root, `uv run --project packages/earnest pytest packages/earnest/tests/steps/test_current_evidence.py -k missing_mandatory_evidence_blocks_both`
+reported `1 passed, 11 deselected` and exited 0. The four focused runs below matched all 20 delta scenarios to passing tests by ID and title.
+
+```bash
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_current_evidence.py -q --tb=short -vv \
+  -k 'test_missing_mandatory_evidence_blocks_both_fresh_and_cached_judgement or
+      test_a_passing_unit_test_cannot_excuse_a_missing_integration_pass or
+      test_a_passing_result_requires_matching_measurements or
+      test_an_edit_during_measurement_invalidates_the_run or
+      test_two_pytest_cases_share_a_line_and_take_separate_branches or
+      test_migration_keeps_compatible_entries_and_refreshes_a_missing_key or
+      test_interrupted_migration_leaves_the_original_assessment_intact or
+      test_a_newer_assessment_requires_a_compatible_reader or
+      test_a_passing_sibling_cannot_hide_an_empty_production_measurement or
+      test_an_absent_required_link_blocks_the_entire_check or
+      test_a_late_edit_prevents_assessment_replacement or
+      test_another_configured_judge_cannot_reuse_a_saved_verdict'
+# 12 passed in 36.95s, exit 0
+
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_evidence_check.py -q --tb=short -vv \
+  -k 'test_an_edit_under_an_evidenced_requirement_drops_it_below_evidenced_until_the_evidence_check_reruns or
+      test_results_that_lack_proof_of_test_detection_cannot_raise_the_evidence_level'
+# 2 passed, 5 deselected in 10.10s, exit 0
+
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_judge_check.py -q --tb=short -vv \
+  -k 'test_earnest_check_reports_the_findings_of_the_lint_step_the_judge_and_the_evidence or
+      test_earnest_check_without_a_model_says_what_to_set or
+      test_an_unchanged_requirement_keeps_its_saved_verdicts or
+      test_a_requirement_whose_test_changed_is_judged_again'
+# 4 passed, 15 deselected in 15.71s, exit 0
+
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_spec_lint.py -q --tb=short -vv \
+  -k 'test_a_needs_line_sets_what_a_requirement_needs or
+      test_a_tagged_test_with_no_production_hits_leaves_a_gap_at_the_requirement'
+# 2 passed, 7 deselected in 0.98s, exit 0
+```
 
 ## Scope paths
 

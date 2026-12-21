@@ -115,7 +115,7 @@ def _read_regions(
                 continue
             project_path = path.relative_to(root)
             relative = project_path.as_posix()
-            cases, imports = _hits(data.contexts)
+            cases = _hits(data.contexts)
             # A context can measure a case without showing that it executed any production code.
             for node in cases:
                 observed.setdefault(node, set())
@@ -144,9 +144,9 @@ def _read_regions(
                 observed[node].update((relative, line) for line in valid)
                 for target in nodes.get(node, set()) | nodes.get(evidence.test_name(node), set()):
                     grouped[target].update(executed[line] for line in valid)
-            if grouped and imports:
-                imports = _import_statements(source, relative, imports, executed)
-            regions.extend(_regions(relative, data.statements, ends, grouped, imports))
+            if grouped:
+                imports = _import_statements(source, relative, data.contexts, executed)
+                regions.extend(_regions(relative, data.statements, ends, grouped, imports))
     except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
         msg = f"coverage: cannot read measured source: {error}"
         raise evidence.EvidenceError(msg) from error
@@ -169,12 +169,20 @@ def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict
     return ends
 
 
-def _import_statements(source: bytes, path: str, imports: set[int], executed: dict[int, int]) -> set[int]:
-    """Include executed module and class statements, excluding function bodies called during import."""
+def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]], executed: dict[int, int]) -> set[int]:
+    """Share only module and class statements common to every observed load context."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
         module = compile(source, path, "exec", dont_inherit=True)
-    return {executed[line] for line in _import_lines(module) if line in imports and line in executed}
+    declarations = set(_import_lines(module))
+    loads: dict[str, set[int]] = defaultdict(set)
+    for number, names in contexts.items():
+        line = int(number)
+        if line in declarations and line in executed:
+            for name in names:
+                loads[name].add(executed[line])
+    # A lazy import may have just one loader. Separate loads can take different branches.
+    return set.intersection(*loads.values()) if loads else set()
 
 
 def _regions(
@@ -195,20 +203,17 @@ def _regions(
     return regions
 
 
-def _hits(contexts: dict[str, list[str]]) -> tuple[dict[str, set[int]], set[int]]:
-    """Keep raw physical lines by full pytest node, separate from import-only lines."""
+def _hits(contexts: dict[str, list[str]]) -> dict[str, set[int]]:
+    """Keep raw physical lines by full pytest node."""
     hits: dict[str, set[int]] = defaultdict(set)
-    imports: set[int] = set()
     for number, names in contexts.items():
         physical = int(number)
         if not physical:  # coverage can record line zero for an empty module
             continue
-        if names == [""]:
-            imports.add(physical)
         for name in names:
             if name:
                 hits[name.rpartition("|")[0]].add(physical)
-    return hits, imports
+    return hits
 
 
 def _statement_line(physical: int, statements: tuple[int, ...], ends: dict[int, int]) -> int:

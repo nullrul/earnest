@@ -24,7 +24,8 @@ set `EARNEST_JUDGE` to `stub:<path>` in the disposable project. Module paths bel
 | `required_cases` (new) | `evidence.py` (edit) | Root, index, `structural.needs` and `_test_tags` | Required kinds, links and named cases | Read tagged tests |
 | `attempt_binding` (new), `discover` | `coverage.py` (edit) | Root, input version, index and required cases | Attempt digest, then `Measurement` (new) with index, phases, hits and original failures | Make and verify a disposable copy |
 | `run`, `pytest_runtest_logreport`, `read_outcomes`, `read_contexts` (new) | `pytest_runner.py` (new) | Copy, pytest options and attempt binding | `RunnerResult` (new) with phases, file coverage, failures and test paths | Run pytest once, write and read private temporary files |
-| `_read_regions`, `_hits`, `_logical_ends`, `_statement_line`, `_import_statements` (new), `_regions` | `coverage.py` (edit) | Runner result and links by node | Individual production hits and merged requirement regions | Read source in the copy |
+| `_collected_files`, `_expected_cases` (new) | `pytest_runner.py` (new) | Private JUnit report and bound phases | Test paths after checking totals and case signatures, or `EvidenceError` | Read one xunit1 suite via `evidence.junit_suite` (new) |
+| `_read_regions`, `_hits`, `_logical_ends`, `_statement_line`, `_import_statements` (new), `_import_lines`, `_regions` | `coverage.py` (edit) | Runner result and links by node | Individual production hits and merged requirement regions | Read source in the copy |
 | `validate`, `_unmet`, `test_name` (new), `measured` | `evidence.py` and `structural.py` (edit) | Expected cases, measurements, version and levels | Global stop flag, findings and untraced gaps | Recheck project inputs, update levels in memory |
 | `judge`, `compatible` (new), `_plan`, `_old_texts`, `_item_at`, `_in_full`, `_settle` | `judge/__init__.py` (edit) | Measured index, levels, configured judge and record | Observations, levels, findings and updated entries | Read regions and prior text, ask stub on demand |
 | `compare`, `matches_scenario_ids` (new), `scenarios_reassigned` (new), `scenarios_removed` | `judge/change.py` (edit) | Entry, current inputs and verified prior items | Region pairs, text and scenario comparison | Memory only |
@@ -35,18 +36,30 @@ set `EARNEST_JUDGE` to `stub:<path>` in the disposable project. Module paths bel
 - **Expected evidence** binds each requirement ID and required kind to its tag location and named pytest nodes.
   Keep unmet kinds and links with no bound case visible even when the expected node list is empty.
 - **Attempt** uses `coverage.attempt_binding` to digest a fresh UUID, resolved project root, `main` scope
-  and input version in canonical order. `evidence._project_paths` combines `specs.main_paths` with the
-  project walk and checks linked inputs. Both original and copy bind sorted relative paths and content
-  digests for main specs, source, tests and runner configuration. Exclude build outputs, caches and the
-  assessment. Bind main specs at their logical paths even under a capability named `build`. A `spec.md`
-  link can target a differently named `.md` file inside the project. Reject external Markdown targets and
+  and input version in canonical order.
+- **Inputs** bind sorted relative paths and content digests in both the project and its copy.
+  `_project_paths` uses `_input` with `fixtures=True` to include ordinary first-party data beside a test,
+  at the root or in a project-specific folder, alongside source, tests and runner configuration.
+  Exclude build outputs, caches, the assessment and `.env*`. The data filter skips `reports`, `coverage`,
+  `htmlcov` and `secrets` folders, known report and credential names, logs, bytecode and key files.
+  It skips hidden files and allows hidden data folders only inside `fixtures`. Adding data to the
+  inventory gives it no production coverage.
+  `specs.main_paths` supplies logical spec paths even under a capability named `build`. A `spec.md` link
+  can target a differently named `.md` file inside the project. Reject external Markdown targets and
   those with a hidden path component.
-- **Observations** bind each full node ID, phase and outcome to this attempt. The private `--cov-config`
+- **Observations** bind each full node ID, reported source file, phase and outcome to this attempt. The private `--cov-config`
   sets the same static context alongside `--cov-context=test`. In `binding|nodeid|run`, `run` denotes
   the call phase. Preserve delimiters inside the node ID. Setup and teardown retain their names.
   `FileCoverage` (new) holds all statement starts, the executed subset and contexts by physical line.
   A static context alone can identify an import and gives no case credit. Keep the attempt binding out of
   SARIF and the assessment.
+- **JUnit** cross-checks the bound phases. Accept one `testsuite`, alone or under `testsuites`. Check
+  `failures`, `errors` and `skipped` against their elements. The `tests` total counts each `testcase`
+  plus one event per skipped teardown. A failed call and failed teardown produce two cases for one node.
+  Compare the counts of each signature, including source file, class, parameterized name and ordered
+  outcome tags. Ignore properties and captured output. Use the phase location when present and the node
+  path otherwise. All phases for a node must agree on the source. For generated BDD cases, exclude both
+  the reported wrapper and the node's step file from production hits.
 - **Assessment** versions 3 and 4 require JSON objects for `judge` and `evidence`. When present,
   `judge.requirements` must also be an object. Reject arrays in those slots or in place of individual
   requirement entries in either map.
@@ -64,8 +77,9 @@ Test paths under `packages/earnest/tests/` follow the [exit scenario](proposal.m
 - Add `features/current_evidence.feature` and `steps/test_current_evidence.py` (new). Keep the existing
   scenario bindings in `steps/test_evidence_check.py`, `steps/test_judge_check.py` and `steps/test_spec_lint.py`.
 - Add `unit/test_current_evidence.py` and `unit/test_pytest_runner.py` (new) for eligibility and provenance.
-  Extend `integration/test_coverage_regions.py` and `integration/test_evidence_check.py` for real contexts,
-  attribution and rejection of an earlier run's coverage for the same node.
+  Check data edits in both copies, JUnit totals, case signatures, phase failures and generated wrappers.
+  Extend `integration/test_coverage_regions.py` and `integration/test_evidence_check.py` for lazy imports,
+  separate module loads taking different branches and rejection of an earlier run's coverage for the same node.
 - Update `unit/test_cli.py` so a failed mandatory test preserves prior bytes and blocks judgement, reuse,
   overrides and mutations. In `unit/test_reporter.py` and `unit/test_judge_entries.py` cover genuine
   version 3 migration with and without verified IDs, changed scenario ID, scope, model, schema and prompt
@@ -91,8 +105,10 @@ sequenceDiagram
       C->>C: _say names EARNEST_JUDGE, exit 2 without SARIF
     end
     C->>E: input_version → _project_paths
+    E->>E: _verify_link checks the spec directories
     E->>F: main_paths for the input digest
-    E->>E: _input filters the walk, _verify_link checks linked inputs at their logical paths
+    E->>E: _input with fixtures=True filters the walk, then add main paths
+    E->>E: _verify_link checks linked inputs before hashing paths and contents
   else lint
     C->>C: _lint
   end
@@ -152,14 +168,27 @@ sequenceDiagram
   M->>M: _project_options
   M->>P: run with private coverage configuration and output paths
   P->>E: _process
-  E->>T: pytest with observer and pytest-cov
+  E->>T: pytest with observer, pytest-cov and private xunit1 output with an empty class prefix
   loop Each reported phase
-    T->>P: pytest_runtest_logreport stamps the attempt binding
+    T->>P: pytest_runtest_logreport records binding, node, source location, phase and outcome
   end
   alt Pytest reports no tests
     P-->>M: Empty RunnerResult
   else Completed pytest run
     P->>P: read_outcomes → _phase checks the binding
+    P->>P: _collected_files
+    P->>E: junit_suite reads one suite with or without a wrapper
+    P->>P: Check file paths and event totals, including teardown skips
+    P->>P: _expected_cases checks source locations and builds outcome tags from bound phases
+    P->>P: mangle_test_address and bin_xml_escape give xunit1 class and case names
+    P->>P: Compare signature counts, then retain both reported and node paths
+    break Invalid suite, totals, source location or case signature
+      C->>C: _say reports EvidenceError, exit 2 before coverage export
+    end
+    P->>E: test_name for each failed phase
+    break Failed phases disagree with the pytest exit status
+      C->>C: _say reports EvidenceError, exit 2 before coverage export
+    end
     P->>E: _run exports coverage JSON with contexts
     P->>P: read_contexts → _contexts → _context checks the binding
     P-->>M: RunnerResult with phases, file coverage, original failures and test paths
@@ -172,15 +201,19 @@ sequenceDiagram
     C->>C: _say identifies changed inputs, exit 2 without a write
   end
   M->>M: _read_regions → _hits by full node ID before exclusions
-  M->>E: _input checks the resolved project-relative path for each file with case contexts
-  loop Eligible files excluding tests and helpers
+  M->>E: _input with fixtures=False checks the resolved project-relative path
+  loop Eligible files excluding reported test sources, node paths and test helpers
     M->>M: _logical_ends checks reported statements against the source
     break Reported statement beyond the last source statement
       C->>C: _say reports EvidenceError, exit 2 without a write
     end
     M->>M: _statement_line maps physical hits to executed statements
     M->>E: test_name for grouping only, keep hits per full node
-    M->>M: _import_statements for exercised files, then _regions
+    opt Linked cases hit executed statements in this file
+      M->>M: _import_statements → _import_lines finds module and class statements
+      M->>M: Intersect executed statements across observed load contexts
+      M->>M: _regions adds shared statements to each linked group and merges consecutive statements
+    end
   end
   M-->>C: Measurement with measured index, phases, hits and failures
   C->>E: validate → verify_inputs on the project
@@ -309,7 +342,7 @@ Approved (Astra under owner delegation, 2026-12-21)
 | Path | Contribution of each layer |
 | --- | --- |
 | Prerequisites and lint | Command checks configuration and sets the exit status. The spec reader supplies the same main path rules to parsing and input binding. The scanner and index bind IDs. Structural checks locate missing kinds and unwanted links. Reporter validates the record version and object shapes. Evidence uses the judge's pure compatibility rules and rehashes recorded locations without asking a judge. |
-| Current passes | Command orders one measurement. Coverage binds the attempt and attributes executed lines. Runner uses the shared process boundary in `evidence.py` and decodes the reports. Evidence checks inputs and sets `validation.blocked` for the whole run. Structural checks locate empty cases. Reporter retains unrelated diagnostics on a stop. |
+| Current passes | Command orders one measurement. Coverage binds the attempt and attributes executed lines. Runner checks JUnit and exit status against bound phases and decodes coverage. Evidence owns the shared process and XML readers, checks inputs and sets `validation.blocked` for the whole run. Structural checks locate empty cases. Reporter retains unrelated diagnostics on a stop. |
 | Eligible check | The spec reader retrieves prior items. The judge compares obligations and regions, applies overrides and records observations. Evidence checks linked mutation detection and input stability. Command distinguishes a completed negative result from an abort. Reporter owns replacement and the combined log. |
 
 ## Decisions
@@ -317,14 +350,19 @@ Approved (Astra under owner delegation, 2026-12-21)
 - Bind named cases from existing links before pytest. Observe phase outcomes via `pytest_runtest_logreport`.
   Leave discovery, collection and selection unchanged. Require one passing setup, call and teardown per
   required case. A missing, skipped, deselected or failed required case blocks the check. Optional skips
-  are harmless. A green suite exit cannot prove an individual pass.
+  are harmless. A green suite exit or matching event totals alone cannot prove an individual pass.
+  Clear the private JUnit prefix so project reporting options cannot change the expected class names.
+  Keep both failures when a call and its teardown fail. Derive failing test names from the bound phases.
 - Check phase records and coverage contexts against the attempt. A fresh filename alone would admit stale
   data for the same node. Reject overlapping executed and missing lines. Record observed nodes before
   excluding tests, helpers and paths that fail `evidence._input`. Generated files under `build` or `dist`
   can exist in the copy but supply no production credit. Credit only hits on executed statements. Preserve
-  full node IDs for these hits and combine statement lines by requirement only afterwards. Expand executed
-  import context only for a file the requirement's tests reached. A shared line counts for each caller,
-  while a branch counts only for the case that ran it. Pooling first would hide an empty sibling.
+  full node IDs for these hits and combine statement lines by requirement only afterwards. Pooling first
+  would hide an empty sibling.
+- Share module and class statements only across requirements that exercised the file. A single lazy
+  import can supply an executed constant or method declaration to both callers. If separate loads take
+  different branches, share only statements common to every observed load context. Keep branch-specific
+  hits and called function bodies with the cases that ran them. Sharing never creates a case hit.
 - Stop the entire check on a mandatory failure. A blanket stop on every lint error would hide eligible
   findings. Missing links stay at the requirement, unmet cases at their tag and measured zeroes at the
   requirement with the test named. A mandatory stop gives zero judged and evidenced credit. A warm check

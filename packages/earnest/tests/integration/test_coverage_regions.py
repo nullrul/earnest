@@ -25,6 +25,62 @@ def test_raw_hits_keep_the_shared_line_and_only_each_nodes_own_branch(files_repo
     }
 
 
+@pytest.mark.parametrize("first", ["negative", "positive"])
+def test_lazy_import_shares_executed_declarations_but_keeps_branches_separate(files_repo, first):
+    negative = "# [utest->app-req-1]\ndef test_negative():\n    from calc import sign\n    assert sign(-5) == -1\n"
+    positive = "# [utest->app-req-2]\ndef test_positive():\n    from calc import sign\n    assert sign(5) == 1\n"
+    repo = files_repo(
+        {
+            "calc.py": (
+                "UNIT = 1\n"
+                "class Signs:\n"
+                "    negative = -UNIT\n"
+                "    positive = UNIT\n"
+                "def sign(x):\n"
+                "    if x < 0:\n"
+                "        return Signs.negative\n"
+                "    if x > 0:\n"
+                "        return Signs.positive\n"
+                "    return 0\n"
+            ),
+            "tests/test_calc.py": negative + positive if first == "negative" else positive + negative,
+        }
+    )
+    items = tuple(Item(Id("app", "req", number), "spec.md", number) for number in (1, 2))
+    index = build_index(Specs(items=items), adapters.scan(repo))
+    measured = coverage.discover(repo, index)
+    assert measured.failing == ()
+    for item, branch in zip(items, [{7}, {8, 9}], strict=True):
+        regions = judge.regions(measured.index, item, judge.KINDS["implemented"])
+        assert {region.path for region in regions} == {"calc.py"}
+        lines = {line for region in regions for line in range(region.first, region.last + 1)}
+        assert lines == {1, 2, 3, 4, 5, 6} | branch
+
+
+def test_separate_module_loads_keep_their_own_branch(files_repo):
+    repo = files_repo(
+        {
+            "calc.py": "UNIT = 1\nif x < 0:\n    sign = -UNIT\nelse:\n    sign = UNIT\n",
+            "tests/test_calc.py": (
+                "from runpy import run_module\n"
+                "# [utest->app-req-1]\ndef test_negative():\n"
+                "    assert run_module('calc', init_globals={'x': -5})['sign'] == -1\n"
+                "# [utest->app-req-2]\ndef test_positive():\n"
+                "    assert run_module('calc', init_globals={'x': 5})['sign'] == 1\n"
+            ),
+        }
+    )
+    items = tuple(Item(Id("app", "req", number), "spec.md", number) for number in (1, 2))
+    index = build_index(Specs(items=items), adapters.scan(repo))
+    measured = coverage.discover(repo, index)
+    assert measured.failing == ()
+    for item, name, branch in zip(items, ["negative", "positive"], [3, 5], strict=True):
+        expected = {1, 2, branch}
+        assert measured.hits[f"tests/test_calc.py::test_{name}"] == {("calc.py", line) for line in expected}
+        regions = judge.regions(measured.index, item, judge.KINDS["implemented"])
+        assert {line for region in regions for line in range(region.first, region.last + 1)} == expected
+
+
 @pytest.mark.parametrize("folder", ["build", "dist"])
 def test_generated_code_supplies_no_credit_alone_or_beside_production_code(files_repo, folder):
     repo = files_repo(

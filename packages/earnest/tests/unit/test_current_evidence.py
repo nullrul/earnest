@@ -189,6 +189,65 @@ def test_edits_to_measured_inputs_invalidate_an_otherwise_complete_pass(tmp_path
         assert evidence.input_version(tmp_path) == version
 
 
+# [utest->earnest-req-33]
+@pytest.mark.parametrize(
+    "path",
+    ["tests/data/expected.json", "test/prices.csv", "fixtures/.samples/amount", "expected.json", "golden/atlas.json"],
+)
+@pytest.mark.parametrize("edited", ["project", "copy"])
+def test_required_fixture_data_is_bound_to_the_run(files_repo, tmp_path, path, edited):
+    repo = files_repo(
+        {
+            SPEC: HEAD + requirement(statement="The total SHALL equal the sum of the prices."),
+            "total.py": "def total(prices):\n    return sum(prices)\n",
+            "test_total.py": (
+                "from pathlib import Path\nfrom total import total\n# [utest->shop-req-1]\n"
+                f"def test_pair():\n    assert total([1, 2]) == int(Path({path!r}).read_text())\n"
+            ),
+            path: "3\n",
+        }
+    )
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    assert [case.node for case in evidence.required_cases(repo, index)] == [UNIT]
+    version = evidence.input_version(repo)
+    copy = evidence._copy(repo, tmp_path / "copy")
+    evidence.verify_inputs(copy, version)
+    target = repo if edited == "project" else copy
+    (target / path).write_text("4\n")
+    with pytest.raises(evidence.EvidenceError, match="inputs changed"):
+        evidence.verify_inputs(target, version)
+
+
+# [utest->earnest-req-33]
+def test_fixture_inventory_ignores_generated_outputs_and_private_files(files_repo, tmp_path):
+    repo = files_repo({"tests/data/expected.json": "3\n"})
+    version = evidence.input_version(repo)
+    excluded = [
+        "tests/build/data.json",
+        "tests/dist/generated.py",
+        "tests/.earnest/assessment.json",
+        "tests/.pytest_cache/v/cache/nodeids",
+        "tests/cache/CACHEDIR.TAG",
+        "tests/cache/result.csv",
+        "tests/data/.env",
+        "tests/data/.env.local",
+        "tests/reports/results.json",
+        "golden/.private.json",
+        "golden/.private/settings.json",
+        "golden/credentials.json",
+        "golden/key.pem",
+        "reports/results.json",
+        "check.sarif",
+        ".coverage",
+        "coverage.xml",
+        "coverage.json",
+        "junit.xml",
+    ]
+    files_repo(dict.fromkeys(excluded, "generated\n"))
+    evidence.verify_inputs(repo, version)
+    evidence.verify_inputs(evidence._copy(repo, tmp_path / "copy"), version)
+
+
 def assert_spec_is_bound(repo, path, tmp_path):
     assert specs.read(repo).items[0].path == path
     version = evidence.input_version(repo)

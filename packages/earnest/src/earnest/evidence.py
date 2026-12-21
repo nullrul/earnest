@@ -203,11 +203,12 @@ class RequiredCase:
 
 @dataclass(frozen=True)
 class Phase:
-    """One original pytest outcome, with its complete node ID."""
+    """One original pytest outcome, with its complete node ID and reported source file."""
 
     node: str
     when: str
     outcome: str
+    location: str | None = None
 
 
 @dataclass(frozen=True)
@@ -514,7 +515,7 @@ def _project_paths(root: Path, *, inputs_only: bool = False) -> list[str]:
     mains = set(specs.main_paths(root))
     paths = adapters.walk(root, left_out)
     if inputs_only:
-        paths = [path for path in paths if _input(Path(path))]
+        paths = [path for path in paths if _input(Path(path), fixtures=True)]
     # Use the reader's logical names even under build/ or through a linked specs directory.
     paths = sorted(mains.union(paths))
     for path in paths if inputs_only else mains:
@@ -530,25 +531,22 @@ def _verify_link(root: Path, path: str, mains: set[str] | None = None) -> None:
     base = root.resolve()
     if target.is_relative_to(base):
         relative = target.relative_to(base)
-        if mains is None or relative.as_posix() in mains or _input(relative):
+        visible = not any(part.startswith(".") for part in relative.parts)
+        if mains is None or relative.as_posix() in mains or _input(relative, fixtures=visible and path not in mains):
             return
-        if (
-            path in mains
-            and relative.suffix == ".md"
-            and not any(part.startswith(".") for part in relative.parts)
-            and target.is_file()
-        ):
+        if path in mains and relative.suffix == ".md" and visible and target.is_file():
             return
     msg = f"evidence: cannot verify linked input {path}"
     raise EvidenceError(msg)
 
 
-def _input(path: Path) -> bool:
-    if {"build", "dist", ".earnest", ".pytest_cache", ".ruff_cache", ".mypy_cache"}.intersection(path.parts[:-1]):
+def _input(path: Path, *, fixtures: bool = False) -> bool:
+    folders = path.parts[:-1]
+    if {"build", "dist", ".earnest", ".pytest_cache", ".ruff_cache", ".mypy_cache"}.intersection(folders):
         return False
     if path.name.startswith(".env"):
         return False
-    return path.suffix in {".py", ".ts", ".tsx", ".mts", ".cts", ".feature"} or path.name in {
+    if path.suffix in {".py", ".ts", ".tsx", ".mts", ".cts", ".feature"} or path.name in {
         ".coveragerc",
         "pyproject.toml",
         "pytest.ini",
@@ -557,7 +555,19 @@ def _input(path: Path) -> bool:
         ".pytest.toml",
         "setup.cfg",
         "tox.ini",
-    }
+    }:
+        return True
+    # Tests can read copied data beside the test or anywhere else in the project.
+    # A fixture project can itself contain a hidden folder. Keep other hidden paths private.
+    return (
+        fixtures
+        and not path.name.startswith(".")
+        and all(not parent.name.startswith(".") or "fixtures" in parent.parent.parts for parent in path.parents)
+        and not {"reports", "coverage", "htmlcov", "secrets"}.intersection(folders)
+        and path.name not in {"coverage.json", "coverage.xml", "junit.xml", "outcomes.jsonl"}
+        and path.stem.casefold() not in {"credentials", "secret", "secrets", "token", "id_rsa", "id_ed25519"}
+        and path.suffix.casefold() not in {".pyc", ".pyo", ".log", ".sarif", ".key", ".pem", ".p12", ".pfx"}
+    )
 
 
 def input_version(root: Path) -> str:
@@ -646,17 +656,24 @@ def _suite(copy: Path, report: Path, python: str) -> list[str]:
     return failures(report)
 
 
-def failures(report: Path) -> list[str]:
-    """Return the node ids of the tests an xunit1 JUnit report gives as failed or in error, a case's `[...]` dropped.
-
-    Raises:
-        EvidenceError: the report is missing or cannot be parsed, so the run gave no result.
-    """
+def junit_suite(report: Path) -> ET.Element:
+    """Read the single xunit1 suite written by pytest, with or without its wrapper."""
     try:
-        cases = list(ET.parse(report).getroot().iter("testcase"))  # noqa: S314 - Earnest's own temporary output
-    except (OSError, ET.ParseError) as error:
-        msg = f"evidence: the test run gave no JUnit report ({error})"
+        suite = ET.parse(report).getroot()  # noqa: S314 - Earnest's own temporary output
+    except (OSError, ET.ParseError, ValueError, LookupError) as error:
+        msg = f"evidence: cannot read collected test paths from JUnit report ({error})"
         raise EvidenceError(msg) from error
+    if suite.tag == "testsuites" and len(suite) == 1:
+        suite = suite[0]
+    if suite.tag != "testsuite" or any(child.tag not in {"testcase", "properties"} for child in suite):
+        msg = "evidence: cannot read collected test paths from JUnit report: expected one pytest suite"
+        raise EvidenceError(msg)
+    return suite
+
+
+def failures(report: Path) -> list[str]:
+    """Return the node ids of the tests an xunit1 JUnit report gives as failed or in error, a case's `[...]` dropped."""
+    cases = junit_suite(report).findall("testcase")
     return sorted(
         {_node_id(case) for case in cases if case.find("failure") is not None or case.find("error") is not None}
     )
