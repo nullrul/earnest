@@ -40,7 +40,7 @@
 ## 3. Definition of done
 
 - [x] 3.1 Run all change scenarios including the named exit. Save commands, outputs and exit codes.
-- [ ] 3.2 Pass the full suite, lint and type checks.
+- [x] 3.2 Pass the full suite, lint and type checks.
 - [x] 3.3 Confirm every spec scenario has a passing test.
 - [x] 3.4 Independently review and simplify the diff and fix every defect.
 - [ ] 3.5 Run `openspec-verify-change` on the final diff. Resolve warnings, check omissions manually and verify the linked designs, layer review and runtime paths.
