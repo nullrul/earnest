@@ -139,13 +139,6 @@ def test_the_entry_keeps_the_location_the_model_gave_and_the_finding_sits_at_the
     assert (one(run, "earnest/judge-not-satisfied").path, one(run, "earnest/judge-not-satisfied").line) == (SPEC, 9)
 
 
-def test_the_same_text_and_the_same_regions_ask_nothing(tmp_path, git):
-    model, run = first(tmp_path, git)
-    counted, second = again(tmp_path, model, run.slot)
-    assert (counted.asked, counted.changes) == ([], [])
-    assert (second.slot, second.observations) == (run.slot, run.observations)
-
-
 @pytest.mark.parametrize("removed", [False, True], ids=["the text is the same", "only a scenario was removed"])
 def test_changed_code_asks_both_questions_with_the_changed_region_as_a_diff(tmp_path, git, removed):
     model, run = first(tmp_path, git, SCENARIOS)
@@ -155,46 +148,6 @@ def test_changed_code_asks_both_questions_with_the_changed_region_as_a_diff(tmp_
     assert counted.asked == BOTH
     assert counted.changes == []
     assert all(question.diffs == (Part("impl", "src/a.py", 1, 5, CODE_DIFF),) for question in counted.questions)
-
-
-def test_only_a_scenario_removed_with_the_same_code_asks_nothing_and_keeps_the_verdicts(tmp_path, git):
-    model, run = first(tmp_path, git, SCENARIOS)
-    item = replace(SCENARIOS, steps=(("a",),))
-    counted, second = again(tmp_path, model, run.slot, item)
-    assert (counted.asked, counted.changes) == ([], [])
-    assert second.observations == run.observations
-    assert entry_of(second.slot)["text"] == text_digest(item)
-    assert entry_of(second.slot)["verdicts"] == entry_of(run.slot)["verdicts"]
-
-
-def test_a_changed_statement_answered_no_with_the_same_code_asks_only_the_change_question(tmp_path, git):
-    model, run = first(tmp_path, git)
-    counted, second = again(tmp_path, model, run.slot, NEW_TEXT)
-    assert counted.asked == []
-    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
-    assert second.observations == run.observations
-    assert entry_of(second.slot)["text"] == text_digest(NEW_TEXT)
-    assert entry_of(second.slot)["verdicts"] == entry_of(run.slot)["verdicts"]
-
-
-def test_a_changed_statement_answered_no_with_changed_code_asks_the_change_question_then_both_from_diffs(tmp_path, git):
-    model, run = first(tmp_path, git)
-    (tmp_path / "src/a.py").write_text(EDITED_CODE)
-    counted, _ = again(tmp_path, model, run.slot, NEW_TEXT)
-    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
-    assert counted.asked == BOTH
-    assert all(question.diffs == (Part("impl", "src/a.py", 1, 5, CODE_DIFF),) for question in counted.questions)
-
-
-@pytest.mark.parametrize("edited", [False, True], ids=["the code is the same", "the code changed"])
-def test_a_changed_statement_answered_yes_asks_both_questions_with_every_region_in_full(tmp_path, git, edited):
-    model, run = first(tmp_path, git)
-    if edited:
-        (tmp_path / "src/a.py").write_text(EDITED_CODE)
-    counted, _ = again(tmp_path, model, run.slot, NEW_TEXT, says=True)
-    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
-    assert counted.asked == BOTH
-    assert all(question.diffs == () and question.item.statement == REWORDED for question in counted.questions)
 
 
 def no_entry(run):
@@ -241,32 +194,6 @@ def test_an_entry_of_another_model_is_no_usable_entry(tmp_path, git):
     assert all(question.diffs == () for question in counted.questions)
 
 
-@pytest.mark.parametrize(
-    ("commit", "files"),
-    [
-        (None, {(HEAD, SPEC): (GREET_ITEM,)}),
-        (HEAD, {}),
-        (HEAD, {(HEAD, SPEC): (OTHER_TEXT,)}),
-        (HEAD, {(HEAD, SPEC): (PROSE_ITEM,)}),
-    ],
-    ids=[
-        "the entry has no commit",
-        "Git cannot give the file",
-        "the old text has another digest",
-        "no old item has its id",
-    ],
-)
-def test_a_changed_statement_with_no_old_text_is_judged_in_full_and_asks_no_change_question(
-    tmp_path, git, commit, files
-):
-    model, run = first(tmp_path, git)
-    (tmp_path / "src/a.py").write_text(EDITED_CODE)
-    git.files = files
-    counted, _ = again(tmp_path, model, edited_slot(run, commit=commit), NEW_TEXT)
-    assert (counted.asked, counted.changes) == (BOTH, [])
-    assert all(question.diffs == () for question in counted.questions)
-
-
 def test_a_question_with_no_saved_verdict_is_asked_in_full_beside_one_asked_from_a_diff(tmp_path, git):
     git.head, git.files = HEAD, {(HEAD, SPEC): (GREET_ITEM, PROSE_ITEM)}
     model = stub(tmp_path, {"shop-req-1": GREET})
@@ -277,21 +204,6 @@ def test_a_question_with_no_saved_verdict_is_asked_in_full_beside_one_asked_from
     implemented, tested = counted.questions
     assert (implemented.kind, implemented.diffs) == ("implemented", ())
     assert (tested.kind, tested.diffs) == ("tested", (Part("impl", "src/a.py", 1, 5, CODE_DIFF),))
-
-
-@pytest.mark.parametrize(
-    ("edited", "diffs"),
-    [(False, ()), (True, (Part("impl", "src/a.py", 1, 5, CODE_DIFF),))],
-    ids=["the code is the same", "the code changed"],
-)
-def test_a_region_with_no_old_text_is_sent_in_full_and_counts_as_a_change(tmp_path, git, edited, diffs):
-    model, run = first(tmp_path, git)
-    held = [region for region in entry_of(run.slot)["regions"] if region["type"] != "utest"]
-    if edited:
-        (tmp_path / "src/a.py").write_text(EDITED_CODE)
-    counted, _ = again(tmp_path, model, edited_slot(run, regions=held))
-    assert counted.asked == BOTH
-    assert all(question.diffs == diffs for question in counted.questions)
 
 
 def test_a_region_that_is_gone_is_sent_as_a_diff_that_removes_each_line(tmp_path, git):
@@ -393,3 +305,169 @@ def test_a_judge_slot_without_requirements_asks_every_question(tmp_path, git):
     model, _ = first(tmp_path, git)
     counted, _ = again(tmp_path, model, {"cache": {"old": 1}})
     assert counted.asked == BOTH
+
+
+# [utest->earnest-req-26]
+def test_the_same_text_and_the_same_regions_ask_nothing(tmp_path, git):
+    model, run = first(tmp_path, git)
+    counted, second = again(tmp_path, model, run.slot)
+    assert (counted.asked, counted.changes) == ([], [])
+    assert (second.slot, second.observations) == (run.slot, run.observations)
+
+
+def test_only_the_test_changed_so_the_judge_gets_its_diff_once(tmp_path, git):
+    model, run = first(tmp_path, git, SCENARIOS)
+    (tmp_path / "tests/a.py").write_text("line 1\nnew check\nline 3\nline 4\n")
+    counted, second = again(tmp_path, model, run.slot, SCENARIOS)
+    assert (counted.asked, counted.changes) == (BOTH, [])
+    change = Part("utest", "tests/a.py", 1, 4, "@@ -1,4 +1,4 @@\n line 1\n-line 2\n+new check\n line 3\n line 4")
+    assert all(question.diffs == (change,) for question in counted.questions)
+
+    repeated, third = again(tmp_path, model, second.slot, SCENARIOS)
+    assert (repeated.asked, repeated.changes) == ([], [])
+    assert (third.slot, third.observations) == (second.slot, second.observations)
+
+
+# [utest->earnest-req-27]
+def test_only_a_scenario_removed_with_the_same_code_asks_nothing_and_keeps_the_verdicts(tmp_path, git):
+    model, run = first(tmp_path, git, SCENARIOS)
+    item = replace(SCENARIOS, steps=(("a",),))
+    counted, second = again(tmp_path, model, run.slot, item)
+    assert (counted.asked, counted.changes) == ([], [])
+    assert second.observations == run.observations
+    assert entry_of(second.slot)["text"] == text_digest(item)
+    assert entry_of(second.slot)["verdicts"] == entry_of(run.slot)["verdicts"]
+
+
+def test_a_changed_statement_answered_no_with_the_same_code_asks_only_the_change_question(tmp_path, git):
+    model, run = first(tmp_path, git)
+    counted, second = again(tmp_path, model, run.slot, NEW_TEXT)
+    assert counted.asked == []
+    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
+    assert second.observations == run.observations
+    assert entry_of(second.slot)["text"] == text_digest(NEW_TEXT)
+    assert entry_of(second.slot)["verdicts"] == entry_of(run.slot)["verdicts"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "demand_changed"),
+    [
+        ((("WHEN entering", "THEN welcome"),), False),
+        ((("WHEN entering", "THEN greet"), ("WHEN returning", "THEN greet by name")), True),
+    ],
+    ids=["reworded step", "added scenario"],
+)
+def test_a_scenario_edit_first_asks_about_only_the_old_and_new_text(tmp_path, git, steps, *, demand_changed):
+    old = replace(GREET_ITEM, steps=(("WHEN entering", "THEN greet"),))
+    new = replace(old, steps=steps)
+    model, run = first(tmp_path, git, old)
+
+    class ChangeFirst(Counting):
+        def change(self, before, after):
+            assert not self.asked
+            return super().change(before, after)
+
+    counted = ChangeFirst(model, demand_changed)
+    second = ask(index(items=(new, PROSE_ITEM)), counted, tmp_path, run.slot)
+    assert counted.changes == [(old, new)]
+    assert counted.asked == (BOTH if demand_changed else [])
+    if not demand_changed:
+        assert second.observations == run.observations
+    before, after = judge.change_text(*counted.changes[0]).split("Old text:\n")[1].split("New text:\n")
+    for section, item in ((before, old), (after, new)):
+        assert section.splitlines()[1:-1] == [
+            STATEMENT,
+            "",
+            *"\n\n".join("\n".join(step) for step in item.steps).splitlines(),
+        ]
+
+
+# [utest->earnest-req-30]
+@pytest.mark.parametrize(
+    ("commit", "files"),
+    [
+        (None, {(HEAD, SPEC): (GREET_ITEM,)}),
+        (HEAD, {}),
+        (HEAD, {(HEAD, SPEC): (OTHER_TEXT,)}),
+        (HEAD, {(HEAD, SPEC): (PROSE_ITEM,)}),
+    ],
+    ids=[
+        "the entry has no commit",
+        "Git cannot give the file",
+        "the old text has another digest",
+        "no old item has its id",
+    ],
+)
+def test_a_changed_statement_with_no_old_text_is_judged_in_full_and_asks_no_change_question(
+    tmp_path, git, commit, files
+):
+    model, run = first(tmp_path, git)
+    (tmp_path / "src/a.py").write_text(EDITED_CODE)
+    git.files = files
+    counted, _ = again(tmp_path, model, edited_slot(run, commit=commit), NEW_TEXT)
+    assert (counted.asked, counted.changes) == (BOTH, [])
+    assert all(question.diffs == () for question in counted.questions)
+
+
+def test_old_steps_come_from_the_recorded_commit_even_when_head_has_the_new_steps(tmp_path, git):
+    model, run = first(tmp_path, git, SCENARIOS)
+    current = replace(SCENARIOS, steps=(("updated",), ("b",)))
+    git.head = "c" * 40
+    git.files[git.head, SPEC] = (current, PROSE_ITEM)
+    counted, second = again(tmp_path, model, run.slot, current)
+    assert counted.changes == [(SCENARIOS, current)]
+    assert counted.asked == []
+    assert entry_of(second.slot)["commit"] == git.head
+    assert entry_of(second.slot)["text"] == text_digest(current)
+
+
+# [utest->earnest-req-29]
+@pytest.mark.parametrize("edited", [False, True], ids=["the code is the same", "the code changed"])
+def test_a_changed_statement_answered_yes_asks_both_questions_with_every_region_in_full(tmp_path, git, edited):
+    model, run = first(tmp_path, git)
+    if edited:
+        (tmp_path / "src/a.py").write_text(EDITED_CODE)
+    counted, _ = again(tmp_path, model, run.slot, NEW_TEXT, says=True)
+    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
+    assert counted.asked == BOTH
+    assert all(question.diffs == () and question.item.statement == REWORDED for question in counted.questions)
+    for question in counted.questions:
+        text = judge.question_text(tmp_path, question)
+        assert f"Statement:\n{REWORDED}\n" in text
+        for path, last in (("src/a.py", 5), ("tests/a.py", 4)):
+            current = (tmp_path / path).read_text().rstrip("\n")
+            assert f" {path}:1-{last}\n{current}\nEND " in text
+
+
+# [utest->earnest-req-28]
+def test_a_changed_statement_answered_no_with_changed_code_asks_the_change_question_then_both_from_diffs(tmp_path, git):
+    model, run = first(tmp_path, git)
+    (tmp_path / "src/a.py").write_text(EDITED_CODE)
+    counted, second = again(tmp_path, model, run.slot, NEW_TEXT)
+    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
+    assert counted.asked == BOTH
+    assert all(question.diffs == (Part("impl", "src/a.py", 1, 5, CODE_DIFF),) for question in counted.questions)
+    for question in counted.questions:
+        text = judge.question_text(tmp_path, question)
+        assert f"Statement:\n{REWORDED}\n" in text
+        assert f" src/a.py:1-5 diff\n{CODE_DIFF}\nEND " in text
+    saved = {part["path"]: part["text"] for part in entry_of(second.slot)["regions"]}
+    assert saved["src/a.py"] == EDITED_CODE.rstrip("\n")
+
+
+@pytest.mark.parametrize(
+    ("edited", "diffs"),
+    [(False, ()), (True, (Part("impl", "src/a.py", 1, 5, CODE_DIFF),))],
+    ids=["the code is the same", "the code changed"],
+)
+def test_a_region_with_no_old_text_is_sent_in_full_and_counts_as_a_change(tmp_path, git, edited, diffs):
+    model, run = first(tmp_path, git)
+    held = [region for region in entry_of(run.slot)["regions"] if region["type"] != "utest"]
+    if edited:
+        (tmp_path / "src/a.py").write_text(EDITED_CODE)
+    counted, _ = again(tmp_path, model, edited_slot(run, regions=held))
+    assert counted.asked == BOTH
+    assert all(question.diffs == diffs for question in counted.questions)
+    for question in counted.questions:
+        text = judge.question_text(tmp_path, question)
+        assert " tests/a.py:1-4\nline 1\nline 2\nline 3\nline 4\nEND " in text
