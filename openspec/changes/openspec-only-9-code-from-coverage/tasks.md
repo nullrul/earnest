@@ -43,7 +43,7 @@
 - [x] 3.2 Pass the full suite, lint and type checks.
 - [x] 3.3 Confirm every spec scenario has a passing test.
 - [x] 3.4 Independently review and simplify the diff and fix every defect.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff. Resolve warnings, check omissions manually and verify the linked designs, layer review and runtime paths.
+- [x] 3.5 Run `openspec-verify-change` on the final diff. Resolve warnings, check omissions manually and verify the linked designs, layer review and runtime paths.
 - [x] 3.6 Record recurring lessons or explicitly record none.
 
 ## Verification notes
@@ -85,8 +85,15 @@ returned 0. Independent review confirmed the mutation checks and identified a wo
 [proposal](proposal.md#what-changes) now describes the gap when none of a requirement’s linked tests
 reaches production code. Checking each required case separately belongs to change 10.
 
-Final OpenSpec verification is still open. The strict check on the earlier draft and the CI tests of
-the main specs do not establish that the revised change has passed its final review.
+On 2026-12-21, OpenSpec 2.2.0 loaded all four artifacts and both modified specs at
+[`660a7ec`](https://github.com/nullrul/earnest/commit/660a7ec184451fe786b3ad8b07ded530061da458).
+Strict validation passed six active items and four archives. The only task left was recording this
+review. All three requirements mapped to their implementation and all eight scenarios passed.
+The comparison with the [runtime paths](design.md#runtime), linked designs and [layer review](design.md#layer-review)
+found no remaining mismatch. The timeout case supplies an inconclusive result at the mutation boundary.
+[Branch CI](https://github.com/nullrul/earnest/actions/runs/50865356715) and
+[PR CI](https://github.com/nullrul/earnest/actions/runs/50865367450) each passed 792 tests, both lint jobs
+and the build.
 
 ## Lessons
 
