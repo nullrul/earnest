@@ -35,13 +35,14 @@
 - [x] 2.23 Unit. Remove one file’s variants from both outputs of a completed two-file fixture. Show that a real kill in the other file cannot establish detection.
 - [x] 2.24 Unit. Test a mismatched isolated tool version under the default interpreter. Include earlier keys in the stale controls.
 - [x] 2.25 Bind each campaign to its original inputs. Check the isolated version and independent per-file inventory. Verify all three regressions and update the runtime diagram.
+- [x] 2.26 Review. Match the proposal’s description of a gap to the [required links](specs/spec-lint/spec.md#requirement-a-requirement-needs-a-tagged-test). Check the scope against the CLI scenario and the later [per-case checks](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
 
 ## 3. Definition of done
 
 - [x] 3.1 Run all change scenarios including the named exit. Save commands, outputs and exit codes.
 - [ ] 3.2 Pass the full suite, lint and type checks.
 - [x] 3.3 Confirm every spec scenario has a passing test.
-- [ ] 3.4 Independently review and simplify the diff and fix every defect.
+- [x] 3.4 Independently review and simplify the diff and fix every defect.
 - [ ] 3.5 Run `openspec-verify-change` on the final diff. Resolve warnings, check omissions manually and verify the linked designs, layer review and runtime paths.
 - [x] 3.6 Record recurring lessons or explicitly record none.
 
@@ -68,7 +69,24 @@ passed individually after correction. Both [branch CI](https://github.com/nullru
 and [pull request CI](https://github.com/nullrul/earnest/actions/runs/50858945332) passed 776 tests, the
 two lint jobs and the build at `1b7d07a`. Independent review confirmed all three corrections. These
 checks cover changes during the mutation phase. The initial file-only lint also identified 18 missing
-unit-test links outside these three requirements. Track their repairs separately.
+unit-test links outside these three requirements. Separate commits repaired them.
+
+At [`dc2baa3`](https://github.com/nullrul/earnest/commit/dc2baa366e62ea02550724ab6cb2b0c8a2e0a783),
+[branch CI](https://github.com/nullrul/earnest/actions/runs/50862789552) and
+[PR CI](https://github.com/nullrul/earnest/actions/runs/50862803635) each passed 792 tests, both lint jobs
+and the build. The [exit command](proposal.md#exit-scenario) selected one scenario and returned 0.
+The other five evidence scenarios and two spec lint scenarios in the deltas passed separately. The
+five-file fixture reported missed mutations at lines 5, 10, 15 and 19 on both runs. The unchanged
+repeat preserved the report and assessment. File-only lint left the assessment unchanged.
+
+Root lint returned 0 for 21 requirements. Disconnecting each requirement’s unit-test links separately
+in a disposable copy returned 1 and located the gap at the expected file and line. Restoring the links
+returned 0. Independent review confirmed the mutation checks and identified a wording issue. The
+[proposal](proposal.md#what-changes) now describes the gap when none of a requirement’s linked tests
+reaches production code. Checking each required case separately belongs to change 10.
+
+Final OpenSpec verification is still open. The strict check on the earlier draft and the CI tests of
+the main specs do not establish that the revised change has passed its final review.
 
 ## Lessons
 

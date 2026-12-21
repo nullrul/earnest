@@ -12,7 +12,7 @@ treat a tool timeout, internal error or type-check rejection as a test detecting
 
 - Exercise the installed command with the existing offline fixture. Compare the measured implementation regions
   for one requirement with the two verdicts and the surviving mutations attributed to it.
-- Report a gap for a linked test with zero production hits. Keep missing-test diagnostics in file-only lint.
+- `earnest lint` reports missing test links. When all required links are present, `earnest check` reports a gap if none of the requirement's linked tests runs production code.
 - Attribute detection to each requirement's own linked tests when they share a line.
 - Distinguish real test detection from an inconclusive mutation run. Keep incompatible saved evidence from
   raising a level. Preserve unrelated assessment fields and the judge's verdicts.
@@ -60,7 +60,7 @@ Its report and assessment must agree on the requirement and covered source.
 ### Modified Capabilities
 
 - `evidence-check` verifies the measured regions, executable detection and compatibility of previous results.
-- `spec-lint` distinguishes a missing test link from a test that runs no production code.
+- `spec-lint` distinguishes missing test links from requirements whose linked tests run no production code.
 
 ## Impact
 
