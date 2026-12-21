@@ -9,7 +9,7 @@ one delivers and depends on.
 - [x] 1.2 `openspec-only-2-no-git` is archived; exit scenario: An override whose code has changed is reported, and both verdicts show
 - [x] 1.3 `openspec-only-3-main-specs` is archived; exit scenario: Every broken ID and every gap in the main specs is a finding at its file and line
 - [x] 1.4 `openspec-only-4-lint-and-check` is archived; exit scenario: A reworded requirement keeps its verdict, and a requirement whose demand changed is judged again
-- [ ] 1.9 `openspec-only-9-code-from-coverage` is archived; exit scenario: The code that a requirement's tests run is judged and broken
+- [x] 1.9 `openspec-only-9-code-from-coverage` is archived; exit scenario: The code that a requirement's tests run is judged and broken
 - [ ] 1.10 `openspec-only-10-current-evidence` is archived; exit scenario: Missing mandatory evidence blocks both fresh and cached judgement
 - [ ] 1.7 `openspec-only-7-judge-scenarios` is archived; exit scenario: Code that meets the SHALL statement and breaks a scenario is reported
 - [ ] 1.13 `openspec-only-13-subscription-judge` is archived; exit scenario: One valid CLI response supplies both verdicts and an unchanged repeat makes no call
