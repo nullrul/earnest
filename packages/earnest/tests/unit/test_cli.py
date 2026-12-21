@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import anthropic
 import pytest
@@ -464,25 +465,113 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
     assert (repo / ASSESSMENT).read_bytes() == first
 
 
-def test_a_failing_tagged_test_fails_its_requirement_drops_the_unreached_and_keeps_the_rest(
+def forbid_after_measurement(monkeypatch):
+    for owner, name in (
+        (judge, "judge"),
+        (judge.Stub, "ask"),
+        (judge, "_moved"),
+        (judge, "overrides"),
+        (evidence, "gather"),
+        (reporter, "write_record"),
+    ):
+        monkeypatch.setattr(owner, name, Mock(side_effect=AssertionError(f"unexpected call to {name}")))
+
+
+# [utest->earnest-req-33]
+def test_a_failed_mandatory_test_blocks_questions_reuse_overrides_mutations_and_writes(
     fixture_repo, monkeypatch, capsys, tmp_path
 ):
     canned_model(monkeypatch, tmp_path)
-    repo = fixture_repo("seeded-change")
+    repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
     elsewhere = {**STALE, "result": "failed"}
-    held = {f"checkout-req-{number}": STALE for number in (1, 3)}
-    seed_evidence(repo, {**held, "checkout-req-9": elsewhere})
+    seed_evidence(repo, {"checkout-req-9": elsewhere})
     calls = recording(monkeypatch)
+    status, log, err = run(repo, monkeypatch, capsys, "check")
+    assert status == 1, err  # the audit requirement has no SHALL statement
+    observations = sarif_run(log)["properties"]["observations"]
+    assert {(row["author"], row["question"]) for row in observations if row["subject"] == "checkout-req-2"} == {
+        ("maintainer", "implemented"),
+        ("judge", "tested"),
+    }
+    before = (repo / ASSESSMENT).read_bytes()
+    saved = json.loads(before)
+    assert saved["judge"]["requirements"]["checkout-req-2"]["verdicts"]["tested"]["result"] == "satisfied"
+    assert saved["evidence"]["checkout-req-2"]["result"] == "passed"
+    assert saved["evidence"]["checkout-req-9"] == elsewhere
+
+    calls.clear()
+    forbid_after_measurement(monkeypatch)
     test_file = repo / "tests/test_auth.py"
     test_file.write_text(test_file.read_text().replace("count_failed_logins(3) == 3", "count_failed_logins(3) == -1"))
-    code, _, err = run(repo, monkeypatch, capsys, "check")
-    assert code != 2, err
-    assert not any("mutmut" in command for command in calls)  # with a failing test mutmut never runs
-    slot = held_evidence(repo)
-    assert sorted(slot) == ["checkout-req-1", "checkout-req-9"]  # the notice and the log: no verdict
-    assert slot["checkout-req-1"]["result"] == "failed"
-    assert slot["checkout-req-1"]["key"] != STALE["key"]
-    assert slot["checkout-req-9"] == elsewhere  # a requirement outside the run keeps its entry
+    status, log, err = run(repo, monkeypatch, capsys, "check")
+    assert status == 1, err
+    assert [call[1:3] for call in calls] == [["-m", "pytest"]]
+    assert (repo / ASSESSMENT).read_bytes() == before
+    shown = sarif_run(log)
+    (invocation,) = shown["invocations"]
+    assert invocation["properties"] == {"layers": ["trace"]}
+    assert "observations" not in shown["properties"]
+    levels = shown["properties"]["traceLevels"]
+    assert levels.keys() == CANNED.keys()
+    assert set(levels.values()) <= {"untraced", "traced"}
+    shares = shown["properties"]["percentages"]
+    assert shares["judged"] == shares["evidenced"] == 0
+    lint, failure = shown["results"]
+    assert (lint["ruleId"], *located(lint)) == ("earnest/no-statement", REQUIREMENTS, 43)
+    assert (failure["ruleId"], *located(failure)) == ("earnest/evidence-failed", "tests/test_auth.py", 4)
+    assert failure["level"] == "error"
+    assert "checkout-req-1" in failure["message"]["text"]
+    assert "test_count_failed_logins" in failure["message"]["text"]
+    assert all(
+        row["method"] == "trace" for finding in shown["results"] for row in finding["properties"]["observations"]
+    )
+
+
+# [utest->earnest-req-33]
+def test_a_runner_config_edit_while_reading_inputs_stops_before_judgement(fixture_repo, monkeypatch, capsys, tmp_path):
+    canned_model(monkeypatch, tmp_path)
+    repo = fixture_repo("seeded-change")
+    seed_evidence(repo, {"checkout-req-1": STALE})
+    before = (repo / ASSESSMENT).read_bytes()
+    read_record = reporter.read_record
+
+    def edit_after_read(root):
+        record = read_record(root)
+        settings = root / "pytest.ini"
+        settings.write_text(settings.read_text() + "log_cli = false\n")
+        return record
+
+    monkeypatch.setattr(reporter, "read_record", edit_after_read)
+    forbid_after_measurement(monkeypatch)
+    status, log, err = run(repo, monkeypatch, capsys, "check")
+    assert (status, log) == (2, "")
+    assert "changed" in err.lower()
+    assert (repo / ASSESSMENT).read_bytes() == before
+
+
+# [utest->earnest-req-34]
+def test_a_spec_edit_after_mutation_checks_prevents_replacement(fixture_repo, monkeypatch, capsys, tmp_path):
+    canned_model(monkeypatch, tmp_path)
+    repo = fixture_repo("seeded-change")
+    seed_evidence(repo, {"checkout-req-1": STALE})
+    before = (repo / ASSESSMENT).read_bytes()
+    recording(monkeypatch)
+    entries = evidence.entries
+    source = repo / REQUIREMENTS
+    edited = source.read_text().replace("fifteen minutes", "ten minutes")
+
+    def edit_after_checks(*args, **kwargs):
+        results = entries(*args, **kwargs)
+        assert results["checkout-req-1"]["result"] == "passed"
+        source.write_text(edited)
+        return results
+
+    monkeypatch.setattr(evidence, "entries", edit_after_checks)
+    status, log, err = run(repo, monkeypatch, capsys, "check")
+    assert source.read_text() == edited
+    assert (status, log) == (2, "")
+    assert "changed" in err.lower()
+    assert (repo / ASSESSMENT).read_bytes() == before
 
 
 def test_lint_reports_the_evidence_levels_the_record_holds_and_leaves_the_slot_as_it_was(
@@ -504,6 +593,40 @@ def test_lint_reports_the_evidence_levels_the_record_holds_and_leaves_the_slot_a
     assert shown["invocations"][0]["properties"]["layers"] == ["trace"]  # the layers it ran, not the levels it read
     assert err.startswith("traced 100%, judged 33%, evidenced 33%; requirements: 3\n")
     assert held_evidence(repo) == {"checkout-req-1": entry}
+
+
+# [utest->earnest-req-5]
+@pytest.mark.parametrize(
+    ("field", "other"),
+    [("scope", "another-change"), ("schema", judge.digest(b"another schema")), ("scenario_ids", ["checkout-scn-99"])],
+)
+def test_lint_credits_only_compatible_version_four_history_even_when_evidence_keys_match(
+    fixture_repo, monkeypatch, capsys, tmp_path, *, field, other
+):
+    repo = fixture_repo("seeded-change")
+    canned_model(monkeypatch, tmp_path)
+    recording(monkeypatch)
+    status, log, err = run(repo, monkeypatch, capsys, "check")
+    assert status == 0, err
+    assert sarif_run(log)["properties"]["traceLevels"] == dict.fromkeys(CANNED, "evidenced")
+
+    path = repo / ASSESSMENT
+    record = json.loads(path.read_bytes())
+    assert record["version"] == 4
+    entries = record["judge"]["requirements"]
+    del entries["checkout-req-1"][field]
+    entries["checkout-req-2"][field] = other
+    before = json.dumps(record, indent=2).encode()
+    path.write_bytes(before)
+
+    status, log, err = run(repo, monkeypatch, capsys, "lint")
+    assert status == 0, err
+    assert path.read_bytes() == before
+    assert sarif_run(log)["properties"]["traceLevels"] == {
+        "checkout-req-1": "traced",
+        "checkout-req-2": "traced",
+        "checkout-req-3": "evidenced",
+    }
 
 
 # [utest->earnest-req-11]
@@ -656,3 +779,7 @@ def test_check_runs_the_layers_in_order_and_reports_their_findings_together(fixt
         ("earnest/judge-not-satisfied", "warning"),
         ("earnest/evidence-failed", "error"),
     }
+    assert ("src/checkout/auth.py", 19) in [
+        located(f) for f in shown["results"] if f["ruleId"] == "earnest/evidence-failed"
+    ]
+    assert held_evidence(repo)["checkout-req-2"]["result"] == "failed"

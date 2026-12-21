@@ -19,10 +19,10 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from earnest import adapters, judge
-from earnest.index import Index, Item, Link, Region, digest
-from earnest.judge.change import entry_parts
-from earnest.reporter import Finding, evidence_message
+from earnest import adapters, judge, specs, structural
+from earnest.index import Id, Index, Item, Link, Region, digest
+from earnest.judge.change import entry_parts, matches_scenario_ids
+from earnest.reporter import Finding, canonical, evidence_message
 
 
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
@@ -33,6 +33,7 @@ _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
+_DETECTION = "linked-test-failure-v3"
 _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (U+01C1)
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 # mutmut reads and caches settings from the current project. Use the campaign's interpreter and copy.
@@ -188,6 +189,120 @@ def _scanned_ids(path: str, lines: Sequence[str], first: int, last: int) -> list
 
 class EvidenceError(Exception):
     """The evidence layer cannot run: mutmut is missing or of another version, or a run gives no result."""
+
+
+@dataclass(frozen=True)
+class RequiredCase:
+    """One mandatory link and named case, retaining an absent link or an empty binding."""
+
+    item: Item
+    kind: str
+    link: Link | None
+    node: str | None
+
+
+@dataclass(frozen=True)
+class Phase:
+    """One original pytest outcome, with its complete node ID."""
+
+    node: str
+    when: str
+    outcome: str
+
+
+@dataclass(frozen=True)
+class Measurement:
+    """The original run, distinguishing a measured empty set from no observation."""
+
+    index: Index
+    phases: tuple[Phase, ...]
+    hits: Mapping[str, frozenset[tuple[str, int]]]
+    failing: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Validation:
+    """A global stop, failures at the links and measured gaps for the structural report."""
+
+    blocked: bool
+    findings: tuple[Finding, ...]
+    empty: Mapping[Id, tuple[str, ...]]
+
+
+def required_cases(root: Path, index: Index) -> tuple[RequiredCase, ...]:
+    """Bind the required kinds to the existing test tags before seeing any runner results."""
+    needs = {(item.id, kind): item for item in index.defined.values() for kind in structural.needs(item)}
+    missing = dict(needs)
+    tagged = dict(_test_tags(root, index, _req_keys(index)))
+    unbound = []
+    named: dict[tuple[Id, str, str], RequiredCase] = {}
+    # Regions of adjacent tags for one requirement can overlap. Report each case at its nearest tag.
+    for link in sorted(index.links, key=lambda tag: tag.line):
+        key = link.target, link.type
+        if key not in needs:
+            continue
+        missing.pop(key, None)
+        nodes = tagged.get(link)
+        if not nodes:
+            unbound.append(RequiredCase(needs[key], link.type, link, None))
+            continue
+        for node in nodes:
+            named[link.target, link.type, node] = RequiredCase(needs[key], link.type, link, node)
+    absent = (RequiredCase(item, kind, None, None) for (_, kind), item in missing.items())
+    return (*absent, *unbound, *named.values())
+
+
+def test_name(node: str) -> str:
+    """Return the existing linked name for grouping only. Evidence stays keyed by the full node ID."""
+    return node.partition("[")[0]
+
+
+def _unmet(node: str, phases: Sequence[Phase], measured: Measurement) -> str | None:
+    for phase in phases:
+        if phase.outcome != "passed":
+            return f"{phase.when} {phase.outcome} on the unmutated code"
+    if not phases:
+        return "missing result on the unmutated code"
+    if sorted(phase.when for phase in phases) != ["call", "setup", "teardown"]:
+        return "missing or duplicate test phase on the unmutated code"
+    if node in measured.failing:
+        return "failed on the unmutated code"
+    if node not in measured.hits:
+        return "missing coverage measurement"
+    return None
+
+
+def validate(root: Path, version: str, required: Sequence[RequiredCase], measured: Measurement) -> Validation:
+    """Require a current pass with individual production hits for every obligation."""
+    verify_inputs(root, version)
+    phases: dict[str, list[Phase]] = {}
+    for phase in measured.phases:
+        phases.setdefault(phase.node, []).append(phase)
+    observed: dict[str, list[str]] = {}
+    for node in sorted(phases.keys() | measured.hits.keys()):
+        observed.setdefault(test_name(node), []).append(node)
+
+    missing = False
+    failures = []
+    empty: dict[Id, set[str]] = {}
+    for case in required:
+        link = case.link
+        if link is None:
+            missing = True  # structural.check already located the missing kind at the requirement.
+            continue
+        subject = str(case.item.id)
+        if case.node is None:
+            cause = f"the required {case.kind} tag has no bound test"
+            failures.append(_failed(link.path, link.line, subject, cause))
+            continue
+        for node in observed.get(case.node, [case.node]):
+            reason = _unmet(node, phases.get(node, ()), measured)
+            if reason:
+                failures.append(_failed(link.path, link.line, subject, f"required test {node}: {reason}"))
+            elif not measured.hits[node]:
+                empty.setdefault(case.item.id, set()).add(node)
+    gaps = {target: tuple(sorted(nodes)) for target, nodes in empty.items()}
+    return Validation(missing or bool(failures or gaps), tuple(failures), gaps)
 
 
 @dataclass(frozen=True)
@@ -382,7 +497,7 @@ def _tool(python: str) -> str:
     return f"mutmut {own}"
 
 
-def _copy(root: Path, copy: Path) -> Path:
+def _project_paths(root: Path, *, inputs_only: bool = False) -> list[str]:
     def left_out(folder: Path) -> bool:
         return (
             (folder.parent == root and folder.name.startswith(".") and folder.name != ".github")
@@ -393,8 +508,79 @@ def _copy(root: Path, copy: Path) -> Path:
             or (folder / "CACHEDIR.TAG").is_file()
         )
 
+    # Check the only linked directories the reader can follow before walking either one.
+    for folder in ("openspec", "openspec/specs"):
+        _verify_link(root, folder)
+    mains = set(specs.main_paths(root))
+    paths = adapters.walk(root, left_out)
+    if inputs_only:
+        paths = [path for path in paths if _input(Path(path))]
+    # Use the reader's logical names even under build/ or through a linked specs directory.
+    paths = sorted(mains.union(paths))
+    for path in paths if inputs_only else mains:
+        _verify_link(root, path, mains)
+    return paths
+
+
+def _verify_link(root: Path, path: str, mains: set[str] | None = None) -> None:
+    file = root / path
+    if not file.is_symlink() or (mains is not None and path not in mains and not file.is_file()):
+        return
+    target = file.resolve()
+    base = root.resolve()
+    if target.is_relative_to(base):
+        relative = target.relative_to(base)
+        if mains is None or relative.as_posix() in mains or _input(relative):
+            return
+        if (
+            path in mains
+            and relative.name == "spec.md"
+            and not any(part.startswith(".") for part in relative.parts)
+            and target.is_file()
+        ):
+            return
+    msg = f"evidence: cannot verify linked input {path}"
+    raise EvidenceError(msg)
+
+
+def _input(path: Path) -> bool:
+    if {"build", "dist", ".earnest", ".pytest_cache", ".ruff_cache", ".mypy_cache"}.intersection(path.parts[:-1]):
+        return False
+    if path.name.startswith(".env"):
+        return False
+    return path.suffix in {".py", ".ts", ".tsx", ".mts", ".cts", ".feature"} or path.name in {
+        ".coveragerc",
+        "pyproject.toml",
+        "pytest.ini",
+        ".pytest.ini",
+        "pytest.toml",
+        ".pytest.toml",
+        "setup.cfg",
+        "tox.ini",
+    }
+
+
+def input_version(root: Path) -> str:
+    """Bind sorted relative paths and file contents, identically in a project and its temporary copy."""
+    inputs = []
+    for path in _project_paths(root, inputs_only=True):
+        file = root / path
+        if file.is_file():
+            inputs.append((path, digest(file.read_bytes())))
+    return digest(canonical(inputs).encode("ascii"))
+
+
+def verify_inputs(root: Path, version: str) -> None:
+    """Reject an edit made after the initial inventory, including an edit to the measured copy."""
+    if input_version(root) != version:
+        msg = "evidence: project inputs changed during the check"
+        raise EvidenceError(msg)
+
+
+def _copy(root: Path, copy: Path) -> Path:
+    paths = _project_paths(root)
     copy.mkdir()
-    for path in adapters.walk(root, left_out):
+    for path in paths:
         file = root / path
         # a worktree's `.git` file leads Git back to the real repository
         if file.is_file() and path != ".git" and file.name != ".env":
@@ -622,12 +808,16 @@ def key(root: Path, index: Index, item: Item, name: str, code: Sequence[Region] 
         code = judge.regions(index, item, judge.KINDS["implemented"])
     tests = region_hash(root, judge.regions(index, item, judge.KINDS["tested"]))
     # Older keys could credit tool errors, another test's detection or an incomplete set of results.
-    return {"regions": region_hash(root, code), "tests": tests, "tool": name, "detection": "linked-test-failure-v3"}
+    return {"regions": region_hash(root, code), "tests": tests, "tool": name, "detection": _DETECTION}
 
 
-def _recorded_code(root: Path, item: Item, entry: object) -> list[Region]:
+def _recorded_code(root: Path, item: Item, entry: object, version: int | None) -> list[Region]:
     """Read the last check's measured locations, treating a missing or unsafe location as stale."""
-    if not isinstance(entry, dict) or entry.get("prompt") != judge.PROMPT_HASH:
+    if (
+        not isinstance(entry, dict)
+        or not judge.compatible(entry, version, item)
+        or not matches_scenario_ids(entry, item)
+    ):
         return []
     code = []
     for part in entry_parts(entry.get("regions")) or ():
@@ -644,9 +834,14 @@ def _recorded_code(root: Path, item: Item, entry: object) -> list[Region]:
 
 
 def keys(
-    root: Path, index: Index, held: Collection[str], *, recorded: Mapping[str, object] | None = None
+    root: Path,
+    index: Index,
+    held: Collection[str],
+    *,
+    recorded: Mapping[str, object] | None = None,
+    version: int | None = None,
 ) -> dict[str, dict[str, object]]:
-    """Rehash the current files at measured locations, using the last check's locations during lint."""
+    """Rehash current files at measured locations. Only a raw version 3 slot can omit the record version."""
     if not held or (name := tool()) is None:
         return {}
     entries = recorded.get("requirements") if recorded is not None else None
@@ -657,7 +852,7 @@ def keys(
             continue
         if recorded is None:
             current[req] = key(root, index, item, name)
-        elif isinstance(entries, dict) and (code := _recorded_code(root, item, entries.get(req))):
+        elif isinstance(entries, dict) and (code := _recorded_code(root, item, entries.get(req), version)):
             current[req] = key(root, index, item, name, code)
     return current
 
@@ -671,11 +866,40 @@ def merged(
     """Return the evidence slot as a run leaves it: held, with the run's own requirements' entries replaced.
 
     The run's own are the requirements whose files it set out to mutate: each takes its fresh entry, or none when the
-    run reached no verdict on it; the entries of every other requirement are kept.
+    run reached no verdict on it. Keep extensions only for an unchanged valid result under the same current key.
     """
+
+    def current_key(value: object) -> bool:
+        if not isinstance(value, dict) or value.keys() != {"regions", "tests", "tool", "detection"}:
+            return False
+        name = value["tool"]
+        return (
+            value["detection"] == _DETECTION
+            and isinstance(name, str)
+            and re.fullmatch(rf"mutmut {MUTMUT_MAJOR}\.\d[\w.+-]*", name) is not None
+            and all(
+                isinstance(part, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", part)
+                for part in (value["regions"], value["tests"])
+            )
+        )
+
     files = set(mutation_files(index, levels))
     reached = _mutated(index, files)
-    return {**{req: entry for req, entry in held.items() if req not in reached}, **fresh}
+    kept = {req: entry for req, entry in held.items() if req not in reached}
+    for req, entry in fresh.items():
+        previous = held.get(req, {})
+        result = entry.get("result")
+        current = entry.get("key")
+        if (
+            result in ("passed", "failed")
+            and previous.get("result") == result
+            and previous.get("key") == current
+            and current_key(current)
+        ):
+            kept[req] = {**previous, **entry}
+        else:
+            kept[req] = entry
+    return kept
 
 
 def _killed(code: Sequence[Region], mutants: Iterable[Mutant]) -> bool:

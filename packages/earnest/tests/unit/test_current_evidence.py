@@ -1,0 +1,279 @@
+"""The evidence policy checks each named case against the same project inputs."""
+
+import os
+from copy import deepcopy
+from dataclasses import replace
+
+import pytest
+
+from earnest import adapters, evidence, specs
+from earnest.index import Id, Index, Item, Link, Region, build_index
+from tests.spec_text import HEAD, requirement
+
+
+SPEC = "openspec/specs/total/spec.md"
+REQ = Id("shop", "req", 1)
+UNIT = "test_total.py::test_pair"
+SECOND = "test_total.py::test_empty"
+INTEGRATION = "test_order.py::test_order"
+HITS = frozenset({("total.py", 2)})
+PHASES = ("setup", "call", "teardown")
+
+
+@pytest.fixture
+def project(tmp_path):
+    spec = tmp_path / SPEC
+    spec.parent.mkdir(parents=True)
+    spec.write_text(
+        "## Requirements\n### Requirement: Total\n`shop-req-1`\nNeeds: utest, itest\n"
+        "The total SHALL equal the sum of the prices.\n"
+        "#### Scenario: Two items\n`shop-scn-1`\n- **WHEN** prices are 1 and 2\n- **THEN** the total is 3\n"
+    )
+    (tmp_path / "total.py").write_text("def total(prices):\n    return sum(prices)\n")
+    (tmp_path / "test_total.py").write_text(
+        "from total import total\n# [utest->shop-req-1]\n"
+        "def test_pair():\n    assert total([1, 2]) == 3\n"
+        "def test_empty():\n    assert total([]) == 0\n"
+    )
+    (tmp_path / "test_order.py").write_text(
+        "from total import total\n# [itest->shop-req-1]\ndef test_order():\n    assert total([4]) == 4\n"
+    )
+    return build_index(specs.read(tmp_path), adapters.scan(tmp_path))
+
+
+def passes(node):
+    return tuple(evidence.Phase(node, when, "passed") for when in PHASES)
+
+
+def check_order(root, index, phases, hits):
+    version = evidence.input_version(root)
+    required = evidence.required_cases(root, index)
+    measured = evidence.Measurement(
+        index, passes(UNIT) + passes(SECOND) + phases, {UNIT: HITS, SECOND: HITS, **hits}, ()
+    )
+    return evidence.validate(root, version, required, measured)
+
+
+def assert_order_error(result):
+    assert result.blocked
+    assert not result.empty
+    assert any(
+        finding.level == "error"
+        and (finding.path, finding.line) == ("test_order.py", 2)
+        and INTEGRATION in finding.message
+        for finding in result.findings
+    )
+
+
+# [utest->earnest-req-33]
+def test_one_tag_can_require_two_distinct_unit_passes_alongside_integration(tmp_path, project):
+    unit = Link("utest", REQ, "test_total.py", 2)
+    order = Link("itest", REQ, "test_order.py", 2)
+    item = project.defined[REQ.key]
+    assert set(evidence.required_cases(tmp_path, project)) == {
+        evidence.RequiredCase(item, "utest", unit, UNIT),
+        evidence.RequiredCase(item, "utest", unit, SECOND),
+        evidence.RequiredCase(item, "itest", order, INTEGRATION),
+    }
+
+
+# [utest->earnest-req-33]
+def test_missing_default_and_explicit_kinds_block_even_with_no_named_cases(tmp_path):
+    default = Item(REQ, SPEC, 2)
+    explicit = Item(Id("shop", "req", 2), SPEC, 12, ("itest",))
+    index = Index((default, explicit), (), ())
+    required = evidence.required_cases(tmp_path, index)
+    assert set(required) == {
+        evidence.RequiredCase(default, "utest", None, None),
+        evidence.RequiredCase(explicit, "itest", None, None),
+    }
+    measured = evidence.Measurement(index, (), {}, ())
+    result = evidence.validate(tmp_path, evidence.input_version(tmp_path), required, measured)
+    assert result.blocked
+    assert not result.empty
+
+
+# [utest->earnest-req-33]
+def test_a_required_tag_without_a_case_is_still_an_obligation(tmp_path):
+    item = Item(REQ, SPEC, 2)
+    (tmp_path / "test_total.py").write_text("# [utest->shop-req-1]\n")
+    index = build_index(specs.Specs(items=(item,)), adapters.scan(tmp_path))
+    required = evidence.required_cases(tmp_path, index)
+    (case,) = required
+    assert case == evidence.RequiredCase(item, "utest", Link("utest", REQ, "test_total.py", 1), None)
+    measured = evidence.Measurement(index, (), {}, ())
+    result = evidence.validate(tmp_path, evidence.input_version(tmp_path), required, measured)
+    assert result.blocked
+    assert any((finding.path, finding.line) == ("test_total.py", 1) for finding in result.findings)
+
+
+# [utest->earnest-req-33]
+def test_unlinked_skip_needs_no_measurement_after_all_required_passes(tmp_path, project):
+    optional = "test_extra.py::test_extra"
+    skip = (evidence.Phase(optional, "setup", "skipped"), evidence.Phase(optional, "teardown", "passed"))
+    result = check_order(tmp_path, project, passes(INTEGRATION) + skip, {INTEGRATION: HITS})
+    assert result == evidence.Validation(False, (), {})
+
+
+# [utest->earnest-req-33]
+def test_a_case_without_results_cannot_borrow_a_pass_from_another_file(tmp_path, project):
+    other = "test_other.py::test_order"
+    assert_order_error(check_order(tmp_path, project, (), {}))
+    assert_order_error(check_order(tmp_path, project, passes(other), {INTEGRATION: HITS}))
+
+
+# [utest->earnest-req-33]
+def test_a_passing_unit_case_cannot_cover_for_its_absent_sibling(tmp_path, project):
+    required = evidence.required_cases(tmp_path, project)
+    measured = evidence.Measurement(project, passes(UNIT) + passes(INTEGRATION), {UNIT: HITS, INTEGRATION: HITS}, ())
+    result = evidence.validate(tmp_path, evidence.input_version(tmp_path), required, measured)
+    assert result.blocked
+    assert any(SECOND in finding.message for finding in result.findings)
+
+
+# [utest->earnest-req-33]
+def test_each_required_phase_must_be_present_even_with_hits(tmp_path, project):
+    for missing in PHASES:
+        phases = tuple(phase for phase in passes(INTEGRATION) if phase.when != missing)
+        assert_order_error(check_order(tmp_path, project, phases, {INTEGRATION: HITS}))
+
+
+# [utest->earnest-req-33]
+def test_skip_or_failure_in_any_required_phase_prevents_credit(tmp_path, project):
+    for when in PHASES:
+        for outcome in ("skipped", "failed"):
+            phases = tuple(
+                evidence.Phase(INTEGRATION, phase, outcome if phase == when else "passed")
+                for phase in PHASES
+                if when != "setup" or phase != "call"
+            )
+            result = check_order(tmp_path, project, phases, {INTEGRATION: HITS})
+            assert_order_error(result)
+            reason = "skip" if outcome == "skipped" else "fail"
+            assert any(reason in finding.message.lower() for finding in result.findings)
+
+
+# [utest->earnest-req-33]
+def test_a_passing_case_needs_its_own_measurement(tmp_path, project):
+    for hits in ({}, {"test_other.py::test_order": HITS}):
+        assert_order_error(check_order(tmp_path, project, passes(INTEGRATION), hits))
+
+
+# [utest->earnest-req-33]
+def test_measured_zero_is_a_gap_even_when_a_sibling_hits_code(tmp_path, project):
+    required = evidence.required_cases(tmp_path, project)
+    phases = passes(UNIT) + passes(SECOND) + passes(INTEGRATION)
+    measured = evidence.Measurement(project, phases, {UNIT: HITS, SECOND: frozenset(), INTEGRATION: HITS}, ())
+    result = evidence.validate(tmp_path, evidence.input_version(tmp_path), required, measured)
+    assert result.blocked
+    assert result.empty == {REQ: (SECOND,)}
+
+
+# [utest->earnest-req-33]
+def test_edits_to_measured_inputs_invalidate_an_otherwise_complete_pass(tmp_path, project):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    version = evidence.input_version(tmp_path)
+    required = evidence.required_cases(tmp_path, project)
+    phases = passes(UNIT) + passes(SECOND) + passes(INTEGRATION)
+    measured = evidence.Measurement(project, phases, {UNIT: HITS, SECOND: HITS, INTEGRATION: HITS}, ())
+    (tmp_path / ".earnest").mkdir()
+    (tmp_path / ".earnest/assessment.json").write_text("{}")
+    assert not evidence.validate(tmp_path, version, required, measured).blocked
+    for name in (SPEC, "test_order.py", "total.py", "pytest.ini"):
+        path = tmp_path / name
+        before = path.read_text()
+        path.write_text(before + "# edit\n")
+        with pytest.raises(evidence.EvidenceError, match=r"(?i)chang"):
+            evidence.validate(tmp_path, version, required, measured)
+        path.write_text(before)
+        assert evidence.input_version(tmp_path) == version
+
+
+def assert_spec_is_bound(repo, path, tmp_path):
+    assert specs.read(repo).items[0].path == path
+    version = evidence.input_version(repo)
+    copy = evidence._copy(repo, tmp_path / "copy")
+    changed = HEAD + requirement(statement="The system SHALL reject the request.")
+    (repo / path).write_text(changed)
+    with pytest.raises(evidence.EvidenceError, match="inputs changed"):
+        evidence.verify_inputs(repo, version)
+
+    assert (copy / path).read_text() == HEAD + requirement()
+    evidence.verify_inputs(copy, version)
+    (copy / path).write_text(changed)
+    with pytest.raises(evidence.EvidenceError, match="inputs changed"):
+        evidence.verify_inputs(copy, version)
+
+
+# [utest->earnest-req-33]
+def test_a_main_spec_in_a_capability_named_build_is_bound_to_the_run(files_repo, tmp_path):
+    path = "openspec/specs/build/spec.md"
+    repo = files_repo({path: HEAD + requirement()})
+    assert_spec_is_bound(repo, path, tmp_path)
+
+
+# [utest->earnest-req-33]
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
+def test_a_linked_specs_directory_binds_the_main_spec_at_its_logical_path(files_repo, tmp_path):
+    repo = files_repo({"shared/total/spec.md": HEAD + requirement()})
+    (repo / "openspec").mkdir()
+    (repo / "openspec/specs").symlink_to(repo / "shared", target_is_directory=True)
+    assert_spec_is_bound(repo, SPEC, tmp_path)
+
+
+# [utest->earnest-req-33]
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
+def test_a_linked_main_spec_binds_an_in_project_spec_file_at_its_logical_path(files_repo, tmp_path):
+    repo = files_repo({"shared/total/spec.md": HEAD + requirement()})
+    (repo / SPEC).parent.mkdir(parents=True)
+    (repo / SPEC).symlink_to(repo / "shared/total/spec.md")
+    assert_spec_is_bound(repo, SPEC, tmp_path)
+
+
+# [utest->earnest-req-33]
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
+def test_a_main_spec_link_outside_the_project_is_refused_before_copying(tmp_path):
+    repo = tmp_path / "repo"
+    target = tmp_path / "spec.md"
+    target.write_text(HEAD + requirement())
+    (repo / SPEC).parent.mkdir(parents=True)
+    (repo / SPEC).symlink_to(target)
+    with pytest.raises(evidence.EvidenceError, match=r"cannot verify linked input openspec/specs/total/spec\.md"):
+        evidence.input_version(repo)
+    with pytest.raises(evidence.EvidenceError, match=r"cannot verify linked input openspec/specs/total/spec\.md"):
+        evidence._copy(repo, tmp_path / "copy")
+    assert not (tmp_path / "copy").exists()
+
+
+# [utest->earnest-req-34]
+def test_merged_evidence_keeps_extensions_only_for_the_same_valid_key_and_result(tmp_path, project):
+    index = replace(
+        project,
+        links=(*project.links, Link("impl", REQ, "total.py", 2)),
+        regions=(*project.regions, Region(REQ, "total.py", 1, 2)),
+    )
+    req = str(REQ)
+    levels = {req: "judged"}
+    key = evidence.key(tmp_path, index, index.defined[REQ.key], "mutmut 3.8.0")
+    passed = {"key": key, "result": "passed"}
+    details = {"details": {"detected": [2]}}
+    unrelated = {"shop-req-2": {**passed, "note": "untouched"}}
+    missing = {"result": "passed"}
+    malformed = {"key": "invalid", "result": "passed"}
+    empty = {"key": {}, "result": "passed"}
+    for previous, current, retained in (
+        (passed, passed, details),
+        (passed, {**passed, "result": "failed"}, {}),
+        (passed, {**passed, "key": {**key, "tool": "mutmut 3.9.0"}}, {}),
+        (missing, passed, {}),
+        (malformed, passed, {}),
+        (missing, missing, {}),
+        (malformed, malformed, {}),
+        (empty, empty, {}),
+    ):
+        held = deepcopy({req: {**previous, **details}, **unrelated})
+        fresh = deepcopy({req: current})
+        assert evidence.merged(held, fresh, index, levels) == {req: {**current, **retained}, **unrelated}
+        assert held == {req: {**previous, **details}, **unrelated}
+        assert fresh == {req: current}
+        assert evidence.merged(held, {}, index, levels) == unrelated

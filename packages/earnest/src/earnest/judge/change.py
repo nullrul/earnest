@@ -62,9 +62,34 @@ def text_digest(item: Item) -> str:
     return digest(judged_text(item).encode())
 
 
+def identified(item: Item) -> bool:
+    """Return whether each scenario has a distinct ID aligned with its steps."""
+    ids = item.scenario_ids
+    return len(item.steps) == len(ids) == len(set(ids)) and all(ids)
+
+
+def matches_scenario_ids(entry: Mapping[str, object], item: Item) -> bool:
+    """Match the ordered scenario IDs after protocol validation. Only legacy entries can omit them."""
+    return "scenario_ids" not in entry or entry["scenario_ids"] == list(item.scenario_ids)
+
+
+def scenarios_reassigned(old: Item, new: Item) -> bool:
+    """Detect replaced IDs or a unique intact body moving between surviving IDs."""
+    before = dict(zip(old.scenario_ids, old.steps, strict=True))
+    after = dict(zip(new.scenario_ids, new.steps, strict=True))
+    if before.keys() - after.keys() and after.keys() - before.keys():
+        return True
+    changed = [key for key in before.keys() & after.keys() if before[key] != after[key]]
+    moved = {before[key] for key in changed} & {after[key] for key in changed}
+    old_counts, new_counts = Counter(old.steps), Counter(new.steps)
+    return any(old_counts[body] == new_counts[body] == 1 for body in moved)
+
+
 def scenarios_removed(old: Item, new: Item) -> bool:
     """Return whether the statements are equal and each current scenario has the steps of its own old scenario."""
-    return old.statement == new.statement and not Counter(new.steps) - Counter(old.steps)
+    earlier = Counter(zip_longest(old.scenario_ids, old.steps))
+    current = Counter(zip_longest(new.scenario_ids, new.steps))
+    return old.statement == new.statement and not current - earlier
 
 
 def compare(
@@ -73,13 +98,18 @@ def compare(
     """Compare a requirement and its current regions with its record entry.
 
     An entry is usable when it has a text digest, regions of the shape the record keeps, and the current model and
-    prompt. With no usable entry every current region is new. The entry's commit and verdicts are not read here.
+    prompt. Identical text with different saved IDs cannot serve the same scenarios. Changed text and legacy
+    IDs require a separate check against the prior spec. With no usable entry every current region is new.
     """
     usable = _usable(entry, model, prompt)
     if usable is None:
         return Comparison("unusable", pair((), parts))
     held, old = usable
-    return Comparison("same" if held == text_digest(item) else "changed", pair(old, parts))
+    if held != text_digest(item):
+        return Comparison("changed", pair(old, parts))
+    if entry is not None and not matches_scenario_ids(entry, item):
+        return Comparison("unusable", pair((), parts))
+    return Comparison("same", pair(old, parts))
 
 
 def pair(old: Sequence[Part], new: Sequence[Part]) -> tuple[Pair, ...]:

@@ -2,30 +2,26 @@
 
 import argparse
 import inspect
-import json
-import os
 import shlex
-import sys
 import tempfile
 import tokenize
 import warnings
-import xml.etree.ElementTree as ET
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
+from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 from types import CodeType
+from uuid import uuid4
 
 import pytest
 from _pytest.config.findpaths import locate_config
 
-from earnest import evidence
-from earnest.index import Id, Index, Link, Region
-
-
-_NO_TESTS = 5  # pytest's exit status for an empty collection
+from earnest import evidence, pytest_runner
+from earnest.index import Id, Index, Link, Region, digest
+from earnest.reporter import canonical
 
 
 def _project_options(copy: Path) -> list[str]:
@@ -69,153 +65,123 @@ def _enabled_plugins(options: list[str]) -> list[str]:
     return kept
 
 
-def discover(root: Path, index: Index) -> tuple[Index, tuple[str, ...]]:
-    """Run pytest once in a temporary copy and return its coverage-derived index and failures."""
+def attempt_binding(root: Path, version: str) -> str:
+    """Bind this measurement to a fresh attempt, the project, main scope and current inputs."""
+    key = (uuid4().hex, str(root.resolve()), "main", version)
+    return digest(canonical(key).encode("ascii"))
+
+
+def discover(
+    root: Path,
+    index: Index,
+    required: tuple[evidence.RequiredCase, ...] | None = None,
+    *,
+    binding: str | None = None,
+    version: str | None = None,
+) -> evidence.Measurement:
+    """Run pytest once on the same inputs and retain each case's hits alongside the grouped regions."""
+    if version is None:
+        version = evidence.input_version(root)
+    if required is None:
+        required = evidence.required_cases(root, index)
+    if binding is None:
+        binding = attempt_binding(root, version)
+    nodes: dict[str, set[Id]] = defaultdict(set)
+    for case in required:
+        if case.node is not None:
+            nodes[case.node].add(case.item.id)
+
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
-        directory = Path(temporary)
-        copy = evidence._copy(root, directory / "tree")
-        junit = directory / "junit.xml"
-        report = directory / "coverage.json"
-        env = evidence._environment() | {"COVERAGE_FILE": str(directory / "coverage.db")}
-        command = [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-p",
-            "pytest_cov",
-            "--cov=.",
-            "--cov-context=test",
-            "--cov-report=",
-            f"--cov-config={os.devnull}",
-            f"--junitxml={junit}",
-            "-o",
-            "junit_family=xunit1",
-            "-p",
-            "no:cacheprovider",
-            "-o",
-            f"addopts={shlex.join(_project_options(copy))}",
-            "-q",
-        ]
-        run = evidence._process(command, copy, env)
-        if run is None:
-            msg = f"coverage: pytest timed out after {evidence.RUN_TIMEOUT} s"
-            raise evidence.EvidenceError(msg)
-        if run.returncode == _NO_TESTS:  # pytest collected no tests
-            return index, ()
-        if run.returncode not in (0, 1):
-            msg = f"coverage: pytest exited {run.returncode}: {(run.stdout + run.stderr).decode(errors='replace')[-1000:]}"
-            raise evidence.EvidenceError(msg)
-        failing = tuple(evidence.failures(junit))
-        command = [
-            sys.executable,
-            "-m",
-            "coverage",
-            "json",
-            "--show-contexts",
-            f"--rcfile={os.devnull}",
-            "-o",
-            str(report),
-        ]
-        if evidence._run(command, copy, env) != 0:
-            msg = "coverage: could not read test coverage contexts"
-            raise evidence.EvidenceError(msg)
-        tests = _collected_files(junit)
-        nodes: dict[str, set[Id]] = defaultdict(set)
-        for tag, ids in evidence._test_tags(root, index, index.defined.keys()):
-            for node in ids:
-                nodes[node].add(tag.target)
-        regions = _read_regions(copy, report, nodes, tests)
+        copy = evidence._copy(root, Path(temporary) / "tree")
+        evidence.verify_inputs(copy, version)
+        result = pytest_runner.run(copy, _project_options(copy), binding)
+        evidence.verify_inputs(copy, version)
+        regions, hits = _read_regions(copy, result, nodes)
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
-    return replace(index, links=index.links + links, regions=index.regions + tuple(regions)), failing
+    measured = replace(index, links=index.links + links, regions=index.regions + tuple(regions))
+    return evidence.Measurement(measured, result.phases, hits, result.failing)
 
 
-def _collected_files(junit: Path) -> set[str]:
-    try:
-        suite = ET.parse(junit).getroot()  # noqa: S314 - pytest's temporary report
-    except (OSError, ET.ParseError, ValueError) as error:
-        msg = f"coverage: cannot read collected test paths: {error}"
-        raise evidence.EvidenceError(msg) from error
-    if suite.tag not in {"testsuite", "testsuites"}:
-        msg = "coverage: cannot read collected test paths: expected a JUnit test suite"
-        raise evidence.EvidenceError(msg)
-    return {case.get("file", "") for case in suite.iter("testcase")}
-
-
-def _line_numbers(value: object) -> set[int]:
-    if not isinstance(value, list) or not all(type(number) is int and number > 0 for number in value):
-        msg = "invalid statement line numbers"
-        raise ValueError(msg)
-    return set(value)
-
-
-def _contexts(value: object) -> dict[str, list[str]]:
-    if not isinstance(value, dict):
-        msg = "missing per-line test contexts"
-        raise TypeError(msg)
-    for number, names in value.items():
-        if not number.isdecimal() or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-            msg = "invalid per-line test contexts"
-            raise ValueError(msg)
-    return value
-
-
-def _read_regions(root: Path, report: Path, nodes: dict[str, set[Id]], tests: set[str]) -> list[Region]:
+def _read_regions(
+    root: Path, result: pytest_runner.RunnerResult, nodes: dict[str, set[Id]]
+) -> tuple[list[Region], dict[str, frozenset[tuple[str, int]]]]:
     root = root.resolve()
     regions: list[Region] = []
+    observed: dict[str, set[tuple[str, int]]] = {}
     try:
-        files = json.loads(report.read_text(encoding="utf-8"))["files"]
-        for name, data in sorted(files.items()):
+        for name, data in sorted(result.files.items()):
             path = (root / name).resolve()
             if not path.is_relative_to(root):
                 continue
             relative = path.relative_to(root).as_posix()
-            # Project testpaths govern pytest discovery. They can point at a whole application or source tree.
+            cases, imports = _hits(data.contexts)
+            # A context can measure a case without showing that it executed any production code.
+            for node in cases:
+                observed.setdefault(node, set())
+            # Project testpaths can include application files. Exclude only the tests and their helpers.
             if (
-                relative in tests
+                not cases
+                or relative in result.tests
                 or path.name == "conftest.py"
                 or {"test", "tests"}.intersection(Path(relative).parts[:-1])
             ):
                 continue
-            statements = sorted(_line_numbers(data["executed_lines"]) | _line_numbers(data["missing_lines"]))
-            regions.extend(_regions(root, relative, statements, _contexts(data["contexts"]), nodes))
-    except (OSError, ValueError, KeyError, AttributeError, TypeError, SyntaxError, tokenize.TokenError) as error:
-        msg = f"coverage: cannot read measured source or coverage report: {error}"
+            # Contexts name physical lines. A multiline statement can execute on a continuation line.
+            source = path.read_bytes()
+            ends = _logical_ends(source, relative, data.statements)
+            executed = {
+                physical: statement
+                for physical in map(int, data.contexts)
+                if (statement := _statement_line(physical, data.statements, ends)) in data.executed
+            }
+            grouped: dict[Id, set[int]] = defaultdict(set)
+            for node, lines in cases.items():
+                valid = lines.intersection(executed)
+                if not valid:
+                    continue
+                observed[node].update((relative, line) for line in valid)
+                for target in nodes.get(node, set()) | nodes.get(evidence.test_name(node), set()):
+                    grouped[target].update(executed[line] for line in valid)
+            if grouped and imports:
+                imports = _import_statements(source, relative, imports, executed)
+            regions.extend(_regions(relative, data.statements, ends, grouped, imports))
+    except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
+        msg = f"coverage: cannot read measured source: {error}"
         raise evidence.EvidenceError(msg) from error
-    return regions
+    return regions, {node: frozenset(lines) for node, lines in observed.items()}
 
 
-def _logical_ends(path: Path) -> dict[int, int]:
+def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict[int, int]:
     """Map physical lines to the end of their Python statement or compound header, never to the end of its suite."""
     ends: dict[int, int] = {}
     first = 1
-    with path.open("rb") as source:
-        for token in tokenize.tokenize(source.readline):
-            if token.type == tokenize.NEWLINE:
-                last = token.start[0]
-                ends.update((line, last) for line in range(first, last + 1))
-                first = last + 1
+    for token in tokenize.tokenize(BytesIO(source).readline):
+        if token.type == tokenize.NEWLINE:
+            last = token.start[0]
+            ends.update((line, last) for line in range(first, last + 1))
+            first = last + 1
+    # Statement lines are sorted and the map spans every line through the final statement.
+    if statements and statements[-1] not in ends:
+        msg = f"{path}: reported statement line {statements[-1]} lies beyond the last source statement"
+        raise ValueError(msg)
     return ends
 
 
+def _import_statements(source: bytes, path: str, imports: set[int], executed: dict[int, int]) -> set[int]:
+    """Include executed module and class statements, excluding function bodies called during import."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        module = compile(source, path, "exec", dont_inherit=True)
+    return {executed[line] for line in _import_lines(module) if line in imports and line in executed}
+
+
 def _regions(
-    root: Path, path: str, statements: list[int], contexts: dict[str, list[str]], nodes: dict[str, set[Id]]
+    path: str, statements: tuple[int, ...], ends: dict[int, int], hits: dict[Id, set[int]], imports: set[int]
 ) -> list[Region]:
     """Merge consecutive covered statements, including import-only lines of a file exercised by that test."""
-    hits, imports = _hits(contexts, nodes)
-    if not hits:
-        return []
-    ends = _logical_ends(root / path)
-    if imports:
-        # D17 includes module-level import statements when a tagged test executes another line in that file.
-        # Collection can call functions too. Exclude their bodies from import-only attribution.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
-            module = compile((root / path).read_bytes(), path, "exec", dont_inherit=True)
-        imports.intersection_update(_import_lines(module))
-
     regions: list[Region] = []
     for target, lines in sorted(hits.items(), key=lambda hit: str(hit[0])):
-        covered = {_statement_line(line, statements, ends) for line in lines | imports}
+        covered = lines | imports
         for executed, group in groupby(enumerate(statements), key=lambda entry: entry[1] in covered):
             if executed:
                 run = list(group)
@@ -227,9 +193,9 @@ def _regions(
     return regions
 
 
-def _hits(contexts: dict[str, list[str]], nodes: dict[str, set[Id]]) -> tuple[dict[Id, set[int]], set[int]]:
-    """Group physical lines by the tagged tests that reached them, keeping collection-only lines separately."""
-    hits: dict[Id, set[int]] = defaultdict(set)
+def _hits(contexts: dict[str, list[str]]) -> tuple[dict[str, set[int]], set[int]]:
+    """Keep raw physical lines by full pytest node, separate from import-only lines."""
+    hits: dict[str, set[int]] = defaultdict(set)
     imports: set[int] = set()
     for number, names in contexts.items():
         physical = int(number)
@@ -238,13 +204,12 @@ def _hits(contexts: dict[str, list[str]], nodes: dict[str, set[Id]]) -> tuple[di
         if names == [""]:
             imports.add(physical)
         for name in names:
-            node = name.rpartition("|")[0].partition("[")[0]
-            for target in nodes.get(node, set()):
-                hits[target].add(physical)
+            if name:
+                hits[name.rpartition("|")[0]].add(physical)
     return hits, imports
 
 
-def _statement_line(physical: int, statements: list[int], ends: dict[int, int]) -> int:
+def _statement_line(physical: int, statements: tuple[int, ...], ends: dict[int, int]) -> int:
     """Map physical context lines back to canonical statement lines reported by coverage."""
     position = bisect_right(statements, physical) - 1
     if position >= 0:

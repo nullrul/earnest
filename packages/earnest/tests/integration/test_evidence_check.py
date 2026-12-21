@@ -1,17 +1,88 @@
 """Integration: the evidence that `earnest check` runs, with mutmut for real on seeded-change and its evidence overlay."""
 
 import configparser
+import json
+from pathlib import Path
 
-from earnest import adapters, cli, coverage, evidence, judge, specs, structural
-from earnest.index import build_index
+import pytest
+
+from earnest import adapters, cli, coverage, evidence, judge, pytest_runner, specs, structural
+from earnest.index import build_index, digest
 from tests.conftest import lay_over, verdicts_file
+from tests.spec_text import HEAD, SPEC, requirement
+
+
+@pytest.fixture
+def siblings(files_repo):
+    repo = files_repo(
+        {
+            SPEC: HEAD + requirement(),
+            "value.py": "def value():\n    return 1\n",
+            "tests/test_value.py": (
+                "from value import value\n"
+                "# [utest->shop-req-1]\ndef test_value():\n    assert value() == 1\n"
+                "# [utest->shop-req-1]\ndef test_empty():\n    assert 1 == 1\n"
+            ),
+        }
+    )
+    return repo, build_index(specs.read(repo), adapters.scan(repo))
+
+
+def _observe_report(monkeypatch, observe):
+    launch = evidence._process
+
+    def run(command, root, env):
+        done = launch(command, root, env)
+        if command[1:4] == ["-m", "coverage", "json"]:
+            assert done.returncode == 0
+            observe(Path(command[command.index("-o") + 1]))
+        return done
+
+    monkeypatch.setattr(evidence, "_process", run)
+
+
+def test_passing_sibling_with_zero_hits_differs_from_an_absent_measurement(siblings, monkeypatch):
+    repo, index = siblings
+    empty = "tests/test_value.py::test_empty"
+    populated = {"tests/test_value.py::test_value": {("value.py", 2)}}
+    measured = coverage.discover(repo, index)
+    assert measured.failing == ()
+    assert measured.hits == populated | {empty: frozenset()}
+
+    def omit_sibling(report):
+        data = json.loads(report.read_bytes())
+        for file in data["files"].values():
+            for contexts in file["contexts"].values():
+                contexts[:] = [name for name in contexts if empty not in name]
+        report.write_text(json.dumps(data))
+
+    _observe_report(monkeypatch, omit_sibling)
+    missing = coverage.discover(repo, index)
+    assert missing.failing == ()
+    assert missing.hits == populated
+
+
+def test_same_nodes_real_coverage_requires_the_original_attempt(siblings, monkeypatch, tmp_path):
+    repo, index = siblings
+    report = tmp_path / "prior.json"
+    _observe_report(monkeypatch, lambda path: report.write_bytes(path.read_bytes()))
+    required = evidence.required_cases(repo, index)
+    version = evidence.input_version(repo)
+    first = digest(b"first attempt")
+    measured = coverage.discover(repo, index, required, binding=first, version=version)
+    assert measured.failing == ()
+    assert measured.hits["tests/test_value.py::test_value"] == {("value.py", 2)}
+    pytest_runner.read_contexts(report, first)
+    with pytest.raises(evidence.EvidenceError):
+        pytest_runner.read_contexts(report, digest(b"next attempt"))
 
 
 def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, monkeypatch):
     """The three requirements share one file. Only the message has a mutation target."""
     repo = fixture_repo("seeded-change")
-    index, failures = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
-    assert not failures
+    measured = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
+    assert not measured.failing
+    index = measured.index
     levels = dict.fromkeys(structural.traced(index), "judged")
     launch = evidence._run
     selections = []
@@ -24,7 +95,7 @@ def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, monke
         return launch(command, root, env)
 
     monkeypatch.setattr(evidence, "_run", observe)
-    found = evidence.gather(repo, index, levels, failing=failures)
+    found = evidence.gather(repo, index, levels, failing=measured.failing)
     assert selections == ["./tests/test_auth.py::test_lockout_message"]
     assert {mutant.subject for mutant in found.mutants} == {"checkout-req-2"}
     fresh = evidence.entries(repo, index, levels, found, evidence.evidence_failed(repo, index, found))
@@ -37,8 +108,9 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     """A pin, green from the start: `checkout-req-1` is evidenced by five killed mutants, not by a skipped run."""
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
     index = build_index(specs.read(repo), adapters.scan(repo))
-    index, failures = coverage.discover(repo, index)
-    assert not failures
+    measured = coverage.discover(repo, index)
+    assert not measured.failing
+    index = measured.index
     levels = structural.traced(index)
     launch = evidence._run
     exits = []
@@ -50,7 +122,7 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
         return code
 
     monkeypatch.setattr(evidence, "_run", observe)
-    found = evidence.gather(repo, index, levels, failing=failures)
+    found = evidence.gather(repo, index, levels, failing=measured.failing)
     assert exits == [0, 0, 0]
     region = [
         mutant

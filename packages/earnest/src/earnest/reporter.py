@@ -162,7 +162,7 @@ def _result(finding: Finding) -> dict[str, object]:
 
 
 RECORD = ".earnest/assessment.json"
-VERSION = 3
+VERSION = 4
 _KNOWN = frozenset({"version", "judge", "evidence"})
 _VERSION_1_ONLY = frozenset({"runs", "bodies", "coverage", "calibration"})  # read and dropped
 
@@ -178,7 +178,7 @@ class Record:
     `extra` holds the top-level keys another tool added, so a write does not lose them. `Record()` is the empty record.
     """
 
-    version: int = VERSION
+    version: int = VERSION  # Keep the source version for the judge. Only a write upgrades the record.
     judge: dict[str, object] = field(default_factory=lambda: {"requirements": {}})
     # each requirement's evidence entry, by id: its key and result
     evidence: dict[str, dict[str, object]] = field(default_factory=dict)
@@ -268,9 +268,7 @@ def _integers_only(obj: object) -> None:
 
 
 def _record(data: object) -> Record:
-    # ponytail: shallow validation, so `version: true` or an answer that is no object passes; type-check every field when
-    # something other than Earnest writes the record
-    if not isinstance(data, dict) or not isinstance(data["version"], int) or data["version"] < 1:
+    if not isinstance(data, dict) or type(data["version"]) is not int or data["version"] < 1:
         msg = "the file is not a JSON object with a version"
         raise TypeError(msg)
     if data["version"] > VERSION:
@@ -279,7 +277,7 @@ def _record(data: object) -> Record:
     _integers_only(data)  # a float would pass the read and crash the next write
     known = _KNOWN | _VERSION_1_ONLY if data["version"] == 1 else _KNOWN
     extra = {key: value for key, value in data.items() if key not in known}
-    if data["version"] < VERSION:  # the slots key on IDs with `~N` and the old prompt, so the next check judges in full
+    if data["version"] in (1, 2):  # Only these slots use IDs with `~N` and the old prompt.
         return Record(version=data["version"], extra=extra)
     return Record(
         version=data["version"],

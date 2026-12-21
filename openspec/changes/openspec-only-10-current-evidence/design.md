@@ -19,31 +19,37 @@ set `EARNEST_JUDGE` to `stub:<path>` in the disposable project. Module paths bel
 | Operation | Home | Inputs | Output | Reads or writes |
 | --- | --- | --- | --- | --- |
 | `_lint`, `_check`, `_read` | `cli.py` (edit) | Root and command | SARIF, summary and status or diagnostic | Read project and history, coordinate check writes |
-| `_requirement`, `Item` | `specs.py` and `index.py` (edit) | Parsed scenario blocks | Ordered `scenario_ids` (new) aligned with `steps` | Read main or historical specs |
-| `required_cases`, `input_version` (new) | `evidence.py` (edit) | Root, index, `structural.needs` and `_test_tags` | Required links and named cases, input digest | Read inputs |
-| `run`, `pytest_runtest_logreport`, `read_outcomes`, `read_contexts` (new) | `pytest_runner.py` (new) | Attempt binding, copy and pytest options | Phase outcomes and decoded line contexts by full node ID | Run pytest once, write and read private temporary files |
-| `discover`, `_read_regions`, `_hits` | `coverage.py` (edit) | Expected cases and runner observations | Per-case production hits, measured index and original failures | Read the disposable copy |
-| `validate` (new), `gather`, `entries`, `evidenced` | `evidence.py` (edit) | Requirements, observations, regions and levels | Stop findings or eligible cases, then mutation evidence | Read inputs, execute mutations in copies |
-| `measured` | `structural.py` (edit) | Per-case gaps and levels | Located gaps and untraced levels | Memory only |
-| `judge`, `_plan`, `_old_texts`, `_in_full`, `_settle` | `judge/__init__.py` (edit) | Eligible regions, configured judge, current and stored identities | Compatible verdicts or fresh answers and updated entries | Read regions and prior text, ask stub on demand |
-| `compare`, `scenarios_removed` | `judge/change.py` (edit) | Current and verified prior inputs | Region pairs, text and scenario comparison | Memory only |
-| `read_record`, `_record`, `write_record` | `reporter.py` (edit) | Root and assessment | Compatible history or version error, completed record | Read on both commands, atomically replace on check only |
+| `main_paths` (new), `_requirement`, `Item` | `specs.py` and `index.py` (edit) | Root or parsed spec blocks | Main spec paths, ordered `scenario_ids` (new) aligned with `steps` | Read main or historical specs |
+| `_project_paths`, `input_version`, `verify_inputs` (new) | `evidence.py` (edit) | Root or copy, expected version for comparison | Input inventory and digest or `EvidenceError` | Read paths and file contents |
+| `required_cases` (new) | `evidence.py` (edit) | Root, index, `structural.needs` and `_test_tags` | Required kinds, links and named cases | Read tagged tests |
+| `attempt_binding` (new), `discover` | `coverage.py` (edit) | Root, input version, index and required cases | Attempt digest, then `Measurement` (new) with index, phases, hits and original failures | Make and verify a disposable copy |
+| `run`, `pytest_runtest_logreport`, `read_outcomes`, `read_contexts` (new) | `pytest_runner.py` (new) | Copy, pytest options and attempt binding | `RunnerResult` (new) with phases, file coverage, failures and test paths | Run pytest once, write and read private temporary files |
+| `_read_regions`, `_hits`, `_statement_line`, `_import_statements` (new), `_regions` | `coverage.py` (edit) | Runner result and links by node | Individual production hits and merged requirement regions | Read source in the copy |
+| `validate`, `_unmet`, `test_name` (new), `measured` | `evidence.py` and `structural.py` (edit) | Expected cases, measurements, version and levels | Global stop flag, findings and untraced gaps | Recheck project inputs, update levels in memory |
+| `judge`, `compatible` (new), `_plan`, `_old_texts`, `_in_full`, `_settle` | `judge/__init__.py` (edit) | Measured index, levels, configured judge and record | Observations, levels, findings and updated entries | Read regions and prior text, ask stub on demand |
+| `compare`, `matches_scenario_ids` (new), `scenarios_reassigned` (new), `scenarios_removed` | `judge/change.py` (edit) | Entry, current inputs and verified prior items | Region pairs, text and scenario comparison | Memory only |
+| `gather`, `evidence_failed`, `entries`, `merged` | `evidence.py` (edit) | Measured index, levels, original failures and history | Mutation findings and merged evidence | Execute mutations in copies, verify keys |
+| `keys`, `_recorded_code`, `evidenced` | `evidence.py` (edit) | Recorded or measured regions, current files and evidence | Current keys and eligible evidence levels | Read current files and tool version |
+| `read_record`, `_record`, `write_record` | `reporter.py` (edit) | Root and assessment | Source version and history or version error, completed record | Read on both commands, atomically replace on check only |
 
 - **Expected evidence** binds each requirement ID and required kind to its tag location and named pytest nodes.
   Keep unmet kinds and links with no bound case visible even when the expected node list is empty.
-- **Attempt** uses `index.digest` over a canonical tuple of fresh attempt ID, resolved project root,
-  `main` scope and input version. Both root and copy use the same normalized inventory for that version,
-  ordered by relative path with a content digest per source, test, spec and runner configuration file.
-  Exclude generated outputs, caches and the assessment. Keep attempt data out of SARIF and history.
-- **Observations** pair the binding, full node ID, phase and outcome with verified contexts for that
-  binding and node. In its private temporary directory `pytest_runner.py` sets `[run]` `context` to
-  the binding via `--cov-config` and keeps `--cov-context=test`. Decode `binding|nodeid|run` as the
-  call phase, preserving the whole node ID between delimiters. Setup and teardown retain their names.
-  The static binding alone denotes a possible import line and gives no case credit.
+- **Attempt** uses `coverage.attempt_binding` to digest a fresh UUID, resolved project root, `main` scope
+  and input version in canonical order. `evidence._project_paths` combines `specs.main_paths` with the
+  project walk and checks linked inputs. Both original and copy bind sorted relative paths and content
+  digests for main specs, source, tests and runner configuration. Even a spec under a capability called
+  `build` retains its logical path. Exclude generated outputs, caches and the assessment from the digest.
+- **Observations** bind each full node ID, phase and outcome to this attempt. The private `--cov-config`
+  sets the same static context alongside `--cov-context=test`. In `binding|nodeid|run`, `run` denotes
+  the call phase. Preserve delimiters inside the node ID. Setup and teardown retain their names.
+  `FileCoverage` (new) holds all statement starts, the executed subset and contexts by physical line.
+  A static context alone can identify an import and gives no case credit. Keep the attempt binding out of
+  SARIF and the assessment.
 - **Version 4** retains `judge.requirements` by requirement ID with `text`, `commit`, `model`, `prompt`,
   `regions` and `verdicts`. Each entry adds `scope` (`main`), `schema` (the canonical digest of the
   judge's question kinds and answer schemas) and ordered `scenario_ids` (all new). Keep `evidence` by ID
-  with `key` and `result`, compatible history and unknown extensions including `Record.extra`.
+  with `key` and `result`. The key binds regions, tests, tool and detection rule. Preserve top-level,
+  judge and compatible entry extensions.
 
 Test paths under `packages/earnest/tests/` follow the [exit scenario](proposal.md#exit-scenario).
 
@@ -55,7 +61,7 @@ Test paths under `packages/earnest/tests/` follow the [exit scenario](proposal.m
 - Update `unit/test_cli.py` so a failed mandatory test preserves prior bytes and blocks judgement, reuse,
   overrides and mutations. In `unit/test_reporter.py` and `unit/test_judge_entries.py` cover genuine
   version 3 migration with and without verified IDs, changed scenario ID, scope, model, schema and prompt
-  misses, unchanged version 4 without Git, wording edits, removal and the older format controls.
+  misses, unchanged version 4 without Git, wording edits, reassignment, removal and older format controls.
 
 ## Runtime
 
@@ -65,9 +71,10 @@ Test paths under `packages/earnest/tests/` follow the [exit scenario](proposal.m
 sequenceDiagram
   participant C as cli
   participant J as judge
+  participant E as evidence
+  participant F as specs
   participant R as reporter
   participant S as structural
-  participant E as evidence
   C->>C: main → _main
   alt check
     C->>C: _check
@@ -75,11 +82,14 @@ sequenceDiagram
     break No configured judge
       C->>C: _say names EARNEST_JUDGE, exit 2 without SARIF
     end
-    C->>E: input_version before reading links
+    C->>E: input_version → _project_paths
+    E->>F: main_paths for the input digest
   else lint
     C->>C: _lint
   end
-  C->>C: _read → specs.read → _requirement builds Item with IDs and steps
+  C->>C: _read
+  C->>F: read → main_paths and _read_file → _requirement
+  F-->>C: Items with ordered scenario IDs and steps
   C->>C: adapters.scan
   C->>R: read_record → _record
   break Unsupported newer version
@@ -88,9 +98,15 @@ sequenceDiagram
   C->>C: build_index
   C->>S: traced and check
   opt lint only
-    C->>E: keys → evidenced
+    C->>E: keys with record version and judge slot
+    opt Held evidence and available tool
+      E->>E: _recorded_code
+      E->>J: compatible and change.matches_scenario_ids
+      E->>E: key for valid recorded regions and current tests
+    end
+    C->>E: evidenced from traced levels and matching passed entries
     C->>R: sarif and summary
-    Note over C,R: Changed inputs or stale detection leave the requirement traced
+    Note over C,R: Stale evidence leaves the requirement traced. Lint executes no tests and writes no files
   end
 ```
 
@@ -111,33 +127,55 @@ sequenceDiagram
   participant P as pytest_runner
   participant S as structural
   participant R as reporter
-  C->>E: required_cases → structural.needs and _test_tags
-  C->>C: index.digest binds this attempt, project, scope and input version
-  C->>M: discover with expected cases and attempt binding
-  M->>E: _copy and input_version on the copy
+  C->>E: required_cases
+  E->>S: needs
+  E->>E: _test_tags
+  C->>M: attempt_binding for the root and input version
+  C->>M: discover with required cases, binding and version
+  M->>E: _copy → _project_paths
+  M->>E: verify_inputs → input_version on the copy
   break Copy differs
-    E-->>C: EvidenceError, exit 2
+    C->>C: _say reports EvidenceError, exit 2
   end
+  M->>M: _project_options
   M->>P: run with private coverage configuration and output paths
   P->>E: _process
-  E->>T: Existing pytest run with observer and pytest-cov
+  E->>T: pytest with observer and pytest-cov
   loop Each reported phase
     T->>P: pytest_runtest_logreport stamps the attempt binding
   end
-  P->>P: read_outcomes and read_contexts verify both bindings
-  P-->>M: Full node IDs, outcomes, test contexts and source lines
-  M->>E: input_version on the copy after pytest
-  M->>M: _read_regions → _regions → _hits for each case
-  M-->>C: Outcomes and individual hits alongside the measured index
-  C->>E: validate → input_version on the project
-  break Changed inputs or runner cannot execute
-    E-->>C: EvidenceError, exit 2 with the reason
+  alt Pytest reports no tests
+    P-->>M: Empty RunnerResult
+  else Completed pytest run
+    P->>P: read_outcomes → _phase checks the binding
+    P->>E: _run exports coverage JSON with contexts
+    P->>P: read_contexts → _contexts → _context checks the binding
+    P-->>M: RunnerResult with phases, file coverage, original failures and test paths
   end
-  E-->>C: Missing links, unmet cases, stale or absent measurements and empty hits
-  C->>S: measured
+  break Runner failure or unusable phase or coverage report
+    C->>C: _say reports EvidenceError, exit 2
+  end
+  M->>E: verify_inputs on the copy after pytest
+  break Copy changed during measurement
+    C->>C: _say identifies changed inputs, exit 2 without a write
+  end
+  M->>M: _read_regions → _hits by full node ID before excluding tests and helpers
+  loop Each production file with case contexts
+    M->>M: _logical_ends and _statement_line match executed statements
+    M->>E: test_name for grouping only, keep hits per full node
+    M->>M: _import_statements for exercised files, then _regions
+  end
+  M-->>C: Measurement with measured index, phases, hits and failures
+  C->>E: validate → verify_inputs on the project
+  break Project changed
+    C->>C: _say identifies changed inputs, exit 2 without a write
+  end
+  E->>E: test_name groups observed nodes, _unmet checks each full node
+  E-->>C: Validation with stop flag, findings and measured zeroes
+  C->>S: measured at each requirement with empty hits
   break Any mandatory gap or unmet case
     C->>R: sarif and summary with lint and located measurement findings
-    Note over C,R: Exit 1 with trace levels only, no judge model, verdicts, mutation claim or write
+    Note over C,R: Exit 1 with trace levels only, no verdicts, mutation claim or write
   end
 ```
 
@@ -156,44 +194,79 @@ sequenceDiagram
 sequenceDiagram
   participant C as cli
   participant J as judge
+  participant D as judge.change
+  participant S as specs
   participant E as evidence
   participant R as reporter
-  participant S as specs
-  C->>J: judge → questions → _plan → compare
-  J->>J: _old_texts includes saved commits for missing version 3 IDs
-  opt Prior specs needed
+  C->>J: judge
+  J->>S: head
+  J->>J: questions for traced requirements with a statement
+  loop Each question pair
+    J->>J: _plan → _parts and compatible
+    J->>D: compare judge ID, prompt, text, scenario IDs and regions
+  end
+  J->>J: _old_texts for edits, legacy scenarios and possible HEAD matches
+  opt Spec paths needed
     J->>S: items_at in one batch
     S-->>J: Items with ordered scenario IDs or unavailable
   end
   J->>J: overrides
   loop Each eligible requirement
-    J->>J: _in_full checks protocol, identities and text
-    opt Verified prior text and a compatible edit
-      J->>J: scenarios_removed or Stub.change
-    end
-    J->>J: fingerprint
-    opt Verdict needed after override checks
-      alt Compatible entry and unchanged regions
-        J->>J: _settle → _moved
-      else Changed regions with unchanged obligation
-        J->>J: _settle → _diffs → Stub.ask
-      else Missing prompt, different judge or incompatible inputs
-        J->>J: _settle → Stub.ask in full
+    J->>J: _in_full
+    opt _Plan.needs_history
+      J->>J: _item_at for the saved commit and path
+      J->>D: text_digest and matches_scenario_ids if the prior item is identified
+      alt Unverified history or changed legacy IDs on unchanged text
+        Note over J,D: Require full judgement
+      else Verified edited text
+        J->>D: scenarios_reassigned
+        alt Replaced IDs or exchanged scenario bodies
+          Note over J,D: Use full judgement and skip the wording question
+        else Other edit
+          J->>D: scenarios_removed
+          opt More than removal or reordering of intact scenarios
+            J->>J: Stub.change decides whether the obligation changed
+          end
+        end
       end
     end
+    loop Each question
+      J->>J: fingerprint
+      opt No standing override or fingerprint drift
+        alt Full judgement or no saved verdict for this question
+          J->>J: _settle → Stub.ask in full
+        else Unchanged regions
+          J->>J: _settle → _moved
+        else Changed regions
+          J->>J: _settle → _diffs and Stub.ask
+        end
+      end
+      J->>J: observation for the judge or maintainer
+    end
+    J->>J: _commit and _saved
   end
-  J-->>C: Version 4 entries with scope, schema and ordered IDs
-  C->>E: input_version
+  break Judge cannot answer
+    C->>C: _say reports JudgeError, exit 2 without a write
+  end
+  J-->>C: Findings, observations, levels and updated requirements
+  C->>E: verify_inputs on the project
   break Late edit during judgement
     C->>C: _say identifies changed inputs, exit 2 without a write
   end
-  C->>E: gather with original failures → _campaign on eligible regions
-  C->>E: evidence_failed and entries → merged → keys → evidenced
-  C->>E: input_version
+  C->>E: gather with original failures
+  opt Passing original with eligible regions
+    E->>E: _copy, _verified_key and _campaign per requirement
+  end
+  break Incomplete mutation campaign
+    C->>C: _say reports EvidenceError, exit 2 without a write
+  end
+  C->>E: evidence_failed, entries, merged, keys and evidenced
+  C->>C: Update judge and evidence slots in memory
+  C->>E: verify_inputs on the project
   break Inputs differ after mutation checks
     C->>C: _say identifies changed inputs, exit 2 before writing
   end
-  C->>R: write_record → canonical → replace
+  C->>R: write_record → canonical and Path.replace
   break Write interrupted or replacement failed
     C->>C: _say reports the failure, exit 2 with prior bytes intact
   end
@@ -215,42 +288,48 @@ Approved (Astra under owner delegation, 2026-12-21)
 
 | Path | Contribution of each layer |
 | --- | --- |
-| Prerequisites and lint | Command checks configuration. Readers and index bind IDs. Structural checks locate missing kinds and unwanted links. Evidence compares historical keys. Reporter validates the format and displays levels without writing. |
-| Current passes | Command orders one measurement. Runner decodes both formats and validates provenance. Coverage attributes lines. Evidence decides eligibility globally. Structural checks locate empty cases. Reporter retains unrelated diagnostics on a stop. |
-| Eligible check | Reader retrieves prior specs. Judge verifies compatibility, overrides and answers. Evidence checks linked mutation detection and input stability. Command distinguishes a completed negative result from an abort. Reporter owns replacement and the combined log. |
+| Prerequisites and lint | Command checks configuration and sets the exit status. The spec reader supplies the same main path rules to parsing and input binding. The scanner and index bind IDs. Structural checks locate missing kinds and unwanted links. Reporter checks the record version. Evidence uses the judge's pure compatibility rules and rehashes recorded locations without asking a judge. |
+| Current passes | Command orders one measurement. Coverage binds the attempt and attributes executed lines. Runner uses the shared process boundary in `evidence.py` and decodes the reports. Evidence checks inputs and decides eligibility globally. Structural checks locate empty cases. Reporter retains unrelated diagnostics on a stop. |
+| Eligible check | The spec reader retrieves prior items. The judge compares obligations and regions, applies overrides and records observations. Evidence checks linked mutation detection and input stability. Command distinguishes a completed negative result from an abort. Reporter owns replacement and the combined log. |
 
 ## Decisions
 
-- Bind named cases from existing links before pytest. Observe only `pytest_runtest_logreport`, leaving
-  discovery, collection and selection unchanged. Require passing setup, call and teardown for each required
-  case. An absent, deselected, skipped or failed required case stops the check. Optional skips are harmless.
-  Console text and a green suite exit cannot prove an individual pass.
-- Check each phase record and the static prefix in the actual coverage contexts before attributing
-  hits. A fresh filename alone would admit stale data for the same node. Reject mismatches and record
-  test-side contexts before excluding test and helper lines. Missing measurement gives no credit.
-  A measured pass with zero production lines names the test at the requirement and leaves it untraced.
-  Pooling first would hide an empty sibling. Shared lines belong to both cases and each branch to its caller.
+- Bind named cases from existing links before pytest. Observe phase outcomes via `pytest_runtest_logreport`.
+  Leave discovery, collection and selection unchanged. Require one passing setup, call and teardown per
+  required case. A missing, skipped, deselected or failed required case blocks the check. Optional skips
+  are harmless. A green suite exit cannot prove an individual pass.
+- Check phase records and coverage contexts against the attempt. A fresh filename alone would admit stale
+  data for the same node. Reject overlapping executed and missing lines. Record observed nodes before
+  excluding tests and helpers. Credit a physical hit only when it maps to an executed statement. Preserve
+  full node IDs for these hits and combine statement lines by requirement only afterwards. Expand executed
+  import context only for a file the requirement's tests reached. A shared line counts for each caller,
+  while a branch counts only for the case that ran it. Pooling first would hide an empty sibling.
 - Stop the entire check on a mandatory failure. A blanket stop on every lint error would hide eligible
-  findings. Preserve the existing missing-link finding at the requirement. Reuse requires current passes
-  and compatible judge, prompt, schema and inputs. Count questions separately from reported observations.
-  A mandatory stop reports reasons at their sources with zero judged and evidenced credit. A warm
-  check still runs pytest and mutation checks.
-- For version 3, infer only `main` and its fixed historical schema. Require that protocol to match the
-  current one. Recover missing scenario IDs only from `specs.items_at` at the saved commit
-  and path, matching the requirement ID and `text_digest`. Guessing from today's file would hide a
-  renumbered scenario. Unverified identity, incompatible scope or schema, or a missing key such as
-  `prompt` makes that entry a miss. Version 4 reuses unchanged entries without Git.
+  findings. Missing links stay at the requirement, unmet cases at their tag and measured zeroes at the
+  requirement with the test named. A mandatory stop gives zero judged and evidenced credit. A warm check
+  still runs pytest and mutation checks. Count questions separately from observations.
+- Both commands use `judge.compatible` for protocol checks. Version 4 requires explicit main scope, schema,
+  prompt and a scenario ID list. Lint matches ordered IDs and rehashes safe recorded locations. Check also
+  compares the configured judge, text and regions. Different ordered IDs on identical text require full
+  judgement. Compatible unchanged version 4 entries can be reused without Git.
+- For version 3, allow implicit main scope and its fixed historical schema only while that schema matches.
+  Lint can show compatible history without reading Git. Before reusing a verdict with scenarios, check the
+  requirement ID, path, text digest and scenario identities at the saved commit. Inferring IDs from today's
+  text would hide renumbering. Unverified identity or a missing current key forces fresh judgement.
 - Preserve [the existing text comparison](/openspec/changes/openspec-only-0-design/design/architecture.md#d14).
-  Verify removal by matching each surviving ID and its steps. Wording edits and additions keep the change
-  question. A replaced ID requires full judgement even with identical text. A text-only key would miss it.
-- Migrate in memory and use the existing same-directory atomic replacement after the final input check.
-  Rewriting on read would alter history during lint or an aborted check. A completed survivor remains a
-  finding even when the command exits 1. Incompatible older slots stay invalid.
+  When text changes, check for replaced IDs or intact bodies exchanged among surviving IDs before asking
+  about wording. Either requires full judgement. Reordering or removing intact ID and step pairs alone
+  preserves the obligation. Other edits keep the change question. Changed regions still require judgement.
+- Retain the source version on read. Discard the incompatible judge and evidence slots of versions 1 and 2.
+  Write version 4 by same-directory atomic replacement after the final input check. Rewriting on read would
+  alter history during lint or an aborted check. Preserve evidence extensions only for the same valid key
+  and result when replacing an entry. Use the same detection rule when writing and comparing the key.
+  A surviving mutation remains a finding even when the completed check exits 1.
 
 ## Risks
 
-A partial report, a timeout or an inconclusive mutation campaign leaves the prior assessment intact.
-Keep all attempt files outside the copied source and check both the copy and the project against the
+A mismatched phase or coverage report, a timeout or an inconclusive mutation campaign leaves the prior assessment intact.
+Keep private measurement reports outside the copied source and check both the copy and the project against the
 original inputs. A changed input invalidates the run even when the verdicts agree. For the
 [exit scenario](proposal.md#exit-scenario), compare assessment bytes and count pytest runs, offline
 questions and mutation launches independently on cold, interrupted and repeated checks.

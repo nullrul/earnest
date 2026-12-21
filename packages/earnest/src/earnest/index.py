@@ -93,7 +93,8 @@ class Item:
     The statement, the overrides, `shall`, the heading's name and the steps derive from the lines, so they take no part
     in equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
     MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
-    scenario's body after its ID line, as written, blank lines left out. A scenario's own `steps` are empty.
+    scenario's body after its ID line, as written, blank lines left out. Its `scenario_ids` follow the same order,
+    with an empty string for a missing ID. A scenario itself has neither steps nor nested IDs.
     """
 
     id: Id
@@ -105,6 +106,7 @@ class Item:
     shall: bool = field(default=False, compare=False)
     name: str = field(default="", compare=False)
     steps: tuple[tuple[str, ...], ...] = field(default=(), compare=False)
+    scenario_ids: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

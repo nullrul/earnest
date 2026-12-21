@@ -115,27 +115,40 @@ def _read(root: Path) -> tuple[Index, dict[str, str], list[Finding], Record]:
 def _lint(root: Path) -> _Result:
     """Run the checks of the files, with the evidence levels the record holds, and write nothing."""
     index, levels, findings, record = _read(root)
-    current = evidence.keys(root, index, record.evidence, recorded=record.judge)
+    current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
     levels = evidence.evidenced(levels, record.evidence, current, judged=False)
     code = 1 if any(found.level == "error" for found in findings) else 0
     return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), code)
 
 
 def _check(root: Path) -> _Result:
-    """Run the lint step, the judge and the evidence, and write the record."""
+    """Require current test passes before judgement or reuse, then save the completed mutation check."""
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
+    version = evidence.input_version(root)
     index, levels, findings, record = _read(root)
-    index, failing = coverage.discover(root, index)
-    findings.extend(structural.measured(index, levels))
+    required = evidence.required_cases(root, index)
+    binding = coverage.attempt_binding(root, version)
+    measured = coverage.discover(root, index, required, binding=binding, version=version)
+    validation = evidence.validate(root, version, required, measured)
+    index = measured.index
+    gaps = structural.measured(index, levels, validation.empty)
+    findings.extend(validation.findings)
+    findings.extend(gaps)
+    if validation.blocked or gaps:
+        return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), 1)
+
     judged = judge.judge(index, levels, model, root, record)
-    proof = evidence.gather(root, index, judged.levels, failing=failing)
+    evidence.verify_inputs(root, version)
+    proof = evidence.gather(root, index, judged.levels, failing=measured.failing)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
     current = evidence.keys(root, index, entries)  # a held key counts only when the tree still gives it
     levels = evidence.evidenced(judged.levels, entries, current, judged=True)
     findings = [*findings, *judged.findings, *failed]
-    record.judge, record.evidence = judged.slot, entries
+    record.judge.update(judged.slot)
+    record.evidence = entries
+    evidence.verify_inputs(root, version)
     reporter.write_record(root, record)
     run = Run(model=model.id, prompt=judge.PROMPT_HASH, observations=tuple(judged.observations), evidence=True)
     code = 1 if any(found.level == "error" for found in findings) else 0

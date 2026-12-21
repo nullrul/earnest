@@ -121,12 +121,27 @@ def test_canonical_rejects_floats_and_nan():
             reporter.canonical({"value": value})
 
 
-JUDGE_ENTRY = {
+V3_JUDGE_ENTRY = {
     "commit": "a" * 40,
     "text": "sha256:" + "4" * 64,
     "model": "stub:abc123",
     "prompt": "sha256:" + "5" * 64,
-    "regions": [{"type": "impl", "path": "src/checkout/auth.py", "first": 9, "last": 13, "text": "def sign_in():\n"}],
+    "regions": [
+        {
+            "type": "impl",
+            "path": "src/checkout/auth.py",
+            "first": 9,
+            "last": 11,
+            "text": "def sign_in():\n    user = current_user()\n    return user.active",
+        },
+        {
+            "type": "utest",
+            "path": "tests/t.py",
+            "first": 3,
+            "last": 4,
+            "text": "def test_login():\n    assert sign_in()",
+        },
+    ],
     "verdicts": {
         "implemented": {
             "result": "not-satisfied",
@@ -136,7 +151,12 @@ JUDGE_ENTRY = {
         "tested": {"result": "satisfied", "reasoning": "covers it", "location": {"file": "tests/t.py", "line": 4}},
     },
 }
-REQUIREMENTS = {"checkout-req-2": JUDGE_ENTRY, "checkout-req-3": {**JUDGE_ENTRY, "commit": None}}  # null: not committed
+IDENTITY = {"scope": "main", "schema": "sha256:" + "6" * 64, "scenario_ids": ["checkout-scn-7", "checkout-scn-1"]}
+JUDGE_ENTRY = {**V3_JUDGE_ENTRY, **IDENTITY}
+REQUIREMENTS = {
+    "checkout-req-2": JUDGE_ENTRY,
+    "checkout-req-3": {**JUDGE_ENTRY, "commit": None, "scenario_ids": ["checkout-scn-8"]},
+}
 
 
 def test_record_round_trips(tmp_path):
@@ -147,19 +167,19 @@ def test_record_round_trips(tmp_path):
     assert text == reporter.canonical(stored(tmp_path))
 
 
-def test_the_record_is_version_3_with_one_entry_per_requirement_under_judge_requirements(tmp_path):
+def test_the_record_is_version_4_with_one_entry_per_requirement_under_judge_requirements(tmp_path):
     reporter.write_record(tmp_path, Record(judge={"requirements": REQUIREMENTS}))
     data = stored(tmp_path)
-    assert data["version"] == 3
+    assert data["version"] == 4
     assert data["judge"] == {"requirements": REQUIREMENTS}
     assert data["judge"]["requirements"]["checkout-req-3"]["commit"] is None
-    assert reporter.read_record(tmp_path).version == 3
+    assert reporter.read_record(tmp_path).version == 4
 
 
 def test_missing_record_is_empty_with_the_slot_defaults(tmp_path):
     record = reporter.read_record(tmp_path)
     assert record == Record()
-    assert (record.version, record.judge, record.evidence) == (3, {"requirements": {}}, {})
+    assert (record.version, record.judge, record.evidence) == (4, {"requirements": {}}, {})
     assert not (tmp_path / ".earnest").exists()  # reading writes nothing
 
 
@@ -209,6 +229,9 @@ def test_corrupt_record_raises_and_names_the_file(tmp_path):
         '{"version": "3"}',
         '{"version": 3, "judge": 5}',
         '{"version": 3, "judge": {"requirements": {}}}',
+        '{"version": 4}',
+        '{"version": 4, "judge": 5, "evidence": {}}',
+        '{"version": 4, "judge": {"requirements": {}}}',
         f'{{"version": 3, {slots}, "x": 1.5}}',  # a float or NaN would crash the next write
         f'{{"version": 3, {slots}, "x": NaN}}',
         '{"version": 2, "x": 1.5}',  # an older record's extra keys survive its read, so the float counts too
@@ -223,11 +246,24 @@ def test_corrupt_record_raises_and_names_the_file(tmp_path):
         reporter.read_record(tmp_path)
 
 
+@pytest.mark.parametrize("version", [True, False, None, "4", 4.0, -1, [], {}])
+def test_an_invalid_version_cannot_be_read_as_legacy_history(tmp_path, version):
+    path = tmp_path / ".earnest" / "assessment.json"
+    path.parent.mkdir()
+    before = json.dumps({"version": version, "judge": {"requirements": REQUIREMENTS}, "evidence": {}}).encode()
+    path.write_bytes(before)
+    with pytest.raises(RecordError, match=r"\.earnest/assessment\.json"):
+        reporter.read_record(tmp_path)
+    assert path.read_bytes() == before
+
+
 def test_newer_version_raises(tmp_path):
     (tmp_path / ".earnest").mkdir()
-    (tmp_path / ".earnest" / "assessment.json").write_text('{"version": 4}', encoding="utf-8")
-    with pytest.raises(RecordError, match=r"version 4.*reads up to version 3.*update earnest"):
+    path = tmp_path / ".earnest" / "assessment.json"
+    path.write_bytes(b'{"version": 5}')
+    with pytest.raises(RecordError, match=r"version 5.*reads up to version 4.*update earnest"):
         reporter.read_record(tmp_path)
+    assert path.read_bytes() == b'{"version": 5}'
 
 
 def test_unknown_top_level_keys_survive_a_write_at_the_same_version(tmp_path):
@@ -239,7 +275,7 @@ def test_unknown_top_level_keys_survive_a_write_at_the_same_version(tmp_path):
     data = stored(tmp_path)
     assert data["future"] == {"a": [1, 2]}
     assert data["judge"] == {"requirements": {"checkout-req-2": JUDGE_ENTRY}}
-    assert data["version"] == 3
+    assert data["version"] == 4
 
 
 def test_write_leaves_a_new_earnest_directory_with_the_record_alone(tmp_path):
@@ -319,7 +355,7 @@ def test_a_record_an_older_earnest_wrote_without_evidence_reads_as_the_empty_slo
     assert stored(tmp_path)["evidence"] == {}
 
 
-def test_a_version_2_record_is_read_without_its_judge_and_evidence_slots_and_written_as_version_3(tmp_path):
+def test_a_version_2_record_is_read_without_its_judge_and_evidence_slots_and_written_as_version_4(tmp_path):
     older = {
         "version": 2,
         "judge": {"cache": {"key": {"result": "satisfied"}}},
@@ -332,14 +368,14 @@ def test_a_version_2_record_is_read_without_its_judge_and_evidence_slots_and_wri
     assert record == Record(version=2, extra={"future": {"a": [1, 2]}})
     reporter.write_record(tmp_path, record)
     assert stored(tmp_path) == {
-        "version": 3,
+        "version": 4,
         "judge": {"requirements": {}},
         "evidence": {},
         "future": {"a": [1, 2]},
     }
 
 
-def test_a_version_1_record_is_read_without_its_removed_parts_and_slots_and_written_as_version_3(tmp_path):
+def test_a_version_1_record_is_read_without_its_removed_parts_and_slots_and_written_as_version_4(tmp_path):
     judge = {"cache": {"key": {"result": "satisfied"}}}
     older = {
         "version": 1,
@@ -357,8 +393,68 @@ def test_a_version_1_record_is_read_without_its_removed_parts_and_slots_and_writ
     assert record == Record(version=1, extra={"future": {"a": [1, 2]}})
     reporter.write_record(tmp_path, record)
     assert stored(tmp_path) == {
-        "version": 3,
+        "version": 4,
         "judge": {"requirements": {}},
         "evidence": {},
         "future": {"a": [1, 2]},
     }
+
+
+@pytest.fixture
+def version_3(tmp_path):
+    # Seed the old wire format directly, independent of the current writer.
+    path = tmp_path / ".earnest" / "assessment.json"
+    path.parent.mkdir()
+    data = {
+        "version": 3,
+        "judge": {"requirements": {"checkout-req-2": {**V3_JUDGE_ENTRY, "note": "kept"}}, "source": "review"},
+        "evidence": {
+            "checkout-req-2": {
+                "key": {**ENTRY["key"], "detection": "linked-test-failure-v3"},
+                "result": "passed",
+                "details": {"detected": [11]},
+            },
+        },
+        "future": {"a": [1, 2]},
+    }
+    original = json.dumps(data).encode()
+    path.write_bytes(original)
+    return path, original
+
+
+# [utest->earnest-req-34]
+def test_reading_version_3_preserves_history_and_only_writing_upgrades_it(tmp_path, version_3):
+    path, original = version_3
+    old = json.loads(original)
+    record = reporter.read_record(tmp_path)
+    assert path.read_bytes() == original
+    assert record == Record(version=3, judge=old["judge"], evidence=old["evidence"], extra={"future": old["future"]})
+
+    # The judge supplies the verified identity before a completed check saves the assessment.
+    record.judge["requirements"]["checkout-req-2"].update(IDENTITY)
+    reporter.write_record(tmp_path, record)
+    old["version"] = 4
+    old["judge"]["requirements"]["checkout-req-2"].update(IDENTITY)
+    assert stored(tmp_path) == old
+    assert reporter.read_record(tmp_path) == Record(
+        version=4, judge=old["judge"], evidence=old["evidence"], extra={"future": old["future"]}
+    )
+
+
+def test_failed_version_3_migration_leaves_the_original_bytes_and_no_temporary_file(tmp_path, version_3, monkeypatch):
+    path, original = version_3
+    record = reporter.read_record(tmp_path)
+    record.judge["requirements"]["checkout-req-2"].update(IDENTITY)
+
+    def refuse(staged, target):
+        assert target == path
+        assert staged.parent == path.parent
+        assert json.loads(staged.read_bytes())["version"] == 4
+        assert path.read_bytes() == original
+        raise PermissionError(target)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(PermissionError):
+        reporter.write_record(tmp_path, record)
+    assert path.read_bytes() == original
+    assert list(path.parent.iterdir()) == [path]

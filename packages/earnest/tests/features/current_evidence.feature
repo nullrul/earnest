@@ -1,0 +1,80 @@
+Feature: Check the current evidence before judging or reusing verdicts
+
+  @earnest-scn-54
+  Scenario: Missing mandatory evidence blocks both fresh and cached judgement
+    Given the coding agent has two required tests and a recording offline judge
+    When the agent runs earnest check with one result missing before and after a passing run
+    Then each incomplete run measures the tests and names the missing case without credit or a write
+    And a passing repeat measures and mutates again but reuses both verdicts without asking
+
+  @earnest-scn-55
+  Scenario: A passing unit test cannot excuse a missing integration pass
+    Given the maintainer requires unit and integration tests and an optional test skips
+    When the agent checks a skipped, deselected, failing and finally passing integration test
+    Then only the passing integration case allows judgement and mutation
+
+  @earnest-scn-56
+  Scenario: A passing result requires matching measurements
+    Given the CI pipeline has a passing run with measured coverage
+    When the pipeline checks with stale or missing measurements for a passing test
+    Then each mismatch stops the check without judgement, reuse, mutation or a write
+
+  @earnest-scn-57
+  Scenario: An edit during measurement invalidates the run
+    Given the agent has a saved assessment for passing tests
+    When the maintainer edits the spec, test or source while measuring the tests
+    Then each edit stops the check before judgement, reuse, mutation or a write
+
+  @earnest-scn-58
+  Scenario: Two pytest cases share a line and take separate branches
+    Given the maintainer links separate requirements to two tests of different branches
+    When the agent runs earnest check with the recording judge
+    Then both requirements cover the shared line and each covers only its own branch
+    And the completed check reports and saves the mutation missed by the weaker test
+
+  @earnest-scn-59
+  Scenario: Migration keeps compatible entries and refreshes a missing key
+    Given the maintainer has a version 3 assessment with two compatible entries and an extension
+    And the second entry loses its prompt key
+    When the agent runs earnest lint then earnest check
+    Then lint preserves the original and only the second pair needs new questions
+    And the migrated assessment keeps the compatible verdicts, regions, evidence and extension
+
+  @earnest-scn-60
+  Scenario: Interrupted migration leaves the original assessment intact
+    Given the maintainer has a version 3 assessment with two compatible entries and an extension
+    When the migrated assessment cannot replace the original during earnest check
+    Then the check exits 2 and preserves every byte of the original
+
+  @earnest-scn-61
+  Scenario: A newer assessment requires a compatible reader
+    Given the CI pipeline has an unsupported newer assessment
+    When the agent runs earnest lint then earnest check
+    Then both commands report the unsupported version, exit 2 and preserve the original
+
+  @earnest-scn-62
+  Scenario: A passing sibling cannot hide an empty production measurement
+    Given the maintainer has two passing required tests but only one runs production code
+    When the agent runs earnest check with the recording judge
+    Then a gap at the untraced requirement names the empty test
+    And the check exits 1 without judgement, reuse, mutation or a write
+
+  @earnest-scn-63
+  Scenario: An absent required link blocks the entire check
+    Given the maintainer has a passing test for only the first of two requirements
+    When the agent runs earnest check with the recording judge
+    Then a gap at the second requirement identifies the missing unit test link
+    And the check exits 1 without judgement, reuse, mutation or a write
+
+  @earnest-scn-64
+  Scenario: A late edit prevents assessment replacement
+    Given the agent has a saved assessment for passing tests
+    When the source changes while a different offline judge answers
+    Then the check reports changed inputs and preserves the previous assessment
+
+  @earnest-scn-65
+  Scenario: Another configured judge cannot reuse a saved verdict
+    Given the agent has a saved assessment for passing tests
+    When the pipeline changes the offline judge and checks twice without editing the project
+    Then the second judge receives both questions in full
+    And a passing repeat measures and mutates again but reuses both verdicts without asking

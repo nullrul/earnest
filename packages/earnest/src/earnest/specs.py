@@ -117,6 +117,14 @@ class _File:
     problems: list[Problem] = field(default_factory=list)
 
 
+def main_paths(root: Path) -> list[str]:
+    """List main spec paths relative to the project, following the specs folder but no linked subfolders."""
+    folder = root / "openspec/specs"
+    if not folder.is_dir():
+        return []
+    return [f"openspec/specs/{path}" for path in _walk(folder) if path.endswith("/spec.md")]
+
+
 def read(root: Path) -> Specs:
     """Read the requirements and scenarios of every `spec.md` below `openspec/specs/` in root.
 
@@ -129,20 +137,18 @@ def read(root: Path) -> Specs:
         OSError: a folder or a file cannot be read.
     """
     openspec = root / "openspec"
-    paths = _walk(openspec) if openspec.is_dir() else []
-    if (openspec / "specs").is_symlink() and (openspec / "specs").is_dir():  # the walk above lists a link as a file
-        paths += [f"specs/{path}" for path in _walk(openspec / "specs")]
+    mains = main_paths(root)
+    paths = _walk(openspec, skip=openspec / "specs") if openspec.is_dir() else []
     parts = {path: PurePosixPath(path).parts for path in paths}
-    mains = [path for path, part in parts.items() if _is_main(part)]
     if not mains and not any(_is_open_change(part) for part in parts.values()):
         raise SpecsError(_NOTHING)
-    changes = [path for path, part in parts.items() if part[0] == "changes" and part[-1] == "spec.md"]
-    texts = {path: _text(openspec / path) for path in (*mains, *changes)}
+    changes = [f"openspec/{path}" for path, part in parts.items() if part[0] == "changes" and part[-1] == "spec.md"]
+    texts = {path: _text(root / path) for path in (*mains, *changes)}
     main_tokens = [token for path in mains for token in _tokens(texts[path])]
     tokens = [*main_tokens, *(token for path in changes for token in _tokens(texts[path]))]
     free = _next_free(tokens)
     project = _project(main_tokens) or _project(tokens)
-    files = [_read_file(f"openspec/{path}", texts[path], project, free) for path in mains]
+    files = [_read_file(path, texts[path], project, free) for path in mains]
     return Specs(
         tuple(item for each in files for item in each.items),
         tuple(block for each in files for block in each.blocks),
@@ -235,12 +241,8 @@ def _git(root: Path, args: Sequence[str], data: bytes = b"") -> bytes | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def _walk(folder: Path) -> list[str]:
-    return adapters.walk(folder, lambda each: each.name.startswith("."))
-
-
-def _is_main(part: Sequence[str]) -> bool:
-    return len(part) >= _DEPTH and part[0] == "specs" and part[-1] == "spec.md"
+def _walk(folder: Path, *, skip: Path | None = None) -> list[str]:
+    return adapters.walk(folder, lambda each: each == skip or each.name.startswith("."))
 
 
 def _is_open_change(part: Sequence[str]) -> bool:
@@ -361,8 +363,10 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
     blocks = tuple(_scenario(file, heads, child) for child in scenarios)
     if found is not None:
         steps = tuple(block.steps for block in blocks)
+        scenario_ids = tuple(str(block.id) if block.id else "" for block in blocks)
         file.items.insert(
-            slot, Item(found, file.path, head.number, needs, _statement(kept), overrides, shall, name, steps)
+            slot,
+            Item(found, file.path, head.number, needs, _statement(kept), overrides, shall, name, steps, scenario_ids),
         )
     return Block("req", name, file.path, head.number, found, blocks)
 

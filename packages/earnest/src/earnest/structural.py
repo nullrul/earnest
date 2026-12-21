@@ -1,6 +1,6 @@
 """Structural checks: the ID findings the index decides without a model, and each requirement's trace level."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 from earnest.index import Id, Index, Item, Link, Resolution
 from earnest.reporter import Finding, RuleId
@@ -55,19 +55,27 @@ def traced(index: Index) -> dict[str, str]:
     }
 
 
-def measured(index: Index, levels: dict[str, str]) -> list[Finding]:
-    """Require a measured implementation for requirements that have all their test links."""
-    covered = resolved_covers(index)
+def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str, ...]] | None = None) -> list[Finding]:
+    """Locate measured zeroes at the requirement, even when another test reached its code."""
+    covered = resolved_covers(index) if empty is None else set()
     findings = []
     for item in index.defined.values():
         subject = str(item.id)
-        if levels.get(subject) == "traced" and ("impl", item) not in covered:
-            levels[subject] = "untraced"
-            message = (
-                f"{_titled(item.id, item.name)}: its tagged tests ran no implementation code."
-                " To fix it, update the tagged test to exercise the implementation."
-            )
-            findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
+        if empty is None:
+            if levels.get(subject) != "traced" or ("impl", item) in covered:
+                continue
+            tests = "its tagged tests"
+        else:
+            nodes = empty.get(item.id)
+            if not nodes:
+                continue
+            tests = ", ".join(nodes)
+        levels[subject] = "untraced"
+        message = (
+            f"{_titled(item.id, item.name)}: {tests} ran no implementation code."
+            " To fix it, update the tagged test to exercise the implementation."
+        )
+        findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
     return findings
 
 

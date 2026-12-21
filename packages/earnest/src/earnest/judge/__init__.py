@@ -12,8 +12,20 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from earnest import specs
 from earnest.index import Index, Item, Override, Region, digest, line_count
-from earnest.judge.change import Comparison, Pair, Part, compare, diff, judged_text, scenarios_removed, text_digest
-from earnest.reporter import Finding, Record, location
+from earnest.judge.change import (
+    Comparison,
+    Pair,
+    Part,
+    compare,
+    diff,
+    identified,
+    judged_text,
+    matches_scenario_ids,
+    scenarios_reassigned,
+    scenarios_removed,
+    text_digest,
+)
+from earnest.reporter import VERSION, Finding, Record, canonical, location
 
 
 if TYPE_CHECKING:
@@ -219,6 +231,12 @@ _CHANGE_SCHEMA: dict[str, object] = {
     "required": ["answer", "reasoning"],
     "additionalProperties": False,
 }
+
+
+SCHEMA_HASH = digest(canonical({"questions": list(QUESTIONS), "verdict": _SCHEMA, "change": _CHANGE_SCHEMA}).encode())
+# Version 3 always used main specs and this exact protocol. A later schema must never inherit its answers.
+_LEGACY_VERSION = 3
+_LEGACY_SCHEMA = "sha256:67a07a2758603e802bfb48e7d7263547fbe87d9b84de7b152f5335e066542f16"
 
 
 @dataclass(frozen=True)
@@ -464,6 +482,14 @@ class _Plan:
     parts: tuple[Part, ...]
     entry: Mapping[str, object]
     compared: Comparison
+    legacy: bool
+
+    @property
+    def needs_history(self) -> bool:
+        """Verify edits and recover version 3 scenario IDs from the spec at the saved commit."""
+        return self.compared.text == "changed" or (
+            self.compared.text == "same" and self.legacy and bool(self.item.steps)
+        )
 
     @property
     def item(self) -> Item:
@@ -489,10 +515,8 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
         JudgeError: the model cannot answer a question.
         OSError: a code or test file cannot be read.
     """
-    held = record.judge.get("requirements")
-    saved = held if isinstance(held, dict) else {}
     head = specs.head(root)
-    plans = [_plan(root, index, model, saved, group) for group in batched(questions(index, levels), len(QUESTIONS))]
+    plans = [_plan(root, index, model, record, group) for group in batched(questions(index, levels), len(QUESTIONS))]
     old = _old_texts(root, head, plans)
     standing, found = overrides(index)
     observations: list[dict[str, object]] = []
@@ -521,6 +545,10 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
             observations.append(observed)
             satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
         requirements[str(plan.item.id)] = {
+            **plan.entry,  # Retain extensions, replacing all fields owned by the judge.
+            "scope": "main",
+            "schema": SCHEMA_HASH,
+            "scenario_ids": list(plan.item.scenario_ids),
             "commit": _commit(plan, head, old),
             "text": text_digest(plan.item),
             "model": model.id,
@@ -533,24 +561,47 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
     return Judgement(found, observations, levels, {"requirements": requirements})
 
 
-def _plan(root: Path, index: Index, model: Model, saved: Mapping[str, object], group: Sequence[Question]) -> _Plan:
-    """Return the requirement of two questions with its entry, its regions now and the comparison of the two."""
+def compatible(entry: Mapping[str, object], version: int | None, item: Item) -> bool:
+    """Check protocol fields before interpreting the entry. Only version 3 had implicit keys."""
+    if not identified(item) or entry.get("prompt") != PROMPT_HASH:
+        return False
+    if version is None:
+        return SCHEMA_HASH == _LEGACY_SCHEMA and entry.keys().isdisjoint({"scope", "schema", "scenario_ids"})
+    if version == _LEGACY_VERSION:
+        return (
+            SCHEMA_HASH == _LEGACY_SCHEMA
+            and entry.get("scope", "main") == "main"
+            and entry.get("schema", _LEGACY_SCHEMA) == _LEGACY_SCHEMA
+        )
+    return (
+        version == VERSION
+        and entry.get("scope") == "main"
+        and entry.get("schema") == SCHEMA_HASH
+        and isinstance(entry.get("scenario_ids"), list)
+    )
+
+
+def _plan(root: Path, index: Index, model: Model, record: Record, group: Sequence[Question]) -> _Plan:
+    """Return one requirement's questions and the comparison with its compatible entry, if any."""
     item = group[0].item
-    entry = saved.get(str(item.id))
-    entry = entry if isinstance(entry, dict) else {}
+    saved = record.judge.get("requirements")
+    raw = saved.get(str(item.id)) if isinstance(saved, dict) else None
+    entry = raw if isinstance(raw, dict) else {}
     parts = _parts(root, index, item)
-    return _Plan(tuple(group), parts, entry, compare(entry, item, model.id, PROMPT_HASH, parts))
+    usable = entry if compatible(entry, record.version, item) else None
+    compared = compare(usable, item, model.id, PROMPT_HASH, parts)
+    return _Plan(tuple(group), parts, entry, compared, record.version == _LEGACY_VERSION)
 
 
 def _old_texts(root: Path, head: str | None, plans: Sequence[_Plan]) -> _Old:
     """Read, in one call, each spec file that a plan needs at a commit; map each commit and path to its items.
 
-    A plan whose text changed needs its entry's commit. A plan whose entry does not name HEAD, or has none, needs HEAD,
-    to see whether HEAD holds the text that is judged now. A pair that Git cannot give maps to None.
+    Read the saved commit for changed text or missing legacy IDs. Read HEAD when it might supply a new
+    commit for the current text and IDs. A pair that Git cannot give maps to None.
     """
     wanted: dict[tuple[str, str], None] = {}
     for plan in plans:
-        if plan.commit and plan.compared.text == "changed":
+        if plan.commit and plan.needs_history:
             wanted[plan.commit, plan.item.path] = None
         if head and not (plan.compared.text == "same" and plan.commit == head):
             wanted[head, plan.item.path] = None
@@ -561,7 +612,8 @@ def _old_texts(root: Path, head: str | None, plans: Sequence[_Plan]) -> _Old:
 def _item_at(old: _Old, commit: str | None, item: Item) -> Item | None:
     """Return the item with item's id from its spec file at a commit, when Git gave that file."""
     found = old.get((commit, item.path)) if commit else None
-    return next((each for each in found or () if each.id == item.id), None)
+    matches = [each for each in found or () if each.id == item.id and each.path == item.path]
+    return matches[0] if len(matches) == 1 and identified(matches[0]) else None
 
 
 def _in_full(plan: _Plan, old: _Old, model: Model) -> bool:
@@ -569,10 +621,16 @@ def _in_full(plan: _Plan, old: _Old, model: Model) -> bool:
 
     The change question is asked here, when the text changed and more than scenarios were removed.
     """
-    if plan.compared.text != "changed":
+    if not plan.needs_history:
         return plan.compared.text == "unusable"
     before = _item_at(old, plan.commit, plan.item)
     if before is None or text_digest(before) != plan.entry.get("text"):
+        return True
+    if not matches_scenario_ids(plan.entry, before):
+        return True
+    if plan.compared.text == "same":
+        return before.scenario_ids != plan.item.scenario_ids
+    if scenarios_reassigned(before, plan.item):
         return True
     return not scenarios_removed(before, plan.item) and model.change(before, plan.item)
 
@@ -615,15 +673,17 @@ def _diffs(pairs: Sequence[Pair], state: Literal["changed", "removed"]) -> tuple
 
 def _commit(plan: _Plan, head: str | None, old: _Old) -> str | None:
     """Return the commit of the new entry: HEAD when it holds the judged text, else the old commit while it holds it."""
-    same = plan.compared.text == "same"
+    same = plan.compared.text == "same" and not plan.needs_history
     if head and ((same and plan.commit == head) or _has_text(old, head, plan.item)):
         return head
-    return plan.commit if same else None
+    if plan.commit and (same or _has_text(old, plan.commit, plan.item)):
+        return plan.commit
+    return None
 
 
 def _has_text(old: _Old, commit: str, item: Item) -> bool:
     before = _item_at(old, commit, item)
-    return before is not None and text_digest(before) == text_digest(item)
+    return before is not None and before.scenario_ids == item.scenario_ids and text_digest(before) == text_digest(item)
 
 
 def _saved(verdict: Verdict) -> dict[str, object]:
