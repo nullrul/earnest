@@ -25,10 +25,10 @@
 ## 3. Definition of done
 
 - [x] 3.1 Run all five scenarios and the [compound exit command](proposal.md#exit-scenario). Record commands, output, Lean build and exit statuses.
-- [ ] 3.2 Confirm the full test suite, lint, type checks and build on the candidate. Keep the real Lean check separate from package CI.
+- [x] 3.2 Confirm the full test suite, lint, type checks and build on the candidate. Keep the real Lean check separate from package CI.
 - [x] 3.3 Match each spec scenario to a passing test by ID and title. Confirm the required unit-test links exercise the implementation.
 - [x] 3.4 Review and simplify the diff independently, fix defects and repeat the affected checks.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff. Resolve every critical issue and warning and check omissions, the [runtime paths](design.md#runtime), layers and linked designs by hand.
+- [x] 3.5 Run `openspec-verify-change` on the final diff. Resolve every critical issue and warning and check omissions, the [runtime paths](design.md#runtime), layers and linked designs by hand.
 - [x] 3.6 Record recurring lessons in a test or guidance, or record none.
 
 ## Verification notes
@@ -73,6 +73,29 @@ a changed record, an incomplete version and attempted overwrites.
 A final independent comparison found that the diagrams omitted the case checks and the fresh
 review check before writing. The corrected [runtime](design.md#runtime) matches both modules.
 The exit command and all five behavior tests passed again after the correction.
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/50893205336) and [PR CI](https://github.com/nullrul/earnest/actions/runs/50893222191) at [`a80ab69`](https://github.com/nullrul/earnest/commit/a80ab699e07847c12bf6eacd18eb58242676afbc) each passed 844 tests with 97% reported coverage, Python and documentation lint, and the package build.
+- The source distribution and wheel matched all 16 package sources and prompts. Running the example against the wheel with real Lean reproduced the reviewed fingerprint and left both frozen files unchanged.
+- Before sync, root lint found only the five new test tags pointing to requirements in the open delta. In a disposable copy with the two new requirements applied, the same lint command traced all 23 requirements with zero findings.
+
+### OpenSpec verification
+
+| Dimension | Verified result |
+| --- | --- |
+| Completeness | Both added requirements have implementations. All 14 changed paths match the declared scope. |
+| Correctness | All five scenarios passed with exact ID and title matches. Fresh Lean decisions matched the reviewed record. |
+| Coherence | The call order, package boundaries and file layout match the [runtime diagrams](design.md#runtime) and [linked designs](design.md#maps-to). |
+
+For [translation and challenge](specs/capacity-contract/spec.md#requirement-challenge-the-translation-with-independent-cases),
+`validate.py` lines 27–157 and 185–195 prepare the challenge and recheck the inputs.
+`lean.py` lines 33–118 validate all three decision rows.
+For [freeze and verification](specs/capacity-contract/spec.md#requirement-freeze-and-verify-a-reviewed-contract),
+`validate.py` lines 159–170 and 196–205 own the files. `lean.py` lines 121–148 check the fingerprint and bytes.
+
+The initial review tracked CI and verification as open completion tasks. The final review found no
+unresolved defects, warnings, extra layers or skipped checks for this change.
 
 ## Scope paths
 
