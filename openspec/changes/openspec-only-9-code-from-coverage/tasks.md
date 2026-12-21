@@ -64,8 +64,11 @@ mutation cases returned 2 and preserved the previous assessment byte for byte.
 [CI on the first draft](https://github.com/nullrul/earnest/actions/runs/50856038536) passed all 773 Python
 tests, both lint jobs and the build at `adce506`. Three follow-up controls then exposed an edit during a
 later job, a missing file’s variants and a mismatched isolated version. Each failed on that draft and
-passed individually after correction. Require CI and review on the revised tree before archiving.
-The initial file-only lint also identified 18 missing unit-test links outside these three requirements.
+passed individually after correction. Both [branch CI](https://github.com/nullrul/earnest/actions/runs/50858670819)
+and [pull request CI](https://github.com/nullrul/earnest/actions/runs/50858945332) passed 776 tests, the
+two lint jobs and the build at `1b7d07a`. Independent review confirmed all three corrections. These
+checks cover changes during the mutation phase. The initial file-only lint also identified 18 missing
+unit-test links outside these three requirements. Track their repairs separately.
 
 ## Lessons
 

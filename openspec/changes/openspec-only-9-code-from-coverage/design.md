@@ -214,8 +214,10 @@ The existing layers suffice. A shared line needs separate detection results with
   Only an actual test failure can support a pass. A skipped mutant supplies no detection. Preserve the existing
   no-test survivor rule. Abort on an inconclusive outcome even if other mutations completed. Counting the tool's
   aggregate kills would incorrectly promote untested code.
-- The evidence key uses `linked-test-failure-v3`. Bind each run to the original measured lines and
-  linked tests. Check their contents against each working copy and again when building the record.
+- The evidence key uses `linked-test-failure-v3`. At the start of mutation testing, after coverage and
+  judgement, capture the contents of the measured lines and their linked tests. Check them against
+  each working copy and again when building the record. [Change 10](/openspec/changes/openspec-only-0-design/design.md#change-sequence)
+  owns continuity with the earlier phases.
   Reject a mismatch before writing. Earlier passes could miss a whole file or attach results to edited
   contents. Invalidate those passes while retaining unrelated verdicts.
 - Use a single mutation worker to bound memory on development machines. Accept lower throughput in this path.
