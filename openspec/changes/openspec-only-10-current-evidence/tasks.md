@@ -87,10 +87,10 @@ Use disposable projects and the offline stub throughout.
 ## 3. Definition of done
 
 - [x] 3.1 Run all 20 change scenarios to green, including the exact [exit command](proposal.md#exit-scenario). Show commands, output and exit codes.
-- [ ] 3.2 Verify passing results for the full suite, lint and type checks on the final revision. Confirm strict OpenSpec validation and per-file lint for the changed paths.
-- [ ] 3.3 Match every effective spec scenario to a passing behaviour test by ID and title. Check for missing or duplicate matches.
+- [x] 3.2 Verify passing results for the full suite, lint and type checks on the final revision. Confirm strict OpenSpec validation and per-file lint for the changed paths.
+- [x] 3.3 Match every effective spec scenario to a passing behaviour test by ID and title. Check for missing or duplicate matches.
 - [x] 3.4 Independently review and simplify the diff. Fix every finding and check each correction against its regression test.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue and warning and verify omissions manually. Compare the implementation with the [linked designs](design.md#maps-to), [runtime paths](design.md#runtime) and [layer review](design.md#layer-review). Check for gaps and unnecessary forwarding layers. Repeat 3.1 through 3.5 after any fix.
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue and warning and verify omissions manually. Compare the implementation with the [linked designs](design.md#maps-to), [runtime paths](design.md#runtime) and [layer review](design.md#layer-review). Check for gaps and unnecessary forwarding layers. Repeat 3.1 through 3.5 after any fix.
 - [x] 3.6 Record recurring lessons or explicitly record none. Check the record against the failures and fixes from this change.
 
 ## Verification notes
@@ -162,37 +162,58 @@ reported `1 passed, 11 deselected` and exited 0. The four focused runs below mat
 
 ```bash
 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_current_evidence.py -q --tb=short -vv \
-  -k 'test_missing_mandatory_evidence_blocks_both_fresh_and_cached_judgement or
-      test_a_passing_unit_test_cannot_excuse_a_missing_integration_pass or
-      test_a_passing_result_requires_matching_measurements or
-      test_an_edit_during_measurement_invalidates_the_run or
-      test_two_pytest_cases_share_a_line_and_take_separate_branches or
-      test_migration_keeps_compatible_entries_and_refreshes_a_missing_key or
-      test_interrupted_migration_leaves_the_original_assessment_intact or
-      test_a_newer_assessment_requires_a_compatible_reader or
-      test_a_passing_sibling_cannot_hide_an_empty_production_measurement or
-      test_an_absent_required_link_blocks_the_entire_check or
-      test_a_late_edit_prevents_assessment_replacement or
-      test_another_configured_judge_cannot_reuse_a_saved_verdict'
+  -k 'test_missing_mandatory_evidence_blocks_both_fresh_and_cached_judgement or test_a_passing_unit_test_cannot_excuse_a_missing_integration_pass or test_a_passing_result_requires_matching_measurements or test_an_edit_during_measurement_invalidates_the_run or test_two_pytest_cases_share_a_line_and_take_separate_branches or test_migration_keeps_compatible_entries_and_refreshes_a_missing_key or test_interrupted_migration_leaves_the_original_assessment_intact or test_a_newer_assessment_requires_a_compatible_reader or test_a_passing_sibling_cannot_hide_an_empty_production_measurement or test_an_absent_required_link_blocks_the_entire_check or test_a_late_edit_prevents_assessment_replacement or test_another_configured_judge_cannot_reuse_a_saved_verdict'
 # 12 passed in 36.95s, exit 0
 
 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_evidence_check.py -q --tb=short -vv \
-  -k 'test_an_edit_under_an_evidenced_requirement_drops_it_below_evidenced_until_the_evidence_check_reruns or
-      test_results_that_lack_proof_of_test_detection_cannot_raise_the_evidence_level'
+  -k 'test_an_edit_under_an_evidenced_requirement_drops_it_below_evidenced_until_the_evidence_check_reruns or test_results_that_lack_proof_of_test_detection_cannot_raise_the_evidence_level'
 # 2 passed, 5 deselected in 10.10s, exit 0
 
 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_judge_check.py -q --tb=short -vv \
-  -k 'test_earnest_check_reports_the_findings_of_the_lint_step_the_judge_and_the_evidence or
-      test_earnest_check_without_a_model_says_what_to_set or
-      test_an_unchanged_requirement_keeps_its_saved_verdicts or
-      test_a_requirement_whose_test_changed_is_judged_again'
+  -k 'test_earnest_check_reports_the_findings_of_the_lint_step_the_judge_and_the_evidence or test_earnest_check_without_a_model_says_what_to_set or test_an_unchanged_requirement_keeps_its_saved_verdicts or test_a_requirement_whose_test_changed_is_judged_again'
 # 4 passed, 15 deselected in 15.71s, exit 0
 
 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_spec_lint.py -q --tb=short -vv \
-  -k 'test_a_needs_line_sets_what_a_requirement_needs or
-      test_a_tagged_test_with_no_production_hits_leaves_a_gap_at_the_requirement'
+  -k 'test_a_needs_line_sets_what_a_requirement_needs or test_a_tagged_test_with_no_production_hits_leaves_a_gap_at_the_requirement'
 # 2 passed, 7 deselected in 0.98s, exit 0
 ```
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/50922905355) and [PR CI](https://github.com/nullrul/earnest/actions/runs/50922913046) at [`fb3c53c`](https://github.com/nullrul/earnest/commit/fb3c53cf0fea31d068eded00904bcc87905269b8) each passed 991 tests with 98% reported coverage, Python and documentation lint, and the package build.
+
+The change covers 26 paths. All 25 Python, Markdown and YAML paths passed `make lint-file`.
+The feature file was checked through pytest-bdd. `make lint` passed Ruff, formatting, mypy on 15
+source files and Vulture. Strict OpenSpec validation passed 7 active items and 6 archives.
+
+The source distribution and wheel each contained the same 17 package files as the checkout. The
+offline checkout and unpacked wheel agreed on exit, findings, levels and assessment digest for seven CLI checks,
+including wrong code, a missing link, restoration, a new judge ID and an unchanged repeat.
+
+Each of the 52 scenario IDs and titles in the proposed main specs has one BDD match. Both CI logs
+show all 58 BDD tests passed across the six matching modules. Change 6 covers the six additional
+BDD cases that still need a scenario ID.
+
+### OpenSpec verification
+
+| Dimension | Evidence |
+| --- | --- |
+| Completeness | Six changed requirements, all 20 matching scenario tests and all 66 tasks verified. The last unchecked item during the first final review was this verification step. |
+| Correctness | Current measurements precede every verdict. Missing evidence, contradictory reports and mid-run input edits block replacement. Optional skips, shared declarations and compatible history have passing controls. |
+| Coherence | The three runtime diagrams match the command paths, the [architecture](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run) and the [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries). No redundant forwarding layer was found. |
+
+The implementation is under `packages/earnest/src/earnest/`.
+
+- `evidence.py` checks saved keys and levels in `keys` and `evidenced`. `cli.py` uses them for read-only lint.
+- `pytest_runner.py` checks the bound phases, xunit1 report, process exit and coverage contexts.
+  `coverage.py` attributes the measured source. `evidence.validate` checks current passes and
+  `structural.measured` locates gaps, including one empty sibling.
+- `reporter.py` reads compatible history and writes the new assessment atomically.
+- `cli._check` owns the order and final input check. `judge.judge` and `judge.change.compare`
+  distinguish full, changed-region and unchanged inputs.
+
+The review found no outstanding critical issues, warnings or skipped checks for this change. The
+combined release and the independent review gate for a ready PR remain separate.
 
 ## Scope paths
 
