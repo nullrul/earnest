@@ -222,7 +222,14 @@ Lean must check the intended theorem. Bind the proof to exact requirement and sc
 challenges, contract, implementation, theorem, proof and toolchain. Even a wording edit invalidates prior proof
 evidence. Reject absent, unfinished, invalid, unrelated and stale proofs. Repair the proof or implementation on
 failure. A contract change starts validation and review again. Report contract validation, checked proof and
-executed behavior separately. Each is required. Keep Lean execution separate from per-test line coverage.
+executed behavior separately. Each is required.
+
+Before launch, the supervisor binds each required scenario ID to its inputs and expected result from the
+specification. For each case the runner records the actual invocation, inputs, exit status and output of the
+counter built from the definition Lean checked. Bind each observation to the attempt and the exact versions
+of the specification, frozen contract, implementation and executable. The output validator independently
+matches these observations to the expected cases and current build. Require a passing test, successful exit
+and correct result for every case. Python wrapper coverage alone cannot establish that the counter ran.
 
 ## Interfaces
 
