@@ -205,20 +205,6 @@ def test_the_words_shall_and_must_count_whole_and_in_capitals(files_repo, statem
 # Problems, one row of the table at a time.
 
 
-def test_a_requirement_with_no_statement_is_reported_at_its_heading_with_its_fix(files_repo):
-    found = read(files_repo, requirement(statement="The system works."))
-    assert summary(found) == [
-        ("no-statement", 9, "shop-req-1", "write what the system does with the word SHALL or MUST")
-    ]
-
-
-def test_a_requirement_with_no_scenario_is_reported_at_its_heading_with_its_fix(files_repo):
-    body = "### Requirement: Work\n\n`shop-req-1`\n\nThe system SHALL work.\n"
-    assert summary(read(files_repo, body)) == [
-        ("no-scenario", 9, "shop-req-1", "add a `#### Scenario:` with an ID line")
-    ]
-
-
 def test_a_block_with_no_id_is_reported_at_its_heading_with_the_id_to_write(files_repo):
     body = requirement() + requirement(req_id="x", scn_id="y").replace("`x`\n\n", "").replace("`y`\n\n", "")
     found = read(files_repo, body)
@@ -586,3 +572,19 @@ def test_a_byte_order_mark_and_bytes_that_are_not_utf_8_move_no_line(files_repo)
     repo = files_repo({SPEC: ""})
     (repo / SPEC).write_bytes(b"\xef\xbb\xbf# Caf\xe9\n" + (HEAD + requirement()).split("\n", 1)[1].encode())
     assert [item.line for item in specs.read(repo).items] == [9, 15]
+
+
+# [utest->earnest-req-13]
+def test_a_requirement_with_no_statement_is_reported_at_its_heading_with_its_fix(files_repo):
+    found = read(files_repo, requirement(statement="The system works."))
+    assert [problem.path for problem in found.problems] == [SPEC]
+    assert summary(found) == [
+        ("no-statement", 9, "shop-req-1", "write what the system does with the word SHALL or MUST")
+    ]
+
+
+def test_a_requirement_with_no_scenario_is_reported_at_its_heading_with_its_fix(files_repo):
+    body = "### Requirement: Work\n\n`shop-req-1`\n\nThe system SHALL work.\n"
+    found = read(files_repo, body)
+    assert [problem.path for problem in found.problems] == [SPEC]
+    assert summary(found) == [("no-scenario", 9, "shop-req-1", "add a `#### Scenario:` with an ID line")]

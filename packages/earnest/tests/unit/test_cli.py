@@ -11,8 +11,9 @@ import anthropic
 import pytest
 
 from earnest import adapters, cli, evidence, judge, reporter, specs
+from tests.conftest import lay_over
 from tests.sarif import located, sarif_run, write
-from tests.spec_text import block, spec
+from tests.spec_text import block, code, spec
 from tests.unit.test_judge_anthropic import MODEL, Messages, reply
 
 
@@ -175,36 +176,9 @@ def test_an_error_finding_exits_one(command, files_repo, monkeypatch, capsys, tm
     assert {result["level"] for result in sarif_run(out)["results"]} == {"error"}
 
 
-@pytest.mark.parametrize("command", COMMANDS)
-def test_a_folder_without_openspec_exits_two_with_one_line(command, files_repo, monkeypatch, capsys, tmp_path):
-    canned_model(monkeypatch, tmp_path)
-    code, out, err = run(files_repo({"notes.txt": "no specs here\n"}), monkeypatch, capsys, command)
-    assert (code, out) == (2, "")
-    assert "OpenSpec" in err
-    assert len(err.splitlines()) == 1
-
-
 def tree(repo):
     """Return the bytes of each file below repo, by path."""
     return {path.relative_to(repo): path.read_bytes() for path in repo.rglob("*") if path.is_file()}
-
-
-def test_lint_needs_no_model_and_writes_no_file(fixture_repo, monkeypatch, capsys):
-    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
-    repo = fixture_repo("seeded-change")
-    before = tree(repo)
-    code, out, err = run(repo, monkeypatch, capsys, "lint")
-    assert code in (0, 1), err
-    assert tree(repo) == before
-    shown = sarif_run(out)
-    assert shown["invocations"][0]["properties"]["layers"] == ["trace"]
-    assert "observations" not in shown["properties"]
-
-
-def test_lint_does_not_load_the_model_that_EARNEST_JUDGE_names(fixture_repo, monkeypatch, capsys):  # noqa: N802
-    monkeypatch.setenv("EARNEST_JUDGE", "foo:x")  # a value that load_model refuses
-    code, _, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "lint")
-    assert code in (0, 1), err
 
 
 VERDICT = {"result": "satisfied", "reasoning": "ok", "location": {"file": "src/checkout/auth.py", "line": 5}}
@@ -580,3 +554,75 @@ def test_lint_requires_each_listed_test_kind_and_recognizes_its_repair(
     assert status == 0, err
     assert sarif_run(log)["properties"]["traceLevels"] == {req: "traced"}
     assert not (repo / ASSESSMENT).exists()
+
+
+# [utest->earnest-req-10]
+def test_lint_locates_each_broken_requirement_and_scenario_id(files_repo, monkeypatch, capsys):
+    source = "openspec/specs/orders/spec.md"
+    repo = files_repo(
+        {
+            source: spec(
+                block("Placed", "shop-req-1", "shop-scn-1"),
+                block("Missing", None, None),
+                block("Malformed", "shop-req-02", "shop-scn-02"),
+                block("Duplicate", "shop-req-1", "shop-scn-1"),
+                block("Foreign", "other-req-3", "other-scn-3"),
+            ),
+            "openspec/changes/archive/2026-01-01-old/specs/orders/spec.md": spec(
+                block("Archived", "shop-req-9", "shop-scn-9")
+            ),
+            "tests/test_orders.py": code("utest", "shop-req-1", "other-req-3"),
+        }
+    )
+    status, log, err = run(repo, monkeypatch, capsys, "lint")
+    assert status == 1, err
+    findings = sarif_run(log)["results"]
+    expected = {"no-id": (22, 26), "near-miss": (33, 39), "duplicate": (44, 50), "other-project": (57, 63)}
+    assert sorted((*located(f), f["ruleId"], f["level"]) for f in findings) == [
+        (source, line, f"earnest/{rule}", "error") for rule, lines in expected.items() for line in lines
+    ]
+    fixes = {located(f): f["message"]["text"] for f in findings}
+    assert "write `shop-req-10`" in fixes[source, 22]
+    assert "write `shop-scn-10`" in fixes[source, 26]
+
+
+# [utest->earnest-req-14]
+@pytest.mark.parametrize("command", COMMANDS)
+def test_a_folder_without_openspec_exits_two_with_one_line(command, files_repo, monkeypatch, capsys, tmp_path):
+    canned_model(monkeypatch, tmp_path)
+    code, out, err = run(files_repo({"notes.txt": "no specs here\n"}), monkeypatch, capsys, command)
+    assert (code, out) == (2, "")
+    assert "no OpenSpec specs or changes" in err
+    assert len(err.splitlines()) == 1
+
+
+# [utest->earnest-req-23]
+@pytest.mark.parametrize("with_record", [False, True])
+def test_lint_needs_no_model_and_writes_no_file(fixture_repo, monkeypatch, capsys, *, with_record):
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("lint tried to load a judge or launch a process")
+
+    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
+    repo = fixture_repo("seeded-change")
+    if with_record:
+        lay_over(repo, "seeded-change", "override")
+        seed_evidence(repo, {"checkout-req-1": STALE})
+    before = tree(repo)
+    monkeypatch.setattr(judge, "load_model", unexpected)
+    monkeypatch.setattr(subprocess, "Popen", unexpected)
+    code, out, err = run(repo, monkeypatch, capsys, "lint")
+    assert code == (1 if with_record else 0), err
+    assert tree(repo) == before
+    shown = sarif_run(out)
+    assert shown["properties"]["traceLevels"] == dict.fromkeys(CANNED, "traced")
+    assert [(f["ruleId"], *located(f)) for f in shown["results"]] == (
+        [("earnest/no-statement", "openspec/specs/lockout/spec.md", 43)] if with_record else []
+    )
+    assert shown["invocations"][0]["properties"]["layers"] == ["trace"]
+    assert "observations" not in shown["properties"]
+
+
+def test_lint_does_not_load_the_model_that_EARNEST_JUDGE_names(fixture_repo, monkeypatch, capsys):  # noqa: N802
+    monkeypatch.setenv("EARNEST_JUDGE", "foo:x")  # a value that load_model refuses
+    code, _, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "lint")
+    assert code in (0, 1), err
