@@ -105,16 +105,16 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c9 archived
+  class c1,c2,c3,c4,c9,c16 archived
 ```
 
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 creates the shared
 evidence check used by changes 5, 7 and 11. Finish the judge before applying it to the selected asset
 example. Change 14 can use an offline judge.
 
-Change 16 can prepare its independent challenges after 4. Change 17 needs both a frozen contract and the
-output validator from 14. Change 15 must independently verify remote termination. No single branch justifies
-publication. Recheck the integrated candidate after all branches join and archive this design last.
+Change 16 validated and froze the capacity contract. Change 17 still needs the output validator from 14,
+a checked proof and results from the executable. Change 15 must independently verify remote termination.
+Recheck the integrated candidate after all branches join and archive this design last.
 
 | Change | Exit scenario | Criteria | Depends on |
 | --- | --- | --- | --- |

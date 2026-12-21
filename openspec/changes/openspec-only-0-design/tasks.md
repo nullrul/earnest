@@ -18,7 +18,7 @@ one delivers and depends on.
 - [ ] 1.14 `openspec-only-14-local-completion` is archived; exit scenario: An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes
 - [ ] 1.11 `openspec-only-11-jest-coverage` is archived; exit scenario: Two Jest cases share one original TypeScript line and each owns only its branch
 - [ ] 1.12 `openspec-only-12-coverage-gaps` is archived; exit scenario: Removing a scenario exposes only the lines that lost their final test
-- [ ] 1.16 `openspec-only-16-capacity-contract` is archived; exit scenario: Independent checks reject both permissive and overstrict counter contracts
+- [x] 1.16 `openspec-only-16-capacity-contract` is archived; exit scenario: Independent checks reject both permissive and overstrict counter contracts
 - [ ] 1.17 `openspec-only-17-capacity-proof` is archived; exit scenario: Lean verifies the actual executable counter while missing behavior evidence still blocks completion
 - [ ] 1.8 `openspec-only-8-lint-itself` is archived; exit scenario: `earnest lint` passes on this repository and fails on a copy with a broken ID
 - [ ] 1.15 `openspec-only-15-production-cancellation` is archived; exit scenario: A restarted supervisor enforces the original deadline and confirms one cancellation
