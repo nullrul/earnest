@@ -105,11 +105,12 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c9,c16 archived
+  class c1,c2,c3,c4,c9,c10,c16 archived
 ```
 
-Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 creates the shared
-evidence check used by changes 5, 7 and 11. Finish the judge before applying it to the selected asset
+Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
+shared evidence check for changes 5, 7 and 11. Each required case must pass with current measurements
+before judgement, verdict reuse or mutation. Finish the judge before applying it to the selected asset
 example. Change 14 can use an offline judge.
 
 Change 16 validated and froze the capacity contract. Change 17 still needs the output validator from 14,

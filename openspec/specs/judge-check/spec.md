@@ -105,9 +105,10 @@ requirement with neither SHALL nor MUST in that text SHALL go unjudged.
 
 `earnest-req-25`
 
-`earnest check` SHALL run the lint step, then the judge, then the evidence, and SHALL report the findings of all three in
-one SARIF log. It SHALL need the model that `EARNEST_JUDGE` names, and SHALL exit with code 2 and say what to set when
-there is none.
+`earnest check` SHALL first require the model named by `EARNEST_JUDGE` and exit 2 saying what to set if it is absent.
+It SHALL run lint, measure current tests and require all mandatory evidence to pass before judgement, reuse or
+an override. Only then SHALL it evaluate verdicts and run mutations, in that order. One SARIF log SHALL include
+findings from all completed steps. An unrelated lint error SHALL leave eligible findings visible.
 
 #### Scenario: earnest check reports the findings of the lint step, the judge and the evidence
 
@@ -134,10 +135,11 @@ there is none.
 
 `earnest-req-26`
 
-`earnest check` SHALL take the verdicts of a requirement from the assessment record, without a question to the model, while
-its text, its code and its tests are the ones it last judged. The text of a requirement is its statement and the steps of
-its scenarios. When its code or its tests changed, it SHALL ask the judge again, with the diff of each changed region. A
-removed scenario is no change to the text: it asks for less.
+After mandatory passes, `earnest check` SHALL reuse saved verdicts without new verdict questions once it
+establishes unchanged obligations, code and tests with compatible scope, IDs, judge configuration, prompt and
+schema. Removing scenario text alone asks for less. For a compatible entry with unchanged obligations, changed
+code or tests SHALL trigger judgement by region diff. Incompatible history or changed obligations SHALL require
+full judgement.
 
 #### Scenario: An unchanged requirement keeps its saved verdicts
 
@@ -157,6 +159,15 @@ removed scenario is no change to the text: it asks for less.
 - **WHEN** the coding agent runs `earnest check` again
 - **THEN** the questions that the model receives in that run are exactly the judge's questions for that requirement,
   with the diff of the edited test
+
+#### Scenario: Another configured judge cannot reuse a saved verdict
+
+`earnest-scn-65`
+
+- **GIVEN** the CI pipeline has a successful assessment for one requirement from an offline judge
+- **WHEN** it repeats `earnest check` with passing tests and a different offline judge ID
+- **THEN** the new judge receives both full questions for the requirement
+- **AND** an unchanged repeat with that judge measures the tests again and asks no new questions
 
 ### Requirement: A changed requirement first gets the change question
 

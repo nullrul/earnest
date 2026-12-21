@@ -56,10 +56,10 @@ already has, or a project name other than the one that the project's IDs start w
 
 `earnest-req-11`
 
-`earnest lint` SHALL report an error, at the file and line of the requirement, for each kind of tag that a requirement
-needs and no tag gives it. A requirement SHALL need a unit test by default, or the test kinds that its `Needs:` line lists.
-If all required test links are present but the linked tests execute no production code, `earnest check`
-SHALL report a gap at the requirement's file and line.
+`earnest lint` SHALL report an error at the requirement's file and line for each missing required kind of test tag.
+A requirement SHALL need a unit test by default, or the test kinds that its `Needs:` line lists. If any linked
+required test passes without executing production code, `earnest check` SHALL report a gap at the requirement's
+file and line and identify that test, even when another linked test executes production code.
 
 #### Scenario: A Needs line sets what a requirement needs
 
@@ -78,6 +78,15 @@ SHALL report a gap at the requirement's file and line.
 - **WHEN** the coding agent runs `earnest lint` and then `earnest check` with the offline judge
 - **THEN** lint accepts the link and the check reports a gap at the requirement's file and line
 - **AND** the requirement is untraced and the check exits 1
+
+#### Scenario: A passing sibling cannot hide an empty production measurement
+
+`earnest-scn-62`
+
+- **GIVEN** the repo maintainer has two passing required tests for one requirement and only one runs production code
+- **WHEN** the coding agent runs `earnest check` with an offline judge
+- **THEN** a gap at the requirement's file and line identifies the test that ran no production code
+- **AND** the requirement is untraced and the check exits 1 before judgement, reuse or mutation
 
 ### Requirement: Every requirement has a statement and a scenario
 

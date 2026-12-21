@@ -27,7 +27,7 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) through [SC16](..
 | Effective specs | Main specs alone by default, or main specs with exactly one selected change applied in memory. |
 | Tag | An ID written beside a test, such as `[utest->earnest-req-12]`, or on a BDD scenario. It links the test to a requirement or a scenario. Code carries no tag ([D17](#d17)). |
 | Requirement's tests | The tests whose tags name the requirement. For its code regions, from change 6 on, the BDD scenarios that carry the IDs of its scenarios count too. |
-| Code region | Lines of one file that a requirement's tests run, as `earnest check` measures them with per-test coverage. In each file that is not a test file, the lines those tests run are merged into maximal runs of consecutive statement lines, one region per run. A module-level line that runs only at import counts as run when the requirement's tests ran another line of that file. Share a line among the tests that ran it. An unmeasured region is unknown. See [D17](#d17). |
+| Code region | Lines of one file that a requirement's tests run, as `earnest check` measures them with per-test coverage. In each file that is not a test file, the lines those tests run are merged into maximal runs of consecutive statement lines, one region per run. A test that exercises the file also receives the declarations shared by all observed loads. A branch specific to one load stays with that case. Share a line among the tests that ran it. An unmeasured region is unknown. See [D17](#d17). |
 | Finding | One reported problem: a rule, a level, a file and a line. An error fails the run; a warning or a note does not. |
 
 ### Invariants
@@ -37,9 +37,10 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) through [SC16](..
 2. Archiving an open change leaves the effective specs the same, so it leaves the findings the same ([SC2](../proposal.md#sc2)).
 3. A modified or renamed requirement keeps its ID number. A delta that drops or changes it is an error, because OpenSpec
    2.2.0 archives such a delta without a warning and the main spec loses the ID.
-4. A requirement needs a unit test, and a `Needs:` line can name the test types it needs in its place. It also needs
-   code: its tests run at least one line outside the test files, which only `earnest check` can see ([D17](#d17)). A
-   scenario needs exactly one BDD scenario. Every BDD scenario carries exactly one scenario ID and matches its title.
+4. A requirement needs a unit test by default. A `Needs:` line can specify the required test types instead.
+   Each required case must pass and execute production code, even when another linked case reaches it.
+   `earnest check` measures this per case ([D17](#d17)). A scenario needs exactly one BDD scenario.
+   Every BDD scenario carries exactly one scenario ID and matches its title.
 5. A requirement keeps its ID when its text changes. `earnest check` finds the change itself ([D5](#d5)).
 
 ## Context
@@ -304,7 +305,7 @@ Scenario: Valid password
 
 | Problem | Level | Criteria |
 | --- | --- | --- |
-| A requirement's tests run no code ([D17](#d17)) | error | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2) |
+| A required test passes without running production code ([D17](#d17)) | error | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2) |
 
 ### Assessment record
 
