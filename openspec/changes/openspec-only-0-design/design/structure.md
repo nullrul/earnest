@@ -8,6 +8,7 @@ build changes. Each line names a responsibility. Paths start at the project root
 ```text
 .
 ├─ Makefile                        (edit) Run project lint from the root.
+├─ scripts/lint-specs.sh           (new)  Lint main, or each open change applied to it.
 ├─ .pre-commit-config.yaml         (edit) Check links before commit.
 ├─ .github/workflows/ci.yml        (edit) Run the same file checks in CI.
 ├─ README.md                       (edit) Document usage and upgrades.

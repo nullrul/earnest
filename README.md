@@ -425,10 +425,26 @@ docs/         # documentation
 | Command | Description |
 | --- | --- |
 | `make` | Full build (install + build + lint + test) |
-| `make lint` | Lint all sub-projects |
+| `make lint` | Lint this repository's specs and all sub-projects |
+| `make lint-specs` | Run `earnest lint` on [this repository's own specs](#this-repositorys-own-lint) |
 | `make test` | Test all sub-projects |
 | `make -C packages/<name> <target>` | Run target for single sub-project |
 | `make package` | Package all distributable artifacts |
+
+### This repository's own lint
+
+`make lint-specs` runs `earnest lint` on the specs and tests of this repository. `make lint`, the pre-commit hook
+`earnest-lint` and the CI job `lint-python` run the same target. It exits 0 without an error. A broken ID, scenario tag
+or test tag makes it fail and prints a line such as this one on stderr:
+
+```text
+openspec/specs/spec-lint/spec.md:159: error earnest/near-miss: `earnest-req-43~1` does not parse: remove `~` and the revision
+```
+
+While a change is open and has spec deltas, the target lints the main specs with that change applied, because the
+change's tests name IDs that reach the main specs on archive. Several open changes are linted one at a time. Tests of
+one are then errors in the run of the other, so build one change at a time. The hook also runs on a commit that only
+deletes files.
 
 ## Pre-commit Hooks
 

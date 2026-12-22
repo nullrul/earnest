@@ -18,6 +18,7 @@ Each requirement still needs its own tagged unit or integration tests as specifi
 - `lint-finding` reports a finding as a SARIF result with a `ruleId` and `level`.
 - `lint-exit` exits 0 when no finding is error-level.
 - `lint-no-record` creates no `.earnest/` in a fresh fixture.
+- `lint-self` passes on this repository and fails on a broken copy of it.
 - `lint-no-specs` exits 2 in a folder with no main spec and no open change.
 
 ## How to get to it (user POV)
@@ -50,6 +51,23 @@ Expect exit `1`. Check `unpaired.stdout` for three `earnest/gap` errors at
 Expect all three requirements to be untraced and no assessment in `$PAIR`.
 Compare the [missing binding](judge.md#missing-binding) case, where the links remain valid.
 Follow [Cleanup](../SKILL.md#cleanup) for `$PAIR`.
+
+## This repository and a broken copy
+
+`make lint-specs` lints this repository. Make, the pre-commit hook `earnest-lint` and CI share it. Break an ID in a
+disposable copy only. From the repository root:
+
+```bash
+make lint-specs >"$EV/self.stdout" 2>"$EV/self.stderr"; echo "$?"
+SELF=$(mktemp -d "${TMPDIR:-/tmp}/verify-earnest/self.XXXXXX")
+tar --exclude=.git --exclude=.venv --exclude=node_modules -cf - . | tar -xf - -C "$SELF"
+sed -i.bak 's/^`earnest-req-9`$/`earnest-req-09`/' "$SELF/openspec/specs/spec-lint/spec.md"
+UV_NO_SYNC=1 UV_PROJECT_ENVIRONMENT="$PKG/.venv" make -C "$SELF" lint-specs 2>"$EV/self-broken.stderr"; echo "$?"
+```
+
+Expect `0` and a summary that ends `errors: 0`, then `2`, the code Make gives for a failed target. The second stderr
+names the line of the ID in `openspec/specs/spec-lint/spec.md` with `earnest/near-miss`. The two `UV_` variables
+make the copy use the prepared environment. Remove `$SELF`, which this recipe created, when done.
 
 ## Gotchas
 

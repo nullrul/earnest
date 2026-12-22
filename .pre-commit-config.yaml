@@ -42,6 +42,18 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+  # This repository's own specs and tests. Always run: deleting a test breaks a link too, and pre-commit passes no
+  # deleted file to a hook.
+  - repo: local
+    hooks:
+      - id: earnest-lint
+        name: earnest lint
+        entry: make lint-specs
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
   # Docs, config, shell
   - repo: local
     hooks:

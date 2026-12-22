@@ -4,7 +4,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `lint`, `override` for `check`. The doctor must list the five files.
+- Build and check a fixture as `SKILL.md` (Launch, Doctor) says: the bare build for `lint`, `override` for `check`. The doctor must list the six files.
 - Unset `EARNEST_JUDGE` for `lint` and the missing-selector recipe. For all other manual checks set
   `EARNEST_JUDGE=stub:<path>` explicitly to the fixture's JSON file. Never use a live judge.
 - Check the Claude Code adapter only through the isolated [fake process example](judge.md#offline-process-example).
@@ -32,5 +32,7 @@ Each feature file has an H1, one paragraph, then the H2s `Sub-features`, `How to
 
 - [lint](./check.md): `earnest lint`, with no model.
 - [judge](./judge.md) covers offline verdicts, reuse in the version 4 assessment, exit codes and the fake process example.
+
+The [repository's own lint](./check.md#this-repository-and-a-broken-copy) runs `make lint-specs` on this checkout and on a broken copy.
 
 The [skill's evidence example](../SKILL.md#drive) covers a separate run with mutation findings.

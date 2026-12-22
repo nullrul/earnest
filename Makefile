@@ -1,6 +1,6 @@
 SUBPROJECTS := packages/earnest
 
-.PHONY: all build install lint test package clean lint-file test-pre-pr-gate
+.PHONY: all build install lint test package clean lint-file lint-specs test-pre-pr-gate
 
 all: install build lint test
 
@@ -10,6 +10,11 @@ build install lint test:
 		echo "=== $$dir: $@ ==="; \
 		$(MAKE) -C $$dir $@; \
 	done
+
+# The repository's own specs and tests, linted by earnest. Pre-commit and CI run this target too.
+lint: lint-specs
+lint-specs:
+	@scripts/lint-specs.sh
 
 # The pre-PR gate hook's own tests run with the root test target.
 test: test-pre-pr-gate

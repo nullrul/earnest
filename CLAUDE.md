@@ -19,7 +19,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `package`, `clean`. `LINT_FILE=<path> make lint-file` lints one file. The only sub-project is
 `packages/earnest` (Python 3.12+, `uv`); its settings live in its `pyproject.toml`.
 
-`make lint` covers only the Python package (ruff, ruff format, mypy, vulture). Markdown and YAML
+`make lint` covers the Python package (ruff, ruff format, mypy, vulture) and, through `make lint-specs`,
+runs `earnest lint` on this repository's own specs: main, or each open change with spec deltas applied
+to it. Markdown and YAML
 are linted by `LINT_FILE=<path> make lint-file`, one file at a time, and in CI by `lint-docs`
 (`.github/workflows/ci.yml`). After editing docs, run `make lint-file` on each changed `.md` and
 `.yml`. It needs pnpm and yamllint, pinned in the repo-root `mise.toml`; add a missing tool with
@@ -132,7 +134,8 @@ unchanged. The code and `openspec/specs/` describe the system as it is.
 
 The git `pre-commit` hook (config `.pre-commit-config.yaml`) is the real guard:
 `ruff check`/`ruff format` and `mypy --strict` on the Python package, `vulture`
-dead-code check, `markdownlint` on staged Markdown, `yamllint` on staged YAML.
+dead-code check, `markdownlint` on staged Markdown, `yamllint` on staged YAML, and `earnest-lint`
+(`make lint-specs`) on every commit.
 Install it once with `pip install pre-commit && pre-commit install` (see
 README). Formatting hooks rewrite files in place and fail the commit on
 purpose; re-stage and commit again.
@@ -159,7 +162,7 @@ change's `tasks.md` into `scope.paths` when you start the run.
 ## CI/CD
 
 GitHub Actions pipeline (`.github/workflows/ci.yml`) jobs: `lint-python` → `test-python` →
-`build-earnest`. `lint-docs` runs `markdownlint-cli2` and `yamllint` over the whole repo as a backstop
+`build-earnest`. `lint-python` also runs `make lint-specs`. `lint-docs` runs `markdownlint-cli2` and `yamllint` over the whole repo as a backstop
 for `git commit --no-verify`, then `make test-pre-pr-gate`. Nothing is published,
 uploaded or deployed yet — add a `publish` stage once there is a package
 worth releasing.

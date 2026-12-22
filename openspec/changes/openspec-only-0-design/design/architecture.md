@@ -350,6 +350,8 @@ Alternatives it beat: `@stest:` before the ID, today's tag form: longer, and the
 ### D3
 
 `earnest lint` is the linter. It reads files only, and the pre-commit hook, an editor hook and CI run it.
+On this repository they lint each open change that has spec deltas applied to main, and main alone without one: the
+change's tests name IDs that reach main only on archive.
 `earnest check` runs on demand: the lint step, then one test run with per-test coverage ([D17](#d17)), then the mandatory evidence check, the judge,
 then the mutation evidence. The judge is part of `earnest check`, with no `--judge` option.
 

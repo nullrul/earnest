@@ -105,9 +105,11 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c11,c12,c13,c14,c16,c17 archived
+  class c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c16,c17 archived
 ```
 
+Change 8 runs `earnest lint` on this repository through Make, pre-commit and CI. An open change is linted applied
+to main, because its tests name IDs that main lacks until the archive. The CI step ran in tests from the workflow file.
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
 shared evidence check for changes 5, 7 and 11. Each required case must pass with current measurements
 before judgement, verdict reuse or mutation. Change 7 added all current scenarios to the judge’s

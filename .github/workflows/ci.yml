@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: make -C packages/earnest install lint
+      - run: make lint-specs
 
   lint-docs:
     runs-on: ubuntu-latest
