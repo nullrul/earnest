@@ -2,9 +2,11 @@
 
 import json
 
+from tests.bdd_support import pair
 from tests.coverage_gaps_support import (
     EXPRESS,
     FEE,
+    FEE_STATEMENT,
     FEE_TEST,
     FIRST,
     LOST,
@@ -12,14 +14,18 @@ from tests.coverage_gaps_support import (
     UNCOVERED,
     UNMEASURED,
     UNUSED,
+    archive_change,
     drop_fee_scenario,
     fee_project,
     found,
     message,
+    one_sign,
+    reduced,
 )
-from tests.jest_support import one_cases, one_project, real_only
+from tests.jest_support import SIGN, SIGN_FEATURE, SIGN_STEPS, SIGN_TEST, one_cases, one_project, real_only
 from tests.open_changes_support import invoke, snapshot_files
 from tests.sarif import read, record, write
+from tests.spec_text import SPEC, spec
 
 
 SOURCE = "src/unit.ts"
@@ -40,7 +46,23 @@ export function prepared(): string {
   return sep + count;
 }
 
+let mode = "a";
+if (mode === "b") {
+  mode = "c";
+} else {
+  mode = "d";
+}
+for (const n of [] as number[]) {
+  count += n;
+}
+
 export class Box {
+  static {
+    if (mode === "e") {
+      mode = "f";
+    }
+  }
+
   size = 1;
   label?: string;
 
@@ -94,8 +116,9 @@ def test_the_real_packages_tell_executable_lines_from_declarations(tmp_path, cap
     assert check.changes, "each changed run passed the reader, which refuses any sources there"
     sources = check.measured.sources
     # The type and the function share line 6. Line 4 ran on load, and only a hook ran lines 12 and 13.
-    assert sources[SOURCE].lines - sources[SOURCE].ran == {6, 8, 9, 12, 13, 17, 20, 21}
-    assert sources[SOURCE].ran == {3, 4, 16}
+    # No load took the branches of lines 18 and 29 or entered the loop of line 22.
+    assert sources[SOURCE].lines - sources[SOURCE].ran == {6, 8, 9, 12, 13, 18, 23, 29, 33, 36, 37}
+    assert sources[SOURCE].ran == {3, 4, 16, 17, 20, 22, 26, 27, 28}
     assert sources[SOURCE].mixed == {6}
     late = sources["src/late.ts"]
     assert late.lines == {9, 11, 12, 14, 15, 16, 19, 20, 23}
@@ -104,7 +127,7 @@ def test_the_real_packages_tell_executable_lines_from_declarations(tmp_path, cap
     assert found(check.result, UNMEASURED) == [("src/broken.ts", 1), ("src/view.tsx", 1)]
     assert "src/view.tsx:1:27 holds JSX" in message(check.result, ("src/view.tsx", 1))
     assert "src/broken.ts: Unexpected token" in message(check.result, ("src/broken.ts", 1))
-    assert [line for path, line in found(check.result, UNCOVERED) if path == SOURCE] == [6, 12, 17]
+    assert [line for path, line in found(check.result, UNCOVERED) if path == SOURCE] == [6, 12, 18, 23, 29]
     assert not marker.exists()
 
 
@@ -142,3 +165,41 @@ def test_an_unchanged_repeat_gives_the_same_report_and_record(tmp_path, capsys):
     assert first.out == second.out
     assert second.questions == []
     assert first.after == second.before == second.after
+
+
+def test_code_of_a_requirement_that_main_left_unjudged_still_counts_as_measured(tmp_path, capsys):
+    root = fee_project(tmp_path)
+    good = read(root, SPEC)
+    write(root, SPEC, good.replace(FEE_STATEMENT, "The shop charges 9 for express delivery and 4 otherwise."))
+    unjudged = invoke(root, capsys, "check")
+    assert (unjudged.code, unjudged.levels, unjudged.questions) == (1, {FIRST: "traced"}, []), unjudged.err
+    assert invoke(root, capsys, "lint").levels == {FIRST: "traced"}
+    write(root, SPEC, good)
+    drop_fee_scenario(root)
+    change = invoke(root, capsys, "check", *SELECT)
+    assert found(change, LOST) == [(FEE, EXPRESS)], change.err
+    assert change.props["coverageComparison"]["status"] == "available"
+    archive_change(root)
+    main = invoke(root, capsys, "check")
+    assert (main.code, main.levels) == (0, {FIRST: "evidenced"}), main.err
+    assert main.questions, "the entry without verdicts answers nothing"
+
+
+def test_removing_the_last_jest_tests_names_the_requirement_whose_measurement_is_gone(tmp_path, capsys):
+    project = one_sign(tmp_path)
+    assert project.check(capsys).result.code == 0
+    for path in (SIGN_TEST, SIGN_STEPS, SIGN_FEATURE):
+        (project.root / path).unlink()
+    write(project.root, SPEC, spec(reduced(FEE_STATEMENT, 1)))
+    write(project.root, FEE, "def fee(express):\n    return 4\n")
+    write(project.root, "src/pkg/__init__.py", "")
+    write(project.root, "pytest.ini", "[pytest]\npythonpath = src\n")
+    imports = "from pkg.fee import fee"
+    write(project.root, FEE_TEST, f"{imports}\n\n# [utest->{FIRST}]\ndef test_fee():\n    assert fee(True) == 4\n")
+    pair(project.root, "shop-scn-1", "Case 1 works", imports=imports, assertion="assert fee(False) == 4")
+    project.answers({FIRST: (FEE, 2, FEE_TEST)})
+    check = project.check(capsys)
+    assert found(check.result, UNMEASURED) == [(SIGN, 1)], check.result.err
+    assert f"`{FIRST}`" in message(check.result, (SIGN, 1))
+    assert check.result.props["coverageComparison"]["status"] == "partial"
+    assert check.result.code == 0

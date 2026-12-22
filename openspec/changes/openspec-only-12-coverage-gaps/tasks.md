@@ -70,6 +70,14 @@
 - [x] 5.3 Match every spec scenario of the change by ID and title to a passing BDD case.
   `earnest lint --change openspec-only-12-coverage-gaps` exits 0 with no findings, and the cases pass under 5.1.
 - [ ] 5.4 Review the diff for defects and simplify it. Add a task for each finding and fix it.
+  - [x] 5.4.1 An untested twin of edited code is no loss: require the saved order and saved enclosing code.
+  - [x] 5.4.2 Include a production file with a test-like name once a case ran it, and call a file gone only if it is.
+  - [x] 5.4.3 Report a Python file that is too large to parse as unmeasured.
+  - [x] 5.4.4 Name the requirements of a saved file that has no measurement now, and make the comparison `partial`.
+  - [x] 5.4.5 Report module-level TypeScript branches that no load took.
+  - [x] 5.4.6 Keep the regions of a requirement that a main check left unjudged.
+  - [x] 5.4.7 Count a Python definition as run when a case ran its body, though it loaded before the measurement.
+  Red: 14 tests failed without real Jest, and the test with the real packages failed too. Green: all pass.
 - [ ] 5.5 Run `openspec-verify-change` on the final diff, or its checks by hand if it is unavailable, and show the report.
   Compare the code with the linked design files and the [runtime paths](design.md#runtime).
 - [ ] 5.6 Record recurring lessons, or record none.

@@ -205,26 +205,33 @@ or not. These findings never change the exit code, a trace level or your files. 
 | --- | --- | --- |
 | `earnest/uncovered` | note | No test runs these lines. This includes a file that no test loads, which Earnest reads without running it. |
 | `earnest/newly-uncovered` | warning | The same, but tests of the named requirements ran them in the last main assessment. Code can stay behind like this when a scenario is removed. |
-| `earnest/unmeasured` | note | The file has no measurement, for the reason given: it does not parse, it holds JSX, or no tag or binding makes Jest run. |
+| `earnest/unmeasured` | note | The file has no measurement, for the reason given: it does not parse, it is too large to parse, it holds JSX, or no tag or binding makes Jest run. If tests ran it in the last main assessment, the note names their requirements. |
 
 The baseline is always the last completed check of the main specs, also with `--change NAME`. So a loss stays a warning
 on every check of the change and on the first main check after archiving. That check becomes the new baseline, and the
-next one reports an ordinary gap. Moved code is still compared if its text is unchanged and stands only once in its file.
+next one reports an ordinary gap. Moved code is still compared if its text is unchanged and stands only once in its file,
+in the same order as the other measured code. A copy inside a function that no test ran is not taken for it.
 
-`coverageComparison` in the SARIF run properties holds a `status` and its `reasons` whenever there is uncovered code. It is
+`coverageComparison` in the SARIF run properties holds a `status` and its `reasons` whenever there is uncovered code,
+or a file that the main assessment measured and this check could not. It is
 `unavailable` without a version 4 main assessment, with a malformed one, or while mandatory evidence is unmet. It is
-`partial` if some lines cannot be compared, for example because the measured code of their file was edited. The summary
+`partial` if some lines cannot be compared, for example because the measured code of their file was edited or the last Jest
+test was removed. The summary
 repeats both states, and the notes on those lines give the reason. An unavailable comparison does not mean that nothing was lost.
 
 Know these limits:
 
 - One line is the unit. A line counts as run when some code on it ran, even if another branch on it did not.
-- Python module and class statements that ran on import count as run. A function body that ran only on import or in a Jest hook
-  does not. In a TypeScript file that a test loads, all module-level code counts as run, also a branch that was not taken.
+- Module and class statements that ran on import count as run. A function body that ran only on import or in a Jest hook
+  does not. A module-level TypeScript initializer such as `const a = b ? 1 : 2` counts as a whole, and so does each
+  top-level statement of a file whose load failed.
+- In a Python module that pytest imports before the measurement starts, such as a plugin named with `-p`, a definition
+  counts as run only if a test runs its body. The other module and class statements show as gaps.
 - Code that a test runs in another process shows as a gap.
 - Python follows coverage.py's default exclusions, such as `# pragma: no cover`. TypeScript types, enums, imports and
   re-exports are never a gap.
-- Test files, helpers, typings, generated folders and nested projects are left out.
+- Test files, helpers, typings, generated folders and nested projects are left out. A Python file outside a test folder
+  that is named `test_*.py` or `*_test.py` is included only if a test in another file runs its code.
 
 ### Choosing a judge
 

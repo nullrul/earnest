@@ -105,6 +105,68 @@ def test_python_files_that_no_test_loads_are_parsed_and_tests_are_left_out(files
     assert measured.sources.keys() == {"package/__init__.py", *coverage.gaps(measured), *unmeasured}
 
 
+# [utest->earnest-req-51]
+def test_a_production_file_named_like_a_test_is_a_source_once_a_case_ran_it(files_repo):
+    repo = files_repo(
+        {
+            "speed_test.py": "def speed(fast):\n    if fast:\n        return 9\n    return 1\n",
+            "idle_test.py": "def idle():\n    return 0\n",
+            "tests/test_speed.py": "import idle_test\nfrom speed_test import speed\n\n\n"
+            "def test_it():\n    assert speed(False) == 1\n",
+        }
+    )
+    measured = discover(repo)
+    assert coverage.gaps(measured) == {"speed_test.py": {3}}
+    assert measured.sources.keys() == {"speed_test.py"}
+
+
+# [utest->earnest-req-51]
+@pytest.mark.parametrize("error", [RecursionError("too deep"), MemoryError()], ids=["deep", "memory"])
+def test_a_file_too_large_to_parse_is_unmeasured(tmp_path, monkeypatch, error):
+    def refuse(*_):
+        raise error
+
+    parser = coverage.Coverage(data_file=None, config_file=False)
+    monkeypatch.setattr(parser, "analysis2", refuse)
+    source = coverage._parsed_source(parser, tmp_path / "made.py", "made.py")
+    assert (source.lines, type(error).__name__ in source.reason) == (frozenset(), True)
+
+
+# [utest->earnest-req-51]
+def test_a_definition_whose_body_a_case_ran_counts_as_run_without_its_load(files_repo):
+    early = """from functools import cache
+
+LIMIT = 1
+
+
+@cache
+def largest(
+    value,
+):
+    if value:
+        return value
+    return 0
+
+
+class Box:
+    def get(self):
+        return 1
+
+    def untested(self):
+        return 2
+"""
+    repo = files_repo(
+        {
+            "early.py": early,
+            "pytest.ini": "[pytest]\naddopts = -p early\npythonpath = .\n",
+            "tests/test_early.py": "from early import Box, largest\n\n\n"
+            "def test_it():\n    assert largest(0) == 0\n    assert Box().get() == 1\n",
+        }
+    )
+    # pytest loaded the file before the measurement began, so what ran only then is unknown and shows as a gap.
+    assert coverage.gaps(discover(repo)) == {"early.py": {1, 3, 11, 19, 20}}
+
+
 CODE = "def fee(express):\n    if express:\n        return 9\n    return 4\n"
 WAS = {"type": "impl", "path": "a.py", "first": 1, "last": 4, "text": CODE.rstrip("\n")}
 TEST_PART = {"type": "utest", "path": "tests/gone.py", "first": 1, "last": 1, "text": "gone"}
@@ -154,6 +216,61 @@ def test_a_gap_beside_a_region_without_a_place_stays_unknown(tmp_path, source, l
     assert messages[0].endswith(f"its comparison is unavailable: {CHANGED}")
 
 
+def part(path, first, text):
+    return {"type": "impl", "path": path, "first": first, "last": first + text.count("\n"), "text": text}
+
+
+PY_BODY = "    if express:\n        return 9\n    return 4"
+PY_FEE = f"def fee(express):\n    if express is None:\n        raise ValueError\n{PY_BODY}\n"
+PY_TWIN = PY_FEE.replace("fee", "surcharge")
+PY_EDITED = PY_FEE.replace(PY_BODY, "    return 9 if express else 4")
+TS_FIND = 'export function find(k: string) {\n  if (k === "b") {\n    return "B";\n  }\n  return null;\n}\n'
+TS_TWIN = TS_FIND.replace("find", "never").replace("b", "a")
+TS_EDITED = TS_FIND.replace("  return null;", "  const none = null;\n  return none;")
+
+
+# [utest->earnest-req-52]
+@pytest.mark.parametrize(
+    ("source", "lines", "gap", "parts"),
+    [
+        # The twin's `def` ran on load, so it has a saved region of its own.
+        (f"{PY_TWIN}{PY_EDITED}", (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), 4, [(1, 1), (7, 8), (10, 12)]),
+        (f"{PY_EDITED}{PY_TWIN}", (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), 8, [(1, 2), (4, 6), (7, 7)]),
+        (f"{TS_TWIN}{TS_EDITED}", (1, 2, 3, 5, 7, 8, 9, 11, 12), 5, [(7, 8), (11, 11)]),
+        (f"{TS_EDITED}{TS_TWIN}", (1, 2, 3, 5, 6, 8, 9, 10, 12), 12, [(1, 2), (5, 5)]),
+    ],
+    ids=["Python above", "Python below", "TypeScript above", "TypeScript below"],
+)
+def test_an_untested_twin_of_edited_code_is_no_loss(tmp_path, source, lines, gap, parts):
+    twin_first = source.startswith((PY_TWIN, TS_TWIN))
+    old, twin = (PY_FEE, PY_TWIN) if "def " in source else (TS_FIND, TS_TWIN)
+    before = (f"{twin}{old}" if twin_first else f"{old}{twin}").split("\n")
+    saved = [part("a.py", first, "\n".join(before[first - 1 : last])) for first, last in parts]
+    found, comparison, _ = compared(tmp_path, assessment(*saved), source, lines=lines, gap=(gap,))
+    assert found == [("uncovered", gap)]
+    assert comparison == Comparison("partial", (CHANGED,))
+
+
+# [utest->earnest-req-52]
+@pytest.mark.parametrize(
+    ("source", "parts"),
+    [(PY_FEE, [(1, 2), (4, 6)]), (TS_FIND, [(1, 2), (5, 5)])],
+    ids=["Python", "TypeScript"],
+)
+def test_split_regions_of_a_function_move_together(tmp_path, source, parts):
+    text = source.split("\n")
+    saved = [part("a.py", first, "\n".join(text[first - 1 : last])) for first, last in parts]
+    other = {"shop-req-2": {"regions": [saved[-1]]}}  # its region overlaps the same one of the first requirement
+    last = parts[-1][1]
+    lines = [at + 2 for at, line in enumerate(text, 1) if line.strip(" }")]
+    found, comparison, messages = compared(
+        tmp_path, assessment(*saved, **other), f"above = 1\n\n{source}", lines=(1, *lines), gap=(last + 2,)
+    )
+    assert found == [("newly-uncovered", last + 2)]
+    assert comparison == Comparison("available")
+    assert "`shop-req-1`, `shop-req-2`" in messages[0]
+
+
 # [utest->earnest-req-52]
 def test_a_region_that_still_stands_is_compared_beside_one_that_changed(tmp_path):
     other = {**WAS, "first": 6, "last": 6, "text": "old = 1"}
@@ -183,6 +300,28 @@ def test_a_file_without_history_is_an_old_gap_unless_a_saved_file_is_gone(tmp_pa
     found, comparison, messages = compared(tmp_path, assessment(first, kept))
     assert (found, comparison) == ([("uncovered", 3)], Comparison("available"))
     assert "comparison" not in messages[0]
+
+
+# [utest->earnest-req-52]
+@pytest.mark.parametrize("gap", [(), (3,)], ids=["alone", "beside a gap"])
+@pytest.mark.parametrize("listed", [True, False], ids=["unmeasured", "left out as a test"])
+def test_a_measured_file_without_a_measurement_now_makes_the_comparison_partial(tmp_path, gap, listed):
+    write(tmp_path, "a.py", CODE)
+    write(tmp_path, "b_test.py", CODE)
+    sources = {"a.py": Source(frozenset({1, 2, 3, 4}), frozenset({1, 2, 3, 4} - set(gap)))}
+    if listed:
+        sources["b_test.py"] = Source(reason="Jest did not run")
+    measured = Measurement(build_index(Specs(items=()), []), (), {}, (), sources=sources)
+    main = assessment({**WAS, "path": "b_test.py"}, **{"shop-req-2": {"regions": [{**WAS, "path": "b_test.py"}]}})
+    findings, comparison = coverage.compare(tmp_path, measured, main, blocked=False)
+    assert [(f.rule, f.path) for f in findings] == [
+        ("earnest/unmeasured", "b_test.py"),
+        *(("earnest/uncovered", "a.py") for _ in gap),
+    ]
+    assert "tests of `shop-req-1`, `shop-req-2` ran it" in findings[0].message
+    assert "gone" not in "".join(f.message for f in findings)
+    assert comparison.status == "partial"
+    assert "has no measurement now" in comparison.reasons[0]
 
 
 # [utest->earnest-req-52]

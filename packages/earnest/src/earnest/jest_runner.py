@@ -456,7 +456,10 @@ class _Reader:
         return found
 
     def source(self, path: str, value: object) -> evidence.Source:
-        """Read the executable lines of one production file, which must fit the inventory if a test loaded it."""
+        """Read the executable lines of one production file, which must fit the inventory if a test loaded it.
+
+        A line that is neither in the inventory nor loaded is one that no load reached.
+        """
         measured = self.inventory.get(path)
         if isinstance(value, dict) and value.keys() == {"error"} and measured is None:
             return evidence.Source(
@@ -465,8 +468,8 @@ class _Reader:
         row = _object(value, _SOURCE, "source")
         ran = None if row["loaded"] is None else self.measured({path: row["loaded"]}, "source")[path]
         lines, mixed = (self.measured({path: row[key]}, "source")[path] for key in ("lines", "mixed"))
-        expected = lines if ran is None or measured is None else ran | measured
-        if (ran is None) != (measured is None) or expected != lines or not mixed <= lines:
+        known = (ran or frozenset()) | (measured or frozenset()) | mixed
+        if (ran is None) != (measured is None) or not known <= lines:
             msg = f"the source {path} does not fit the inventory"
             raise ValueError(msg)
         return evidence.Source(lines, ran or frozenset(), mixed)

@@ -333,6 +333,8 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     levels = evidence.evidenced(judged.levels, entries, current, judged=True)
     findings = [*findings, *judged.findings, *failed]
     record.judge.update(judged.slot)
+    if change is None:
+        coverage.keep_unjudged(root, index, record)
     record.evidence = entries
     evidence.verify_inputs(root, version, scope)
     evidence.verify_tools(root, measured)

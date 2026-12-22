@@ -394,7 +394,6 @@ INVALID = {
     "source key": (on_source(extra=1), "extra"),
     "source without lines": (on_data(sources={SIGN: {"loaded": []}}), "lines"),
     "source outside the file": (on_source(lines=[1, 9999]), "9999"),
-    "source beyond the inventory": (on_source(lines=[1, 2, 3, 4, 5]), "inventory"),
     "source short of the inventory": (on_source(lines=[1]), "inventory"),
     "source not loaded but measured": (on_source(loaded=None), "inventory"),
     "source refused but measured": (on_data(sources={SIGN: {"error": "no"}}), "loaded"),
@@ -427,13 +426,14 @@ def of_sources(row, inventory):
             on_source(loaded=[2, 4], lines=[1, 2, 3, 4, 5], mixed=[1]),
             evidence.Source(frozenset({1, 2, 3, 4, 5}), frozenset({2, 4}), frozenset({1})),
         ),
+        (on_source(lines=[1, 2, 3, 4, 5]), evidence.Source(frozenset({1, 2, 3, 4, 5}))),
         (of_sources({"loaded": None, "lines": [1], "mixed": []}, {}), evidence.Source(frozenset({1}))),
         (
             of_sources({"error": "src/sign.ts holds JSX"}, {}),
             evidence.Source(reason="no test loads it, and Babel refuses it: src/sign.ts holds JSX"),
         ),
     ],
-    ids=["loaded", "run on load", "unloaded", "refused"],
+    ids=["loaded", "run on load", "not reached on load", "unloaded", "refused"],
 )
 def test_the_original_run_states_the_executable_lines_of_each_production_file(project, node, edit, expected):
     node.edit = edit

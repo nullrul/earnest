@@ -130,7 +130,8 @@ function plugin({ types: t, template }) {
             );
           if (run.request.production.includes(name)) {
             const source = new Instrumenter(t, file, name, at, (...args) => call("hit", id, ...args));
-            run.files[id].source = source.instrument(program.node);
+            const measured = source.instrument(program.node);
+            run.files[id].source ??= measured; // a second suite gives the same units, and the first noted its loads
           } else if (run.request.tests.includes(name)) {
             locate(t, program.node, at, (...args) => call("at", id, ...args), run.request.ownFit?.includes(name));
           }
@@ -184,7 +185,8 @@ function locate(t, program, at, call, ownFit) {
  * A unit is a stretch of the original text that runs or does not run as a whole: a function, a statement, an arm of a
  * condition or an operator. A nested unit takes its text from the one around it, so each token has one innermost unit
  * that decides whether the token ran. The kinds are "code", "operator", "context" (never a hit, but of use to a
- * judge) and "load" (runs as the module loads). A unit with `loads` runs with its module, whatever its kind.
+ * judge), "load" (runs as the module loads, if at all) and "module" (what no other unit takes). A unit with `loads` ran
+ * with its module, whatever its kind: a statement of the module has it from the start, and a nested one once it reports.
  */
 class Instrumenter {
   constructor(t, file, name, at, hit) {
@@ -196,7 +198,7 @@ class Instrumenter {
   }
 
   instrument(program) {
-    const load = this.unit("load", { start: 0, end: this.text.length }, null);
+    const load = this.unit("module", { start: 0, end: this.text.length }, null);
     program.body = this.module(program.body, { unit: load, runs: false });
     if (this.mutation) {
       const { line, column, operator } = this.mutation;
@@ -228,7 +230,7 @@ class Instrumenter {
     if (FUNCTIONS.has(type)) return this.callable(node, ctx);
     if (type.startsWith("TS") && !HOLDERS.has(type)) return node;
     const visitor = this[type];
-    if (visitor && (ctx.runs || MODULE_VISITORS.has(type))) return visitor.call(this, node, ctx);
+    if (visitor && (ctx.runs || ctx.kind || MODULE_VISITORS.has(type))) return visitor.call(this, node, ctx);
     return this.children(node, ctx);
   }
 
@@ -261,7 +263,7 @@ class Instrumenter {
         return this.visit(statement, ctx); // a namespace holds statements, and a list of exports runs nothing
       } else {
         const unit = this.unit("load", statement, ctx.unit, { loads: true });
-        return this.visit(statement, { ...ctx, unit });
+        return this.visit(statement, { ...ctx, unit, kind: "load" });
       }
       return statement;
     });
@@ -296,7 +298,7 @@ class Instrumenter {
         return [statement];
       }
       if (UNMARKED.has(type)) return [this.visit(statement, ctx)];
-      const id = this.unit("code", statement, ctx.unit);
+      const id = this.unit(ctx.kind ?? "code", statement, ctx.unit);
       return [this.mark(id), this.visit(statement, { ...ctx, unit: id })];
     });
   }
@@ -309,14 +311,14 @@ class Instrumenter {
   }
 
   arm(node, ctx) {
-    const id = this.unit("code", node, ctx.unit, { arm: true });
+    const id = this.unit(ctx.kind ?? "code", node, ctx.unit, { arm: true });
     return this.wrap(this.visit(node, { ...ctx, unit: id }), id);
   }
 
   /** Visit an expression that its statement may not reach. It is no arm: the contract names those. */
   optional(node, ctx, start = node.start) {
     if (anonymous(node)) return this.visit(node, ctx);
-    const id = this.unit("code", { start, end: node.end }, ctx.unit);
+    const id = this.unit(ctx.kind ?? "code", { start, end: node.end }, ctx.unit);
     return this.wrap(this.visit(node, { ...ctx, unit: id }), id);
   }
 
@@ -338,7 +340,7 @@ class Instrumenter {
     node.test = this.visit(node.test, ctx);
     for (const key of ["consequent", "alternate"]) {
       if (!node[key]) continue;
-      const id = this.unit("code", node[key], ctx.unit, { arm: true });
+      const id = this.unit(ctx.kind ?? "code", node[key], ctx.unit, { arm: true });
       node[key] = this.block(node[key], { ...ctx, unit: id }, [this.mark(id)]);
     }
     return node;
@@ -379,7 +381,7 @@ class Instrumenter {
   }
 
   SwitchCase(node, ctx) {
-    const id = this.unit("code", node, ctx.unit, { arm: true });
+    const id = this.unit(ctx.kind ?? "code", node, ctx.unit, { arm: true });
     // A constant beside `case` belongs to its arm. A test that computes something runs even when the arm does not.
     if (node.test && !constant(node.test)) node.test = this.optional(node.test, ctx, node.start);
     node.consequent = [this.mark(id), ...this.list(node.consequent, { ...ctx, unit: id })];
@@ -387,7 +389,7 @@ class Instrumenter {
   }
 
   CatchClause(node, ctx) {
-    const id = this.unit("code", node, ctx.unit);
+    const id = this.unit(ctx.kind ?? "code", node, ctx.unit);
     const inside = { ...ctx, unit: id };
     if (node.param) node.param = this.visit(node.param, inside);
     node.body = this.block(node.body, inside, [this.mark(id)]);
@@ -440,7 +442,7 @@ class Instrumenter {
   BinaryExpression(node, ctx) {
     this.children(node, ctx);
     const { operators } = run.request;
-    if (!Object.hasOwn(operators, node.operator)) return node;
+    if (!ctx.runs || !Object.hasOwn(operators, node.operator)) return node;
     let low = 0;
     for (let high = this.tokens.length; low < high; ) {
       const middle = (low + high) >> 1;
@@ -491,7 +493,8 @@ class Instrumenter {
       if (FUNCTIONS.has(member.type)) this.callable(member, inside);
       else if (PROPERTIES.has(member.type) && member.value) this.property(member, inside);
       else if (member.type === "StaticBlock") {
-        this.visit(member, { ...ctx, unit: ctx.runs ? header : this.unit("load", member, header, { loads: true }) });
+        const own = ctx.runs ? {} : { unit: this.unit("load", member, header, { loads: true }), kind: "load" };
+        this.visit(member, { ...ctx, unit: header, ...own });
       } else this.unit("context", member, header, { needs: ctx.runs ? [ctx.unit] : members });
     }
     return node;
@@ -541,7 +544,6 @@ class Instrumenter {
     return {
       units: this.units,
       inventory: sorted(inventory),
-      loads: sorted(this.units.filter((unit) => unit.loads).flatMap((unit) => [...unit.lines])),
       declared: new Set(context.flatMap((unit) => [...unit.lines])),
     };
   }
@@ -588,9 +590,10 @@ function attribute(seen) {
         .flatMap((unit) => [...unit.lines])
         .filter((line) => !hits.has(line)),
     );
-    found.excluded[name] = units.flatMap((unit, index) =>
-      unit.arm && !ran[index] ? sorted(unit.whole).flatMap((line) => (hits.has(line) ? [[index, line]] : [])) : [],
-    );
+    found.excluded[name] = units.flatMap((unit, index) => {
+      if (!unit.arm || unit.kind !== "code" || ran[index]) return [];
+      return sorted(unit.whole).flatMap((line) => (hits.has(line) ? [[index, line]] : []));
+    });
     const sites = units.filter((unit, index) => unit.site && ran[index]).sort((a, b) => a.start - b.start);
     found.sites.push(...sites.map(({ site }) => ({ path: name, ...site })));
   });
@@ -609,8 +612,10 @@ function survey() {
         const text = normal(fs.readFileSync(filename, "utf8"));
         run.load("@babel/core").transformSync(text, { ...options, filename, code: false });
       }
-      const { inventory, loads, declared } = loaded ?? find(name);
-      const lines = sorted([...inventory, ...loads]);
+      const { units, inventory, declared } = loaded ?? find(name);
+      const linesOf = (wanted) => units.filter(wanted).flatMap((unit) => [...unit.lines]);
+      const loads = sorted(linesOf((unit) => unit.loads));
+      const lines = sorted([...inventory, ...loads, ...linesOf((unit) => unit.kind === "load")]);
       return [name, { loaded: loaded ? loads : null, lines, mixed: lines.filter((line) => declared.has(line)) }];
     } catch (error) {
       return [name, { error }];

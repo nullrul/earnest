@@ -90,7 +90,9 @@ class EarnestEnvironment extends TestEnvironment {
 
   hit(file, unit, value) {
     const { active } = this;
-    if (active && !this.loading) {
+    const known = run.files[file].source.units[unit];
+    if (known.kind === "load") known.loads = true;
+    else if (active && !this.loading) {
       const caller = this.bodies.getStore();
       // Work that a hook started, such as a server, has no body of its own and counts for the one it serves.
       if (caller && caller !== active) {

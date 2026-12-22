@@ -21,6 +21,7 @@ Production paths start at `packages/earnest/src/earnest/`.
 | `discover` | `coverage.py` | Both runners' files. A TypeScript file is unmeasured when Jest does not apply | `Measurement.sources` (new) |
 | `gaps` (new) | `coverage.py` | Sources and the hits of every case | Uncovered lines and unmeasured files |
 | `compare` (new) | `coverage.py` | Gaps, the main record and whether the check is blocked | Findings and the comparison state |
+| `keep_unjudged` (new) | `coverage.py` | Main record after judgement | Regions of measured requirements without a verdict |
 | `_check` | `cli.py` | Read the main record, and report on blocked and completed checks alike | Findings in the report |
 | `RULES`, `Run`, `sarif`, `summary` | `reporter.py` | Three rules and the comparison state | SARIF and summary, no record change |
 
@@ -33,11 +34,12 @@ the scripted Node runtime and existing tests whose exact finding lists gain a no
 | Record | Fields |
 | --- | --- |
 | Source, in `Measurement.sources` by path | `lines`: executable lines. `ran`: those that ran on load, or that a case ran on a continuation line. `mixed`: those that also hold a declaration. `reason`: why the file is unmeasured, else empty |
-| Bridge `sources`, by path | `loaded` (the lines that ran on load, or null without a load), `lines` and `mixed`, or `error` |
+| Bridge `sources`, by path | `loaded` (the lines that ran on load, or null without a load), `lines` (also those that a load did not reach) and `mixed`, or `error` |
 | `earnest/uncovered` (new, note) | First line of a region. The message gives its last line, and the reason if its comparison is unavailable |
 | `earnest/newly-uncovered` (new, warning) | The same, with the requirements whose saved code held it |
 | `earnest/unmeasured` (new, note) | Line 1 of the file, with the reason |
-| `coverageComparison` (new) in the SARIF run properties | `status`: `available`, `partial` or `unavailable`, and `reasons`. Present when there is an uncovered region |
+| `coverageComparison` (new) in the SARIF run properties | `status`: `available`, `partial` or `unavailable`, and `reasons`. Present when there is an uncovered region, or a saved file without a measurement now |
+| `judge.requirements` entry in main | A measured requirement that the check left unjudged keeps `regions` and empty `verdicts`, so the baseline is whole. It answers no question |
 
 The subject of each finding is the file's path. A region is a run of uncovered executable lines with no covered
 executable line between them and one comparison result. The summary gains a line when the status is not `available`.
@@ -138,23 +140,26 @@ No layer only passes a call along. `compare` receives the record as data, so cov
   `# pragma: no cover`, apply to both kinds of file. This beat widening the pytest run with
   `include_namespace_packages`: a single file that does not parse would then stop the whole check.
 - **TypeScript.** Use the units that the change 11 instrumenter marks as code. An unloaded file adds the statements,
-  initializers and static blocks that would run on load. Types, enums, imports and re-exports are declarations and
+  initializers and static blocks that would run on load. A module-level statement and a static block report each nested
+  statement and arm as a function does, so a branch that no load took is a gap. An initializer stays whole. Types, enums, imports and re-exports are declarations and
   never a gap. This beat a line scan in Python, which cannot tell a type from code.
 - **Which files.** Those of `adapters.source_paths`, without tests, helpers and typings. For Python also leave out
-  `conftest.py`, `test_*.py`, `*_test.py`, files that pytest collected or that hold steps, and anything below a `test`
-  or `tests` folder.
+  `conftest.py`, files that pytest collected or that hold steps, and anything below a `test` or `tests` folder. A
+  `test_*.py` or `*_test.py` file counts only if a case ran code of it, because such code is already evidence.
 
 ### What counts as run
 
 A line counts when a pytest or Jest case is credited with it, linked or not, whatever its outcome. The same credit
-decides evidence. Module and class statements that ran on load also count. A function body that ran only on load, or
+decides evidence. Module and class statements that ran on load also count, and so does a Python definition whose body a
+case ran, even if pytest loaded it before the measurement began. A function body that ran only on load, or
 only in a Jest hook, has no credit and is a gap. This beat coverage's own total, which
 [SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12) rules out as proof that a test ran a line.
 
 ### Unmeasured is its own rule
 
 A TypeScript file is unmeasured when no tag or binding makes Jest run. So is an unloaded file that does not parse or
-that the transform refuses, such as one with JSX. The check reports it and goes on, and a Python-only project still
+that the transform refuses, such as one with JSX, or one too large to parse. So is a saved file that is now left out. If the
+main assessment holds code of the file, the note names its requirements and the comparison is `partial`. The check reports it and goes on, and a Python-only project still
 needs no Node. A loaded file that cannot be read stops the check as today, and so does a broken Python file inside a
 package, which coverage.py refuses.
 
@@ -177,14 +182,16 @@ every project with untested code on upgrade. A note for both would hide the loss
 ### What is comparable
 
 A saved region is comparable when its text stands at its saved lines, or stands exactly once elsewhere in the same file.
-Its lines move with it. Decide each uncovered line in this order:
+Its lines move with it. The other place can be an untested twin of code that was edited. So a moved region must keep its
+order among the saved regions of the file without a new overlap, and the nearest less indented code above it must be
+saved as well. The second rule finds a TypeScript twin below the edited function, which the order alone accepts. Decide each uncovered line in this order:
 
 1. The whole comparison is unavailable without a main record, with one older than version 4, with a malformed entry,
    or when mandatory evidence is unmet, because a line may be uncovered only through the failed case.
 2. In a comparable region the line is newly uncovered. If the line is mixed, it is unknown, because the saved region
    does not tell its declaration from its code.
 3. The line is unknown if its file has a saved region that is not comparable. It is also unknown if the file has no
-   saved region and some saved file is gone, which may be a rename.
+   saved region and some saved file no longer exists, which may be a rename.
 4. Any other line is an ordinary gap.
 
 An unknown line is an `earnest/uncovered` note with its reason, and the status becomes `partial`. This beat mapping
@@ -194,6 +201,11 @@ edited regions with a diff, which would guess which statement is the old one.
 
 - A region that was moved to exactly the lines of an identical one is matched to the wrong copy. The line is a
   true gap all the same, and only its label is wrong.
+- Functions that trade places leave the order, so their gaps are unknown and not a loss.
+- Only a definition with a tested body is recognized in a Python file that was loaded before the measurement began, such
+  as by `pytest -p`. Its other module and class statements show as gaps.
+- A top-level TypeScript statement counts as run even if an earlier one made the load fail.
+- A main assessment from before this change can lack a requirement that it left unjudged. The next main check adds it.
 - Code that a test runs in another process is not measured and shows as a gap, as it already gives no evidence.
 - `survey` parses every unloaded TypeScript file on the original run. Mutation runs skip it.
 - Existing tests that compare whole finding lists can gain notes. Update an expectation only where the code in the fixture
