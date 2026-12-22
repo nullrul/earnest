@@ -105,7 +105,7 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c13,c14,c16 archived
+  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c13,c14,c16,c17 archived
 ```
 
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
@@ -115,8 +115,9 @@ questions. When an override expires, the judge’s verdict determines the requir
 Change 14 checked fresh local attempts against the independent asset validator with an offline judge.
 The repeated correct delivery measured the tests again and made no new judge request.
 
-Change 16 validated and froze the capacity contract. Change 17 uses the output validator from 14
-to check a proof and results from the executable. Change 15 must independently verify remote termination.
+Change 16 validated and froze the capacity contract. In change 17, Lean checked the actual counter.
+Withholding a required test left completion unverified even with a valid proof.
+Change 15 must independently verify remote termination.
 Recheck the integrated candidate after all branches join and archive this design last.
 
 | Change | Exit scenario | Criteria | Depends on |
