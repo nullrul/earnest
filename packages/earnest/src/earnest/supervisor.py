@@ -250,13 +250,6 @@ def _observe(plan: _Plan, observed: _Observed) -> _Check | None:
     return check if _matches(check, plan, code) else None
 
 
-def _matches_node(case: cli.CasePlan, node: str) -> bool:
-    if case["kind"] == "bdd":
-        # The observed child binds the executable to a specific feature, scenario and example.
-        return bool(case["scenario"] and case["example"] and "::" in node)
-    return bool(node and evidence.test_name(node) == case["node"])
-
-
 def _cases(expected: cli.CheckPlan, rows: list[_Check], observed: _Observed) -> None:
     cases = expected["cases"]
     seen: set[tuple[int, str]] = set()
@@ -265,7 +258,7 @@ def _cases(expected: cli.CheckPlan, rows: list[_Check], observed: _Observed) -> 
     passed: set[int] = set()
     for row in rows:
         number, node = row["case"], row["node"]
-        if not 0 <= number < len(cases) or not _matches_node(cases[number], node):
+        if not 0 <= number < len(cases) or not cli.matches_case_node(cases[number], node):
             observed.gaps.append("Missing or unrelated mandatory test result")
             continue
         if cases[number]["kind"] == "bdd":

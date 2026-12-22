@@ -91,6 +91,19 @@
 - [x] 2.30 Preserve a distinct interruption signal across the check process boundary.
   Verify that a rejection is conclusive only on a timely attempt without interruption.
 
+- [x] 2.31 Unit — Exercise node matching at the command surface. Check individual parameters,
+  unbound examples, missing path or case names and a pair of ordinary linked BDD cases.
+- [x] 2.32 Move the complete node-matching decision next to the bound case in `cli.py`.
+  The supervisor still checks cardinality, ownership and the final outcome. Compare
+  all three runtime paths again and repeat verification on the corrected revision.
+
+- [x] 2.33 Show when the supervisor reserves an attempt and distinguish its local call to the
+  command surface from the finished child process in the first two runtime diagrams.
+- [x] 2.34 Unit — Check a bound class method with a parameter and malformed observations
+  missing the method or an intermediate name after removing the parameter suffix.
+- [x] 2.35 Reject an empty path or any empty name in an observed case while preserving
+  the bound class method and its parameters. Repeat the affected checks and review.
+
 ## 3. Definition of done
 
 - [x] 3.1 Run all 13 delta cases and the [exit command](proposal.md#exit-scenario) on the final
@@ -190,14 +203,39 @@ while a negative first pair yielded Failed. Both checks exited 2 with no assessm
 
 A second review confirmed the fixes to pairing, process cleanup, partial evidence,
 file validation, absolute reference paths, deadlines and final version checks. The
-interruption correction was reviewed separately. No open findings remained.
+interruption correction was reviewed separately. Comparing the final dependency paths
+with the [layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers)
+then found a direct call from supervision to evidence for interpreting a node. That
+finding reopened the exit and review checks.
+
+### Layer review corrections
+
+Before the refactor the seven selections below passed 120 cases. Six new node tests
+failed on the missing matcher and passed after the move. The command surface now
+interprets each node, including individual parameters and missing observations.
+The supervisor checks cardinality, outcomes and completion.
+
+Review found two more missing names. A class without a method and a method with an
+empty class were both accepted. Both tests failed before the correction. All nine
+node tests now pass, including a valid parameterized method. The first two diagrams
+also show when reservation begins and which process matches the case. Independent
+review confirmed these corrections. The example and two-requirement checks still
+distinguish a known failure from missing evidence.
+
+### Learnings
+
+Keep three failure paths distinct. A stopped process can never complete. A successful
+worker can leave an invalid file. A later tool error must not discard an earlier
+conclusive result from the same timely attempt. The interruption, mixed-output and
+two-requirement regression tests enforce those boundaries. Count current executions
+inside measurement so mutation reruns cannot supply the count.
 
 ### Verification commands
 
-Run each command from the project root. The seven selections passed 120 cases,
-including every proposed scenario. All 37 effective requirements were traced. The
-108 tagged BDD cases matched the 108 scenarios by both ID and title. Selected lint
-found all 137 unit and integration links at the expected file and line.
+Run each command from the project root. The corrected selection passed 129 cases.
+All 37 effective requirements were traced. The 108 tagged BDD cases matched all
+108 scenarios by both ID and title. Selected lint found all 141 unit and integration
+links at the expected file and line.
 
 ```bash
 uv run --project packages/earnest pytest packages/earnest/tests/unit/test_check_observation.py -q --tb=short
@@ -213,25 +251,17 @@ make lint
 
 | Check | Pytest summary | Exit |
 | --- | --- | --- |
-| `checkCases` | 8 passed in 5.98s | 0 |
-| `outputs` | 32 passed in 0.13s | 0 |
+| `checkCases` | 17 passed in 6.50s | 0 |
+| `outputs` | 32 passed in 0.11s | 0 |
 | `decision` | 45 passed in 0.55s | 0 |
-| `local` | 5 passed in 5.77s | 0 |
-| `dispatch` | 16 passed, 57 deselected in 1.45s | 0 |
-| `pairs` | 1 passed, 25 deselected in 10.95s | 0 |
-| `localBDD` | 13 passed in 33.06s | 0 |
-| `Exit` | 1 passed, 12 deselected in 7.19s | 0 |
+| `local` | 5 passed in 5.98s | 0 |
+| `dispatch` | 16 passed, 57 deselected in 1.27s | 0 |
+| `pairs` | 1 passed, 25 deselected in 9.87s | 0 |
+| `localBDD` | 13 passed in 31.40s | 0 |
+| `Exit` | 1 passed, 12 deselected in 7.72s | 0 |
 
 The exit scenario is a separate rerun of one behavior test. `make lint` completed with exit 0.
 Strict OpenSpec validation passed for the open changes, main specs and all archives.
-
-### Learnings
-
-Keep three failure paths distinct. A stopped process can never complete. A successful
-worker can leave an invalid file. A later tool error must not discard an earlier
-conclusive result from the same timely attempt. The interruption, mixed-output and
-two-requirement regression tests enforce those boundaries. Count current executions
-inside measurement so mutation reruns cannot supply the count.
 
 ## Scope paths
 

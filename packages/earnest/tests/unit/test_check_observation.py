@@ -227,3 +227,45 @@ def test_unpaired_scenarios_keep_distinct_planned_ids_and_incomplete_results(pro
     assert sorted(case["scenario"] for case in cases) == ["shop-scn-2", "shop-scn-3"]
     assert {(case["owner"], case["kind"]) for case in cases} == {(REQ, "bdd")}
     assert {(row["node"], row["hits"]) for row in missing} == {("", 0)}
+
+
+# [utest->earnest-req-46]
+def test_receipt_node_matches_only_the_planned_unit_and_its_parameters(project):
+    (unit,) = [case for case in cli.plan_check(project)["cases"] if case["kind"] == "utest"]
+    for suffix in ("", "[east]", "[west]"):
+        assert cli.matches_case_node(unit, f"tests/test_1.py::test_count_1{suffix}")
+    assert not cli.matches_case_node(unit, "tests/test_1.py::test_other[east]")
+    assert not cli.matches_case_node(unit, "tests/test_other.py::test_count_1[east]")
+
+
+# [utest->earnest-req-46]
+def test_receipt_node_requires_a_bound_bdd_example(two_requirements):
+    cases = cli.plan_check(two_requirements)["cases"]
+    examples = {case["scenario"]: case for case in cases if case["kind"] == "bdd"}
+    assert set(examples) == {"shop-scn-1", "shop-scn-2"}
+    for number in (1, 2):
+        case = examples[f"shop-scn-{number}"]
+        node = f"tests/test_shop_scn_{number}.py::test_shop_scn_{number}"
+        assert cli.matches_case_node(case, node)
+        assert not cli.matches_case_node({**case, "example": 0}, node)
+
+
+# [utest->earnest-req-46]
+@pytest.mark.parametrize("node", ["::", "path::", "::name", "path"])
+def test_receipt_node_requires_both_file_and_case(project, node):
+    (example,) = [case for case in cli.plan_check(project)["cases"] if case["kind"] == "bdd"]
+    assert not cli.matches_case_node(example, node)
+
+
+# [utest->earnest-req-46]
+@pytest.mark.parametrize(
+    ("node", "matches"),
+    [
+        ("tests/test_shop.py::TestShop::test_count[east]", True),
+        ("tests/test_shop.py::TestShop::[east]", False),
+        ("tests/test_shop.py::::test_count", False),
+    ],
+)
+def test_receipt_node_requires_every_class_and_method_name(project, node, matches):
+    (example,) = [case for case in cli.plan_check(project)["cases"] if case["kind"] == "bdd"]
+    assert cli.matches_case_node(example, node) is matches

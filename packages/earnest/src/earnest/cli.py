@@ -243,6 +243,18 @@ def _case_plan(case: evidence.RequiredCase) -> CasePlan:
     )
 
 
+def matches_case_node(case: CasePlan, node: str) -> bool:
+    """Check a reported node against a static test or a dynamically bound BDD example."""
+    base = evidence.test_name(node)
+    path, *names = base.split("::")
+    if not path or not names or not all(names):
+        return False
+    if case["kind"] == "bdd":
+        # The observed child binds the executable to a specific feature, scenario and example.
+        return bool(case["scenario"] and case["example"] > 0)
+    return base == case["node"]
+
+
 def _expected(root: Path, index: Index, levels: Mapping[str, str]) -> tuple[evidence.RequiredCase, ...]:
     """Bind the same obligations in preflight and in the current check, including absent links."""
     return () if index.invalid or not levels else evidence.required_cases(root, index)

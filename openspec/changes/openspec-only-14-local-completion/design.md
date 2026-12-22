@@ -24,6 +24,7 @@ Paths below are relative to `packages/earnest/src/earnest/`.
 | Verify files | `outputs.py` (new) | Fresh directory and named validators | Status and version per file | Read regular files and invoke independent checks |
 | Observe required cases | `evidence.py` | Existing required cases, phases and individual hits | Pass, failure or incomplete observation per obligation | Use the same validation decision that gates judgement |
 | Retain each validated pair | `judge/__init__.py` | Current answers after overrides | Effective verdicts for one requirement | Signal a complete, validated pair before a later request can fail |
+| Match observed nodes | `cli.py` | Bound case and full node | Correspondence for one result | Interpret the case kind, parameterized name or bound BDD example |
 | Observe check | `cli.py` | Supervisor observation request | Current check facts | Capture the existing check in a private child. Keep normal SARIF and assessments unchanged |
 | Decide | `supervisor.py` | Plan, terminal status, file and check results | `Completion` (new) with status, reasons and receipt path | Recheck inputs and file versions and write the decision once |
 
@@ -78,10 +79,10 @@ sequenceDiagram
   participant C as cli
   participant W as Local worker
   A->>S: supervise(project, attempt, records, change)
+  S->>S: _reserve
   S->>C: plan_check(project, change)
   C->>C: _read and evidence.required_cases
   C-->>S: scope, input version and expected obligations
-  S->>S: _reserve
   alt duplicate attempt
     S-->>A: refuse reuse, no launch or write
   else new attempt
@@ -113,6 +114,7 @@ sequenceDiagram
   participant O as outputs
   participant V as Independent validator
   participant C as Trusted check child
+  participant L as In-process cli
   S->>O: verify expected outputs
   loop each artifact
     O->>O: fingerprint
@@ -127,6 +129,11 @@ sequenceDiagram
   C-->>S: current evidence or unavailable
   S->>S: compare plan and current project
   S->>O: fingerprint again
+  opt stable inputs and a matching observation
+    S->>L: matches_case_node for each reported case
+    L-->>S: whether the node matches the bound case
+    S->>S: _cases checks cardinality, outcomes and hits
+  end
   S->>S: _decide using all observations and remaining time
 ```
 
@@ -176,6 +183,9 @@ Approved (Astra under owner delegation, 2026-12-22)
 - Inspection separates file identity and semantic validation from process control.
   The supervisor supplies the bounded launcher. It checks all available evidence before
   deciding, so a missing file cannot hide a known failure.
+- The command surface interprets the test node for its case kind. The supervisor compares
+  the bound observations, checks that each expected case ran and makes the final decision.
+  This keeps runner notation out of the decision on completion.
 - The check uses the existing command and one mandatory gate. Preserve the observed case
   identities and measured outcomes, effective verdict results, current mutation results
   and pending or error state. The supervisor compares the received facts with the plan.
