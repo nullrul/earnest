@@ -105,13 +105,15 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c13,c14,c16,c17 archived
+  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c11,c13,c14,c16,c17 archived
 ```
 
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
 shared evidence check for changes 5, 7 and 11. Each required case must pass with current measurements
 before judgement, verdict reuse or mutation. Change 7 added all current scenarios to the judge’s
 questions. When an override expires, the judge’s verdict determines the requirement’s trace level.
+Change 11 measured each Jest case against original TypeScript lines and challenged each requirement with
+its own cases. The exit ran with real Jest packages, which CI does not have.
 Change 14 checked fresh local attempts against the independent asset validator with an offline judge.
 The repeated correct delivery measured the tests again and made no new judge request.
 

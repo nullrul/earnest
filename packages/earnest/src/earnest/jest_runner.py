@@ -34,7 +34,7 @@ PACKAGES = {
     "@babel/preset-typescript": 7,
     "@babel/plugin-transform-modules-commonjs": 7,
 }
-RULE = "executed-operators-v2"  # part of each detection key: raise it when a change below alters what a pass proves
+RULE = "executed-operators-v3"  # part of each detection key: raise it when a change below alters what a pass proves
 # Each eligible operator and what a change turns it into.
 _REPLACEMENTS = {
     "+": "-",

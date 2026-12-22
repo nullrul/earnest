@@ -10,10 +10,11 @@ Show the repo maintainer and the coding agent which requirements have tests that
 
 `earnest-req-4`
 
-`earnest check` SHALL judge the production lines measured per tagged test and linked BDD case for each
-requirement. It SHALL report an error at each mutant's file and line if these tests miss it, even if other
-tests detect it. A mutation process failure, timeout, runner error or type-check rejection SHALL take
-precedence. The command SHALL explain the incomplete run, exit 2 and preserve the prior assessment.
+`earnest check` SHALL judge production lines measured per tagged test and linked BDD case. It SHALL
+report an error for misses at each original file and line even if others detect them. Jest detection needs a passing original
+and an executed mutation that fails an owner assertion. An incomplete campaign, compilation failure, type-check
+rejection, timeout or runner error SHALL take precedence. Explain the failure, exit 2 and preserve the
+prior assessment.
 
 #### Scenario: Against the stub model the evidence check reports a surviving mutant in code its tagged test executes
 
@@ -76,14 +77,35 @@ precedence. The command SHALL explain the incomplete run, exit 2 and preserve th
 - **THEN** the report identifies the surviving mutation at its file and line for the first requirement only
 - **AND** only the second requirement reaches evidenced and the check exits 1
 
+#### Scenario: Only the owning Jest cases can detect a TypeScript mutation
+
+`earnest-scn-132`
+
+- **GIVEN** the repo maintainer tests the total and shipping and another requirement tests exactly 50
+- **WHEN** the CI pipeline runs `earnest check` with `+` changed to `-` at line 9 and `>=` to `>` at line 14 of `src/cart.ts` in separate mutation runs
+- **THEN** the total test detects the first mutation and only the other requirement detects the threshold change
+- **AND** check exits 1 with a single surviving mutant for shipping at `src/cart.ts` line 14
+- **AND** only shipping stays judged and the other two requirements reach evidenced
+- **AND** adding 50 to the shipping test makes the repeat exit 0 with all three evidenced
+
+#### Scenario: An incomplete TypeScript campaign cannot establish detection
+
+`earnest-scn-133`
+
+- **GIVEN** the repo maintainer has a passing Jest baseline and a previous assessment
+- **WHEN** the CI pipeline runs `earnest check` and one mutation is detected while a second fails to compile, times out or has a runner error
+- **THEN** each attempt explains the incomplete campaign, exits 2 and preserves the assessment
+- **AND** a missing, ignored, unrecognized or unreadable expected result has the same outcome
+
 ### Requirement: Evidence holds until the code or its tests change
 
 `earnest-req-5`
 
-Lint SHALL credit compatible evidence only for matching code and tests. Check SHALL require current mandatory
-passes and a complete mutation run where linked tests detect at least one mutant and miss none in the measured
-code. Unlinked or inconclusive results cannot count. Mandatory stops preclude judged or evidenced credit.
-Reports SHALL show one level per requirement and cumulative percentages.
+Lint SHALL credit compatible evidence only for matching code, tests, bindings and tool versions from files. Check
+SHALL require current mandatory passes and complete campaigns across measured languages. The requirement's
+own tests must detect at least one mutant and miss none in the measured code. Unlinked or inconclusive
+results cannot count. Mandatory stops preclude judged or evidenced credit. Reports SHALL show one level
+per requirement and cumulative percentages.
 
 #### Scenario: An edit under an evidenced requirement drops it below evidenced until the evidence check reruns
 
@@ -112,15 +134,43 @@ Reports SHALL show one level per requirement and cumulative percentages.
 - **THEN** the SARIF log gives the rate limit only evidenced, the notice only judged and the audit log only traced
 - **AND** the summary reports 100 percent traced, 66 percent judged and 33 percent evidenced across the three requirements
 
+#### Scenario: A mixed requirement needs every relevant campaign
+
+`earnest-scn-134`
+
+- **GIVEN** the repo maintainer links passing Python and TypeScript tests to one requirement
+- **WHEN** the CI pipeline runs `earnest check` with a surviving mutation in one language and a detection in the other
+- **THEN** either survivor produces exit 1 at the original location and prevents detection credit
+- **AND** an omitted TypeScript campaign after a Python detection produces exit 2 and preserves the assessment
+- **AND** the requirement reaches evidenced with exit 0 when both complete and detect the changes
+
+#### Scenario: A changed Jest binding invalidates its saved detection evidence
+
+`earnest-scn-135`
+
+- **GIVEN** the coding agent has completed a TypeScript check with detection evidence for two requirements
+- **WHEN** the coding agent edits only the first feature binding and runs `earnest lint`
+- **THEN** the first requirement loses its detection credit and the second keeps it
+- **AND** lint runs neither tests nor a judge and leaves the assessment unchanged
+
+#### Scenario: File-only lint recognizes an incompatible Jest toolchain
+
+`earnest-scn-136`
+
+- **GIVEN** the repo maintainer has independent Python and TypeScript requirements with detection credit
+- **WHEN** the repo maintainer changes the installed Jest or transformer version and runs `earnest lint`
+- **THEN** only the TypeScript requirement loses detection credit
+- **AND** lint calls neither runner nor Node and leaves the assessment unchanged
+
 ### Requirement: Every required case passes with current evidence
 
 `earnest-req-33`
 
-`earnest check` SHALL require all mandatory links and bind cases independently of outcomes. Each required
-unit, integration and BDD case SHALL pass on original code with its own production hits for this run,
-project, scope and input version. Missing or invalid mandatory evidence SHALL stop judgement, reuse and
-mutation with a nonzero exit. Optional skips alone SHALL allow progress. Changed inputs SHALL block
-assessment replacement.
+`earnest check` SHALL bind all required links and cases independently of outcomes. Every required unit,
+integration and BDD case SHALL pass with its own original production hits for this run, project, scope
+and input version. Use pytest for Python and Jest for TypeScript. Absent or invalid mandatory evidence
+SHALL stop judgement, reuse and mutation with a nonzero exit. Optional skips alone SHALL allow progress.
+Changed inputs SHALL block assessment replacement.
 
 #### Scenario: Missing mandatory evidence blocks both fresh and cached judgement
 
@@ -216,6 +266,71 @@ assessment replacement.
 - **AND** the parent requirement's measured code includes both branches
 - **WHEN** one example passes and the other is missing, skipped, deselected, failed or has no production hits
 - **THEN** the check identifies the unmet example and exits nonzero before judgement, reuse or mutation
+
+#### Scenario: Two Jest cases share one original TypeScript line and each owns only its branch
+
+`earnest-scn-137`
+
+- **GIVEN** the repo maintainer links two Jest cases and matching feature scenarios on opposite branches with a test helper and an offline judge
+- **WHEN** the CI pipeline runs `earnest check` twice without edits or overrides
+- **THEN** both checks exit 0 and measure `src/sign.ts` lines 4 and 5 for both tests with 6 for one and 8 for the other
+- **AND** both judged regions include the shared declaration and only their own original branch with no helper code or generated locations
+- **AND** the first check asks four judge questions and the second asks none with four observations in each report
+- **AND** reversing execution order preserves each case’s original lines
+
+#### Scenario: A wrong TypeScript result stops the entire check
+
+`earnest-scn-138`
+
+- **GIVEN** the coding agent has passing pytest tests and a TypeScript branch checked by a required Jest assertion
+- **WHEN** the coding agent breaks that branch and runs `earnest check` with and without a prior assessment
+- **THEN** each check identifies the failed case at its link, exits 1 and leaves the assessment unchanged
+- **AND** neither attempt judges, reuses verdicts, runs mutations or awards judged or evidenced credit
+
+#### Scenario: A skipped or missing Jest obligation stays mandatory
+
+`earnest-scn-139`
+
+- **GIVEN** the repo maintainer links two Jest cases and leaves an unrelated optional case skipped
+- **WHEN** the CI pipeline runs `earnest check` with a required execution skipped, deselected or omitted
+- **THEN** each attempt identifies the unmet case, exits 1 before judgement, reuse or mutation and preserves the assessment
+- **AND** restoring both required executions allows the optional skip
+
+#### Scenario: Every Jest feature example needs a matching execution
+
+`earnest-scn-140`
+
+- **GIVEN** the repo maintainer binds a feature with two examples to TypeScript steps
+- **WHEN** the CI pipeline runs `earnest check` on both examples and then leaves a rendered step out of a passing wrapper
+- **THEN** the first run measures each example against its own production lines
+- **AND** the repeat identifies the unmet example, exits 1 before judgement, reuse or mutation and preserves the assessment
+
+#### Scenario: An aggregate cannot replace an individual Jest measurement
+
+`earnest-scn-141`
+
+- **GIVEN** the coding agent has a passing Jest case with no production hits and a sibling that reaches production
+- **WHEN** the coding agent runs `earnest check` and repeats with only suite totals or a result from another run
+- **THEN** the empty case gets a gap at its requirement with exit 1 and the other attempts report unavailable measurements with exit 2
+- **AND** each check stops before judgement, reuse and mutation and leaves the assessment unchanged
+
+#### Scenario: Unavailable Jest tooling is a visible failure
+
+`earnest-scn-142`
+
+- **GIVEN** the CI pipeline checks a TypeScript project with a saved assessment
+- **WHEN** the pipeline runs `earnest check` without Node or the required Jest tools
+- **THEN** check identifies the missing tool, exits 2 before judgement, reuse or mutation and preserves the assessment
+- **AND** `earnest lint` still checks links without running tools
+
+#### Scenario: Unresolvable Jest locations cannot supply credit
+
+`earnest-scn-143`
+
+- **GIVEN** the repo maintainer needs current Jest evidence for a tagged case
+- **WHEN** the CI pipeline runs `earnest check` with conflicting registrations or a transform that cannot identify original source
+- **THEN** the command explains the ambiguous case or source, exits 2 and preserves the assessment
+- **AND** neither attempt judges, reuses verdicts or runs mutations
 
 ### Requirement: A completed check preserves compatible assessment history
 
