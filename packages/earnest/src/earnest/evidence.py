@@ -62,6 +62,7 @@ print(json.dumps({path: inventory(path) for path in regions} if measured else Fa
 """
 # mutmut 3.8's `status_by_exit_code`, read once: no test killed the mutant, or a test or the type check stopped it
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
+_UNCALLED = 33  # no linked test calls the changed function
 # Only a failed executable test proves detection. mutmut also labels pytest's internal error (3) a kill.
 _KILLED = frozenset({1})
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
@@ -542,13 +543,17 @@ def validate(
 
 @dataclass(frozen=True)
 class Mutant:
-    """One mutation outcome from the linked tests of a single requirement. None means unchecked."""
+    """One mutation outcome from the linked tests of a single requirement. None means unchecked.
+
+    A change above a Python function's body, as to a default, holds the first and last line of that body.
+    """
 
     path: str
     line: int
     key: str
     code: int | None
     subject: str
+    body: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -1034,9 +1039,10 @@ def _mutants(copy: Path, path: str, req: str) -> list[Mutant]:
         if codes.keys() != generated:
             msg = f"evidence: mutmut results for {path} do not match the generated variants, so its run is incomplete"
             raise EvidenceError(msg)
-        found = [
-            Mutant(path, _line(original, variants, lines, key), key, _code(code), req) for key, code in codes.items()
-        ]
+        found = []
+        for key, code in codes.items():
+            line = _line(original, variants, lines, key)
+            found.append(Mutant(path, line, key, _code(code), req, _body_below(original[_function(key)[0]], line)))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError) as error:
         msg = f"evidence: mutmut gave no readable result for {path}"
         raise EvidenceError(msg) from error
@@ -1062,6 +1068,23 @@ def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     return found
 
 
+def _body_below(function: ast.FunctionDef | ast.AsyncFunctionDef, line: int) -> tuple[int, int] | None:
+    """Return the first and last line of a function's statements if line lies above them, in its header."""
+    first = function.body[1:2] if ast.get_docstring(function, clean=False) is not None else function.body[:1]
+    if not first or line >= first[0].lineno:
+        return None
+    return first[0].lineno, function.end_lineno or first[0].lineno
+
+
+def _function(key: str) -> tuple[str, str]:
+    """Return the name of the function that a mutant's key names, as `Class.method` for a method, and its `Class.`."""
+    base = key.rpartition(".")[2].rpartition("__mutmut_")[0]
+    if base.startswith(f"x{_CLICK}"):  # a method, `x<click>Class<click>method`
+        owner, _, method = base[2:].partition(_CLICK)
+        return f"{owner}.{method}", f"{owner}."
+    return base.removeprefix("x_"), ""
+
+
 def _line(
     original: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
     variants: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
@@ -1075,11 +1098,7 @@ def _line(
     """
     name = key.rpartition(".")[2]
     base = name.rpartition("__mutmut_")[0]
-    if base.startswith(f"x{_CLICK}"):  # a method, `x<click>Class<click>method`
-        owner, _, method = base[2:].partition(_CLICK)
-        qualified, prefix = f"{owner}.{method}", f"{owner}."
-    else:
-        qualified, prefix = base.removeprefix("x_"), ""
+    qualified, prefix = _function(key)
     variant, orig = variants[prefix + name], variants[f"{prefix}{base}__mutmut_orig"]
     changed = list(lines[variant.lineno - 1 : variant.end_lineno or variant.lineno])
     unchanged = lines[orig.lineno - 1 : orig.end_lineno or orig.lineno]
@@ -1507,6 +1526,8 @@ def _mutant_findings(index: Index, mutants: Iterable[Mutant]) -> list[Finding]:
     lines: dict[tuple[str, int, str], list[str]] = {}
     for mutant in mutants:
         code = regions.get((mutant.subject, mutant.path), [])
+        if _only_loaded(mutant, code):
+            continue
         if any(region.first <= mutant.line <= region.last for region in code):
             key = mutant.path, mutant.line, mutant.subject
             lines.setdefault(key, []).append(mutant.key.rpartition(".")[2])
@@ -1514,6 +1535,18 @@ def _mutant_findings(index: Index, mutants: Iterable[Mutant]) -> list[Finding]:
         _failed(path, line, req, f"the mutant {', '.join(names)} survives the tests: add a test that kills it")
         for (path, line, req), names in sorted(lines.items())
     ]
+
+
+def _only_loaded(mutant: Mutant, code: Iterable[Region]) -> bool:
+    """Return whether the change is to the header of a function that the linked tests never call.
+
+    Loading a module runs each of its `def` lines, so they are measured for every requirement with code in that file.
+    Without a call no test can notice such a change. Both mutmut and the measured lines must say that there is none.
+    """
+    if mutant.code != _UNCALLED or mutant.body is None:
+        return False
+    first, last = mutant.body
+    return not any(region.first <= last and first <= region.last for region in code)
 
 
 def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[Finding]:

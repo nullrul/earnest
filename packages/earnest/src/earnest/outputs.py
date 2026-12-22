@@ -101,7 +101,7 @@ def _decision(argv: tuple[str, ...], launch: _Launch) -> str:
     except OSError:
         return "unavailable"
     match = re.fullmatch(rb"(accepted|rejected)(?:\r?\n)?", reply)
-    return match.group(1).decode("ascii") if code == 0 and match else "unavailable"
+    return match.group(1).decode() if code == 0 and match else "unavailable"
 
 
 def verify(folder: Path, expected: tuple[Output, ...], launch: _Launch) -> dict[str, dict[str, str | None]]:

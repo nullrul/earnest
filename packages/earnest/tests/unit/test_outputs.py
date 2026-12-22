@@ -35,13 +35,44 @@ def test_an_acceptance_cannot_transfer_to_a_same_size_edit(tmp_path):
         assert result["version"] == version
 
 
-@pytest.mark.parametrize("other", ["", ".", "../old", "/atlas.json", "a//b", "a/./b", "a/../b", ATLAS, f"{ATLAS}/part"])
+@pytest.mark.parametrize(
+    "other",
+    ["", ".", "../old", "/atlas.json", "a//b", "a/./b", "a/../b", "a\\b", "C:b", "a\nb", 5, ATLAS, f"{ATLAS}/part"],
+)
 def test_invalid_or_overlapping_declarations_prevent_any_launch(tmp_path, other):
     (tmp_path / ATLAS).write_bytes(b"{}")
     launch = Mock(return_value=(0, b"accepted"))
     with pytest.raises(ValueError, match=r"(?i)output|path|file"):
         verify(tmp_path, tuple(Output(path=name, validator=VALIDATOR) for name in (ATLAS, other)), launch)
     launch.assert_not_called()
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("validator", [(), list(VALIDATOR), ("python",), (*VALIDATOR, "a\0b"), (*VALIDATOR, 5)])
+def test_a_validator_that_is_no_exact_command_is_refused_before_any_launch(tmp_path, validator):
+    (tmp_path / ATLAS).write_bytes(b"{}")
+    launch = Mock(return_value=(0, b"accepted"))
+    with pytest.raises(ValueError, match=r"^Expected output validator arguments with an absolute executable$"):
+        verify(tmp_path, (Output(path=ATLAS, validator=validator),), launch)
+    launch.assert_not_called()
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("edited", ["first.json", "second.json"])
+def test_a_validator_cannot_replace_the_input_of_another_one(tmp_path, edited):
+    names = ("first.json", "second.json")
+    for name in names:
+        (tmp_path / name).write_text(name)
+
+    def validate(argv):
+        if argv[-1] != str(tmp_path / edited):
+            (tmp_path / edited).write_text("replaced by the other validator")
+        return 0, b"accepted"
+
+    results = verify(tmp_path, tuple(Output(path=name, validator=VALIDATOR) for name in names), validate)
+    assert {name: results[name]["status"] for name in names} == dict.fromkeys(names, "accepted") | {
+        edited: "unavailable"
+    }
 
 
 @pytest.mark.parametrize(

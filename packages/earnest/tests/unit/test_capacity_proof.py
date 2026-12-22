@@ -1,17 +1,21 @@
 """Check the capacity proof protocol with an offline process double and independently planned executions."""
 
+import hashlib
 import json
+import os
 import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from earnest import lean, outputs, supervisor
-from tests.capacity_proof_support import CASES, _offline_lean, digest
+from tests.capacity_proof_support import _SOURCE, CASES, _offline_lean, digest
 
 
 COUNTER = b"def remaining (capacity occupied : Nat) : Nat := capacity - occupied\n"
@@ -128,6 +132,48 @@ def test_incomplete_compiler_or_missing_dependency_is_not_a_proof_rejection(tmp_
     assert reported == [diagnostic]
 
 
+# [utest->earnest-req-47]
+@pytest.mark.parametrize("stage", ["--version", "-o", "--stdin"])
+def test_a_compiler_that_never_finishes_is_stopped_and_leaves_the_proof_unverified(tmp_path, monkeypatch, stage):
+    executable, folder = _compiler(tmp_path)
+    run = subprocess.run
+
+    def hang(argv, **kwargs):
+        if stage in argv:
+            assert kwargs["timeout"], "nothing would stop this compiler"
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    with pytest.raises(lean.CheckerUnavailableError, match="timed out"):
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+
+
+# [utest->earnest-req-47]
+@pytest.mark.parametrize(
+    ("code", "streams", "error"),
+    [
+        (0, (b"Proof.lean:5:3: error: type mismatch\n", b""), lean.ProofRejectedError),
+        (0, (b"", b"Proof.lean:5:3: error: unsolved goals\n"), lean.ProofRejectedError),
+        (0, (b"", b"cannot write the module cache\n"), lean.CheckerUnavailableError),
+        (2, (b"", b""), lean.CheckerUnavailableError),
+    ],
+    ids=["reported-error", "reported-to-stderr", "noise", "silent-failure"],
+)
+def test_neither_exit_zero_nor_silence_alone_makes_a_proof_checked(tmp_path, monkeypatch, code, streams, error):
+    executable, folder = _compiler(tmp_path)
+    run = subprocess.run
+
+    def observe(argv, **kwargs):
+        done = run(argv, **kwargs)
+        return subprocess.CompletedProcess(argv, code, *streams) if "Proof.lean" in argv else done
+
+    monkeypatch.setattr(subprocess, "run", observe)
+    with pytest.raises(lean.ValidationError) as failure:
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert type(failure.value) is error
+
+
 def _check_report(tmp_path, monkeypatch, report):
     executable, folder = _compiler(tmp_path)
     run = subprocess.run
@@ -186,6 +232,129 @@ def test_checked_versions_identify_the_exact_sources_and_fresh_modules(tmp_path)
     second = tmp_path / "again"
     second.mkdir()
     assert lean.check_proof(executable, second, COUNTER, CANDIDATE) == proof
+    executable.write_text(executable.read_text() + "# another build of the same version\n")
+    third = tmp_path / "other-compiler"
+    third.mkdir()
+    other = lean.check_proof(executable, third, COUNTER, CANDIDATE)
+    assert {key for key in proof if other[key] != proof[key]} == {"toolchain", "build"}
+
+
+# [utest->earnest-req-48]
+def test_every_step_of_a_check_sees_only_the_selected_compiler_and_its_own_fresh_modules(tmp_path, monkeypatch):
+    executable, folder = _compiler(tmp_path)
+    monkeypatch.setenv("LEAN_PATH", str(tmp_path / "old"))
+    run = subprocess.run
+    steps = []
+
+    def observe(argv, **kwargs):
+        assert Path(argv[0]) == executable
+        if "--version" not in argv:
+            assert (Path(kwargs["cwd"]) / kwargs["env"]["LEAN_PATH"]).resolve() == folder
+            steps.append(next(arg for arg in argv if arg == "--stdin" or arg.endswith(".lean")))
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", observe)
+    assert lean.check_proof(executable, folder, COUNTER, CANDIDATE)["status"] == "checked"
+    assert steps == ["Counter.lean", "Proof.lean", "--stdin"]
+
+
+# [utest->earnest-req-48]
+def test_the_approved_review_still_names_its_validation_in_any_key_order():
+    """The saved fingerprint, not a computed one, shows that the version of unchanged evidence never moves."""
+    saved = json.loads((_SOURCE / "frozen-v1/validation.json").read_bytes())
+    evidence = dict(reversed(saved["evidence"].items()))
+    assert lean.fingerprint(evidence) == saved["reviewed"]
+    assert lean.fingerprint({**evidence, "contract": digest(b"edited")}) != saved["reviewed"]
+    with pytest.raises(ValueError, match="JSON"):
+        lean.fingerprint({**evidence, "version": float("nan")})
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("problem", "reason"),
+    [
+        ("relative", "Expected an absolute path to Lean 4.19.0 release build at commit 6caaee842e94"),
+        ("failing", "Lean --version exited with status 3"),
+        ("complaining", "Lean --version wrote diagnostics to stderr"),
+    ],
+)
+def test_a_toolchain_that_does_not_cleanly_identify_itself_is_bound_to_nothing(tmp_path, monkeypatch, problem, reason):
+    executable, folder = _compiler(tmp_path)
+    if problem == "relative":
+        monkeypatch.chdir(tmp_path)
+        executable = executable.relative_to(tmp_path)
+    else:
+        # Lean's own banner is correct in both cases.
+        extra = "raise SystemExit(3)" if problem == "failing" else "print('incompatible library', file=sys.stderr)"
+        executable.write_text(executable.read_text() + f"    {extra}\n")
+    with pytest.raises(lean.CheckerUnavailableError) as error:
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert str(error.value) == reason
+    assert not list(folder.iterdir())
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("leftover", ["file", "alias"])
+def test_modules_are_fresh_only_in_an_empty_folder_of_their_own(tmp_path, leftover):
+    executable, folder = _compiler(tmp_path)
+    if leftover == "file":
+        (folder / "Earlier.olean").write_bytes(b"earlier")
+    else:
+        folder = tmp_path / "alias"
+        folder.symlink_to(tmp_path / "build", target_is_directory=True)
+    before = list(folder.iterdir())
+    with pytest.raises(lean.CheckerUnavailableError, match=r"^A fresh empty Lean build directory is required$"):
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert list(folder.iterdir()) == before
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("problem", ["empty", "shared"])
+def test_an_empty_or_shared_module_has_no_version_to_bind(tmp_path, monkeypatch, problem):
+    executable, folder = _compiler(tmp_path)
+    run = subprocess.run
+
+    def spoil(argv, **kwargs):
+        done = run(argv, **kwargs)
+        if "Counter.lean" in argv:
+            module = folder / "Counter.olean"
+            if problem == "empty":
+                module.write_bytes(b"")
+            else:
+                (tmp_path / "elsewhere.olean").hardlink_to(module)
+        return done
+
+    monkeypatch.setattr(subprocess, "run", spoil)
+    with pytest.raises(lean.CheckerUnavailableError) as error:
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert str(error.value) == "Missing or unstable file: Counter.olean"
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("replacement", ["edit", "pipe"])
+def test_a_file_that_changes_while_it_is_read_has_no_version(tmp_path, monkeypatch, replacement):
+    path = tmp_path / "Counter.lean"
+    path.write_bytes(COUNTER)
+    module, name = (hashlib, "file_digest") if replacement == "edit" else (os, "open")
+    original = getattr(module, name)
+
+    def swap(*args):
+        if replacement == "edit":
+            read = original(*args)
+            path.write_bytes(COUNTER + b"\n")
+            return read
+        path.unlink()
+        os.mkfifo(path)
+        return original(*args)
+
+    monkeypatch.setattr(module, name, swap)
+    previous = signal.signal(signal.SIGALRM, lambda *_: pytest.fail("waited for a pipe writer"))
+    signal.alarm(5)
+    try:
+        assert outputs.fingerprint(path) is None
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 # [utest->earnest-req-48]
@@ -205,15 +374,27 @@ def test_every_source_module_and_the_compiler_must_still_match_the_checked_build
             return run(argv, **kwargs)
         assert when == "during", "a changed artifact must stop invocation"
         result = run(argv, **kwargs)
+        assert (result.returncode, result.stdout) == (0, b"7\n")  # only the change can spoil this answer
         target.write_bytes(changed)
         return result
 
     monkeypatch.setattr(subprocess, "run", observe)
     if when == "before":
         target.write_bytes(changed)
-    with pytest.raises(lean.ValidationError):
-        lean.invoke_counter(executable, folder, proof, 5, 2)
+    with pytest.raises(lean.CheckerUnavailableError, match=r"^The checked capacity build changed"):
+        lean.invoke_counter(executable, folder, proof, 7, 0)
     assert target.read_bytes() == changed
+
+
+# [utest->earnest-req-48]
+def test_a_record_of_another_version_cannot_use_the_checked_build(tmp_path, monkeypatch):
+    executable, folder = _compiler(tmp_path)
+    proof = lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError("must not launch")))
+    for key in ("status", *PROOF_FIELDS):
+        for other in ({**proof, key: digest(b"edited")}, {name: proof[name] for name in proof if name != key}):
+            with pytest.raises(lean.CheckerUnavailableError, match=r"^The checked capacity build changed"):
+                lean.invoke_counter(executable, folder, other, 5, 2)
 
 
 # [utest->earnest-req-48]
@@ -282,6 +463,16 @@ def test_nonzero_driver_exit_still_fails_the_case_with_unreadable_stdout(tmp_pat
     failures, gaps = outputs.assess_counter(plan, proof, behavior)
     assert "capacity-scn-1" in " ".join(failures)
     assert not gaps
+
+
+# [utest->earnest-req-49]
+@pytest.mark.parametrize("values", [(-1, 0), (5, -1), (5.0, 2), (5, True), ("5", 2)])
+def test_only_natural_numbers_reach_the_checked_counter(tmp_path, monkeypatch, values):
+    executable, folder = _compiler(tmp_path)
+    proof = lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError("must not launch")))
+    with pytest.raises(lean.ValidationError, match="natural numbers"):
+        lean.invoke_counter(executable, folder, proof, *values)
 
 
 # [utest->earnest-req-49]
@@ -407,14 +598,388 @@ def test_current_failure_and_missing_other_case_are_both_retained(evidence, kind
     assert "capacity-scn-3" in " ".join(gaps)
 
 
-def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_compiler=False):
-    project, folder = tmp_path / "project", tmp_path / "attempt"
-    project.mkdir()
+def _declared(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir(parents=True)
     inputs = {key: project / key for key in INPUTS}
     for key, path in inputs.items():
         path.write_text(key)
-    command = (sys.executable, "-B", str(inputs["generator"]))
-    validation = {"status": "verified", "fingerprint": digest(b"validated")}
+    return project, inputs, (sys.executable, "-B", str(inputs["generator"]))
+
+
+VALIDATED = {"status": "verified", "fingerprint": digest(b"validated")}
+GENERATED = {"status": "generated", "source": digest(CANDIDATE)}
+
+
+def _answered(tmp_path, monkeypatch, generated, checked=None, *, submitted=None, artifact=CANDIDATE):
+    """Supervise one attempt whose generator, and then whose checker, answers with the given fields or raw result."""
+    project, inputs, command = _declared(tmp_path)
+    folder = tmp_path / "attempt"
+    answers = [("generate", generated), ("check", checked)]
+    launched = []
+
+    def launch(argv, attempt):
+        assert attempt.folder == folder
+        action, answer = answers[len(launched)]
+        launched.append(action)
+        assert answer is not None, f"unexpected {action}"
+        target = [str(folder / "out/Proof.lean")] if action == "check" else []
+        assert list(argv) == [*command, action, str(folder / "plan.json"), *target]
+        plan = json.loads((folder / "plan.json").read_bytes())
+        if action == "generate" and checked:
+            (folder / "out/Proof.lean").write_bytes(artifact)
+        reply = {"binding": plan["binding"], "reasons": []}
+        if callable(answer):
+            return answer(reply)
+        return 0, json.dumps(reply | answer).encode()
+
+    monkeypatch.setattr(supervisor, "_run", launch)
+    result = supervisor.supervise_counter(
+        project,
+        folder,
+        command=command,
+        inputs=inputs,
+        cases=_cases(),
+        deadline=time.time() + 60,
+        candidate=submitted,
+    )
+    assert result == json.loads((folder / "result.json").read_bytes())
+    assert launched == ["generate", "check"][: len(launched)]
+    return result
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("submitted", [False, True], ids=["generated", "submitted"])
+def test_the_plan_and_the_receipt_bind_every_input_and_command_by_its_exact_version(tmp_path, monkeypatch, submitted):
+    candidate = tmp_path / "Submitted.lean" if submitted else None
+    if candidate:
+        candidate.write_bytes(CANDIDATE)
+    # The receipts are staged beside their final place, so that no reader finds a partial one on any file system.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "absent"))
+    result = _answered(
+        tmp_path, monkeypatch, {"validation": VALIDATED, "proof": {"status": "missing"}}, submitted=candidate
+    )
+    project, folder = tmp_path / "project", tmp_path / "attempt"
+    command = [sys.executable, "-B", str(project / "generator")]
+    versions = {key: digest(key.encode()) for key in INPUTS}
+    plan = json.loads((folder / "plan.json").read_bytes())
+    assert time.time() < plan["deadline"] <= time.time() + 60
+    expected = {
+        "run": "capacity-counter",
+        "attempt": result["attempt"],
+        "worker": "proof-generator",
+        "deadline": plan["deadline"],
+        "project": str(project),
+        "command": digest(json.dumps([*command, "generate", str(folder / "plan.json")]).encode()),
+        "validator": digest(json.dumps([*command, "check", str(folder / "plan.json")]).encode()),
+        "inputs": {key: str(project / key) for key in INPUTS},
+        "versions": versions,
+        "cases": _cases(),
+        "output": "Proof.lean",
+        "candidate": str(candidate) if candidate else None,
+        "candidateDigest": digest(CANDIDATE) if candidate else None,
+    }
+    binding = digest(json.dumps(expected, sort_keys=True).encode())
+    assert plan == {**expected, "binding": binding}
+    assert (result["worker"], result["binding"]) == ("proof-generator", binding)
+    assert result["versions"] == {**versions, "validation": VALIDATED["fingerprint"], **dict.fromkeys(PROOF_FIELDS)}
+
+
+def _unbound(result, status="Incomplete"):
+    """No version of a proof may enter the receipt, and the reason must say why."""
+    assert result["status"] == status
+    assert [result["versions"][key] for key in PROOF_FIELDS] == [None] * len(PROOF_FIELDS)
+    (reason,) = result["reasons"]
+    return reason
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("status", ["missing", "stale", "rejected", "unavailable"])
+def test_a_validated_contract_without_a_generated_proof_binds_only_the_validation(tmp_path, monkeypatch, status):
+    result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": {"status": status}})
+    reason = _unbound(result, "Failed" if status == "rejected" else "Incomplete")
+    assert reason == f"Validation verified, proof {status}, behavior incomplete"
+    assert result["versions"]["validation"] == VALIDATED["fingerprint"]
+    assert result["proof"] == {"status": status}
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(("status", "decision"), [("failed", "Failed"), ("unavailable", "Incomplete")])
+def test_a_contract_without_a_current_validation_binds_no_proof(tmp_path, monkeypatch, status, decision):
+    reply = {"validation": {"status": status}, "proof": {"status": "unavailable"}}
+    result = _answered(tmp_path, monkeypatch, reply)
+    assert _unbound(result, decision) == f"Validation {status}, proof unavailable, behavior incomplete"
+    assert result["validation"] == {"status": status}
+    assert result["versions"]["validation"] is None
+
+
+def _raw(change):
+    """Alter the text of an otherwise valid reply."""
+
+    def answer(reply):
+        text = json.dumps(reply | {"validation": VALIDATED, "proof": GENERATED})
+        return 0, change(text).encode()
+
+    return answer
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param({"validation": VALIDATED, "proof": GENERATED, "binding": digest(b"earlier")}, id="other-attempt"),
+        pytest.param({"validation": VALIDATED, "proof": GENERATED, "note": {}}, id="unknown-field"),
+        pytest.param({"validation": VALIDATED, "proof": GENERATED, "reasons": [1]}, id="unreadable-reason"),
+        pytest.param({"validation": VALIDATED, "proof": {**GENERATED, "size": float("nan")}}, id="not-a-number"),
+        pytest.param(_raw(lambda _text: "[]"), id="no-record"),
+        pytest.param(_raw(lambda text: text[:-1] + ', "proof": {"status": "generated"}}'), id="two-proofs"),
+        pytest.param(_raw(lambda text: text[:-1]), id="truncated"),
+        pytest.param(
+            lambda reply: (1, json.dumps(reply | {"validation": VALIDATED, "proof": GENERATED}).encode()), id="failed"
+        ),
+    ],
+)
+def test_a_reply_that_is_not_one_exact_record_of_this_attempt_binds_nothing(tmp_path, monkeypatch, answer):
+    result = _answered(tmp_path, monkeypatch, answer)
+    assert _unbound(result) == "Missing or invalid validation response"
+    assert result["validation"] == {"status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("validation", "proof", "reason"),
+    [
+        ({"status": "verified"}, GENERATED, "Invalid contract validation metadata"),
+        ({**VALIDATED, "fingerprint": "sha256:edited"}, GENERATED, "Invalid contract validation metadata"),
+        ({**VALIDATED, "status": "reviewed"}, GENERATED, "Invalid contract validation metadata"),
+        ({**VALIDATED, "note": "x"}, GENERATED, "Invalid contract validation metadata"),
+        ({"status": "failed"}, GENERATED, "Invalid contract validation metadata"),
+        (VALIDATED, {"status": "generated"}, "Invalid generated proof metadata"),
+        (VALIDATED, {**GENERATED, "status": "missing"}, "Invalid generated proof metadata"),
+        (VALIDATED, {**GENERATED, "status": "written"}, "Invalid generated proof metadata"),
+        (VALIDATED, {"status": "written"}, "Invalid generated proof metadata"),
+        (VALIDATED, {**GENERATED, "source": digest(b"other")}, "Generated proof differs from submission"),
+    ],
+)
+def test_a_generated_proof_needs_an_exact_validation_and_source_version(
+    tmp_path, monkeypatch, validation, proof, reason
+):
+    submitted = tmp_path / "Submitted.lean"
+    submitted.write_bytes(CANDIDATE)
+    result = _answered(tmp_path, monkeypatch, {"validation": validation, "proof": proof}, submitted=submitted)
+    assert _unbound(result) == reason
+    assert result["proof"] == {"status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("named", [False, True], ids=["implicit", "named-source"])
+@pytest.mark.parametrize("status", ["rejected", "stale", "unavailable"])
+def test_an_unchecked_proof_binds_its_source_but_no_build(tmp_path, monkeypatch, status, named):
+    proof = {**GENERATED, "status": status} if named else {"status": status}
+    result = _answered(
+        tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, {"proof": proof, "behavior": {}}
+    )
+    assert result["status"] == ("Failed" if status == "rejected" else "Incomplete")
+    assert result["reasons"] == [f"Validation verified, proof {status}, behavior incomplete"]
+    assert result["proof"] == {**GENERATED, "status": status}
+    assert {key: result["versions"][key] for key in PROOF_FIELDS} == {
+        **dict.fromkeys(PROOF_FIELDS),
+        "source": GENERATED["source"],
+    }
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    "proof",
+    [
+        pytest.param({"status": "checked", **dict.fromkeys(PROOF_FIELDS, digest(b"other"))}, id="other-source"),
+        pytest.param({**GENERATED, "status": "checked"}, id="no-build"),
+        pytest.param({**dict.fromkeys(PROOF_FIELDS, GENERATED["source"]), "status": "accepted"}, id="other-status"),
+        pytest.param({"status": "rejected", "source": digest(b"other")}, id="other-rejection"),
+        pytest.param({**GENERATED, "status": "stale", "build": digest(b"other")}, id="stale-build"),
+    ],
+)
+def test_the_checker_can_speak_only_for_the_generated_proof(tmp_path, monkeypatch, proof):
+    result = _answered(
+        tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, {"proof": proof, "behavior": {}}
+    )
+    assert result["status"] == "Incomplete"
+    assert result["reasons"] == ["Invalid or mismatched checked proof metadata"]
+    assert result["proof"] == {**GENERATED, "status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+def test_a_proof_file_that_differs_from_its_reported_version_is_never_checked(tmp_path, monkeypatch):
+    def check(_reply):
+        pytest.fail("checked a file of another version")
+
+    result = _answered(
+        tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, check, artifact=CANDIDATE + b"\n"
+    )
+    assert result["status"] == "Incomplete"
+    assert result["reasons"][0] == "Changed or unavailable versions: Proof.lean"
+    assert "Changed or unavailable proof artifact" in result["reasons"]
+    assert result["proof"]["status"] != "checked"
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [
+        ({"drop": "contract"}, "Expected the counter inputs and trusted command"),
+        ({"relative": "contract"}, "Expected absolute declared input paths"),
+        ({"candidate": Path("Submitted.lean")}, "Expected absolute declared input paths"),
+        ({"command": ()}, "Expected the counter inputs and trusted command"),
+        ({"command": ("python",)}, "Expected an absolute worker executable"),
+    ],
+    ids=["missing-input", "relative-input", "relative-proof", "no-command", "relative-command"],
+)
+def test_an_attempt_that_leaves_a_version_open_never_starts(tmp_path, monkeypatch, options, reason):
+    project, inputs, command = _declared(tmp_path)
+    monkeypatch.chdir(project)
+    Path("Submitted.lean").write_bytes(CANDIDATE)
+    if key := options.get("drop"):
+        del inputs[key]
+    if key := options.get("relative"):
+        inputs[key] = Path(key)
+    monkeypatch.setattr(supervisor, "_run", Mock(side_effect=AssertionError("must not launch")))
+    with pytest.raises(ValueError, match=f"^{reason}$"):
+        supervisor.supervise_counter(
+            project,
+            tmp_path / "attempt",
+            command=options.get("command", command),
+            inputs=inputs,
+            cases=_cases(),
+            deadline=time.time() + 60,
+            candidate=options.get("candidate"),
+        )
+    assert not (tmp_path / "attempt").exists()
+
+
+def _verified(tmp_path, behavior="passed"):
+    """Build an attempt that has checked its proof and seen its tests, and is about to write its receipt."""
+    project, inputs, command = _declared(tmp_path)
+    folder, submitted = tmp_path / "attempt", tmp_path / "Submitted.lean"
+    (folder / "out").mkdir(parents=True)
+    for path in (submitted, folder / "out/Proof.lean"):
+        path.write_bytes(CANDIDATE)
+    plan = {
+        "binding": digest(b"plan"),
+        "inputs": {key: str(path) for key, path in inputs.items()},
+        "versions": {key: digest(key.encode()) for key in INPUTS},
+        "output": "Proof.lean",
+        "candidate": str(submitted),
+        "candidateDigest": digest(CANDIDATE),
+    }
+    saved = json.dumps(plan).encode()
+    (folder / "plan.json").write_bytes(saved)
+    now = time.time()
+    job = supervisor.Attempt("capacity-counter", "first", "proof-generator", now + 60, command, (), ())
+    proof = {key: digest(key.encode()) for key in PROOF_FIELDS} | {**GENERATED, "status": "checked"}
+    paths = inputs | {
+        "plan.json": folder / "plan.json",
+        "submitted proof": submitted,
+        "Proof.lean": folder / "out/Proof.lean",
+    }
+    attempt = supervisor._CounterAttempt(
+        project,
+        folder,
+        job,
+        time.monotonic() + 60,
+        plan,
+        digest(saved),
+        validation=VALIDATED,
+        proof=proof,
+        behavior={"status": behavior, "tests": [], "calls": [], "exit": 0},
+    )
+    return attempt, paths
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(("behavior", "status"), [("passed", "Verified"), ("failed", "Failed")])
+def test_a_late_edit_of_any_bound_file_makes_a_checked_proof_stale_whatever_its_tests_said(tmp_path, behavior, status):
+    attempt, paths = _verified(tmp_path / "current", behavior)
+    result = attempt.finish()
+    assert (result["status"], result["proof"]["status"]) == (status, "checked")
+    assert result["reasons"] == (
+        [] if status == "Verified" else ["Validation verified, proof checked, behavior failed"]
+    )
+    for name in paths:
+        attempt, paths = _verified(tmp_path / name, behavior)
+        paths[name].write_bytes(paths[name].read_bytes() + b"\n")
+        result = attempt.finish()
+        assert result["status"] == "Incomplete"
+        assert (result["proof"]["status"], result["behavior"]["status"]) == ("stale", "incomplete")
+        assert result["reasons"][0] == f"Changed or unavailable versions: {name}"
+    attempt, paths = _verified(tmp_path / "two", behavior)
+    for name in ("spec", "counter"):
+        paths[name].unlink()
+    assert attempt.finish()["reasons"][0] == "Changed or unavailable versions: counter, spec"
+
+
+# [utest->earnest-req-50]
+@pytest.mark.parametrize(
+    ("wall", "steady", "current"),
+    [(0.5, 9, True), (9, 0.5, True), (0, 9, False), (9, 0, False), (-1, 9, False), (9, -1, False)],
+)
+def test_either_clock_can_expire_a_checked_attempt_before_its_receipt(tmp_path, monkeypatch, wall, steady, current):
+    attempt, _ = _verified(tmp_path / "current")
+    clock = Mock()
+    clock.time.return_value = attempt.job.deadline - wall
+    clock.monotonic.return_value = attempt.end - steady
+    monkeypatch.setattr(supervisor, "time", clock)
+    result = attempt.finish()
+    if current:
+        assert (result["status"], result["proof"]["status"]) == ("Verified", "checked")
+    else:
+        assert (result["status"], result["proof"]["status"]) == ("Incomplete", "stale")
+        assert "Attempt deadline expired" in result["reasons"]
+
+
+# [utest->earnest-req-50]
+@pytest.mark.parametrize(
+    ("event", "reason"), [("interrupt", "Attempt interrupted"), ("slow", "Attempt deadline expired")]
+)
+def test_an_attempt_that_stops_during_generation_stays_incomplete(tmp_path, monkeypatch, event, reason):
+    clock = Mock(wraps=time)
+    clock.time.return_value = time.time()  # a stopped wall clock cannot extend the attempt
+    clock.monotonic.return_value = time.monotonic()
+    monkeypatch.setattr(supervisor, "time", clock)
+
+    def generate(reply):
+        if event == "interrupt":
+            raise KeyboardInterrupt
+        clock.monotonic.return_value += 120
+        return 0, json.dumps(reply | {"validation": VALIDATED, "proof": GENERATED}).encode()
+
+    def check(_reply):
+        pytest.fail("checked a proof after the attempt stopped")
+
+    result = _answered(tmp_path, monkeypatch, generate, check)
+    assert result["status"] == "Incomplete"
+    assert reason in result["reasons"]
+    assert result["proof"]["status"] != "checked"
+
+
+# [utest->earnest-req-49]
+@pytest.mark.parametrize("place", ["inside", "alias"])
+def test_an_attempt_keeps_its_records_in_a_folder_of_its_own_outside_the_project(tmp_path, monkeypatch, place):
+    project, inputs, command = _declared(tmp_path)
+    folder = project / "attempt" if place == "inside" else tmp_path / "attempt"
+    if place == "alias":
+        folder.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    monkeypatch.setattr(supervisor, "_run", Mock(side_effect=AssertionError("must not launch")))
+    with pytest.raises(ValueError, match=r"^Expected a new independent directory outside the counter project$"):
+        supervisor.supervise_counter(
+            project, folder, command=command, inputs=inputs, cases=_cases(), deadline=time.time() + 60
+        )
+    assert not (project / "attempt").exists()
+    assert not (tmp_path / "elsewhere").exists()
+
+
+def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_compiler=False):
+    project, inputs, command = _declared(tmp_path)
+    folder = tmp_path / "attempt"
 
     def launch(argv, *args, **kwargs):
         plan = json.loads((folder / "plan.json").read_bytes())
@@ -422,7 +987,7 @@ def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_comp
         reply = {"binding": plan["binding"], "reasons": []}
         if argv[len(command)] == "generate":
             artifact.write_bytes(CANDIDATE)
-            reply.update(validation=validation, proof={"status": "generated", "source": digest(CANDIDATE)})
+            reply.update(validation=VALIDATED, proof=GENERATED)
         else:
             assert tuple(argv[len(command) :]) == ("check", str(folder / "plan.json"), str(artifact))
             proof, behavior = _observations(plan, other_compiler=other_compiler)
@@ -439,7 +1004,7 @@ def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_comp
     )
     assert result == json.loads((folder / "result.json").read_bytes())
     assert result["validation"]["status"] == "verified"
-    assert result["versions"]["validation"] == validation["fingerprint"]
+    assert result["versions"]["validation"] == VALIDATED["fingerprint"]
     assert result["versions"]["source"] == digest(CANDIDATE)
     return result
 
@@ -450,7 +1015,7 @@ def test_a_well_formed_build_for_another_toolchain_cannot_verify_this_attempt(tm
     assert result["proof"]["status"] != "checked"
     assert result["behavior"]["status"] == "incomplete"
     assert result["status"] == "Incomplete"
-    assert result["reasons"]
+    assert result["reasons"] == ["Checked proof toolchain differs from the planned Lean executable"]
 
 
 # [utest->earnest-req-50]

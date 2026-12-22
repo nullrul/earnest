@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from earnest import outputs
-from earnest.index import digest
+from earnest.index import digest, encode
 
 
 _VERSION = "4.19.0"
@@ -135,13 +135,9 @@ def validate(inputs: Inputs, expected: dict[str, bool], decisions: list[list[boo
     }
 
 
-def _encode(data: dict[str, object]) -> bytes:
-    return (json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
-
-
 def fingerprint(evidence: dict[str, object]) -> str:
     """Identify the exact evidence presented for review."""
-    return digest(_encode(evidence))
+    return digest(encode(evidence))
 
 
 def record(evidence: dict[str, object], reviewed: str) -> bytes:
@@ -149,7 +145,7 @@ def record(evidence: dict[str, object], reviewed: str) -> bytes:
     if reviewed != fingerprint(evidence):
         message = "The review fingerprint does not match the current contract validation"
         raise ValidationError(message)
-    return _encode({"evidence": evidence, "reviewed": reviewed})
+    return encode({"evidence": evidence, "reviewed": reviewed})
 
 
 def verify(inputs: Inputs, evidence: dict[str, object], pin: str, frozen_contract: bytes, frozen_record: bytes) -> None:

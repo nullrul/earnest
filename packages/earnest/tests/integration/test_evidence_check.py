@@ -106,6 +106,34 @@ def campaigns(monkeypatch):
     return runs
 
 
+def test_a_default_counts_only_for_a_requirement_whose_tests_call_the_function(files_repo):
+    """Loading the module runs every `def` line, also that of a function which only another requirement calls."""
+    repo = files_repo(
+        {
+            SPEC: HEAD + requirement() + requirement("shop-req-2", "shop-scn-2", name="Rate"),
+            "price.py": (
+                "def net(value):\n    return value + 1\n\n\n"
+                'def gross(value, rate=2):\n    """Add the rate."""\n    return value + rate\n'
+            ),
+            "tests/test_price.py": (
+                "from price import gross, net\n"
+                "# [utest->shop-req-1]\ndef test_net():\n    assert net(3) == 4\n"
+                "# [utest->shop-req-2]\ndef test_gross():\n    assert gross(3) > 3\n"
+            ),
+        }
+    )
+    measured = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
+    index = measured.index
+    levels = {"shop-req-1": "judged", "shop-req-2": "judged"}
+    found = evidence.gather(repo, index, levels, failing=measured.failing)
+    default = {(each.subject, each.code) for each in found.mutants if (each.path, each.line) == ("price.py", 5)}
+    assert default == {("shop-req-1", 33), ("shop-req-2", 0)}
+    failed = evidence.evidence_failed(repo, index, found)
+    assert [(each.path, each.line, each.subject) for each in failed] == [("price.py", 5, "shop-req-2")]
+    entries = evidence.entries(repo, index, levels, found, failed)
+    assert {req: entry["result"] for req, entry in entries.items()} == {"shop-req-1": "passed", "shop-req-2": "failed"}
+
+
 def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campaigns):
     """The three requirements share one file. Only the message has a mutation target."""
     repo = fixture_repo("seeded-change")

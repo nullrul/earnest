@@ -1,9 +1,10 @@
 """Grammar and index: IDs, tags and near-misses, joined with the requirements and scenarios that the spec reader found."""
 
 import hashlib
+import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Literal
@@ -35,6 +36,15 @@ class Line:
 def digest(data: bytes) -> str:
     """Return `sha256:` and the lower-case hex SHA-256 of data."""
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def encode(data: Mapping[str, object]) -> bytes:
+    """Return the JSON text of data that a receipt holds and a fingerprint covers, the same for any order of its keys.
+
+    Raises:
+        ValueError: data holds NaN or an infinity, which JSON cannot represent.
+    """
+    return (json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
 @dataclass(frozen=True)

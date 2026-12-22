@@ -62,7 +62,7 @@ def local(files_repo, tmp_path, monkeypatch):
     defaults = {
         "run": "review",
         "attempt": "first",
-        "worker": "local-1",
+        "worker": "Local-1",
         "deadline": time.time() + 60,
         "command": (sys.executable, "-c", "print('worker-only')"),
         "inputs": (validator,),
@@ -124,6 +124,9 @@ def test_expired_attempt_is_reserved_once_without_launch_even_after_worker_repla
         {"worker": ""},
         {"deadline": float("inf")},
         {"command": ("python", "worker.py")},
+        {"command": ()},
+        {"command": (sys.executable, "worker\0.py")},
+        {"command": (sys.executable, 5)},
         {"outputs": ()},
     ],
 )
@@ -131,6 +134,7 @@ def test_invalid_plan_cannot_start_a_worker(local, invalid):
     with pytest.raises(ValueError, match=r"\S"):
         local.run(**invalid)
     assert not local.calls
+    assert not local.folder.exists()
 
 
 # [utest->earnest-req-44]

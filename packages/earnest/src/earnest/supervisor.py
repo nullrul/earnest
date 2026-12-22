@@ -21,7 +21,7 @@ from uuid import uuid4
 import pytest
 
 from earnest import cli, evidence, outputs, reporter, specs
-from earnest.index import digest
+from earnest.index import digest, encode
 
 
 if TYPE_CHECKING:
@@ -116,12 +116,12 @@ def _validate(job: Attempt) -> None:
 def _publish(path: Path, data: dict[str, object]) -> None:
     with TemporaryDirectory(dir=path.parent) as stage:
         pending = Path(stage) / path.name
-        pending.write_text(json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        pending.write_bytes(encode(data))
         pending.replace(path)
 
 
 def _command(argv: _Argv) -> str:
-    return digest(json.dumps(argv).encode("ascii"))
+    return digest(json.dumps(argv).encode())
 
 
 def _inputs(job: Attempt) -> dict[str, str | None]:
@@ -202,8 +202,7 @@ def _run(
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = dict(pairs)
     if len(result) != len(pairs):
-        message = "Duplicate check fact"
-        raise ValueError(message)
+        raise ValueError  # both callers report any unreadable reply in their own words
     return result
 
 
@@ -650,7 +649,7 @@ def supervise_counter(  # noqa: PLR0913
         "candidate": str(candidate) if candidate is not None else None,
         "candidateDigest": outputs.fingerprint(candidate) if candidate is not None else None,
     }
-    plan["binding"] = digest(json.dumps(plan, sort_keys=True, allow_nan=False).encode())
+    plan["binding"] = digest(json.dumps(plan, sort_keys=True).encode())
     _publish(plan_path, plan)
     attempt = _CounterAttempt(project, folder, job, end, plan, outputs.fingerprint(plan_path))
     with _interrupts(attempt.stops):
