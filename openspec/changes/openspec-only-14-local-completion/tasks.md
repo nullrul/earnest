@@ -108,13 +108,13 @@
 
 - [x] 3.1 Run all 13 delta cases and the [exit command](proposal.md#exit-scenario) on the final
   diff. Show each command, output and exit. Verify the four outcomes and repeat counts.
-- [ ] 3.2 Confirm the full suite, Python and documentation lint, type checks and build in
+- [x] 3.2 Confirm the full suite, Python and documentation lint, type checks and build in
   [normal CI](/.github/workflows/ci.yml) at the verified candidate. Use focused local checks.
-- [ ] 3.3 Match each effective spec scenario by ID and title to one passing behaviour test.
+- [x] 3.3 Match each effective spec scenario by ID and title to one passing behaviour test.
   Check requirement coverage and the exact code locations as well.
 - [x] 3.4 Review the diff independently for defects and simplification. Add a task for each
   finding, fix it and repeat all five verification points including CI on the corrected diff.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve critical
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve critical
   issues and warnings and check unverified items by hand. Compare linked designs, call paths and layers.
 - [x] 3.6 Record recurring lessons and where the controls live, or record none. Verify all tasks are ticked.
 
@@ -262,6 +262,54 @@ make lint
 
 The exit scenario is a separate rerun of one behavior test. `make lint` completed with exit 0.
 Strict OpenSpec validation passed for the open changes, main specs and all archives.
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/51001163195) and [PR CI](https://github.com/nullrul/earnest/actions/runs/51001173248) at [`7567bf1`](https://github.com/nullrul/earnest/commit/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a) each passed 1619 tests with 96% reported coverage, Python and documentation lint, and the package build.
+
+All 108 main and proposed scenarios match BDD cases by ID and title. Both CI logs confirm
+that all 108 BDD tests passed.
+
+The wheel and source distribution matched all 22 tracked package files. The unpacked wheel
+and checkout agreed on exit codes, findings, levels and assessment digests for 9 independent
+offline CLI checks. The checkout and wheel each passed 12 additional commands with two
+isolated additions. A, B and B again used two recording requests in total per build. The
+repeat remeasured both cases. A failed unit, failed BDD step and missing binding each
+blocked credit with no new request. Both builds reproduced the six independent atlas
+outcomes above with fresh plan and result files on every attempt.
+
+### OpenSpec verification
+
+| Dimension | Evidence |
+| --- | --- |
+| Completeness | 3 added requirements, all 45 tasks checked at close |
+| Correctness | 3 of 3 requirements mapped, 13 of 13 new scenarios passing |
+| Coherence | All three runtime paths match the structure and layer review |
+
+The initial check found three pending tasks for automatic CI, the final scenario inventory
+and this report. After checking both CI runs and the test names, only this report remained.
+The final check covered the same proposal, design and delta.
+
+| Requirement | Implementation | Passing scenarios |
+| --- | --- | --- |
+| [`earnest-req-44`](specs/local-completion/spec.md#requirement-bind-one-local-attempt-before-launch) | [`_reserve`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/supervisor.py#L125-L149), [`_stop`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/supervisor.py#L152-L163), [`_changed`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/supervisor.py#L318-L331), [`_plan`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/cli.py#L263-L276) | 4 |
+| [`earnest-req-45`](specs/local-completion/spec.md#requirement-require-independent-evidence-to-accept-finished-work) | [`_decide`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/supervisor.py#L375-L394), [`_inspect`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/supervisor.py#L334-L351), [`verify`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/outputs.py#L106-L124), [`judge`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/judge/__init__.py#L384-L449), [`gather`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/evidence.py#L475-L527) | 6 |
+| [`earnest-req-46`](specs/local-completion/spec.md#requirement-check-the-planned-obligations-for-the-current-attempt) | [`matches_case_node`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/cli.py#L246-L255), [`_cases`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/supervisor.py#L253-L279), [`_check`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/cli.py#L290-L333), [`validate`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/evidence.py#L375-L418), [`_outcome`](https://github.com/nullrul/earnest/blob/7567bf1d4402c2c7f8817f1bdb26d4549a65c67a/packages/earnest/src/earnest/evidence.py#L310-L325) | 3 |
+
+The [runtime diagrams](design.md#runtime) cover reservation and process cleanup, independent
+validation and current observations. The review matched 81 call sites in the tested files.
+The command surface interprets the test node for its bound case. The supervisor plans each
+attempt before launch and reads the project again before the final file checks. The output verifier decides from the actual files. The check child binds actual
+outcomes and preserves validated pairs and conclusive survivors before later errors. It
+keeps ordinary CLI responses and assessment writes separate from the completion receipt.
+The existing package boundaries and file conventions are preserved.
+
+File-only lint on a pre-archive copy found 42 references to the new requirements and
+scenarios. Every one matched the selected change. Applying its delta in the copy brought
+the main specs to 37 traced requirements, 108 matching scenarios and zero findings.
+
+No critical issues, warnings, suggestions or unverified checks remain for this change.
+It is ready to archive. Remote cancellation and checked proof evidence retain their own gates.
 
 ## Scope paths
 
