@@ -157,21 +157,21 @@ Keep dependencies, test discovery and case selection unchanged.
 
 - [x] 2.67 Reproduce the main-command dispatch failure in the two interruption cases and the two output-error cases. Check the cached-bytecode case independently and compare the warnings in both CI logs.
 - [x] 2.68 In `cli.py` keep the default command call compatible with the original one-argument interface. Forward the name only for a selection. Confirm the original interruption, process cleanup, closed stream, write failure and bytecode controls all pass without changing those tests.
-- [ ] 2.69 Review the dispatch fix independently. Repeat the exit scenario, focused checks, package and selection controls. Require fresh CI on the corrected revision.
+- [x] 2.69 Review the dispatch fix independently. Repeat the exit scenario, focused checks, package and selection controls. Require fresh CI on the corrected revision.
 
 ## 3. Definition of done
 
 - [x] 3.1 Run all 24 behaviour scenarios and the [exit command](proposal.md#exit-scenario) on the final diff.
   Show commands, output and exits. Compare rule, level, ID, message, counts, links and the moved file and line.
   Require both commands to exit 1 before and after archive and the exit scenario to pass with pytest exit 0.
-- [ ] 3.2 Confirm the full suite, Python and documentation lint, type checks and package build pass in
+- [x] 3.2 Confirm the full suite, Python and documentation lint, type checks and package build pass in
   [normal CI](/.github/workflows/ci.yml) on the exact candidate. Run only focused checks locally.
-- [ ] 3.3 Match each [main](specs/spec-lint/spec.md#modified-requirements) and
+- [x] 3.3 Match each [main](specs/spec-lint/spec.md#modified-requirements) and
   [preview](specs/open-changes/spec.md#added-requirements) scenario by ID and title to a passing test.
   Verify a requirement-specific tagged unit test exercises each of the five new requirements.
 - [x] 3.4 Obtain independent defect and simplification reviews. Fix every finding and rerun the affected
   checks and final review on the corrected diff.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue
   and warning and verify unchecked items by hand. Compare implementation with the [linked designs](design.md#maps-to),
   [runtime paths](design.md#runtime) and [layer review](design.md#layer-review). Confirm no gaps or added
   pass-through layers remain.
@@ -367,6 +367,41 @@ separately. Independent review rechecked both branches of the command.
 uv run --project packages/earnest pytest packages/earnest/tests/unit/test_cli.py -q --tb=short -k 'test_an_interrupted_run_exits_2_with_one_line_on_stderr'
 uv run --project packages/earnest pytest packages/earnest/tests/unit/test_evidence.py -q --tb=short -k 'test_a_terminated_earnest_kills_the_processes_its_command_started or test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone or test_a_failed_write_of_the_log_exits_2_and_says_why or test_a_gone_reader_of_the_log_exits_2_and_stays_silent or test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_bytes_unflushed or test_a_failing_tagged_test_is_found_after_a_hand_run_left_its_bytecode'
 ```
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/50967927957) and [PR CI](https://github.com/nullrul/earnest/actions/runs/50967933062) at [`c7ab5fd`](https://github.com/nullrul/earnest/commit/c7ab5fd6998154aee2c0ae72802cb8e71ae532f0) each passed 1384 tests with 97% reported coverage, Python and documentation lint, and the package build.
+
+All 78 main and proposed scenarios match BDD cases by ID and title. Both CI logs confirm
+that all 84 BDD tests passed. Change 6 tracks the 6 additional cases that need stable IDs.
+
+The wheel and source distribution matched all 19 tracked package files. The unpacked wheel
+and checkout agreed on exit codes, findings, levels and assessment digests for seven independent
+offline CLI checks. In a project with no main specs, ten more invocations of each entry point exercised two
+selected changes. A and B each made one request to the isolated fake CLI. Repeating B measured
+the test again with zero new requests. Each successful check reported two observations.
+A deliberately broken B returned 1, with no request, no observations and no assessment change.
+Restoring A reused its own verdicts. Invalid selections returned 2. Lint never measured or judged.
+All five new requirements have passing, requirement-specific unit tests across eleven tagged cases.
+
+Run `uv run --project packages/earnest earnest lint --change openspec-only-5-open-changes`
+from this revision before archive. The selected scope returned 0 with 33 requirements,
+78 scenarios, 103 test tag locations and no findings.
+
+### OpenSpec verification
+
+All ten requirements map to code and all 24 scenarios have passing behavior tests. The
+[archive scenario](proposal.md#exit-scenario) passed separately. The review matched each
+[operation](design.md#structure) and the [six runtime paths](design.md#runtime) to the final diff.
+The reader limits the selected inputs, the resolver orders edits, and the index retains origins.
+Structural checks decide pending links. Measurement validates the same scope before judgement.
+The judge and reporter isolate the saved results. The disposable archive test compares the
+original and moved findings. No extra forwarding layer or change to the linked architecture was needed.
+
+The only open item in the first report was this verification step. Manual checks covered the
+runtime and layer comparison, actual ID and title bindings, required unit tests, the installed
+commands, the wheel, and both CI test logs. The final review found no outstanding critical
+issues, warnings or unchecked paths for this change.
 
 ## Scope paths
 
