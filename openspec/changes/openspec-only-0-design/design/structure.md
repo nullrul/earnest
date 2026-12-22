@@ -24,12 +24,15 @@ build changes. Each line names a responsibility. Paths start at the project root
 │  │  ├─ adapters/
 │  │  │  ├─ __init__.py            (edit) Walk one project, including untagged files.
 │  │  │  ├─ python.py              (keep) Read Python tags without running tests.
-│  │  │  ├─ typescript.py          (keep) Read TypeScript tags statically.
+│  │  │  ├─ typescript.py          (edit) Read TypeScript tags and declaration positions statically.
 │  │  │  └─ gherkin.py             (new)  Read every BDD scenario, even untagged ones.
 │  │  ├─ index.py                  (edit) Link stable IDs, parents and test locations.
 │  │  ├─ structural.py             (edit) Decide link errors and pending findings.
 │  │  ├─ pytest_runner.py          (new)  Read pytest outcomes and line contexts.
 │  │  ├─ jest_runner.py            (new)  Map Jest cases to TypeScript source lines.
+│  │  ├─ jest_bridge.cjs           (new)  Run Jest and reconcile case results.
+│  │  ├─ jest_environment.cjs      (new)  Observe Jest bodies and feature steps.
+│  │  ├─ jest_source.cjs           (new)  Resolve original TypeScript spans.
 │  │  ├─ coverage.py               (edit) Attribute lines and compare coverage gaps.
 │  │  ├─ evidence.py               (edit) Require passing cases and assess mutations.
 │  │  ├─ judge/
@@ -69,7 +72,7 @@ build changes. Each line names a responsibility. Paths start at the project root
 | `src/earnest/cli.py` | Arguments, the `lint` and `check` commands, the order of one run, the exit code | Command surface |
 | `src/earnest/adapters/__init__.py` | Walking the project folder, leaving out the folders of [D6](architecture.md#d6) and [D9](architecture.md#d9), and giving each file to its reader | Scanner |
 | `src/earnest/adapters/gherkin.py` | Tags and the start of each scenario in a `.feature` file | Scanner |
-| `src/earnest/adapters/python.py`, `typescript.py` | Comments that can hold a tag | Scanner |
+| `src/earnest/adapters/python.py`, `typescript.py` | Comments that can hold a tag and TypeScript case positions | Scanner |
 | `src/earnest/specs.py` | Read main specs and one selected delta, retain locations and obtain verified prior text ([D9](architecture.md#d9)) | Spec reader |
 | `src/earnest/changes.py` (new) | Resolve changes in memory, retain IDs and report source conflicts | Resolver |
 | `src/earnest/index.py` | The value types, the ID grammar, the test tag grammar, and the graph that joins specs with tags | Index |
@@ -77,6 +80,7 @@ build changes. Each line names a responsibility. Paths start at the project root
 | `src/earnest/judge/` | The question, the model call, saved answers, judged texts and overrides; calls `specs.py` for old spec text; gets the code regions from `cli.py` | Judge |
 | `src/earnest/judge/change.py`, `change.txt` | New in change 4: the judged text and its digest, the comparison with the record entry, region pairs and diffs; the prompt for the change question | Judge |
 | `src/earnest/pytest_runner.py`, `jest_runner.py` (new) | Return current case outcomes and measured original lines | Runners |
+| `src/earnest/jest_bridge.cjs`, `jest_environment.cjs`, `jest_source.cjs` (new) | Observe individual Jest cases and original locations inside the Node process | Runners |
 | `src/earnest/coverage.py` | Attribute shared lines, report current gaps and compare prior scenario coverage | Coverage |
 | `src/earnest/evidence.py` | Check required passes before judgment, then assess mutations | Evidence |
 | `src/earnest/judge/claude_code.py` (new) | Invoke installed Claude Code once per required pair and reject invalid responses | Judge |
