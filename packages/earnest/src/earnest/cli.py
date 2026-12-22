@@ -93,7 +93,8 @@ def _main(argv: Sequence[str] | None) -> int:
     change = args.change[0] if args.change else None
     try:
         root = Path.cwd()
-        result = _lint(root, change) if args.command == "lint" else _check(root, change)
+        handler = _lint if args.command == "lint" else _check
+        result = handler(root) if change is None else handler(root, change)
     except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         _say(str(error))
         return 2

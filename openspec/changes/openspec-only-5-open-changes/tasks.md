@@ -155,6 +155,10 @@ Keep dependencies, test discovery and case selection unchanged.
 - [x] 2.65 Unit — With a main level-one heading between two requirements, show how removing or replacing the first could expose an unexamined second requirement. Verify retained headings, fences, default main and ordinary section controls.
 - [x] 2.66 In `specs.py` locate the section boundary when archive would expose a previously hidden requirement. Compare both directions of visibility against the real archive. Repeat the corrected acceptance and review checks.
 
+- [x] 2.67 Reproduce the main-command dispatch failure in the two interruption cases and the two output-error cases. Check the cached-bytecode case independently and compare the warnings in both CI logs.
+- [x] 2.68 In `cli.py` keep the default command call compatible with the original one-argument interface. Forward the name only for a selection. Confirm the original interruption, process cleanup, closed stream, write failure and bytecode controls all pass without changing those tests.
+- [ ] 2.69 Review the dispatch fix independently. Repeat the exit scenario, focused checks, package and selection controls. Require fresh CI on the corrected revision.
+
 ## 3. Definition of done
 
 - [x] 3.1 Run all 24 behaviour scenarios and the [exit command](proposal.md#exit-scenario) on the final diff.
@@ -343,6 +347,26 @@ unchanged and a subsequent save preserved main and both named scopes.
 
 The repository guide now gives the project-root commands, scope and pending rules, assessment
 layout and exit behavior. The reader and resolver regressions guard the cases found during review.
+
+### Main command compatibility
+
+[Branch CI](https://github.com/nullrul/earnest/actions/runs/50965759264) and
+[PR CI](https://github.com/nullrul/earnest/actions/runs/50965761595) at
+[the first implementation](https://github.com/nullrul/earnest/commit/cfbc92f5d5d3d3a06d8c55137121e56cd8ce1a75)
+each reported eight failures and 1,376 passes. Two interruption checks and two output controls
+reproduced the extra argument locally. The command passed an unnecessary second argument
+on main. Three subprocess checks stopped before writing their child IDs. The later bytecode
+check reported three unclosed streams and passed in isolation.
+
+Dispatch now passes the second argument only for an explicit selection. The two interruption
+checks and all six affected evidence checks passed without changes to the tests. The twelve
+selections above also passed again, giving 473 passing cases. The archive comparison passed
+separately. Independent review rechecked both branches of the command.
+
+```bash
+uv run --project packages/earnest pytest packages/earnest/tests/unit/test_cli.py -q --tb=short -k 'test_an_interrupted_run_exits_2_with_one_line_on_stderr'
+uv run --project packages/earnest pytest packages/earnest/tests/unit/test_evidence.py -q --tb=short -k 'test_a_terminated_earnest_kills_the_processes_its_command_started or test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone or test_a_failed_write_of_the_log_exits_2_and_says_why or test_a_gone_reader_of_the_log_exits_2_and_stays_silent or test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_bytes_unflushed or test_a_failing_tagged_test_is_found_after_a_hand_run_left_its_bytecode'
+```
 
 ## Scope paths
 
