@@ -95,12 +95,27 @@ folder = "packages/shop"
 
 Both tools then start there and use its settings, and pytest's root folder is that folder. Reports keep the paths from the
 top folder. `folder` is the only setting. Nothing in the file changes what counts as evidence, and a wrong file stops the
-check with exit 2 before any test runs. One check runs pytest in one folder, so a linked test outside it counts as missing.
-Code outside it is measured, but mutmut cannot change it, so a requirement whose tests run such code stops the check with
-exit 2. During mutation the tests run in a copy one folder deeper, `mutants/`, which holds only the named folder.
+check with exit 2 before any test runs. `earnest.toml` must be a file of its own, not a link.
+
+Everything that pytest needs must lie in the named folder:
+
+- Keep the pytest settings there. The check stops with exit 2 when pytest would take them from a folder above.
+- One check runs pytest in one folder, so a linked test outside it counts as missing. If the settings make pytest collect
+  a test from outside, the check stops with exit 2, because pytest can give that test the name of one inside.
+- Code outside it is measured, but mutmut cannot change it. A requirement whose tests run such code stops the check with
+  exit 2 before the judge is asked.
+
+Earnest leaves out `mutants/` at the top and in the named folder, where your own mutmut runs keep their results. During mutation the tests run in a copy one folder deeper, `mutants/`, which holds only the named folder.
 
 The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
 let pytest find the copy, for example with `pythonpath = ["src"]`.
+
+### Know the limit of pytest hooks
+
+Earnest credits a test with all project code that runs during it. That includes pytest hooks that your project defines,
+for example in `conftest.py`. A hook that calls production code gives every test those hits, and a hook that fails can
+count as detecting a mutation, even if the test itself checks nothing. Earnest cannot tell the two apart, so keep
+production calls and assertions out of hooks. Earnest's own hooks never count.
 
 ### Check TypeScript with Jest
 

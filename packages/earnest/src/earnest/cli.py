@@ -320,6 +320,7 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
         return _report(index, levels, findings, Run(comparison=comparison), blocked=True)
 
     evidence.verify_tools(root, measured)
+    evidence.verify_mutable(root, index, levels)
     judged = judge.judge(index, levels, model, root, record)
     evidence.verify_inputs(root, version, scope)
     evidence.verify_tools(root, measured)

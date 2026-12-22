@@ -42,6 +42,27 @@ Run on 2026-12-22 from the repository root, on the uncommitted working tree, wit
 | Trial run 7, a tagged test that runs nothing | Its gap, before: passed the gate to the judge | 1, before 2 |
 | Runs 1 and 2 with today's tests, which run production code | Pass the gate, and the empty stub has no answer | 2 |
 
+## 5. Fixes after the independent review of commit 457f650
+
+The tests are in `tests/unit/test_own_package.py`. Those of the new behaviour failed before the fixes. The first red run
+of 5.5 failed on a wrong stub path, so a separate run of commit `457f650` confirmed that it asked the judge.
+
+- [x] 5.1 Refuse a collected case outside the test folder. Check: a namesake with a passing body stops with exit 2.
+- [x] 5.2 Leave out `mutants/` in the test folder. Check: an old kill there no longer hides a surviving mutant.
+- [x] 5.3 Read the setting before Jest and refuse a linked `earnest.toml`, also a dangling one. Check: both stop.
+- [x] 5.4 Refuse pytest settings above the named folder with a clear message. Check: the message names file and folder.
+- [x] 5.5 Refuse code outside the folder before the judge is asked. Check: the judge is never called.
+- [x] 5.6 State in the requirement, the design and the README that the project's own pytest hooks count. No new mechanism.
+
+Run on 2026-12-22 on the uncommitted working tree:
+
+| Check | Summary | Exit |
+| --- | --- | --- |
+| `tests/unit/test_own_package.py`, before the fixes | 10 failed, 15 passed | 1 |
+| `tests/unit/test_own_package.py` | 25 passed | 0 |
+| `tests/steps/test_own_package.py` and `tests/unit/test_bdd_runner.py` | 36 passed | 0 |
+| Four related unit files and `tests/integration/test_coverage_regions.py` | 252 passed, 1 skipped | 0 |
+
 ## Scope paths
 
 ```json

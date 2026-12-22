@@ -137,6 +137,14 @@ def pytest_bdd_after_scenario(request: pytest.FixtureRequest, feature: Feature, 
     _bdd_event("end", request, feature, scenario)
 
 
+def pytest_itemcollected(item: pytest.Item) -> None:
+    """Refuse a case outside the test folder, which pytest can name as if it lay inside."""
+    if not item.path.is_relative_to(item.config.rootpath):
+        file = os.path.relpath(item.path, os.environ["PYTEST_EARNEST_ROOT"])
+        msg = f"{file} lies outside the folder in which pytest runs"
+        raise pytest.UsageError(msg)
+
+
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """Record each phase in the pytest process, including skips and failed teardowns."""
     record = {

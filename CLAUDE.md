@@ -77,7 +77,9 @@ Non-obvious rules:
   `@shop-scn-3` and the same title. Keep feature tags and unrelated tags separate. Include each matched
   scenario's tag location in the preview. Lint reads the files without importing bindings.
 - `earnest.toml` beside `openspec/` can name the one folder in which pytest and mutmut run. Results name files and
-  cases from the project root (`pytest_runner._at`, `evidence.within`). It never changes an evidence rule.
+  cases from the project root (`pytest_runner._at`, `evidence.within`). It never changes an evidence rule. The observer
+  refuses a collected case outside the folder, whose name could equal one inside. `adapters.mutmut_folders` leaves out
+  the `mutants/` of a hand-run, whose results mutmut would reuse.
 - Keep pytest-bdd in the test environment. `pytest_observer.py` records the feature, binding and step
   sources of each execution. `pytest_runner.py` loads a private copy of it from outside the project under a random name,
   so that its own lines never count. Keep it free of imports from `earnest`. Match rendered titles and steps to individual rows before crediting full

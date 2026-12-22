@@ -32,7 +32,6 @@ from earnest.reporter import Finding, canonical, evidence_message
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
-_SETTINGS = "earnest.toml"  # names where tests run, and nothing that decides what counts as evidence
 RUN_TIMEOUT = 900  # seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate
 _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
@@ -84,7 +83,7 @@ def _environment() -> dict[str, str]:
 
 
 def _refuse_setting(reason: str) -> NoReturn:
-    msg = f"evidence: {_SETTINGS}: {reason}"
+    msg = f"evidence: {adapters.SETTINGS}: {reason}"
     raise EvidenceError(msg)
 
 
@@ -92,10 +91,12 @@ def test_folder(root: Path) -> str:
     """Return the folder in which the project runs pytest, relative to root, and `.` when `earnest.toml` names none.
 
     Raises:
-        EvidenceError: the file cannot be read, holds another setting, or names no folder of the project.
+        EvidenceError: the file is a link, cannot be read, holds another setting, or names no folder of the project.
     """
+    if (root / adapters.SETTINGS).is_symlink():  # a dangling one would else count as no file
+        _refuse_setting("it must be a file of its own, not a link")
     try:
-        data = tomllib.loads((root / _SETTINGS).read_text(encoding="utf-8"))
+        data = tomllib.loads((root / adapters.SETTINGS).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return "."
     except (OSError, ValueError) as error:
@@ -125,9 +126,20 @@ def within(folder: str, name: str) -> str:
         return name
     local = name.removeprefix(f"{folder}/")
     if local == name:
-        msg = f"evidence: {name} lies outside {folder}, the folder in {_SETTINGS}, so mutmut cannot use it"
+        msg = f"evidence: {name} lies outside {folder}, the folder in {adapters.SETTINGS}, so mutmut cannot use it"
         raise EvidenceError(msg)
     return local
+
+
+def verify_mutable(root: Path, index: Index, levels: Mapping[str, str]) -> None:
+    """Refuse measured code outside the test folder before the judge is asked, since no mutation check can follow.
+
+    Raises:
+        EvidenceError: a file that mutmut would have to change lies outside the folder.
+    """
+    folder = test_folder(root)
+    for path in mutation_files(index, levels):
+        within(folder, path)
 
 
 def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
@@ -662,6 +674,8 @@ def _python_campaign(
         local = [replace(region, path=within(folder, region.path)) for region in regions]
         exact = frozenset(within(folder, node) for node in selection.exact)
         selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact)
+        if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
+            shutil.rmtree(stale)
         found = _campaign(copy / folder, python, str(item.id), local, selection)
         return [replace(mutant, path=(PurePosixPath(folder) / mutant.path).as_posix()) for mutant in found]
 
@@ -803,11 +817,13 @@ def _tool(python: str) -> str:
 
 
 def _project_paths(root: Path, *, inputs_only: bool = False, scope: str = "main") -> list[str]:
+    mutmut = adapters.mutmut_folders(root)
+
     def left_out(folder: Path) -> bool:
         return (
             (folder.parent == root and folder.name.startswith(".") and folder.name != ".github")
             or folder.name in {"node_modules", "__pycache__"}
-            or folder == root / "mutants"  # a hand-run's results, whose mtimes would let mutmut reuse them
+            or folder in mutmut  # a hand-run's results, whose mtimes would let mutmut reuse them
             or adapters.is_virtual_environment(folder)
             or (folder / ".git").exists()  # a checkout of its own
             or (folder / "CACHEDIR.TAG").is_file()

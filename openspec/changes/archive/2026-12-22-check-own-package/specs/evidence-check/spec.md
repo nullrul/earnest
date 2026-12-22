@@ -2,13 +2,14 @@
 
 ## ADDED Requirements
 
-### Requirement: Only code that a test runs itself is credited
+### Requirement: Earnest's own observation of a run is never credited
 
 `earnest-req-59`
 
-A case SHALL get production hits only for code that the test, its fixtures or its steps run. Lines that Earnest's own
-observation of the run executes SHALL never count, also when the project under test is Earnest itself. A test that calls
-the observer's code in the project SHALL be credited with the lines that it runs.
+Lines that Earnest's own observation of the run executes SHALL never count as production hits, also when the project under
+test is Earnest itself. A test that calls the observer's code in the project SHALL be credited with the lines that it runs.
+A case's hits SHALL come from its own run: the test, its fixtures, its steps and any pytest hooks that the project itself
+defines. Earnest does not tell the lines of such a hook from those of the test.
 
 #### Scenario: Tests that run nothing are gaps in Earnest's own package below the top folder
 

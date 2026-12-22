@@ -1,5 +1,7 @@
 """Walk the project and read each source or feature file with the adapter for its suffix."""
 
+import contextlib
+import tomllib
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -10,6 +12,7 @@ from earnest.index import Declaration, Line, Source, has_marks, split_lines
 
 _Adapter = tuple[Callable[[str], tuple[Line, ...]], Callable[[str], frozenset[int]]]
 
+SETTINGS = "earnest.toml"  # names where tests run, and nothing that decides what counts as evidence
 TYPESCRIPT = frozenset({".ts", ".tsx", ".mts", ".cts"})
 
 # Each suffix an adapter reads: the scan that gives its comment lines, and the scan that gives the lines that hold code.
@@ -53,11 +56,23 @@ def _unscanned(folder: Path) -> bool:
     )
 
 
+def mutmut_folders(root: Path) -> set[Path]:
+    """Return where a hand-run of mutmut leaves its results: at the top, and in the test folder that `earnest.toml` names.
+
+    A file that names none is not refused here. `evidence.test_folder` does that before any test runs.
+    """
+    folders = {root / "mutants"}
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        folders.add(root / tomllib.loads((root / SETTINGS).read_text(encoding="utf-8"))["pytest"]["folder"] / "mutants")
+    return folders
+
+
 def source_paths(root: Path, *, exclude: Callable[[Path], bool] | None = None) -> Iterator[str]:
     """List regular project source paths before filtering code for test tags."""
+    mutmut = mutmut_folders(root)
 
     def skip(folder: Path) -> bool:
-        return folder == root / "mutants" or _unscanned(folder) or (exclude is not None and exclude(folder))
+        return folder in mutmut or _unscanned(folder) or (exclude is not None and exclude(folder))
 
     for path in walk(root, skip):
         file = root / path
@@ -68,7 +83,7 @@ def source_paths(root: Path, *, exclude: Callable[[Path], bool] | None = None) -
 def scan(root: Path) -> list[Source]:
     """Scan Python, TypeScript and Gherkin files in project path order.
 
-    Hidden and generated folders, a top-level `mutants`, virtual environments and nested projects are left out, and so
+    Hidden and generated folders, mutmut's own `mutants`, virtual environments and nested projects are left out, and so
     are symlinks and binary files with a NUL byte in the first 8000 bytes. Code files need an ID mark.
     Read feature files even without marks to find untagged scenarios. Decode UTF-8, dropping a byte order mark
     and replacing invalid bytes.

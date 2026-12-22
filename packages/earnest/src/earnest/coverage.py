@@ -35,11 +35,15 @@ _UNMEASURED = "a file that the main assessment measured has no measurement now"
 _BLOCKED = "mandatory evidence is unmet, so a line can lack a test only until that is fixed"
 
 
-def _project_options(copy: Path) -> list[str]:
-    """Keep pytest's project options except coverage settings that conflict with the measurement."""
+def _project_options(copy: Path, folder: str) -> list[str]:
+    """Keep pytest's project options except coverage settings that conflict with the measurement.
+
+    Settings above a named folder are refused. pytest would find them there but read their `testpaths` from the folder.
+    """
+    base = copy / folder
     try:
         # Use pytest's own discovery order for pytest.ini, pyproject.toml, setup.cfg, and native TOML.
-        config = locate_config(copy, [copy])[2]
+        _, file, config, *_ = locate_config(base, [base])
         options = _arguments(config["addopts"].value) if "addopts" in config else []
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
         parser.add_argument("--cov", nargs="?")
@@ -51,6 +55,12 @@ def _project_options(copy: Path) -> list[str]:
     except (argparse.ArgumentError, ValueError, pytest.UsageError, pytest.fail.Exception) as error:
         msg = f"coverage: cannot read pytest options: {error}"
         raise evidence.EvidenceError(msg) from error
+    if folder != "." and config and file is not None and file.parent != base:
+        msg = (
+            f"coverage: the pytest settings in {file.name} lie above {folder}, the folder in {adapters.SETTINGS}:"
+            " move them into that folder, with paths that hold from there"
+        )
+        raise evidence.EvidenceError(msg)
     return _enabled_plugins(remaining)
 
 
@@ -94,6 +104,7 @@ def discover(
 
     Jest runs when a tag or a feature binding names a TypeScript test. pytest runs unless such a project has no Python.
     """
+    evidence.test_folder(root)  # refuses a wrong setting before any test runs, also when only Jest does
     if version is None:
         version = evidence.input_version(root, index.scope)
     if required is None:
@@ -114,7 +125,7 @@ def discover(
             evidence._copy(root, copy, index.scope)
             evidence.verify_inputs(copy, version, index.scope)
             folder = evidence.test_folder(copy)
-            result = pytest_runner.run(copy, _project_options(copy / folder), binding, folder)
+            result = pytest_runner.run(copy, _project_options(copy, folder), binding, folder)
             evidence.verify_inputs(copy, version, index.scope)
         # Both runners' executions count before one is matched, so a second claim in either language is ambiguous.
         bdd_nodes, incomplete = _bdd_nodes(required, replace(result, bdd=result.bdd + _jest_executions(jest)))
