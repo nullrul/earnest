@@ -11,8 +11,10 @@ broken ID, cannot be checked, or lack a required test.
 
 `earnest-req-9`
 
-`earnest lint` and `earnest check` SHALL take their requirements, with their scenarios, from every `spec.md` below
-`openspec/specs/`.
+`earnest lint` and `earnest check` SHALL read requirements and scenarios from every `spec.md` below
+`openspec/specs/` by default. With `--change <name>`, both SHALL check the effective specs after applying
+only the named open change to main, including additions when no main spec exists. Neither command
+requires Git.
 
 #### Scenario: A project whose specs, code and tests agree has no findings
 
@@ -28,9 +30,10 @@ broken ID, cannot be checked, or lack a required test.
 
 `earnest-req-10`
 
-`earnest lint` SHALL report an error, at the file and line, for each requirement and each scenario in the main specs that
-has no ID on the first non-blank line under its heading, or a malformed one, or a number that another one of its kind
-already has, or a project name other than the one that the project's IDs start with.
+For each effective requirement and scenario, `earnest lint` SHALL report an error at the file and line for a
+missing or malformed ID in backticks on the first non-blank line under its heading, a repeated number of its
+kind or a wrong project name. It SHALL suggest restoring a lost ID and suggest new project IDs in sequence
+from one above the highest number of each kind in main, open changes and the archive.
 
 #### Scenario: Every broken ID and every gap in the main specs is a finding at its file and line
 
@@ -56,10 +59,10 @@ already has, or a project name other than the one that the project's IDs start w
 
 `earnest-req-11`
 
-`earnest lint` SHALL report an error at the requirement's file and line for each missing required kind of test tag.
-A requirement SHALL need a unit test by default, or the test kinds that its `Needs:` line lists. If any linked
-required test passes without executing production code, `earnest check` SHALL report a gap at the requirement's
-file and line and identify that test, even when another linked test executes production code.
+Each effective requirement SHALL need a unit test by default or the kinds listed by `Needs:`. `earnest lint`
+SHALL report each missing tag kind as an error at the requirement's file and line unless the link is pending
+on work affected by a selected change with an unticked task. `earnest check` SHALL report an error there
+naming each passing required test that runs no production code, even when another test runs it.
 
 #### Scenario: A Needs line sets what a requirement needs
 
@@ -92,8 +95,8 @@ file and line and identify that test, even when another linked test executes pro
 
 `earnest-req-13`
 
-`earnest lint` SHALL report an error, at the file and line of the requirement, for each requirement in the main specs that
-has no statement with the word SHALL or MUST, and for each that has no scenario.
+`earnest lint` SHALL report an error at each effective requirement's file and line if its statement contains
+neither SHALL nor MUST. It SHALL report a separate error there if the requirement has no scenario.
 
 #### Scenario: A requirement without a statement or a scenario is a finding
 
@@ -109,8 +112,10 @@ has no statement with the word SHALL or MUST, and for each that has no scenario.
 
 `earnest-req-14`
 
-`earnest lint` and `earnest check` SHALL exit with code 2, and say on stderr what is missing, in a folder that holds
-neither a main spec nor an open change.
+With neither a main spec nor an open change, `earnest lint` and `earnest check` SHALL explain what is
+missing on stderr and exit 2. In a project with only a proposal, default lint SHALL report zero requirements
+and exit 0. Both commands SHALL reject invalid selections with a nonzero exit. An empty scope SHALL never
+certify completion.
 
 #### Scenario: A folder without specs or changes cannot be checked
 

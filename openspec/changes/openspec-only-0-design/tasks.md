@@ -13,7 +13,7 @@ one delivers and depends on.
 - [x] 1.10 `openspec-only-10-current-evidence` is archived; exit scenario: Missing mandatory evidence blocks both fresh and cached judgement
 - [x] 1.7 `openspec-only-7-judge-scenarios` is archived; exit scenario: Code that meets the SHALL statement and breaks a scenario is reported
 - [x] 1.13 `openspec-only-13-subscription-judge` is archived; exit scenario: One valid CLI response supplies both verdicts and an unchanged repeat makes no call
-- [ ] 1.5 `openspec-only-5-open-changes` is archived; exit scenario: Archiving a finished change leaves the findings the same
+- [x] 1.5 `openspec-only-5-open-changes` is archived; exit scenario: Archiving a finished change leaves the findings the same
 - [ ] 1.6 `openspec-only-6-bdd-scenarios` is archived; exit scenario: Every spec scenario and BDD scenario without its match is a finding
 - [ ] 1.14 `openspec-only-14-local-completion` is archived; exit scenario: An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes
 - [ ] 1.11 `openspec-only-11-jest-coverage` is archived; exit scenario: Two Jest cases share one original TypeScript line and each owns only its branch
