@@ -1,6 +1,7 @@
 """Control one freshly dispatched GitHub Actions run through the installed `gh` and its existing login."""
 
 import json
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -8,12 +9,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from earnest.remote import ControllerError, Seen
+from earnest.remote import ControllerError, RefusedError, Seen
 
 
 _TITLE = "earnest "
 _TIMEOUT = 60
-_OK, _ACCEPTED, _EMPTY, _CONFLICT = 200, 202, 204, 409
+_OK, _ACCEPTED, _EMPTY = 200, 202, 204
+_REQUEST_TIMEOUT = 408
+_OTHER = "GitHub answered for another run"
+_FIRST = "Only the first attempt of a run counts"
 
 
 def _get(data: object, name: str, kind: type) -> Any:  # noqa: ANN401
@@ -72,12 +76,15 @@ class GitHubActions:
     def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, bytes]:
         argv = [self.gh, "api", "--hostname", "github.com", "--include", "--method", method]
         argv += ["--header", "X-GitHub-Api-Version: 2022-11-28", *(["--input", "-"] if body else [])]
+        # These two make gh color the answer even without a terminal.
+        env = {key: value for key, value in os.environ.items() if key not in ("GH_FORCE_TTY", "CLICOLOR_FORCE")}
         try:
             done = subprocess.run(  # noqa: S603
                 [*argv, f"/repos/{self.repo}/actions/{path}"],
                 input=json.dumps(body).encode() if body else b"",
                 capture_output=True,
                 timeout=_TIMEOUT,
+                env=env | {"NO_COLOR": "1"},
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -90,7 +97,7 @@ class GitHubActions:
             raise ControllerError(message)
         return int(status[1]), content
 
-    def _read(self, path: str) -> object:
+    def _read(self, path: str) -> dict[str, Any]:
         code, content = self._call("GET", path)
         if code != _OK:
             message = f"GitHub refused a status read: HTTP {code}"
@@ -98,15 +105,19 @@ class GitHubActions:
         try:
             data: object = json.loads(content)
         except (ValueError, RecursionError):
+            data = None
+        if not isinstance(data, dict):
             message = "Malformed answer from GitHub"
-            raise ControllerError(message) from None
+            raise ControllerError(message)
         return data
 
     def _send(self, path: str, accepted: tuple[int, ...], body: dict[str, Any] | None = None) -> None:
         code, _ = self._call("POST", path, body)
         if code not in accepted:
             message = f"GitHub refused a request: HTTP {code}"
-            raise ControllerError(message)
+            # A request that timed out or met a server error may still have been carried out.
+            definite = 400 <= code < 500 and code != _REQUEST_TIMEOUT  # noqa: PLR2004
+            raise (RefusedError if definite else ControllerError)(message)
 
     def start(self, correlation: str) -> None:
         """Dispatch the workflow once."""
@@ -127,30 +138,39 @@ class GitHubActions:
             raise ControllerError(message)
         return str(_get(found[0], "id", int)) if found else None
 
-    def status(self, run: str) -> Seen:
-        """Read the run and its only job, both from the first attempt."""
-        state = self._read(f"runs/{run}")
-        if str(_get(state, "id", int)) != run:
-            message = "GitHub answered for another run"
-            raise ControllerError(message)
+    def _job(self, run: str, state: dict[str, Any]) -> tuple[str | None, str | None, float | None]:
+        """Read the worker and the ending from the only job of the first attempt."""
         jobs = self._read(f"runs/{run}/attempts/1/jobs?per_page=100")
         rows = _get(jobs, "jobs", list)
-        if _get(state, "run_attempt", int) != 1 or any(_get(job, "run_attempt", int) != 1 for job in rows):
-            message = "Only the first attempt of a run counts"
-            raise ControllerError(message)
+        if any(_get(job, "run_attempt", int) != 1 for job in rows):
+            raise ControllerError(_FIRST)
         if any(str(_get(job, "run_id", int)) != run for job in rows):
-            message = "GitHub answered for another run"
-            raise ControllerError(message)
-        correlation = _get(state, "display_title", str).removeprefix(_TITLE)
+            raise ControllerError(_OTHER)
         if not rows and _get(state, "status", str) != "completed":
-            return Seen(correlation, run, 1, None)
+            return None, None, None
         if len(rows) != 1 or _get(jobs, "total_count", int) != 1:
             message = "Expected a run with one job"
             raise ControllerError(message)
         # GitHub reports no runner, or runner 0, until one has taken the job.
         worker = str(_get(rows[0], "runner_id", int)) if rows[0].get("runner_id") else None
-        return Seen(correlation, run, 1, worker, *_ending(state, rows[0]))
+        return worker, *_ending(state, rows[0])
+
+    def status(self, run: str) -> Seen:
+        """Read the run and its only job, both from the first attempt."""
+        state = self._read(f"runs/{run}")
+        if str(_get(state, "id", int)) != run:
+            raise ControllerError(_OTHER)
+        if _get(state, "run_attempt", int) != 1:
+            raise ControllerError(_FIRST)
+        correlation = _get(state, "display_title", str).removeprefix(_TITLE)
+        try:
+            return Seen(correlation, run, 1, *self._job(run, state))
+        except ControllerError as error:
+            # The run alone is enough to cancel it. A completed run has nothing left to cancel.
+            if state.get("status") == "completed":
+                raise
+            return Seen(correlation, run, 1, None, doubt=str(error))
 
     def cancel(self, run: str) -> None:
-        """Ask for cancellation. 202 accepts it and 409 refuses it, and both leave the ending to a status read."""
-        self._send(f"runs/{run}/cancel", (_ACCEPTED, _CONFLICT))
+        """Ask for cancellation. Only 202 accepts it. After 409 the caller reads the status and asks again."""
+        self._send(f"runs/{run}/cancel", (_ACCEPTED,))

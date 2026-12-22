@@ -7,7 +7,7 @@ from copy import deepcopy
 import pytest
 
 from earnest.github_actions import GitHubActions
-from earnest.remote import ControllerError, Seen
+from earnest.remote import ControllerError, RefusedError, Seen
 
 
 RUN = {
@@ -31,6 +31,7 @@ JOB = {
     "completed_at": "2026-12-22T15:25:38Z",
 }
 NAME = "51095271525"
+OPEN = {"status": "in_progress", "conclusion": None}
 
 
 @pytest.fixture
@@ -147,11 +148,60 @@ def test_an_absent_or_silent_gh_is_no_answer(github, error):
 
 
 # [utest->earnest-req-58]
-def test_202_and_409_both_answer_a_cancel_request_and_nothing_else_does(github):
+@pytest.mark.parametrize(
+    ("answers", "reason"),
+    [
+        ([(200, {"total_count": 2, "jobs": [JOB | OPEN, JOB | OPEN]})], "one job"),
+        ([(502, {})], "HTTP 502"),
+        ([(200, {"total_count": 1, "jobs": [JOB | OPEN | {"runner_id": "7"}]})], "Malformed"),
+        ([subprocess.TimeoutExpired("gh", 60)], "No answer from gh"),
+    ],
+)
+def test_a_running_run_is_identified_without_usable_job_evidence(github, answers, reason):
+    controller, queue, _ = github
+    queue += [(200, RUN | OPEN), *answers]
+    seen = controller.status(NAME)
+    assert (seen.correlation, seen.run, seen.attempt, seen.worker, seen.conclusion) == ("abc", NAME, 1, None, None)
+    assert reason in seen.doubt
+
+
+# [utest->earnest-req-58]
+@pytest.mark.parametrize("change", [{"id": 5}, {"run_attempt": 2}, {"display_title": None}])
+def test_a_running_run_that_does_not_identify_itself_is_refused(github, change):
+    with pytest.raises(ControllerError):
+        _status(github, RUN | OPEN | change, OPEN)
+
+
+# [utest->earnest-req-58]
+def test_gh_is_asked_for_plain_text(github, monkeypatch):
+    controller, answers, _ = github
+    fake, seen = subprocess.run, []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **options: seen.append(options["env"]) or fake(argv, **options))
+    for name, value in {"GH_FORCE_TTY": "1", "CLICOLOR_FORCE": "1", "GH_CONFIG_DIR": "/login"}.items():
+        monkeypatch.setenv(name, value)
+    answers.append((202, {}))
+    controller.cancel(NAME)
+    assert not {"GH_FORCE_TTY", "CLICOLOR_FORCE"} & set(seen[0])
+    assert (seen[0]["NO_COLOR"], seen[0]["GH_CONFIG_DIR"]) == ("1", "/login")
+
+
+# [utest->earnest-req-58]
+@pytest.mark.parametrize(("code", "definite"), [(422, True), (404, True), (408, False), (500, False), (0, False)])
+def test_only_a_definite_refusal_says_that_nothing_was_started(github, code, definite):
+    controller, answers, _ = github
+    answers.append((code, {}))
+    with pytest.raises(ControllerError) as error:
+        controller.start("abc")
+    assert isinstance(error.value, RefusedError) is definite
+
+
+# [utest->earnest-req-58]
+def test_only_202_accepts_a_cancel_request(github):
     controller, answers, calls = github
     answers += [(202, {}), (409, {}), (403, {})]
     assert controller.cancel(NAME) is None
-    assert controller.cancel(NAME) is None
+    with pytest.raises(ControllerError, match="HTTP 409"):
+        controller.cancel(NAME)
     with pytest.raises(ControllerError, match="HTTP 403"):
         controller.cancel(NAME)
     assert calls[0][0][-1] == f"/repos/example/throwaway/actions/runs/{NAME}/cancel"

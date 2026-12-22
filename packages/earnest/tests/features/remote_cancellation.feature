@@ -73,3 +73,10 @@ Feature: Enforce one deadline on a remote worker and confirm how it ended
     Given the CI pipeline has a GitHub Actions run past its deadline
     When GitHub reports a second attempt of that run
     Then the supervisor reports Incomplete and sends no cancel request to the second attempt
+
+  @earnest-scn-168
+  Scenario: Unusable job evidence does not stop the cancellation
+    Given the CI pipeline has GitHub Actions runs that outlast their deadline
+    When the job list is unreadable or names two jobs
+    Then each run is cancelled after its deadline and stays Incomplete with the reason
+    And a later resume confirms each cancellation once its one job is readable

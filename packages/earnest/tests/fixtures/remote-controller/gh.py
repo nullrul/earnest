@@ -40,7 +40,8 @@ def view(run, mode):
     shared = {"status": "completed" if done else "in_progress", "conclusion": run["conclusion"], "run_attempt": number}
     seen = {"id": name, "display_title": title, "event": "workflow_dispatch", **shared}
     job = {"id": 9, "run_id": name, "runner_id": runner, "runner_name": f"GitHub Actions {runner}", "name": "worker"}
-    return seen, {"total_count": 1, "jobs": [{**job, **shared, "completed_at": stamp(ended) if done else None}]}
+    jobs = [{**job, **shared, "completed_at": stamp(ended) if done else None}] * mode.get("jobs", 1)
+    return seen, {"total_count": len(jobs), "jobs": jobs}
 
 
 def cancel(run, mode):
@@ -79,6 +80,8 @@ def answer(state, method, path, body):
         progress(run, mode)
     if run["ended"] is not None and mode.get("alter") == "malformed":
         return 200, "malformed"
+    if "/jobs" in path and mode.get("unreadable"):
+        return 502, {}
     found = view(run, mode)["/jobs" in path]
     return (401 if run["ended"] is not None and mode.get("alter") == "unauthenticated" else 200), found
 

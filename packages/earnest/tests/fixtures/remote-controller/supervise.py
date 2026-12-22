@@ -1,4 +1,4 @@
-"""Run one remote supervision as its own process and die by SIGKILL at the chosen point."""
+"""Start one remote supervision as its own process, which dies by SIGKILL at the chosen point or from outside."""
 
 import json
 import os
@@ -39,11 +39,5 @@ class Crashing(GitHubActions):
 
 remote._save = saving
 controller = Crashing(**request["controller"])
-limits = {"confirm": request["confirm"], "poll": 0.05}
-records = Path(request["records"])
-if request["resume"]:
-    done = remote.resume_remote(records / "review/first", controller, cancel=request.get("cancel", False), **limits)
-else:
-    attempt = remote.RemoteAttempt("review", "first", request["deadline"])
-    done = remote.supervise_remote(attempt, controller, records, **limits)
-print(json.dumps({"status": done.status, "reasons": done.reasons, "receipt": str(done.receipt or "")}))
+attempt = remote.RemoteAttempt("review", "first", request["deadline"])
+remote.supervise_remote(attempt, controller, Path(request["records"]), confirm=20, poll=0.05)

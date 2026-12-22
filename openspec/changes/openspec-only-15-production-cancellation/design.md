@@ -31,6 +31,9 @@ Paths are relative to `packages/earnest/src/earnest/`.
 
 `Termination.status` is `Cancelled` or `Finished` with a receipt, or `Incomplete` without one.
 
+`Seen.doubt` says why the evidence about the worker is unusable while the run itself is identified. Such a read allows a
+cancel request and never an ending. `RefusedError` is a `ControllerError` that says that the request was not carried out.
+
 ## Runtime
 
 A launch covers [a crash around the launch](specs/remote-cancellation/spec.md#scenario-a-crash-around-the-launch-never-starts-a-second-worker)
@@ -55,9 +58,6 @@ sequenceDiagram
     opt termination.json exists
       R-->>A: the recorded ending, no request
     end
-    opt cancel asked and no intent yet
-      R->>R: _save(cancel.json)
-    end
   end
   R->>R: _watch
 ```
@@ -70,8 +70,9 @@ Every other scenario runs through the watch loop: the
 [no ending](specs/remote-cancellation/spec.md#scenario-an-accepted-cancellation-that-never-ends-stays-incomplete),
 [a worker that finished first](specs/remote-cancellation/spec.md#scenario-a-worker-that-finished-just-before-the-cancellation-keeps-its-true-result),
 [unrelated responses](specs/remote-cancellation/spec.md#scenario-responses-about-other-work-or-without-authority-decide-nothing),
-[both cancel answers](specs/remote-cancellation/spec.md#scenario-either-answer-to-a-cancel-request-leads-to-a-status-read)
-and [a second attempt](specs/remote-cancellation/spec.md#scenario-a-run-that-was-started-again-is-refused).
+[both cancel answers](specs/remote-cancellation/spec.md#scenario-either-answer-to-a-cancel-request-leads-to-a-status-read),
+[a second attempt](specs/remote-cancellation/spec.md#scenario-a-run-that-was-started-again-is-refused)
+and [unusable job evidence](specs/remote-cancellation/spec.md#scenario-unusable-job-evidence-does-not-stop-the-cancellation).
 
 ```mermaid
 sequenceDiagram
@@ -79,7 +80,9 @@ sequenceDiagram
   participant C as GitHubActions
   participant G as gh
   loop until an ending or the confirmation limit
-    R->>R: _watch computes the time left and whether cancellation is due
+    opt cancel asked and no intent yet
+      R->>R: _save(cancel.json)
+    end
     R->>R: _look reads run.json
     opt no run bound
       R->>C: find(correlation)
@@ -91,12 +94,14 @@ sequenceDiagram
     R->>R: _look compares and binds run, attempt and worker
     alt matching terminal status
       R->>R: _confirm saves termination.json and returns
-    else due, still running, no request sent by this process
+    else ControllerError or a failed save
+      R->>R: keep the reason, decide nothing
+    end
+    R->>R: compute the time left and whether cancellation is due
+    opt due, run identified and running, no request accepted yet
       R->>R: _save(cancel.json) unless it exists
       R->>C: cancel(run)
-      C->>G: POST cancel, 202 or 409
-    else ControllerError
-      R->>R: keep the reason, decide nothing
+      C->>G: POST cancel, 202 accepts it
     end
   end
 ```
@@ -122,6 +127,14 @@ Approved (Claude under owner delegation, 2026-12-22)
   dispatch request would be lost in a crash before it is saved.
 - **Only the first attempt counts.** GitHub reuses the run ID for a rerun, so a cancel request could stop work that this
   attempt never started.
+- **The run alone allows a cancellation.** The deadline matters most when something is wrong, so two jobs, an unreadable
+  job list or a changed runner cannot hold it back. The run's ID, title and attempt 1 are enough to stop it. The
+  receipt still needs one job on the first runner.
+- **Only 202 ends the asking.** After 409 the loop reads the status and asks again while the worker is running.
+- **A definite refusal of the start ends the call.** An HTTP 4xx answer other than 408 started nothing, so waiting for the
+  deadline is useless. Any other failure may have arrived. The search goes on, and its error stays in the reasons.
+- **A failed save is tried again.** An error such as a full disk must not end the supervision. No request is sent before
+  its intent is saved, so a disk that stays full leaves the worker running and the result Incomplete with that reason.
 - **The job tells how the worker ended.** The run can be cancelled just after its job succeeded. A cancellation needs both.
 - **`Cancelled` and `Finished` are separate from the local Complete, Failed and Incomplete.** They say how the worker
   ended. The late ending is a reason in the receipt.
@@ -136,7 +149,12 @@ Approved (Claude under owner delegation, 2026-12-22)
 - A job cancelled before a runner took it names no worker, so it stays Incomplete.
 - Something outside must restart a dead supervisor. While it is down, only the workflow's own `timeout-minutes` limits
   the worker.
-- A cancel request follows a valid status read. While GitHub's status is unreadable, no request is sent.
+- A cancel request follows a valid read of the run. While that is unreadable, no request is sent.
 - One process sends one accepted cancel request. If GitHub drops it, the next resume sends it again.
+- A job with a job-level `if: always()` ignores a normal cancellation and runs until its own timeout.
+- A crash between creating the folder and saving `plan.json` leaves a folder that can be neither launched nor resumed.
+  Nothing was started, so use a new attempt name.
+- Each `gh` call may take 60 seconds. A slow answer delays the cancel request and the end of the wait by that much.
+- Late and early endings compare GitHub's clock with the local one, so a wrong local clock gives a wrong reason.
 - After a restart the deadline depends on the wall clock of that machine.
 - The search covers the newest 100 dispatches of the workflow. An older run is not found and stays Incomplete.

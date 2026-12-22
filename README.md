@@ -352,6 +352,7 @@ mutation. Otherwise, missing output, validation or evidence leaves it **Incomple
 
 `earnest.remote` launches one GitHub Actions run, cancels it at an absolute deadline and confirms how it ended.
 The workflow needs one job, a `workflow_dispatch` input named `correlation` and `run-name: earnest ${{ inputs.correlation }}`.
+The job must have no job-level `if: always()`, which ignores a cancellation.
 Requests go through the installed `gh` and its login, which needs write access to Actions.
 
 ```python
@@ -365,6 +366,12 @@ A resume keeps the original deadline and never launches again. Pass `cancel=True
 **Finished** come with `termination.json`, written only after GitHub shows the same run, attempt and runner as ended.
 An accepted cancel request proves nothing, so without that status the result is **Incomplete** and you can resume again.
 Finished says how the worker ended and leaves its outputs unchecked. Restarting a dead supervisor is up to you.
+
+At the deadline the run is cancelled even if its job cannot be read or its runner changed, but the receipt then waits
+for one readable job. A second attempt of the run is never cancelled. `done.reasons` holds the last obstacle, such as a
+failed start request or a full disk. If GitHub refuses the start, the call returns at once. `confirm` (600 seconds) limits
+the wait after the deadline and `poll` (15 seconds) sets the pause between reads. If a crash leaves an attempt folder without
+`plan.json`, nothing was started: use a new attempt name.
 This is tested offline only. It has not yet cancelled a real run.
 
 ### Verify the capacity counter with Lean

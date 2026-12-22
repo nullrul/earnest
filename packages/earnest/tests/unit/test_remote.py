@@ -16,16 +16,15 @@ class Fake:
 
     identity = "fake"
 
-    def __init__(self, *answers, lost=False):
-        """Lose the start request on demand."""
+    def __init__(self, *answers, lost=None):
+        """Lose or refuse the start request on demand."""
         self.answers, self.calls, self.lost = list(answers), [], lost
 
     def start(self, correlation):
         self.calls.append("start")
         self.correlation = correlation
         if self.lost:
-            message = "No answer from gh"
-            raise ControllerError(message)
+            raise self.lost
 
     def find(self, correlation):
         self.calls.append("find")
@@ -54,7 +53,7 @@ def ended(conclusion="cancelled", at=None, **changes):
 def run(tmp_path):
     folder = tmp_path / "review/first"
 
-    def start(*answers, seconds=0.05, resume=None, lost=False):
+    def start(*answers, seconds=0.05, resume=None, lost=None):
         if resume:
             resume.answers = list(answers)
             done = remote.resume_remote(folder, resume, confirm=0.05, poll=0.001)
@@ -74,18 +73,52 @@ def _read(folder, name):
 
 # [utest->earnest-req-55]
 def test_a_lost_start_request_is_searched_for_and_never_repeated(run):
-    first = run(lost=True)
+    first = run(lost=ControllerError("No answer from gh"))
     assert first.done.status == "Incomplete"
-    assert first.done.reasons == ("No remote run carries this correlation",)
+    assert first.done.reasons == ("No remote run carries this correlation", "No answer from gh")
     again = run(ended("success"), resume=first.controller)
     assert again.done.status == "Finished"
     assert first.controller.calls.count("start") == 1
 
 
 # [utest->earnest-req-55]
+def test_a_lost_start_request_that_arrived_leaves_no_trace_in_the_reasons(run):
+    done = run(RUNNING, lost=ControllerError("No answer from gh"))
+    assert done.done.reasons == ("Cancellation is not confirmed",)
+
+
+# [utest->earnest-req-55]
+def test_a_refused_start_request_ends_the_wait_at_once(run):
+    done = run(lost=remote.RefusedError("GitHub refused a request: HTTP 422"), seconds=2)
+    assert done.done == remote.Termination("Incomplete", ("GitHub refused a request: HTTP 422",), None)
+    assert done.controller.calls == ["start"]
+
+
+# [utest->earnest-req-55]
+@pytest.mark.parametrize(
+    "limits",
+    [{"confirm": value} for value in (-1, None, float("nan"), float("inf"), True, 10**400)]
+    + [{"poll": value} for value in (0, -1, None, float("nan"), float("inf"), "1")],
+)
+def test_unusable_limits_are_refused_before_anything_is_recorded_or_asked(tmp_path, run, limits):
+    controller = Fake(RUNNING)
+    records = tmp_path / "records"
+    records.mkdir()
+    with pytest.raises(ValueError, match="finite confirm"):
+        remote.supervise_remote(RemoteAttempt("review", "first", time.time() + 60), controller, records, **limits)
+    assert not list(records.iterdir())
+    first = run(RUNNING)
+    before = sorted(path.name for path in first.folder.iterdir()), list(first.controller.calls)
+    with pytest.raises(ValueError, match="finite confirm"):
+        remote.resume_remote(first.folder, first.controller, cancel=True, **limits)
+    assert (sorted(path.name for path in first.folder.iterdir()), first.controller.calls) == before
+    assert not controller.calls
+
+
+# [utest->earnest-req-55]
 @pytest.mark.parametrize(
     ("name", "deadline"),
-    [("../x", 1e12), ("", 1e12), ("ok", 0), ("ok", float("inf")), ("ok", float("nan")), ("ok", "9")],
+    [("../x", 1e12), ("", 1e12), ("ok", 0), ("ok", float("inf")), ("ok", float("nan")), ("ok", "9"), ("ok", 10**400)],
 )
 def test_an_unsafe_identity_or_unusable_deadline_leaves_no_record(tmp_path, name, deadline):
     controller = Fake(RUNNING)
@@ -141,6 +174,92 @@ def test_asking_again_while_unconfirmed_keeps_the_first_intent(run):
     again = remote.resume_remote(first.folder, first.controller, cancel=True, confirm=0, poll=0.001)
     assert again.status == "Incomplete"
     assert _read(first.folder, "cancel") == intent
+
+
+# [utest->earnest-req-56]
+@pytest.mark.parametrize("answer", [replace(RUNNING, worker="runner-4"), QUEUED, replace(QUEUED, doubt="HTTP 502")])
+def test_unusable_worker_evidence_cannot_stop_the_cancellation(run, answer):
+    done = run(RUNNING, answer)
+    assert done.controller.calls.count("cancel 7") == 1
+    reason = answer.doubt or "The answer names another run, attempt or worker"
+    assert done.done == remote.Termination("Incomplete", (reason,), None)
+    assert _read(done.folder, "run")["worker"] == "runner-3"
+    assert run(ended(), resume=done.controller).done.status == "Cancelled"
+
+
+# [utest->earnest-req-56]
+@pytest.mark.parametrize("answer", [replace(RUNNING, attempt=2), replace(RUNNING, run="8")])
+def test_another_run_or_attempt_is_never_cancelled(run, answer):
+    done = run(RUNNING, answer, seconds=0.1)
+    assert "cancel 7" not in done.controller.calls
+    assert done.done.reasons == ("The answer names another run, attempt or worker",)
+
+
+# [utest->earnest-req-56]
+def test_a_status_read_that_outlasts_the_deadline_is_followed_by_the_cancellation(run, monkeypatch, tmp_path):
+    status = Fake.status
+
+    def slow(self, name):
+        time.sleep(0.1)
+        return status(self, name)
+
+    monkeypatch.setattr(Fake, "status", slow)
+    controller, start = Fake(RUNNING), time.monotonic()
+    done = remote.supervise_remote(
+        RemoteAttempt("review", "first", time.time() + 0.05), controller, tmp_path, confirm=0.2, poll=30
+    )
+    assert controller.calls[:4] == ["start", "find", "status", "cancel 7"]
+    assert done.status == "Incomplete"
+    assert time.monotonic() - start < 10
+
+
+@pytest.fixture
+def full(monkeypatch):
+    """Refuse to save one record as often as asked."""
+    save, left = remote._save, {}
+
+    def saving(path, data):
+        if left.get(path.stem, 0) > 0:
+            left[path.stem] -= 1
+            raise OSError(28, "No space left on device")
+        save(path, data)
+
+    monkeypatch.setattr(remote, "_save", saving)
+    return left
+
+
+# [utest->earnest-req-56]
+@pytest.mark.parametrize("requested", [False, True])
+def test_an_intent_that_cannot_be_saved_is_tried_again_and_nothing_is_sent_before(run, full, requested):
+    full["cancel"] = 10**9
+    first = run(RUNNING)
+    assert first.done.status == "Incomplete"
+    assert "No space left" in first.done.reasons[0]
+    again = remote.resume_remote(first.folder, first.controller, cancel=requested, confirm=0.05, poll=0.001)
+    assert "No space left" in again.reasons[0]
+    assert "cancel 7" not in first.controller.calls
+    full["cancel"] = 3
+    remote.resume_remote(first.folder, first.controller, cancel=requested, confirm=0.05, poll=0.001)
+    assert first.controller.calls.count("cancel 7") == 1
+    assert _read(first.folder, "cancel")["reason"] == ("requested" if requested else "deadline")
+
+
+# [utest->earnest-req-57]
+def test_a_receipt_that_cannot_be_saved_is_tried_again(run, full):
+    full["termination"] = 3
+    done = run(RUNNING, ended("success"), seconds=60)
+    assert done.done.status == "Finished"
+    assert _read(done.folder, "termination")["conclusion"] == "success"
+
+
+# [utest->earnest-req-57]
+def test_an_ending_before_the_request_is_reported_as_such(run):
+    first = run(RUNNING, seconds=0.05)
+    (first.folder / "cancel.json").unlink()
+    first.controller.answers = [ended(at=time.time() - 1000)]
+    done = remote.resume_remote(first.folder, first.controller, cancel=True, confirm=0.05, poll=0.001)
+    assert done.status == "Cancelled"
+    assert done.reasons == ("The worker ended before the cancellation was requested",)
 
 
 # [utest->earnest-req-57]

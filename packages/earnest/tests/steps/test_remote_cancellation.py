@@ -1,21 +1,36 @@
-"""Kill and restart real supervisor processes against a separate `gh` stand-in with durable state."""
+"""Kill real supervisor processes and take over in this process, against a `gh` stand-in with durable state.
+
+Only a supervisor that has to die runs as a child. Every other call runs here, so that a scenario measures the
+production code that it verifies.
+"""
 
 import json
 import signal
 import subprocess
 import sys
 import time
-from importlib import import_module
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import pytest
 from pytest_bdd import given, scenarios, then, when
+
+from earnest.github_actions import GitHubActions
+from earnest.remote import RemoteAttempt, resume_remote, supervise_remote
 
 
 scenarios("remote_cancellation.feature")
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/remote-controller"
 WORKER = "1000004073"
+
+
+def together(calls):
+    """Run each named call at the same time in its own thread of this process."""
+    with ThreadPoolExecutor(len(calls)) as pool:
+        waiting = {name: pool.submit(call) for name, call in calls.items()}
+        return {name: future.result() for name, future in waiting.items()}
 
 
 class Remote:
@@ -35,26 +50,31 @@ class Remote:
         self.controller = {"repo": "example/throwaway", "workflow": "worker.yml", "ref": "main", "gh": str(gh)}
         self.deadline = 0.0
 
-    def launch(self, **options):
-        request = {"controller": self.controller, "records": str(self.records), "confirm": 20, "resume": True}
-        argv = [sys.executable, str(FIXTURE / "supervise.py"), json.dumps(request | options)]
+    def start(self, seconds, crash=None):
+        """Supervise in a child process that dies at the crash point or is killed by the caller."""
+        self.deadline = time.time() + seconds
+        request = {"controller": self.controller, "records": str(self.records), "deadline": self.deadline}
+        argv = [sys.executable, str(FIXTURE / "supervise.py"), json.dumps(request | {"crash": crash})]
         return subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
 
-    def start(self, seconds, **options):
+    def supervise(self, seconds, confirm=20):
+        """Supervise in this process until the answer."""
         self.deadline = time.time() + seconds
-        return self.launch(resume=False, deadline=self.deadline, **options)
+        attempt = RemoteAttempt("review", "first", self.deadline)
+        controller = GitHubActions(**self.controller)
+        return self.answer(supervise_remote(attempt, controller, self.records, confirm=confirm, poll=0.05))
 
-    def finish(self, process):
-        stdout, _ = process.communicate(timeout=60)
-        assert process.returncode == 0
-        return json.loads(stdout)
+    def resume(self, confirm=20, *, cancel=False):
+        """Take over in this process from the files that the dead supervisor left."""
+        controller = GitHubActions(**self.controller)
+        return self.answer(resume_remote(self.folder, controller, cancel=cancel, confirm=confirm, poll=0.05))
+
+    def answer(self, done):
+        return {"status": done.status, "reasons": list(done.reasons), "receipt": str(done.receipt or "")}
 
     def killed(self, process):
         process.communicate(timeout=60)
         assert process.returncode == -signal.SIGKILL
-
-    def resume(self, **options):
-        return self.finish(self.launch(**options))
 
     def saved(self, name):
         path = self.folder / f"{name}.json"
@@ -105,8 +125,7 @@ def crash_launch(points):
 
 @then("a restarted supervisor sends no further start request", target_fixture="endings")
 def one_start(points):
-    processes = {point: attempt.launch(confirm=5) for point, attempt in points.items()}
-    endings = {point: points[point].finish(process) for point, process in processes.items()}
+    endings = together({point: partial(attempt.resume, confirm=5) for point, attempt in points.items()})
     assert [len(a.requests("/dispatches")) for a in points.values()] == [0, 1, 1]
     return endings
 
@@ -140,17 +159,16 @@ def running(remote):
     target_fixture="untouched",
 )
 def refused(running, remote):
-    api, github = import_module("earnest.remote"), import_module("earnest.github_actions")
     other = remote("other")  # the same controller identity with its own request log
-    same = github.GitHubActions(**other.controller)
-    moved = github.GitHubActions(**{**other.controller, "ref": "elsewhere"})
+    same = GitHubActions(**other.controller)
+    moved = GitHubActions(**{**other.controller, "ref": "elsewhere"})
     before = {path.name: path.read_bytes() for path in running.folder.iterdir()}
     with pytest.raises(FileExistsError):
-        api.supervise_remote(api.RemoteAttempt("review", "first", time.time() + 60), same, running.records)
+        supervise_remote(RemoteAttempt("review", "first", time.time() + 60), same, running.records)
     with pytest.raises(ValueError, match="controller"):
-        api.resume_remote(running.folder, moved, cancel=True)
+        resume_remote(running.folder, moved, cancel=True)
     with pytest.raises(BlockingIOError):
-        api.resume_remote(running.folder, same, cancel=True)
+        resume_remote(running.folder, same, cancel=True)
     return before, other
 
 
@@ -178,9 +196,8 @@ def outlasting(remote):
 
 @when("the supervisor is killed with SIGKILL and restarted before the deadline", target_fixture="done")
 def restart(attempt):
-    process = attempt.launch()
     assert time.time() < attempt.deadline
-    return attempt.finish(process)
+    return attempt.resume()
 
 
 @then("the restarted supervisor sends no cancel request before the original deadline")
@@ -281,7 +298,7 @@ def stubborn(remote):
 @when("the controller accepts the cancel request and the worker keeps running", target_fixture="done")
 @when("GitHub reports a second attempt of that run", target_fixture="done")
 def unconfirmed(attempt):
-    return attempt.finish(attempt.start(1, confirm=1))
+    return attempt.supervise(1, confirm=1)
 
 
 @then("the supervisor reports Incomplete without a termination receipt")
@@ -306,7 +323,7 @@ def ending(remote):
 
 @when("the worker succeeds before the cancel request takes effect", target_fixture="done")
 def success(attempt):
-    return attempt.finish(attempt.start(1))
+    return attempt.supervise(1)
 
 
 @then("the supervisor reports Finished with the worker's own conclusion")
@@ -325,8 +342,7 @@ def late(attempt):
 def unrelated(points, remote):
     names = ("run", "attempt", "worker", "correlation", "malformed", "unauthenticated")
     points.update({name: remote(name, alter=name) for name in names})
-    started = {name: attempt.start(1, confirm=2) for name, attempt in points.items()}
-    return {name: points[name].finish(process) for name, process in started.items()}
+    return together({name: partial(attempt.supervise, 1, confirm=2) for name, attempt in points.items()})
 
 
 @then("each supervisor reports Incomplete with the reason and writes no termination receipt")
@@ -350,17 +366,21 @@ def nothing(points, reasons):
 def either(points, remote):
     points.update({code: remote(str(code), code=code, settle=2) for code in (202, 409)})
     for attempt in points.values():
-        attempt.confirmed(attempt.finish(attempt.start(1)))
+        attempt.confirmed(attempt.supervise(1))
 
 
 @then("each supervisor decides only after a later status read shows the run and its job completed")
 def read_later(points):
     for code, attempt in points.items():
         log = attempt.github()["log"]
-        (sent,) = [i for i, row in enumerate(log) if row["path"].endswith("/cancel")]
-        assert log[sent]["code"] == code
+        sent = next(i for i, row in enumerate(log) if row["path"].endswith("/cancel"))
+        assert {row["code"] for row in attempt.requests("/cancel")} == {code}
         after = [row["path"].rsplit("/", 1)[-1].split("?")[0] for row in log[sent + 1 :]]
-        assert after == [str(attempt.github()["runs"][0]["id"]), "jobs"] * 3
+        read = [str(attempt.github()["runs"][0]["id"]), "jobs"]
+        # 409 did not accept the request, so it is sent again after each read that still shows a running worker.
+        again = ["cancel"] if code == 409 else []
+        assert after == (read + again) * 2 + read
+        assert attempt.github()["runs"][0]["cancelled"] == 1
 
 
 @given("the CI pipeline has a GitHub Actions run past its deadline", target_fixture="attempt")
@@ -374,3 +394,29 @@ def second_attempt(attempt, done):
     assert "first attempt" in done["reasons"][0]
     assert attempt.saved("termination") is None
     assert not attempt.requests("/cancel")
+
+
+@when("the job list is unreadable or names two jobs", target_fixture="reasons")
+def without_job(points, remote):
+    points.update({"HTTP 502": remote("unreadable", unreadable=True), "one job": remote("two", jobs=2)})
+    return together({name: partial(attempt.supervise, 1, confirm=1) for name, attempt in points.items()})
+
+
+@then("each run is cancelled after its deadline and stays Incomplete with the reason")
+def cancelled_without_job(points, reasons):
+    for name, attempt in points.items():
+        (sent,) = attempt.requests("/cancel")
+        assert (sent["code"], sent["at"] >= attempt.deadline) == (202, True)
+        assert reasons[name]["status"] == "Incomplete"
+        assert name in reasons[name]["reasons"][0]
+        assert attempt.saved("termination") is None
+
+
+@then("a later resume confirms each cancellation once its one job is readable")
+def readable(points):
+    for attempt in points.values():
+        state = attempt.github()
+        state["mode"] = {}
+        attempt.state.write_text(json.dumps(state))
+        attempt.confirmed(attempt.resume())
+        assert len(attempt.requests("/cancel")) == 1

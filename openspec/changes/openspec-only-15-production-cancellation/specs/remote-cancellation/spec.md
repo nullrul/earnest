@@ -38,9 +38,9 @@ another controller and a second supervisor on the same record.
 `earnest-req-56`
 
 The remote supervisor SHALL keep the recorded absolute deadline across restarts. Once it has passed, or the caller
-asks for cancellation, a worker still running SHALL be cancelled. The supervisor SHALL durably record that intent
-before the first cancel request and keep that one intent through every restart. Repeating a cancellation SHALL leave
-a confirmed result unchanged.
+asks for cancellation, a worker still running SHALL be cancelled, even while evidence about its job is unusable. The
+supervisor SHALL durably record that intent before the first cancel request and keep that one intent through every
+restart. Repeating a cancellation SHALL leave a confirmed result unchanged.
 
 #### Scenario: A restarted supervisor enforces the original deadline and confirms one cancellation
 
@@ -117,9 +117,9 @@ status the attempt SHALL stay Incomplete and open to another resume. A Finished 
 
 `earnest-req-58`
 
-The GitHub Actions controller SHALL use the installed `gh` login and find a dispatched run by its exact title. It
-SHALL accept only the first attempt of that run with a single job. It SHALL treat both 202 and 409 answers to a
-cancel request as a reason to read the status. It SHALL report an ending only when the run and its job are both
+The GitHub Actions controller SHALL use the installed `gh` login and find a run by its exact title. It SHALL accept
+only its first attempt. Both 202 and 409 answers to a cancel request SHALL lead to a status read, and after 409 a
+running worker SHALL be cancelled again. It SHALL report an ending only when the run and its single job are both
 completed for the same run and attempt, and a cancellation only when both conclusions are cancelled.
 
 #### Scenario: Either answer to a cancel request leads to a status read
@@ -137,3 +137,12 @@ completed for the same run and attempt, and a cancellation only when both conclu
 - **GIVEN** the CI pipeline has a GitHub Actions run past its deadline
 - **WHEN** GitHub reports a second attempt of that run
 - **THEN** the supervisor reports Incomplete and sends no cancel request to the second attempt
+
+#### Scenario: Unusable job evidence does not stop the cancellation
+
+`earnest-scn-168`
+
+- **GIVEN** the CI pipeline has a GitHub Actions run past its deadline
+- **WHEN** its job list is unreadable or names more than one job
+- **THEN** the supervisor cancels the run that its own record identifies and reports Incomplete with the reason
+- **AND** a later resume confirms the cancellation once a single job is readable

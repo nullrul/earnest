@@ -14,7 +14,7 @@
 - [x] 2.3 Unit: add `test_github_actions.py` with answers in GitHub's shapes.
   The field names match a finished run of this repository, read once with GET requests. Check: it passes with 2.4.
 - [x] 2.4 Add `github_actions.py`: dispatch, find by title, read the first attempt, and accept 202 and 409.
-  Check: `test_github_actions.py` and the 11 scenarios pass.
+  Check: `test_github_actions.py` and the 11 scenarios pass. Task 5.4.4 replaces the answer to 409.
 
 ## 3. Documents
 
@@ -41,6 +41,11 @@
   - [x] 5.4.2 Count an ending in the deadline's own second as late, because GitHub cuts times to whole seconds.
   - [x] 5.4.3 Add tests for three behaviours that no test noticed when broken: a worker bound after queueing, an
     ending that names no worker, and a second request that must keep the first intent.
+  - [x] 5.4.4 Fix an independent review: cancel on the run's own identity, retry after 409 and after a failed save, refuse
+    unusable limits, decide after the read, keep the start error, call `gh` without colors and name an early ending.
+    Bound the live exercise and kill it by process ID. Check: each new unit test fails without its fix.
+  - [x] 5.4.5 Run every surviving supervisor in the test process, so that each scenario measures the code that it
+    verifies. Only a supervisor that must die by SIGKILL is a child. Check: every scenario has production hits.
 - [ ] 5.5 Run `openspec-verify-change` on the final diff, or its checks by hand, once 4.1 is done.
 - [x] 5.6 Record recurring lessons, or record none. None.
 
@@ -61,9 +66,9 @@ npx -y @fission-ai/openspec@2.2.0 validate --all --strict
 | Check | Summary | Exit |
 | --- | --- | --- |
 | Scenarios before the implementation | 11 failed, no `earnest.remote` | 1 |
-| Exit scenario | 1 passed, 10 deselected | 0 |
-| All scenarios, also three copies at once | 11 passed each | 0 |
-| Unit tests | 54 passed | 0 |
+| Exit scenario | 1 passed, 11 deselected | 0 |
+| All scenarios, also three copies at once | 12 passed each | 0 |
+| Unit tests | 92 passed | 0 |
 | `make lint`, which includes `make lint-specs` | no findings | 0 |
 | Strict OpenSpec validation | 11 items passed | 0 |
 
@@ -72,6 +77,14 @@ scenarios against real processes, and 1 by a test that no longer ended. Task 5.4
 
 The draft exercise script also ran against the `gh` stand-in: killed with SIGKILL, resumed to Cancelled with exit 0, and
 repeated with the same receipt and no further request.
+
+After the review fixes in 5.4.4, 17 faults that each undo one fix were tried against the unit tests, and all were caught.
+The commands in the live exercise ran against the stand-in with shorter times: both supervisors exited 137, all three
+resumes exited 0 with Cancelled, and each of the two runs was cancelled once.
+
+After 5.4.5, `earnest check --change` ran on an exported copy with a stub judge that holds no answers. Every one of the 12
+scenarios had production hits and no `earnest/gap` was left. The check stopped with exit 2 at the missing answers, so no
+verdict and no mutation check exists yet.
 
 ## Scope paths
 
