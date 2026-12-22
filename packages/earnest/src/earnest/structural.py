@@ -11,6 +11,7 @@ _COVER_HINTS = {
     "itest": "tag an integration test that verifies it with `[itest->{id}]`",
 }
 _PROBLEMS: dict[str, tuple[RuleId, str]] = {
+    "delta": ("earnest/delta", "cannot be applied"),
     "no-id": ("earnest/no-id", "has no ID"),
     "no-statement": ("earnest/no-statement", "has no statement with SHALL or MUST"),
     "no-scenario": ("earnest/no-scenario", "has no scenario"),
@@ -124,6 +125,10 @@ def _links(index: Index) -> Iterator[Finding]:
         subject = str(link.target)
         item = resolution.item
         if item is None:
+            if index.unfinished and link.target.kind == "req" and link.target in index.removed:
+                message = f"`{subject}` was removed by this change: remove the tag or link it to a current requirement"
+                yield Finding(link.path, link.line, "earnest/pending", subject, message)
+                continue
             close = _closest(index, link.target, resolution.closest)
             yield Finding(link.path, link.line, "earnest/orphaned", subject, f"`{subject}` names no item: {close}")
             continue
@@ -163,7 +168,9 @@ def _gaps(index: Index) -> Iterator[Finding]:
             if (kind, item) not in covered:
                 hint = _COVER_HINTS[kind].format(id=item.id.of(index.project))
                 message = f"{_titled(item.id, item.name)} needs a `{kind}` cover and has none: {hint}"
-                yield Finding(item.path, item.line, "earnest/gap", str(item.id), message)
+                pending = index.unfinished and item.from_delta and item.id in index.affected
+                rule: RuleId = "earnest/pending" if pending else "earnest/gap"
+                yield Finding(item.path, item.line, rule, str(item.id), message)
 
 
 def _covers(index: Index) -> set[tuple[str, Resolution]]:

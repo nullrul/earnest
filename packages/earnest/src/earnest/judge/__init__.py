@@ -356,6 +356,7 @@ class _Plan:
     entry: Mapping[str, object]
     compared: Comparison
     legacy: bool
+    paths: tuple[str, ...]
 
     @property
     def needs_history(self) -> bool:
@@ -396,7 +397,7 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     satisfied: dict[str, int] = {}
     requirements: dict[str, object] = {}
     for plan in plans:
-        before = _item_at(old, plan.commit, plan.item) if plan.needs_history else None
+        before = _item_at(old, plan.commit, plan, plan.entry) if plan.needs_history else None
         try:
             full = _in_full(plan, before, model)
             cases = [(q, fingerprint(root, q.regions), standing.get((q.subject, q.kind))) for q in plan.questions]
@@ -421,13 +422,13 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
                     found.append(not_satisfied(question, verdict, now, observed))
             observations.append(observed)
             satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
+        current_text = {"text": text_digest(plan.item), "scenario_ids": list(plan.item.scenario_ids)}
         requirements[str(plan.item.id)] = {
             **(plan.entry if keep_extensions else {}),
-            "scope": "main",
+            **current_text,
+            "scope": index.scope,
             "schema": CLI_SCHEMA_HASH if isinstance(model, claude_code.ClaudeCode) else SCHEMA_HASH,
-            "scenario_ids": list(plan.item.scenario_ids),
-            "commit": _commit(plan, head, old),
-            "text": text_digest(plan.item),
+            "commit": _commit(plan, head, old, current_text),
             "model": model.id,
             "prompt": PROMPT_HASH,
             "regions": [asdict(part) for part in plan.parts],
@@ -438,8 +439,8 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     return Judgement(found, observations, levels, {"requirements": requirements})
 
 
-def compatible(entry: Mapping[str, object], version: int | None, item: Item) -> bool:
-    """Check protocol fields before interpreting the entry. Only version 3 had implicit keys."""
+def compatible(entry: Mapping[str, object], version: int | None, item: Item, scope: str = "main") -> bool:
+    """Check protocol fields for the active scope. Implicit legacy keys only describe main."""
     if not identified(item) or entry.get("prompt") != PROMPT_HASH:
         return False
     model = entry.get("model")
@@ -447,18 +448,20 @@ def compatible(entry: Mapping[str, object], version: int | None, item: Item) -> 
     if version is None:
         # A raw legacy measurement can omit its model. It never supplies live verdicts.
         return (
-            ("model" not in entry or stub)
+            scope == "main"
+            and ("model" not in entry or stub)
             and SCHEMA_HASH == _LEGACY_SCHEMA
             and entry.keys().isdisjoint({"scope", "schema", "scenario_ids"})
         )
     if version == _LEGACY_VERSION:
         return (
-            stub
+            scope == "main"
+            and stub
             and SCHEMA_HASH == _LEGACY_SCHEMA
             and entry.get("scope", "main") == "main"
             and entry.get("schema", _LEGACY_SCHEMA) == _LEGACY_SCHEMA
         )
-    if version != VERSION or entry.get("scope") != "main" or not isinstance(entry.get("scenario_ids"), list):
+    if version != VERSION or entry.get("scope") != scope or not isinstance(entry.get("scenario_ids"), list):
         return False
     if isinstance(model, str) and _CLI_SELECTOR.fullmatch(model):
         return entry.get("schema") == CLI_SCHEMA_HASH
@@ -472,9 +475,10 @@ def _plan(root: Path, index: Index, model: _Judge, record: Record, group: Sequen
     raw = saved.get(str(item.id)) if isinstance(saved, dict) else None
     entry = raw if isinstance(raw, dict) else {}
     parts = _parts(root, index, item)
-    usable = entry if compatible(entry, record.version, item) else None
+    usable = entry if compatible(entry, record.version, item, index.scope) else None
     compared = compare(usable, item, model.id, PROMPT_HASH, parts)
-    return _Plan(tuple(group), parts, entry, compared, record.version == _LEGACY_VERSION)
+    paths = specs.history_paths(item.path, index.scope)
+    return _Plan(tuple(group), parts, entry, compared, record.version == _LEGACY_VERSION, paths)
 
 
 def _old_texts(root: Path, head: str | None, plans: Sequence[_Plan]) -> _Old:
@@ -485,18 +489,30 @@ def _old_texts(root: Path, head: str | None, plans: Sequence[_Plan]) -> _Old:
     """
     wanted: dict[tuple[str, str], None] = {}
     for plan in plans:
-        if plan.commit and plan.needs_history:
-            wanted[plan.commit, plan.item.path] = None
-        if head and not (plan.compared.text == "same" and plan.commit == head):
-            wanted[head, plan.item.path] = None
+        for path in plan.paths:
+            if plan.commit and plan.needs_history:
+                wanted[plan.commit, path] = None
+            if head and not (plan.compared.text == "same" and plan.commit == head):
+                wanted[head, path] = None
     pairs = list(wanted)
     return dict(zip(pairs, specs.items_at(root, pairs), strict=True)) if pairs else {}
 
 
-def _item_at(old: _Old, commit: str | None, item: Item) -> Item | None:
-    """Return the item with item's id from its spec file at a commit, when Git gave that file."""
-    found = old.get((commit, item.path)) if commit else None
-    matches = [each for each in found or () if each.id == item.id and each.path == item.path]
+def _item_at(old: _Old, commit: str | None, plan: _Plan, expected: Mapping[str, object]) -> Item | None:
+    """Match one exact body across both origins. A repeated ID within either file is ambiguous."""
+    if not commit:
+        return None
+    matches: list[Item] = []
+    for path in plan.paths:
+        found = old.get((commit, path))
+        same_id = [each for each in found or () if each.id == plan.item.id and each.path == path]
+        if len(same_id) > 1:
+            return None
+        matches.extend(
+            item
+            for item in same_id
+            if text_digest(item) == expected.get("text") and matches_scenario_ids(expected, item)
+        )
     return matches[0] if len(matches) == 1 and identified(matches[0]) else None
 
 
@@ -507,7 +523,7 @@ def _in_full(plan: _Plan, before: Item | None, model: _Judge) -> bool:
     """
     if not plan.needs_history:
         return plan.compared.text == "unusable"
-    if before is None or text_digest(before) != plan.entry.get("text") or not matches_scenario_ids(plan.entry, before):
+    if before is None:
         return True
     if plan.compared.text == "same":
         return before.scenario_ids != plan.item.scenario_ids
@@ -613,19 +629,14 @@ def _diffs(pairs: Sequence[Pair], state: Literal["changed", "removed"]) -> tuple
     )
 
 
-def _commit(plan: _Plan, head: str | None, old: _Old) -> str | None:
+def _commit(plan: _Plan, head: str | None, old: _Old, current: Mapping[str, object]) -> str | None:
     """Return the commit of the new entry: HEAD when it holds the judged text, else the old commit while it holds it."""
     same = plan.compared.text == "same" and not plan.needs_history
-    if head and ((same and plan.commit == head) or _has_text(old, head, plan.item)):
+    if head and ((same and plan.commit == head) or _item_at(old, head, plan, current)):
         return head
-    if plan.commit and (same or _has_text(old, plan.commit, plan.item)):
+    if plan.commit and (same or _item_at(old, plan.commit, plan, current)):
         return plan.commit
     return None
-
-
-def _has_text(old: _Old, commit: str, item: Item) -> bool:
-    before = _item_at(old, commit, item)
-    return before is not None and before.scenario_ids == item.scenario_ids and text_digest(before) == text_digest(item)
 
 
 def _saved(verdict: Verdict) -> dict[str, object]:

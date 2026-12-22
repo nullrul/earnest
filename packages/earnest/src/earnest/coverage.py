@@ -65,9 +65,9 @@ def _enabled_plugins(options: list[str]) -> list[str]:
     return kept
 
 
-def attempt_binding(root: Path, version: str) -> str:
-    """Bind this measurement to a fresh attempt, the project, main scope and current inputs."""
-    key = (uuid4().hex, str(root.resolve()), "main", version)
+def attempt_binding(root: Path, version: str, scope: str = "main") -> str:
+    """Bind this measurement to a fresh attempt, the project, active scope and current inputs."""
+    key = (uuid4().hex, str(root.resolve()), scope, version)
     return digest(canonical(key).encode("ascii"))
 
 
@@ -81,21 +81,21 @@ def discover(
 ) -> evidence.Measurement:
     """Run pytest once on the same inputs and retain each case's hits alongside the grouped regions."""
     if version is None:
-        version = evidence.input_version(root)
+        version = evidence.input_version(root, index.scope)
     if required is None:
         required = evidence.required_cases(root, index)
     if binding is None:
-        binding = attempt_binding(root, version)
+        binding = attempt_binding(root, version, index.scope)
     nodes: dict[str, set[Id]] = defaultdict(set)
     for case in required:
         if case.node is not None:
             nodes[case.node].add(case.item.id)
 
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
-        copy = evidence._copy(root, Path(temporary) / "tree")
-        evidence.verify_inputs(copy, version)
+        copy = evidence._copy(root, Path(temporary) / "tree", index.scope)
+        evidence.verify_inputs(copy, version, index.scope)
         result = pytest_runner.run(copy, _project_options(copy), binding)
-        evidence.verify_inputs(copy, version)
+        evidence.verify_inputs(copy, version, index.scope)
         regions, hits = _read_regions(copy, result, nodes)
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
     measured = replace(index, links=index.links + links, regions=index.regions + tuple(regions))

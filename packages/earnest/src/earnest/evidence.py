@@ -273,9 +273,14 @@ def _unmet(node: str, phases: Sequence[Phase], measured: Measurement) -> str | N
     return None
 
 
-def validate(root: Path, version: str, required: Sequence[RequiredCase], measured: Measurement) -> Validation:
+def validate(
+    root: Path, version: str, required: Sequence[RequiredCase], measured: Measurement, scope: str = "main"
+) -> Validation:
     """Require a current pass with individual production hits for every obligation."""
-    verify_inputs(root, version)
+    if measured.index.scope != scope:
+        msg = "evidence: the measurement belongs to a different scope"
+        raise EvidenceError(msg)
+    verify_inputs(root, version, scope)
     phases: dict[str, list[Phase]] = {}
     for phase in measured.phases:
         phases.setdefault(phase.node, []).append(phase)
@@ -380,7 +385,7 @@ def gather(
     inputs = {req: key(root, index, item, name) for req, (item, _) in selected.items()}
     if failing is None:
         with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-            copy = _copy(root, Path(temporary) / "tree")
+            copy = _copy(root, Path(temporary) / "tree", index.scope)
             _configure(copy, files)
             failing = _suite(copy, Path(temporary) / "junit.xml", python)
     if failing:
@@ -393,7 +398,7 @@ def gather(
     mutants = []
     for req, (item, code) in selected.items():
         with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-            copy = _copy(root, Path(temporary) / "tree")
+            copy = _copy(root, Path(temporary) / "tree", index.scope)
             _verified_key(copy, index, item, name, inputs[req])
             tests = tagged_tests(copy, index, [item.id.key])
             if not tests:  # an empty mutmut selection means the entire project
@@ -498,7 +503,7 @@ def _tool(python: str) -> str:
     return f"mutmut {own}"
 
 
-def _project_paths(root: Path, *, inputs_only: bool = False) -> list[str]:
+def _project_paths(root: Path, *, inputs_only: bool = False, scope: str = "main") -> list[str]:
     def left_out(folder: Path) -> bool:
         return (
             (folder.parent == root and folder.name.startswith(".") and folder.name != ".github")
@@ -512,29 +517,34 @@ def _project_paths(root: Path, *, inputs_only: bool = False) -> list[str]:
     # Check the only linked directories the reader can follow before walking either one.
     for folder in ("openspec", "openspec/specs"):
         _verify_link(root, folder)
-    mains = set(specs.main_paths(root))
+    active = set(specs.main_paths(root))
+    if scope != "main":
+        if not scope.startswith("change:"):
+            msg = f"evidence: invalid scope {scope!r}"
+            raise EvidenceError(msg)
+        active.update(specs.change_paths(root, scope.removeprefix("change:")))
     paths = adapters.walk(root, left_out)
     if inputs_only:
         paths = [path for path in paths if _input(Path(path), fixtures=True)]
-    # Use the reader's logical names even under build/ or through a linked specs directory.
-    paths = sorted(mains.union(paths))
-    for path in paths if inputs_only else mains:
-        _verify_link(root, path, mains)
+    # Every snapshot includes active specs and tasks, even under build/ or reports/.
+    paths = sorted(active.union(paths))
+    for path in paths if inputs_only else active:
+        _verify_link(root, path, active)
     return paths
 
 
-def _verify_link(root: Path, path: str, mains: set[str] | None = None) -> None:
+def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
     file = root / path
-    if not file.is_symlink() or (mains is not None and path not in mains and not file.is_file()):
+    if not file.is_symlink() or (active is not None and path not in active and not file.is_file()):
         return
     target = file.resolve()
     base = root.resolve()
     if target.is_relative_to(base):
         relative = target.relative_to(base)
         visible = not any(part.startswith(".") for part in relative.parts)
-        if mains is None or relative.as_posix() in mains or _input(relative, fixtures=visible and path not in mains):
+        if active is None or relative.as_posix() in active or _input(relative, fixtures=visible and path not in active):
             return
-        if path in mains and relative.suffix == ".md" and visible and target.is_file():
+        if path in active and relative.suffix == ".md" and visible and target.is_file():
             return
     msg = f"evidence: cannot verify linked input {path}"
     raise EvidenceError(msg)
@@ -570,25 +580,30 @@ def _input(path: Path, *, fixtures: bool = False) -> bool:
     )
 
 
-def input_version(root: Path) -> str:
+def input_version(root: Path, scope: str = "main") -> str:
     """Bind sorted relative paths and file contents, identically in a project and its temporary copy."""
     inputs = []
-    for path in _project_paths(root, inputs_only=True):
+    for path in _project_paths(root, inputs_only=True, scope=scope):
         file = root / path
         if file.is_file():
             inputs.append((path, digest(file.read_bytes())))
     return digest(canonical(inputs).encode("ascii"))
 
 
-def verify_inputs(root: Path, version: str) -> None:
+def verify_inputs(root: Path, version: str, scope: str = "main") -> None:
     """Reject an edit made after the initial inventory, including an edit to the measured copy."""
-    if input_version(root) != version:
-        msg = "evidence: project inputs changed during the check"
+    msg = "evidence: project inputs changed during the check"
+    try:
+        current = input_version(root, scope)
+    except specs.SpecsError as error:
+        detail = f"{msg}: {error}"
+        raise EvidenceError(detail) from error
+    if current != version:
         raise EvidenceError(msg)
 
 
-def _copy(root: Path, copy: Path) -> Path:
-    paths = _project_paths(root)
+def _copy(root: Path, copy: Path, scope: str = "main") -> Path:
+    paths = _project_paths(root, scope=scope)
     copy.mkdir()
     for path in paths:
         file = root / path
@@ -825,14 +840,22 @@ def key(root: Path, index: Index, item: Item, name: str, code: Sequence[Region] 
         code = judge.regions(index, item, judge.KINDS["implemented"])
     tests = region_hash(root, judge.regions(index, item, judge.KINDS["tested"]))
     # Older keys could credit tool errors, another test's detection or an incomplete set of results.
-    return {"regions": region_hash(root, code), "tests": tests, "tool": name, "detection": _DETECTION}
+    result: dict[str, object] = {
+        "regions": region_hash(root, code),
+        "tests": tests,
+        "tool": name,
+        "detection": _DETECTION,
+    }
+    if index.scope != "main":
+        result["scope"] = index.scope
+    return result
 
 
-def _recorded_code(root: Path, item: Item, entry: object, version: int | None) -> list[Region]:
+def _recorded_code(root: Path, item: Item, entry: object, version: int | None, scope: str) -> list[Region]:
     """Read the last check's measured locations, treating a missing or unsafe location as stale."""
     if (
         not isinstance(entry, dict)
-        or not judge.compatible(entry, version, item)
+        or not judge.compatible(entry, version, item, scope)
         or not matches_scenario_ids(entry, item)
     ):
         return []
@@ -869,7 +892,7 @@ def keys(
             continue
         if recorded is None:
             current[req] = key(root, index, item, name)
-        elif isinstance(entries, dict) and (code := _recorded_code(root, item, entries.get(req), version)):
+        elif isinstance(entries, dict) and (code := _recorded_code(root, item, entries.get(req), version, index.scope)):
             current[req] = key(root, index, item, name, code)
     return current
 
@@ -887,7 +910,10 @@ def merged(
     """
 
     def current_key(value: object) -> bool:
-        if not isinstance(value, dict) or value.keys() != {"regions", "tests", "tool", "detection"}:
+        fields = {"regions", "tests", "tool", "detection"}
+        if index.scope != "main":
+            fields.add("scope")
+        if not isinstance(value, dict) or value.keys() != fields or value.get("scope", "main") != index.scope:
             return False
         name = value["tool"]
         return (

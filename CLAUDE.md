@@ -38,20 +38,35 @@ Any warning fails a test (`filterwarnings = error`). Coverage runs only under `m
 
 ## Architecture
 
-`uv run --project packages/earnest earnest lint` and `uv run --project packages/earnest earnest check` check the folder
-they run in, so run them in the project's top folder. Both write SARIF to stdout and a summary to stderr. They exit 1 when any finding is
-error-level, and 2 when they cannot run, among others in a folder with no `openspec/specs/` and no open change.
+Run `uv run --project packages/earnest earnest lint` and
+`EARNEST_JUDGE=stub:/path/to/verdicts.json uv run --project packages/earnest earnest check` at the project root
+containing `openspec/`. Both default to main. Pass `--change NAME` once to apply one open change in memory.
+In the [offline example](README.md#preview-one-open-change), run `earnest lint --change first` and
+`EARNEST_JUDGE=stub:stub.json earnest check --change first` from the example root.
+
+Both commands write SARIF to stdout and a summary to stderr. A selected report lists the scope, requirements,
+scenario IDs and test tag locations. Findings identify conflicting edits, missing targets and lost IDs by file and line.
+Use exit 1 for errors or blocked mandatory evidence. Use exit 2 for unavailable inputs, invalid or repeated selections
+and folders without a main spec or open change. With zero requirements and no errors, lint exits 0 and check exits 2.
+
 `earnest lint` reads files and compatible history only. It writes nothing and runs neither tests nor a judge.
 `earnest check` validates the judge selector first. Without one it exits 2 with
 `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
 In `cli.py`, `_read` reads the specs, adapters and record and builds the index, trace levels and structural findings.
 `_lint` adds recorded evidence levels. `_check` remeasures the current tests and requires passing mandatory evidence
 before any judge process, verdict reuse, override or mutation check. After judgement and mutation checks it writes
-the version 4 assessment. Both commands report their findings.
+the version 4 assessment atomically. Keep main's `judge` and `evidence` at the top level and a separate pair
+for each `change:<name>` under `changeScopes`. Never credit another scope's history, even during lint.
 
 Non-obvious rules:
 
-- Requirements and scenarios come from every `spec.md` below `openspec/specs/`. Each has an ID on the first non-blank line
+- Start with every `spec.md` below `openspec/specs/`. For a selection, apply renames, removals, modifications and
+  additions from `openspec/changes/<name>/specs/` in that order. A first addition needs no main spec. Keep IDs
+  on retained blocks. Other open changes and archived deltas count only toward the next free IDs.
+- Only an unchecked task in the selected `tasks.md` permits `earnest/pending` notes for missing links on added
+  or modified requirements and tags for removed requirements. Count notes separately. Pure renames, unrelated
+  gaps and ID errors keep their usual levels. Pending links never supply evidence.
+- Each requirement and scenario has an ID on the first non-blank line
   under its heading, as `shop-req-12` or `shop-scn-3`: project, `req` or `scn`, number. Tests
   tag a requirement as `[utest->shop-req-12]` or `[itest->...]`. A requirement's code is the source lines its tagged tests execute.
   A requirement needs a unit test by default. Its `Needs:` line can specify unit or integration tests.

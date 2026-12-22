@@ -107,6 +107,17 @@ class Item:
     name: str = field(default="", compare=False)
     steps: tuple[tuple[str, ...], ...] = field(default=(), compare=False)
     scenario_ids: tuple[str, ...] = field(default=(), compare=False)
+    retained: bool = field(default=False, compare=False)  # A modified body kept this ID from its main owner.
+
+    @property
+    def from_delta(self) -> bool:
+        """Return whether the selected change provided this item's body."""
+        return self.path.startswith("openspec/changes/")
+
+    @property
+    def owns_id(self) -> bool:
+        """A surviving main item keeps its number even if a different delta claims it first."""
+        return not self.from_delta or self.retained
 
 
 @dataclass(frozen=True)
@@ -136,7 +147,7 @@ class Problem:
     The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID.
     """
 
-    rule: Literal["no-id", "no-statement", "no-scenario"]
+    rule: Literal["no-id", "no-statement", "no-scenario", "delta"]
     path: str
     line: int
     subject: str
@@ -175,13 +186,22 @@ class Index:
     regions: tuple[Region, ...] = ()
     problems: tuple[Problem, ...] = ()
     project: str | None = None
+    scope: str = "main"
+    affected: frozenset[Id] = frozenset()
+    removed: frozenset[Id] = frozenset()
+    unfinished: bool = False
+    invalid: bool = False
 
     @cached_property
     def defined(self) -> dict[tuple[str, int], Item]:
-        """Map each kind and number to the first item that defines it; later items with that number are duplicates."""
+        """Keep the first definition of each kind and number, preferring a surviving main owner."""
         found: dict[tuple[str, int], Item] = {}
         for item in self.items:
-            found.setdefault(item.id.key, item)
+            first = found.setdefault(item.id.key, item)
+            if first is not item and not first.owns_id and item.owns_id:
+                # The conflicting addition may sort before the main capability. Keep the owner's position.
+                del found[item.id.key]
+                found[item.id.key] = item
         return found
 
     @cached_property
@@ -235,6 +255,11 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
         tuple(sorted(regions, key=_region_order)),
         specs.problems,
         specs.project,
+        scope=specs.scope,
+        affected=specs.affected,
+        removed=specs.removed,
+        unfinished=specs.unfinished,
+        invalid=specs.invalid,
     )
 
 

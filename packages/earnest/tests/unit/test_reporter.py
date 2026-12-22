@@ -20,6 +20,7 @@ LEVELS = {"shop-req-1": "traced", "shop-req-2": "untraced", "shop-req-3": "trace
 
 def test_each_rule_has_its_sarif_level():
     assert reporter.RULES == {
+        "earnest/delta": "error",
         "earnest/duplicate": "error",
         "earnest/gap": "error",
         "earnest/near-miss": "error",
@@ -28,6 +29,7 @@ def test_each_rule_has_its_sarif_level():
         "earnest/no-statement": "error",
         "earnest/orphaned": "error",
         "earnest/other-project": "error",
+        "earnest/pending": "note",
         "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",
         "earnest/override-drift": "warning",
@@ -67,6 +69,39 @@ def test_the_log_is_one_sarif_2_1_0_run_with_located_results_in_order():
     assert run["invocations"] == [
         {"executionSuccessful": True, "properties": {"layers": ["trace"]}},
     ]
+
+
+# [utest->earnest-req-41]
+def test_pending_links_are_counted_separately_from_delta_errors():
+    spec = "openspec/changes/cart/specs/orders/spec.md"
+    findings = [
+        Finding(spec, 3, "earnest/delta", "Checkout", "Restore the missing target"),
+        Finding(spec, 8, "earnest/pending", "shop-req-2", "Add a unit test"),
+        Finding("tests/test_cart.py", 4, "earnest/pending", "shop-req-4", "Update the removed requirement's tag"),
+    ]
+    run = sarif_run(reporter.sarif(findings, LEVELS, Run()))
+    assert run["properties"]["pending"] == 2
+    assert run["properties"]["traceLevels"] == LEVELS
+    assert [(result["ruleId"], result["level"]) for result in run["results"]] == [
+        ("earnest/delta", "error"),
+        ("earnest/pending", "note"),
+        ("earnest/pending", "note"),
+    ]
+    for result, finding in zip(run["results"], findings, strict=True):
+        (observation,) = result["properties"]["observations"]
+        assert observation["method"] == "trace"
+        assert observation["subject"] == finding.subject
+        assert observation["result"] == finding.rule.removeprefix("earnest/")
+        assert observation["reasoning"] == finding.message
+        assert observation["location"] == reporter.location(finding.path, finding.line)
+    summary = reporter.summary(findings, LEVELS)
+    assert "findings: 3, errors: 1" in summary
+    assert "pending: 2" in summary
+
+
+def test_reports_without_pending_links_omit_the_count():
+    assert "pending" not in sarif_run(reporter.sarif(FINDINGS, LEVELS, Run()))["properties"]
+    assert "pending:" not in reporter.summary(FINDINGS, LEVELS)
 
 
 def test_each_result_sits_at_its_percent_encoded_file_with_its_message_over_its_observation():
@@ -333,6 +368,41 @@ ENTRY = {
     "commit": "c" * 40,
     "dirty": False,
 }
+
+
+def test_overlapping_writes_preserve_main_and_both_change_scopes(tmp_path, monkeypatch):
+    main = Record(judge={"requirements": REQUIREMENTS})
+    reporter.write_record(tmp_path, main)
+    path = tmp_path / reporter.RECORD
+    first = Record(scope="change:a", evidence={"shop-req-1": ENTRY})
+    second = Record(scope="change:b", evidence={"shop-req-2": ENTRY})
+    replace = Path.replace
+    attempted = False
+    refusal = None
+
+    def interleave(staged, target):
+        nonlocal attempted, refusal
+        assert target == path
+        if not attempted:
+            attempted = True
+            try:
+                reporter.write_record(tmp_path, second)
+            except (RecordError, OSError) as error:
+                refusal = str(error)
+        return replace(staged, target)
+
+    monkeypatch.setattr(Path, "replace", interleave)
+    reporter.write_record(tmp_path, first)
+    assert attempted
+    if refusal is not None:
+        reasons = ("busy", "locked", "concurrent", "another write", "temporarily unavailable")
+        assert any(reason in refusal.lower() for reason in reasons), refusal
+        assert reporter.read_record(tmp_path, second.scope) == Record(scope=second.scope)
+        reporter.write_record(tmp_path, second)
+    for expected in (main, first, second):
+        assert reporter.read_record(tmp_path, expected.scope) == expected
+    assert list(tmp_path.iterdir()) == [path.parent]
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_the_evidence_slot_round_trips_in_canonical_json(tmp_path):

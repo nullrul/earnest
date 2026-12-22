@@ -4,12 +4,12 @@ import argparse
 import os
 import signal
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from earnest import adapters, coverage, evidence, judge, reporter, specs, structural
-from earnest.index import Index, build_index
+from earnest.index import TYPES, Id, Index, build_index
 from earnest.reporter import Finding, Record, Run
 
 
@@ -25,7 +25,7 @@ class _Result:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return its exit code.
 
-    The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: the folder has
+    An error or blocked mandatory evidence exits 1. An empty check or a command that cannot run exits 2: the folder has
     no OpenSpec specs or changes, a folder, a file or the record cannot be read or written, the record is corrupt or
     newer, `earnest check` has no model in `EARNEST_JUDGE` or the model or mutmut cannot run, or the reader of the log or
     the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
@@ -73,18 +73,27 @@ def _main(argv: Sequence[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="earnest", description="Requirements traceability for LLM-written code.")
     # main never dispatches on the bare command, so a bare `earnest` must stop here rather than run a command
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser(
+    lint = commands.add_parser(
         "lint",
+        allow_abbrev=False,
         help="check the files of the project in this folder, with no model; SARIF 2.1.0 on stdout, a summary on stderr",
     )
-    commands.add_parser(
+    check = commands.add_parser(
         "check",
+        allow_abbrev=False,
         help="lint, measure the code each tagged test runs, ask the model named by EARNEST_JUDGE, and run mutmut",
     )
+    for command in (lint, check):
+        command.add_argument(
+            "--change", action="append", metavar="NAME", help="apply one open change to the main specs"
+        )
     args = parser.parse_args(argv)
+    if args.change and len(args.change) > 1:
+        parser.error("--change selects one open change and can only be given once")
+    change = args.change[0] if args.change else None
     try:
         root = Path.cwd()
-        result = _lint(root) if args.command == "lint" else _check(root)
+        result = _lint(root, change) if args.command == "lint" else _check(root, change)
     except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         _say(str(error))
         return 2
@@ -102,43 +111,82 @@ def _main(argv: Sequence[str] | None) -> int:
     return result.code
 
 
-def _read(root: Path) -> tuple[Index, dict[str, str], list[Finding], Record]:
+def _read(root: Path, change: str | None = None) -> tuple[Index, dict[str, str], list[Finding], Record]:
     """Read the specs, the code and the record, and return the index, its trace levels, the ID findings and the record."""
-    found = specs.read(root)
-    sources = adapters.scan(root)
-    record = reporter.read_record(root)
-    index = build_index(found, sources)
+    found = specs.read(root, change)
+    index = build_index(found, adapters.scan(root))
+    record = reporter.read_record(root) if change is None else reporter.read_record(root, index.scope)
     levels = structural.traced(index)
     return index, levels, structural.check(index), record
 
 
-def _lint(root: Path) -> _Result:
+def _requirements(index: Index) -> tuple[Mapping[str, object], ...]:
+    """List the preview in spec order with the current tag locations in scan order."""
+    tests: dict[Id, list[dict[str, object]]] = {}
+    for link in index.links:
+        if link.type in TYPES and index.resolutions[link.target].item is not None:
+            tests.setdefault(link.target, []).append({"kind": link.type, "path": link.path, "line": link.line})
+    return tuple(
+        {"id": str(item.id), "heading": item.name, "scenarioIds": item.scenario_ids, "tests": tests.get(item.id, [])}
+        for item in index.defined.values()
+        if item.id.kind == "req"
+    )
+
+
+def _report(
+    index: Index,
+    levels: Mapping[str, str],
+    findings: Sequence[Finding],
+    run: Run | None = None,
+    *,
+    blocked: bool = False,
+) -> _Result:
+    """Keep the same scope on every report, including stops before judgement."""
+    run = run or Run()
+    if index.scope != "main":
+        run = replace(run, scope=index.scope, requirements=_requirements(index))
+    summary = reporter.summary(findings, levels)
+    code = int(index.invalid or any(f.level == "error" for f in findings))
+    if blocked and not code:
+        if levels:
+            summary += "earnest: pending required test links prevent judgement\n"
+            code = 1
+        else:
+            summary += "earnest: no requirements to check in this scope\n"
+            code = 2
+    return _Result(reporter.sarif(findings, levels, run), summary, code)
+
+
+def _lint(root: Path, change: str | None = None) -> _Result:
     """Run the checks of the files, with the evidence levels the record holds, and write nothing."""
-    index, levels, findings, record = _read(root)
-    current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
-    levels = evidence.evidenced(levels, record.evidence, current, judged=False)
-    code = 1 if any(found.level == "error" for found in findings) else 0
-    return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), code)
+    index, levels, findings, record = _read(root, change)
+    if levels and not index.invalid:
+        current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
+        levels = evidence.evidenced(levels, record.evidence, current, judged=False)
+    return _report(index, levels, findings)
 
 
-def _check(root: Path) -> _Result:
+def _check(root: Path, change: str | None = None) -> _Result:
     """Require current test passes before judgement or reuse, then save the completed mutation check."""
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
-    version = evidence.input_version(root)
-    index, levels, findings, record = _read(root)
+    scope = "main" if change is None else f"change:{change}"
+    version = evidence.input_version(root, scope)
+    index, levels, findings, record = _read(root, change)
+    if index.invalid or not levels:
+        return _report(index, levels, findings, blocked=True)
     required = evidence.required_cases(root, index)
-    binding = coverage.attempt_binding(root, version)
+    binding = coverage.attempt_binding(root, version, scope)
     measured = coverage.discover(root, index, required, binding=binding, version=version)
-    validation = evidence.validate(root, version, required, measured)
+    validation = evidence.validate(root, version, required, measured, scope)
     index = measured.index
     gaps = structural.measured(index, levels, validation.empty)
     findings.extend(validation.findings)
     findings.extend(gaps)
     if validation.blocked:
-        return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), 1)
+        return _report(index, levels, findings, blocked=True)
 
     judged = judge.judge(index, levels, model, root, record)
-    evidence.verify_inputs(root, version)
+    evidence.verify_inputs(root, version, scope)
     proof = evidence.gather(root, index, judged.levels, failing=measured.failing)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
@@ -148,8 +196,7 @@ def _check(root: Path) -> _Result:
     findings = [*findings, *judged.findings, *failed]
     record.judge.update(judged.slot)
     record.evidence = entries
-    evidence.verify_inputs(root, version)
+    evidence.verify_inputs(root, version, scope)
     reporter.write_record(root, record)
     run = Run(model=model.id, prompt=judge.PROMPT_HASH, observations=tuple(judged.observations), evidence=True)
-    code = 1 if any(found.level == "error" for found in findings) else 0
-    return _Result(reporter.sarif(findings, levels, run), reporter.summary(findings, levels), code)
+    return _report(index, levels, findings, run)
