@@ -105,7 +105,7 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c7,c9,c10,c16 archived
+  class c1,c2,c3,c4,c7,c9,c10,c13,c16 archived
 ```
 
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
