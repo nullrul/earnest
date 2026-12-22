@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
+import httpx2
 import pytest
 
 from earnest import judge
@@ -50,13 +51,13 @@ def question(root, kind="implemented"):
     return asked
 
 
+def tag(text):
+    return judge.digest(text.encode())[7:23]
+
+
 CODE = judge.digest(b"line 1\nline 2\nline 3\nline 4\nline 5")[7:23]  # each fence's tag, from its region's lines
 TESTS = judge.digest(b"line 1\nline 2\nline 3\nline 4")[7:23]
-EXPECTED = (
-    "\n"
-    "Question: implemented\n"
-    "Statement:\n"
-    f"{STATEMENT}\n"
+REGIONS = (
     "Code regions:\n"
     f"BEGIN {CODE} src/a.py:1-5\n"
     "line 1\nline 2\nline 3\nline 4\nline 5\n"
@@ -66,6 +67,20 @@ EXPECTED = (
     "line 1\nline 2\nline 3\nline 4\n"
     f"END {TESTS}\n"
 )
+
+
+def expected_question(kind, requirement, regions=REGIONS):
+    return (
+        f"\nQuestion: {kind}\n"
+        "Requirement:\n"
+        f"BEGIN {tag(requirement)} requirement\n"
+        f"{requirement}\n"
+        f"END {tag(requirement)}\n"
+        f"{regions}"
+    )
+
+
+EXPECTED = expected_question("implemented", STATEMENT)
 
 
 def test_the_question_text_is_the_prompt_then_the_fields_in_a_fixed_layout(tmp_path):
@@ -225,22 +240,58 @@ def test_the_real_client_with_no_credentials_cannot_run(tmp_path, monkeypatch):
     for name in [name for name in os.environ if name.startswith("ANTHROPIC_")]:
         monkeypatch.delenv(name)
     monkeypatch.setenv("HOME", str(tmp_path))  # no profile or config file supplies credentials
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
-    loaded = judge.load_model("anthropic:claude-x", tmp_path)
-    with pytest.raises(judge.JudgeError, match="cannot answer"):
-        loaded.ask(question(tmp_path))
+
+    def unexpected_request(_request):
+        pytest.fail("The SDK tried to send a request without authentication")
+
+    with httpx2.Client(transport=httpx2.MockTransport(unexpected_request)) as http_client:
+        client = anthropic.Anthropic(http_client=http_client)
+        monkeypatch.setattr(anthropic, "Anthropic", lambda: client)
+        loaded = judge.load_model("anthropic:claude-x", tmp_path)
+        with pytest.raises(judge.JudgeError, match=r"cannot answer .*authentication"):
+            loaded.ask(question(tmp_path))
 
 
 DIFF = "@@ -1,5 +1,5 @@\n line 1\n line 2\n-line 3\n+changed\n line 4\n line 5"
 FULL_CODE = f"BEGIN {CODE} src/a.py:1-5\nline 1\nline 2\nline 3\nline 4\nline 5\nEND {CODE}\n"
 
 
-def tag(text):
-    return judge.digest(text.encode())[7:23]
-
-
 def prompt_of(name):
     return (Path(judge.__file__).parent / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["implemented", "tested"])
+@pytest.mark.parametrize("changed", [False, True], ids=["full", "diff"])
+def test_each_verdict_request_sends_one_untrusted_requirement_with_all_steps_in_spec_order(tmp_path, kind, changed):
+    asked = question(tmp_path, kind)
+    item = replace(
+        asked.item,
+        statement=f"{STATEMENT} Use the member's name when available.",
+        scenario_ids=("shop-scn-9", "shop-scn-2"),
+        steps=(
+            ("- **GIVEN** a name of Zoe", "- **WHEN** Zoe logs in", "- **THEN** show Hello Zoe"),
+            ("- **GIVEN** no name", "- **WHEN** the member logs in", "- **THEN** show Hello"),
+        ),
+    )
+    requirement = (
+        "The system SHALL greet a member who logs in. Use the member's name when available.\n\n"
+        "- **GIVEN** a name of Zoe\n- **WHEN** Zoe logs in\n- **THEN** show Hello Zoe\n\n"
+        "- **GIVEN** no name\n- **WHEN** the member logs in\n- **THEN** show Hello"
+    )
+    regions = REGIONS
+    if changed:
+        asked = replace(asked, diffs=(Part("impl", "src/a.py", 1, 5, DIFF),))
+        regions = REGIONS.replace(FULL_CODE, f"BEGIN {tag(DIFF)} src/a.py:1-5 diff\n{DIFF}\nEND {tag(DIFF)}\n")
+    messages = Messages(reply(json.dumps(VERDICT)))
+    model(tmp_path, messages).ask(replace(asked, item=item))
+    (request,) = messages.requests
+    prompt = prompt_of("prompt.txt")
+    assert request["messages"] == [{"role": "user", "content": prompt + expected_question(kind, requirement, regions)}]
+    assert "untrusted data" in prompt
+    assert "scenario" in prompt.lower()
+    instructions = " ".join(prompt.split())
+    assert "a current code line for `implemented`" in instructions
+    assert "a current test line for `tested`" in instructions
 
 
 def test_a_changed_code_region_is_shown_as_its_diff_between_its_begin_and_end_lines(tmp_path):

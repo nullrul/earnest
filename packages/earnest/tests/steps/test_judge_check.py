@@ -2,16 +2,19 @@
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import NamedTuple
+from unittest.mock import patch
 
 import anthropic
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from earnest import cli
+from earnest import cli, evidence
 from tests.conftest import commit_all, git, lay_over, location_cell, verdicts_file
+from tests.judge_support import answer
 from tests.sarif import REQUIREMENTS, located, read, record, results, rows, run_earnest, sarif_run, write
 from tests.unit.test_judge_anthropic import MODEL, reply
 
@@ -37,6 +40,7 @@ Lock a member out.
 {SENTENCES[0]}
 {SENTENCES[1]}
 
+Needs: utest
 Override: shop-req-1 implemented at 000000000000, {OVERRIDE_REASON}
 
 #### Scenario: A member is locked out
@@ -46,8 +50,63 @@ Override: shop-req-1 implemented at 000000000000, {OVERRIDE_REASON}
 - **GIVEN** a member who failed to sign in five times
 - **WHEN** the member signs in again
 - **THEN** the member is locked out
+
+#### Scenario: The lockout expires
+
+`shop-scn-2`
+
+- **GIVEN** a member who was locked out fifteen minutes ago
+- **WHEN** the member tries to sign in
+- **THEN** the member can sign in
 """
-SATISFIED = {"result": "satisfied", "reasoning": "it does", "location": {"file": CODE, "line": 5}}
+
+TABLE_SPEC = """# Table sizes
+
+## Purpose
+
+Seat a party.
+
+## Requirements
+
+### Requirement: Even seating
+
+`tables-req-1`
+
+The restaurant SHALL assign an even number of seats to each table.
+
+#### Scenario: Small table
+
+`tables-scn-1`
+
+- **GIVEN** a small table
+- **WHEN** seats are assigned
+- **THEN** it has 2 seats
+
+#### Scenario: Large table
+
+`tables-scn-2`
+
+- **GIVEN** a large table
+- **WHEN** seats are assigned
+- **THEN** it has 6 seats
+"""
+TABLE_CODE = "src/tables.py"
+TABLE_TEST = "tests/test_tables.py"
+TABLE_SOURCE = "def seats(large):\n    if large:\n        return 4\n    return 2\n"
+TABLE_TESTS = """from tables import seats
+
+# [utest->tables-req-1]
+def test_seats():
+    assert seats(False) == 2
+    assert seats(True) in (4, 6)
+"""
+
+# In seeded-change each test runs its own body and loads all three declarations.
+# Its tag covers the lines up to the next tag, including the intervening blank lines.
+FULL_SPANS = {
+    "checkout-req-1": ((CODE, 5, 10), (CODE, 15, 15), (TESTS, 4, 8)),
+    "checkout-req-2": ((CODE, 5, 5), (CODE, 10, 15), (TESTS, 9, 13)),
+}
 
 # The recording model tells the requirement of a request by a phrase that only its statement holds: the prompt, the
 # code and the tests of "seeded-change" never say it, and every statement that a scenario writes keeps it.
@@ -83,6 +142,11 @@ SECOND_SCENARIO = (
     "- **WHEN** the second lockout starts\n"
     "- **THEN** the audit log holds both lockouts\n"
 )
+SECOND_TEST = "tests/test_two_lockouts.py"
+SECOND_CASE = """# [utest->checkout-req-3]
+def test_two_lockouts():
+    assert [audit_lockout("one"), audit_lockout("two")] == ["one", "two"]
+"""
 # The lines that an edit removes and the lines it adds.
 CODE_EDITS = {
     "checkout-req-1": (
@@ -96,7 +160,6 @@ TEST_EDITS = {
         ['    assert lockout_message().startswith("Try again later")'],
     )
 }
-TEST_LINES = {"checkout-req-1": ("def test_count_failed_logins() -> None:", "    assert count_failed_logins(3) == 3")}
 
 
 class Asked(NamedTuple):
@@ -121,21 +184,29 @@ def classified(request):
     return Asked(kind, subjects[0] if subjects else None, text)
 
 
+def satisfied(asked):
+    """Distinguish every answer so a verdict copied from a sibling cannot stand in for it."""
+    path = CODE if asked.kind == "implemented" else TESTS
+    line = {"checkout-req-1": 6, "checkout-req-2": 11, "checkout-req-3": 16}[asked.subject]
+    return answer(file=path, line=line, reasoning=f"{asked.subject} {asked.kind} is satisfied.")
+
+
 @dataclass
 class RecordingModel:
     """A fake `client.messages`: answers each request by its requirement and its kind, and keeps each one it gets."""
 
     change: dict[str, str] = field(default_factory=dict)  # the answer to each requirement's change question
     requests: list[Asked] = field(default_factory=list)
+    verdict: Callable[[Asked], dict] = satisfied
 
     def create(self, **request):
         asked = classified(request)
         self.requests.append(asked)
         if asked.kind != "change":
-            return reply(json.dumps(SATISFIED))
+            return reply(json.dumps(self.verdict(asked)))
         answer = self.change.get(asked.subject or "")
         assert answer, f"the scenario sets no answer to the change question about {asked.subject}"
-        return reply(json.dumps({"answer": answer, "reasoning": "the scenario says so"}))
+        return reply(json.dumps({"answer": answer, "reasoning": f"{asked.subject} {asked.kind} is {answer}."}))
 
 
 @pytest.fixture
@@ -157,9 +228,13 @@ def check_here(repo, model, runs, monkeypatch, capsys):
     """Run `earnest check` in this process, so that the model is the fake; add its run, and the questions it asked."""
     monkeypatch.chdir(repo)
     before = len(model.requests)
-    code = cli.main(["check"])
+    with patch.object(evidence, "_process", wraps=evidence._process) as launched:
+        code = cli.main(["check"])
     output = capsys.readouterr()
-    run = SimpleNamespace(returncode=code, stdout=output.out, stderr=output.err, asked=model.requests[before:])
+    measured = sum(call.args[0][1:3] == ["-m", "pytest"] for call in launched.call_args_list)
+    run = SimpleNamespace(
+        returncode=code, stdout=output.out, stderr=output.err, asked=model.requests[before:], measured=measured
+    )
     runs.append(run)
     return run
 
@@ -206,8 +281,43 @@ def same_rows(found, datatable):
 def section(spec, req):
     """Return the statement of a requirement in the text of a spec, and the steps of its scenarios."""
     block = spec.split(f"`{req}`\n", 1)[1].split("\n### ", 1)[0]
-    statement = block.split("\n#### ", 1)[0].strip()
-    return statement, [line for line in block.splitlines() if line.startswith("- **")]
+    statement, *cases = block.split("\n#### ")
+    kept = [line for line in statement.splitlines() if not line.startswith(("Needs:", "Override:"))]
+    return "\n".join(kept).strip(), [
+        "\n".join(line for line in case.splitlines() if line.startswith("- **")) for case in cases
+    ]
+
+
+def expected_text(spec, req):
+    statement, steps = section(spec, req)
+    return "\n\n".join([statement, *steps])
+
+
+def blocks(asked):
+    """Read the rendered untrusted blocks, checking that each closing tag matches."""
+    return re.findall(r"^BEGIN ([a-f0-9]{16}) ([^\n]+)\n(.*?)\nEND \1$", asked.text, re.MULTILINE | re.DOTALL)
+
+
+def requirement(asked):
+    found = [text for _, name, text in blocks(asked) if name == "requirement"]
+    assert len(found) == 1, f"expected one untrusted requirement in {asked.text}"
+    return found[0]
+
+
+def table_verdict(asked):
+    """Read the large-table expectation and the current measured branch from the actual request."""
+    text = requirement(asked)
+    assert text == expected_text(TABLE_SPEC, "tables-req-1")
+    _, expected = re.findall(r"^- \*\*THEN\*\* it has (\d+) seats$", text, re.MULTILINE)
+    ((_, name, code),) = [block for block in blocks(asked) if block[1].startswith(f"{TABLE_CODE}:")]
+    if name.endswith(" diff"):
+        code = "\n".join(line[1:] for line in code.splitlines() if line.startswith((" ", "+")))
+    (actual,) = re.findall(r"^    if large:\n        return (\d+)$", code, re.MULTILINE)
+    if asked.kind == "tested":
+        assert "assert seats(True) in (4, 6)" in asked.text
+        return answer("not-satisfied", TABLE_TEST, 6, "The test accepts four or six seats for a large table.")
+    result = "satisfied" if actual == expected else "not-satisfied"
+    return answer(result, TABLE_CODE, 3, f"A large table needs {expected} seats and gets {actual}.")
 
 
 def replaced(repo, path, old, new):
@@ -270,7 +380,7 @@ def no_model(monkeypatch):
 
 
 @given(
-    "the repo maintainer has written a requirement with a statement of two sentences, and an override below it",
+    "the repo maintainer has written two sentences, a Needs line, a stale override and two scenarios",
     target_fixture="repo",
 )
 def requirement_of_two_sentences(files_repo):
@@ -279,6 +389,34 @@ def requirement_of_two_sentences(files_repo):
             "openspec/specs/lockout/spec.md": TWO_SENTENCES,
             "src/lockout.py": "def lock() -> None:\n    return None\n",
             "tests/test_lockout.py": "from src.lockout import lock\n\n# [utest->shop-req-1]\ndef test_lock() -> None:\n    assert lock() is None\n",
+        }
+    )
+
+
+@given('"checkout-req-3" has MUST in a scenario but no SHALL or MUST in its statement')
+def scenario_only_must(repo):
+    replaced(repo, REQUIREMENTS, "the audit log holds the lockout", "the audit log MUST hold the lockout")
+
+
+@given("the stub has no answers for implementation questions")
+def no_implementation_answers(tmp_path, monkeypatch):
+    answers = json.loads(verdicts_file("seeded-change").read_text(encoding="utf-8"))
+    write(tmp_path, "tested.json", json.dumps({req: {"tested": each["tested"]} for req, each in answers.items()}))
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'tested.json'}")
+
+
+@given(
+    "the table size tests pass for even seat counts but the large table has four seats instead of six",
+    target_fixture="repo",
+)
+def even_seating(files_repo, model):
+    model.verdict = table_verdict
+    return files_repo(
+        {
+            "openspec/specs/tables/spec.md": TABLE_SPEC,
+            "pytest.ini": "[pytest]\npythonpath = src\n",
+            TABLE_CODE: TABLE_SOURCE,
+            TABLE_TEST: TABLE_TESTS,
         }
     )
 
@@ -320,6 +458,26 @@ def override_written_with_printed_fingerprint(repo, printed):
 def second_scenario(repo, req):
     assert req == "checkout-req-3"  # the last requirement of the spec, so that the scenario goes at its end
     write(repo, REQUIREMENTS, read(repo, REQUIREMENTS) + SECOND_SCENARIO)
+
+
+@given("the judge finds the audit implementation satisfactory but its test unsatisfactory")
+def audit_verdicts(model):
+    def respond(asked):
+        if (asked.subject, asked.kind) == ("checkout-req-3", "tested"):
+            return answer("not-satisfied", TESTS, 16, f"{asked.subject} {asked.kind} checks only one lockout.")
+        return satisfied(asked)
+
+    model.verdict = respond
+
+
+@given("a second linked test checks two lockouts")
+def second_linked_test(repo):
+    write(repo, SECOND_TEST, f"from checkout.auth import audit_lockout\n\n{SECOND_CASE}")
+
+
+@given("the repo maintainer removes its linked test")
+def remove_linked_test(repo):
+    replaced(repo, SECOND_TEST, SECOND_CASE, "")
 
 
 @given("the coding agent has run earnest check, with a model that records each question")
@@ -412,6 +570,12 @@ def agent_runs_check_again(repo, model, runs, monkeypatch, capsys):
     return check_here(repo, model, runs, monkeypatch, capsys)
 
 
+@when("the coding agent fixes only the large table size and runs earnest check again", target_fixture="run")
+def correct_seats(repo, model, runs, monkeypatch, capsys):
+    replaced(repo, TABLE_CODE, "return 4", "return 6")
+    return check_here(repo, model, runs, monkeypatch, capsys)
+
+
 @when("the CI pipeline runs earnest check", target_fixture="run")
 def pipeline_runs_check(repo):
     return run_earnest(repo, "check")
@@ -430,15 +594,79 @@ def says_to_set_the_model(run):
     assert "set EARNEST_JUDGE" in run.stderr
 
 
-@then("every question holds both sentences of the statement")
+@then("both verdict questions hold both sentences and both scenarios in order in one untrusted block")
 def questions_hold_the_statement(run):
-    assert len(run.asked) == 2  # the override's fingerprint is wrong, so its question is asked again with the other
-    assert all(f"{SENTENCES[0]}\n{SENTENCES[1]}" in question.text for question in run.asked)
+    assert sorted(each.kind for each in run.asked) == list(QUESTIONS), run.stderr
+    for asked in run.asked:
+        assert requirement(asked) == expected_text(TWO_SENTENCES, "shop-req-1")
 
 
-@then("no question holds the override")
+@then("neither question contains the Needs line, the override or its reason")
 def questions_leave_out_the_override(run):
-    assert not [each for each in run.asked if "Override:" in each.text or OVERRIDE_REASON in each.text]
+    for asked in run.asked:
+        assert all(key not in asked.text for key in ("Needs:", "Override:", "000000000000", OVERRIDE_REASON))
+
+
+@then("both questions compare the statement and both scenarios with the measured table code")
+def measured_table_questions(run):
+    assert run.returncode == 0, run.stderr
+    assert run.measured == 1
+    assert sorted(each.kind for each in run.asked) == list(QUESTIONS)
+    for asked in run.asked:
+        assert requirement(asked) == expected_text(TABLE_SPEC, "tables-req-1")
+        assert TABLE_SOURCE.rstrip() in asked.text
+
+
+def implementation_warnings(run):
+    return [
+        found
+        for found in results(run)
+        if found["ruleId"] == "earnest/judge-not-satisfied"
+        and found["properties"]["observations"][0]["question"] == "implemented"
+    ]
+
+
+@then(
+    parsers.parse(
+        'the implementation warning names "{req}" at "{path}" line {line:d} and explains the wrong seat count'
+    )
+)
+def wrong_seat_count(run, req, path, line):
+    (warning,) = implementation_warnings(run)
+    assert warning["level"] == "warning"
+    assert located(warning) == (path, line)
+    assert req in warning["message"]["text"]
+    assert "A large table needs 6 seats and gets 4." in warning["message"]["text"]
+    (effective,) = [row for row in verdicts(run, req) if row["question"] == "implemented"]
+    assert effective["author"] == "judge"
+    assert effective["result"] == "not-satisfied"
+    assert warning["properties"]["observations"] == [effective]
+
+
+@then("the implementation verdict is satisfied and its warning clears")
+def corrected_seat_count(run):
+    assert run.returncode == 0, run.stderr
+    assert run.measured == 1
+    assert sorted(each.kind for each in run.asked) == list(QUESTIONS)
+    for asked in run.asked:
+        holds_diff(asked, (["        return 4"], ["        return 6"]))
+    assert not implementation_warnings(run)
+    assert [(row["question"], row["result"]) for row in verdicts(run, "tables-req-1")] == [
+        ("implemented", "satisfied"),
+        ("tested", "not-satisfied"),
+    ]
+
+
+@then("an unchanged repeat measures the tests again and reuses both verdicts without any new questions")
+def repeat_measures_without_questions(repo, model, runs, monkeypatch, capsys):
+    run = runs[-1]
+    repeat = check_here(repo, model, runs, monkeypatch, capsys)
+    assert repeat.returncode == 0, repeat.stderr
+    assert repeat.measured == 1
+    assert repeat.asked == []
+    assert len(observations(repeat)) == 2
+    assert observations(repeat) == observations(run)
+    assert not implementation_warnings(repeat)
 
 
 @then("the list of questions that the model has received is the same as after the first run")
@@ -470,11 +698,12 @@ def change_questions_hold_both_texts(repo, run):
     changes = [each for each in run.asked if each.kind == "change"]
     assert changes
     for asked in changes:
-        for spec in (old, new):
-            statement, steps = section(spec, asked.subject)
-            assert statement in asked.text
-            assert all(step in asked.text for step in steps)
-        assert not [word for word in CODE_WORDS if word in asked.text]  # it sends the two texts and nothing else
+        assert [(name, text) for _, name, text in blocks(asked)] == [
+            ("old", expected_text(old, asked.subject)),
+            ("new", expected_text(new, asked.subject)),
+        ]
+        assert all(word not in asked.text for word in CODE_WORDS)
+        assert next(each for each in run.asked if each.subject == asked.subject) == asked
 
 
 @then(parsers.parse('the judge\'s questions for "{req}" hold its statement as it is now'))
@@ -488,8 +717,30 @@ def judge_questions_hold_the_statement(repo, run, req):
 @then(parsers.parse('the SARIF log gives "{req}" its saved verdicts'))
 def log_gives_the_saved_verdicts(run, runs, req):
     saved = verdicts(runs[0], req)
-    assert saved, f"the first check gave {req} no verdict"
+    assert tuple(row["question"] for row in saved) == QUESTIONS
+    for row in saved:
+        assert row["reasoning"].startswith(f"{req} {row['question']} ")
     assert verdicts(run, req) == saved
+
+
+@then("those audit verdicts include one satisfied and one unsatisfied answer")
+def mixed_audit_verdicts(run):
+    assert [row["result"] for row in verdicts(run, "checkout-req-3")] == ["satisfied", "not-satisfied"]
+
+
+@then(
+    "the remaining test passes and both questions hold only the remaining scenario and a deletion diff for the removed test"
+)
+def remaining_scenario_and_test_diff(repo, run):
+    assert run.measured == 1
+    assert run.returncode == 0, run.stderr
+    for asked in run.asked:
+        assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), "checkout-req-3")
+        assert "test_audit_lockout" in asked.text
+        (removed,) = [
+            text for _, name, text in blocks(asked) if name.startswith(SECOND_TEST + ":") and name.endswith(" diff")
+        ]
+        assert removed.splitlines()[1:] == ["-" + line for line in SECOND_CASE.splitlines()]
 
 
 @then("the judge asks both questions again for each requirement whose tests load the changed function definition")
@@ -503,15 +754,14 @@ def shared_definition_rejudged(run, edit):
 @then(
     parsers.parse(
         'the questions that the model receives about the code of "{req}"'
-        " hold its current statement and a diff of the two changed lines"
+        " hold its current statement, all scenario steps and a diff of the two changed lines"
     )
 )
 def questions_hold_the_code_diff(repo, run, req, edit):
     questions = [asked for asked in run.asked if asked.subject == req]
     assert pairs(questions) == [(req, kind) for kind in QUESTIONS]
-    statement = section(read(repo, REQUIREMENTS), req)[0]
     for asked in questions:
-        assert statement in asked.text
+        assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), req)
         holds_diff(asked, edit)
 
 
@@ -521,38 +771,29 @@ def record_holds_the_new_code(repo, req, edit):
     assert any(region["type"] == "impl" and "\n".join(edit[1]) in region["text"] for region in regions)
 
 
-def asked_in_full(run, req, kind, edit):
-    """Assert the one `kind` question about req holds its new statement, and the code and tests as they are now."""
-    found = [each for each in run.asked if (each.subject, each.kind) == (req, kind)]
-    assert len(found) == 1, f"the model got {len(found)} {kind} questions about {req}"
-    removed, added = edit
-    assert CHANGED[req] in found[0].text
-    assert all(line in found[0].text for line in [*added, *TEST_LINES[req]])
-    assert not [line for line in removed if f"\n-{line}\n" in found[0].text], "the code came as a diff"
-
-
 @then(
     parsers.parse(
-        'the model receives the implemented question for "{req}"'
-        " with the new statement and the full current code region"
+        'both verdict questions for "{req}" hold the current statement and all steps with full code and tests'
     )
 )
-def implemented_question_in_full(run, req, edit):
-    asked_in_full(run, req, "implemented", edit)
-
-
-@then(
-    parsers.parse(
-        'it receives the tested question for "{req}" with the new statement and the full current test regions'
-    )
-)
-def question_tested_in_full(run, req, edit):
-    asked_in_full(run, req, "tested", edit)
+def asked_in_full(repo, run, req):
+    comparison, *questions = [each for each in run.asked if each.subject == req]
+    assert comparison.kind == "change"
+    assert pairs(questions) == [(req, kind) for kind in QUESTIONS]
+    expected = []
+    for path, first, last in FULL_SPANS[req]:
+        lines = read(repo, path).splitlines()[first - 1 : last]
+        expected.append((f"{path}:{first}-{last}", "\n".join(lines)))
+    for asked in questions:
+        assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), req)
+        assert [(name, text) for _, name, text in blocks(asked) if name != "requirement"] == expected
 
 
 @then(parsers.parse('the earnest/no-statement finding is at "{path}" line {line:d}'))
 def no_statement_at(run, path, line):
-    assert located(finding(run, "earnest/no-statement")) == (path, line)
+    missing = finding(run, "earnest/no-statement")
+    assert missing["level"] == "error"
+    assert located(missing) == (path, line)
 
 
 @then(parsers.parse('the earnest/no-statement finding says that "{req}" has no statement with SHALL or MUST'))
@@ -620,3 +861,12 @@ def drift_names(run, req, fingerprint):
 @then("the earnest/override-drift finding carries these observations:")
 def drift_carries(run, datatable):
     same_rows(finding(run, "earnest/override-drift")["properties"]["observations"], datatable)
+
+
+@then("the judge's drift verdict is the effective implementation verdict and has its own warning")
+def drift_is_effective(run):
+    _, current = finding(run, "earnest/override-drift")["properties"]["observations"]
+    assert [row for row in verdicts(run, current["subject"]) if row["question"] == "implemented"] == [current]
+    (warning,) = implementation_warnings(run)
+    assert warning["properties"]["observations"] == [current]
+    assert current["reasoning"] in warning["message"]["text"]

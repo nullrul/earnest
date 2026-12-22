@@ -28,17 +28,29 @@ Feature: Judge check
 
   @earnest-scn-21
   Scenario: The judge is asked about the whole statement
-    Given the repo maintainer has written a requirement with a statement of two sentences, and an override below it
+    Given the repo maintainer has written two sentences, a Needs line, a stale override and two scenarios
     When the coding agent runs earnest check, with a model that records each question
-    Then every question holds both sentences of the statement
-    And no question holds the override
+    Then both verdict questions hold both sentences and both scenarios in order in one untrusted block
+    And neither question contains the Needs line, the override or its reason
+
+  @earnest-scn-66
+  Scenario: Code that meets the SHALL statement and breaks a scenario is reported
+    Given the table size tests pass for even seat counts but the large table has four seats instead of six
+    When the coding agent runs earnest check, with a model that records each question
+    Then both questions compare the statement and both scenarios with the measured table code
+    And the implementation warning names "tables-req-1" at "src/tables.py" line 3 and explains the wrong seat count
+    When the coding agent fixes only the large table size and runs earnest check again
+    Then the implementation verdict is satisfied and its warning clears
+    And an unchanged repeat measures the tests again and reuses both verdicts without any new questions
 
   @earnest-scn-22
   Scenario: A requirement without a SHALL statement is reported and never judged
     Given the repo maintainer's "seeded-change" repository, with overrides
+    And "checkout-req-3" has MUST in a scenario but no SHALL or MUST in its statement
     And the judge is the stub model with the canned verdicts of "seeded-change"
     When the coding agent runs earnest check
     Then the earnest/no-statement finding is at "openspec/specs/lockout/spec.md" line 43
+    And the check exits with code 1
     And the earnest/no-statement finding says that "checkout-req-3" has no statement with SHALL or MUST
     And the SARIF log holds no observation of record for "checkout-req-3"
     And the SARIF log holds an observation of record for "checkout-req-2"
@@ -97,21 +109,24 @@ Feature: Judge check
       | earnest/no-statement        | openspec/specs/lockout/spec.md | 43   | error   |
       | earnest/judge-not-satisfied | tests/test_auth.py             | 6    | warning |
       | earnest/override-drift      | openspec/specs/lockout/spec.md | 33   | warning |
+      | earnest/judge-not-satisfied | src/checkout/auth.py           | 11   | warning |
     And the earnest/override-drift finding names "checkout-req-2" and the current fingerprint "5078929c1dbd"
     And the earnest/override-drift finding carries these observations:
-      | author     | result        | location                          |
-      | maintainer | satisfied     | openspec/specs/lockout/spec.md:33 |
-      | judge      | not-satisfied | src/checkout/auth.py:11           |
+      | subject        | question    | author     | result        | location                          |
+      | checkout-req-2 | implemented | maintainer | satisfied     | openspec/specs/lockout/spec.md:33 |
+      | checkout-req-2 | implemented | judge      | not-satisfied | src/checkout/auth.py:11           |
+    And the judge's drift verdict is the effective implementation verdict and has its own warning
     And the SARIF log gives each requirement one trace level:
       | requirement    | level     |
       | checkout-req-1 | traced    |
-      | checkout-req-2 | evidenced |
+      | checkout-req-2 | traced    |
       | checkout-req-3 | traced    |
 
   @earnest-scn-9
   Scenario: An override holds when its code only moves within the file
     Given the repo maintainer's "seeded-change" repository, with overrides
     And the judge is the stub model with the canned verdicts of "seeded-change"
+    And the stub has no answers for implementation questions
     And lines have been added above the code that the overrides are about
     When the coding agent runs earnest check
     Then the SARIF log holds exactly these observations of record:
@@ -198,7 +213,7 @@ Feature: Judge check
       | checkout-req-2 | implemented |
       | checkout-req-2 | tested      |
     And each change question holds the old statement and scenario steps from Git and the new ones from the work tree
-    And the judge's questions for "checkout-req-2" hold its statement as it is now
+    And both verdict questions for "checkout-req-2" hold the current statement and all steps with full code and tests
     And the SARIF log gives "checkout-req-1" its saved verdicts
 
   @earnest-scn-40
@@ -222,6 +237,7 @@ Feature: Judge check
   Scenario: A requirement whose scenario changed gets the change question first
     Given the repo maintainer's "seeded-change" repository
     And "checkout-req-3" has a second scenario
+    And the judge finds the audit implementation satisfactory but its test unsatisfactory
     And the specs are committed in a Git repository, and the coding agent has run earnest check, with a model that records each question
     And the repo maintainer has added a scenario under "checkout-req-1"
     And the repo maintainer has changed a step of a scenario under "checkout-req-2"
@@ -237,9 +253,25 @@ Feature: Judge check
       | checkout-req-1 | implemented |
       | checkout-req-1 | tested      |
     And each change question holds the old statement and scenario steps from Git and the new ones from the work tree
-    And the judge's questions for "checkout-req-1" hold its statement as it is now
+    And both verdict questions for "checkout-req-1" hold the current statement and all steps with full code and tests
     And the SARIF log gives "checkout-req-2" its saved verdicts
     And the SARIF log gives "checkout-req-3" its saved verdicts
+    And those audit verdicts include one satisfied and one unsatisfied answer
+
+  @earnest-scn-67
+  Scenario: Removing a scenario and its linked test changes the judgement inputs
+    Given the repo maintainer's "seeded-change" repository
+    And "checkout-req-3" has a second scenario
+    And a second linked test checks two lockouts
+    And the specs are committed in a Git repository, and the coding agent has run earnest check, with a model that records each question
+    And the repo maintainer has removed the second scenario under "checkout-req-3"
+    And the repo maintainer removes its linked test
+    When the coding agent runs earnest check again
+    Then the questions that the model receives in that run are exactly these:
+      | subject        | kind        |
+      | checkout-req-3 | implemented |
+      | checkout-req-3 | tested      |
+    And the remaining test passes and both questions hold only the remaining scenario and a deletion diff for the removed test
 
   @earnest-scn-42
   Scenario: A requirement whose code changed is judged again from the diff
@@ -248,7 +280,7 @@ Feature: Judge check
     And the coding agent has since changed two lines in the code of "checkout-req-1"
     When the coding agent runs earnest check again
     Then the judge asks both questions again for each requirement whose tests load the changed function definition
-    And the questions that the model receives about the code of "checkout-req-1" hold its current statement and a diff of the two changed lines
+    And the questions that the model receives about the code of "checkout-req-1" hold its current statement, all scenario steps and a diff of the two changed lines
     And the assessment record then holds the new text of the code region of "checkout-req-1"
 
   @earnest-scn-43
@@ -259,5 +291,4 @@ Feature: Judge check
     And the coding agent has since changed two lines in the code of "checkout-req-1"
     And the model answers the change question for "checkout-req-1" with "yes"
     When the coding agent runs earnest check again
-    Then the model receives the implemented question for "checkout-req-1" with the new statement and the full current code region
-    And it receives the tested question for "checkout-req-1" with the new statement and the full current test regions
+    Then both verdict questions for "checkout-req-1" hold the current statement and all steps with full code and tests

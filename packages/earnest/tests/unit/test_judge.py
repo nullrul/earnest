@@ -183,9 +183,12 @@ def test_an_override_whose_region_changed_drifts_and_carries_both_observations(t
         ("maintainer", "satisfied"),
         ("judge", "not-satisfied"),
     ]
-    assert "earnest/judge-not-satisfied" not in rules(result)
-    assert result.observations[0]["author"] == "maintainer"
-    assert result.levels["shop-req-1"] == "judged"
+    warning = one(result, "earnest/judge-not-satisfied")
+    assert (warning.path, warning.line) == ("src/a.py", 3)
+    assert "it moved" in warning.message
+    assert at(tmp_path) in warning.message
+    assert result.observations[0] == found.observations[1]
+    assert result.levels["shop-req-1"] == "traced"
 
 
 def test_an_override_whose_region_held_still_does_not_drift(tmp_path):
@@ -221,13 +224,15 @@ def under_tested_override(tmp_path, path, text):
     return model, ask(overridden(over("tested", before, "why")), model, tmp_path)
 
 
-def test_a_tested_override_stands_for_tested_and_drifts_when_its_test_changes(tmp_path):
+def test_a_positive_judge_verdict_counts_after_a_tested_override_drifts(tmp_path):
     model, result = under_tested_override(tmp_path, "tests/a.py", "line 1\nchanged\nline 3\nline 4\n")
     found = one(result, "earnest/override-drift")
     assert found.subject == "shop-req-1"
     assert model.asked == [("shop-req-1", "implemented"), ("shop-req-1", "tested")]
     tested = [each for each in result.observations if each["question"] == "tested"]
-    assert [each["author"] for each in tested] == ["maintainer"]
+    assert [(each["author"], each["result"]) for each in tested] == [("judge", "satisfied")]
+    assert rules(result) == ["earnest/override-drift"]
+    assert result.levels["shop-req-1"] == "judged"
 
 
 def test_a_tested_override_holds_when_only_the_code_changes(tmp_path):
@@ -247,7 +252,7 @@ def test_an_override_drifts_when_tests_stop_covering_the_second_file(tmp_path):
     (fingerprint,) = re.findall(r"\b[0-9a-f]{12}\b", printed)
     override = f"Override: shop-req-1 implemented at {fingerprint}, why\n"
     assert rules(judged(override, both)) == []
-    assert rules(judged(override, both[:1])) == ["earnest/override-drift"]
+    assert sorted(rules(judged(override, both[:1]))) == ["earnest/judge-not-satisfied", "earnest/override-drift"]
 
 
 def test_control_characters_in_the_judge_s_reasoning_are_escaped_in_the_finding_message(tmp_path):
@@ -418,14 +423,14 @@ def test_each_unsatisfied_question_has_a_warning_at_its_own_location(tmp_path):
 
 
 # [utest->earnest-req-6]
-@pytest.mark.parametrize(("kind", "path"), [("implemented", "src/a.py"), ("tested", "tests/a.py")])
-def test_an_override_survives_moving_the_region_but_reports_both_verdicts_after_an_edit(tmp_path, kind, path):
+@pytest.mark.parametrize(("kind", "path", "line"), [("implemented", "src/a.py", 6), ("tested", "tests/a.py", 3)])
+def test_an_override_survives_moving_the_region_but_reports_both_verdicts_after_an_edit(tmp_path, kind, path, line):
     original = files_index(tmp_path, TAGGED, [("src/a.py", 4, 5)])
     question = next(q for q in judge.questions(original, LEVELS) if q.kind == kind)
     before = judge.fingerprint(tmp_path, question.regions)
     override = f"Override: shop-req-1 {kind} at {before}, reviewed"
     spec = REQS.replace(STATEMENT, f"{STATEMENT}\n{override}")
-    verdicts = {**GREET, kind: answer("not-satisfied", file=path, line=3 if kind == "tested" else 6)}
+    verdicts = {**GREET, kind: answer("not-satisfied", file=path, line=line, reasoning="wrong greeting")}
     model = Counting(stub(tmp_path, {"shop-req-1": verdicts}))
 
     def check(body):
@@ -436,17 +441,26 @@ def test_an_override_survives_moving_the_region_but_reports_both_verdicts_after_
     moved = check(TAGGED[path])
     assert not moved.findings
     assert model.asked == [("shop-req-1", other) for other in judge.QUESTIONS if other != kind]
-    assert [obs["author"] for obs in moved.observations if obs["question"] == kind] == ["maintainer"]
+    assert [(obs["author"], obs["result"]) for obs in moved.observations if obs["question"] == kind] == [
+        ("maintainer", "satisfied")
+    ]
+    assert moved.levels["shop-req-1"] == "judged"
 
     model.asked.clear()
     changed = check(TAGGED[path].replace(" 1\n", " 2\n", 1))
     found = one(changed, "earnest/override-drift")
     assert (found.path, found.line, found.level) == (SPEC, 14, "warning")
-    assert ("shop-req-1", kind) in model.asked
+    assert model.asked == [("shop-req-1", "implemented"), ("shop-req-1", "tested")]
     assert [(obs["author"], obs["result"]) for obs in found.observations] == [
         ("maintainer", "satisfied"),
         ("judge", "not-satisfied"),
     ]
+    warning = one(changed, "earnest/judge-not-satisfied")
+    assert (warning.path, warning.line, warning.level) == (path, line, "warning")
+    assert "wrong greeting" in warning.message
+    assert warning.observations == (found.observations[1],)
+    assert [obs for obs in changed.observations if obs["question"] == kind] == [found.observations[1]]
+    assert changed.levels["shop-req-1"] == "traced"
 
 
 # [utest->earnest-req-7]
@@ -468,11 +482,11 @@ def test_a_not_satisfied_finding_names_the_fingerprint_that_an_override_of_it_ne
     ]
 
 
-# [utest->earnest-req-16]
 def traced_all(found):
     return {str(each.id): "traced" for each in found.items if each.id.kind == "req"}
 
 
+# [utest->earnest-req-16]
 @pytest.mark.parametrize(
     "body",
     [
@@ -492,14 +506,24 @@ def test_a_requirement_without_shall_or_must_outside_a_code_fence_gets_no_questi
 AS_WRITTEN = "The system SHALL greet a member.\nThe system MUST do it fast.\n\n- It SHALL greet by name.\n\n```text\nOverride: kept\n```"
 
 
-def test_the_question_holds_the_statement_as_written_less_its_key_lines(tmp_path):
-    keys = f"\nNeeds: utest\nOverride: shop-req-1 implemented at {'0' * 12}, why\n"
-    found = files_index(tmp_path, TAGGED | {SPEC: REQS.replace(STATEMENT, AS_WRITTEN + keys)})
+# [utest->earnest-req-16]
+def test_both_questions_include_the_statement_and_steps_in_order_without_metadata(tmp_path):
+    keys = f"Needs: utest\nOverride: shop-req-1 implemented at {'0' * 12}, reviewed previously"
+    steps = "- **WHEN** a guest logs in\n- **THEN** the guest sees a welcome"
+    scenario = f"#### Scenario: Guest login\n\n`shop-scn-3`\n\n{steps}"
+    spec = REQS.replace(STATEMENT, f"{AS_WRITTEN}\n{keys}\n\n{scenario}")
+    found = files_index(tmp_path, TAGGED | {SPEC: spec})
     asked = [question for question in judge.questions(found, traced_all(found)) if question.subject == "shop-req-1"]
     assert [q.kind for q in asked] == ["implemented", "tested"]
+    payload = f"{AS_WRITTEN}\n\n{steps}\n\nThe member sees a greeting."
+    tag = hashlib.sha256(payload.encode()).hexdigest()[:16]
     for question in asked:
         assert question.item.statement == AS_WRITTEN
         text = judge.question_text(tmp_path, question)
-        assert f"Statement:\n{AS_WRITTEN}\nCode regions:\n" in text
+        assert (
+            f"Question: {question.kind}\nRequirement:\nBEGIN {tag} requirement\n{payload}\nEND {tag}\nCode regions:\n"
+            in text
+        )
         assert "Needs:" not in text
         assert "shop-req-1 implemented at" not in text
+        assert "reviewed previously" not in text

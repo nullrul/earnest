@@ -147,6 +147,8 @@ sequenceDiagram
 The spec reader removes `Needs:` and `Override:` metadata from the statement. Show that statement and
 every current scenario's steps together. Send new regions in full and removed ones as deletion diffs.
 Removing only a scenario can retain either verdict. Removing a linked test changes the region pairs.
+When a question needs judgement but lacks a compatible saved verdict (for example, after a previous
+override), send its regions in full even if the other question can use a diff.
 
 For the exit, `check_here` calls `cli.main` on a disposable project. A test-only responder (new) reads
 the rendered requirement and measured regions. It checks both scenarios in order and compares the second

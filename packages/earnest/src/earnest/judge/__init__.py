@@ -63,8 +63,8 @@ class Verdict:
 class Question:
     """One question about one requirement: `implemented` or `tested`, and the regions it asks about.
 
-    The question text shows the item's statement, and `tagged` holds its code and test regions by question, both of
-    which the text shows too. Each part of `diffs` is a changed region of `tagged`: its text is the diff that the
+    The question text shows the item's statement and scenario steps together with both sets of code and test regions
+    in `tagged`. Each part of `diffs` is a changed region of `tagged`: its text is the diff that the
     question shows in place of the region's lines, and a region with no part is shown in full. Each part of `gone` is a
     region that no longer exists: its text is the diff that removes its lines, shown after the regions of its label.
     """
@@ -309,13 +309,18 @@ def _from_line_one(answer: object) -> object:
 
 
 def question_text(root: Path, question: Question) -> str:
-    """Return what one question sends: prompt.txt, then the question, the statement, the code and the tests.
+    """Render the question with the statement and all scenario steps, then the code and tests.
 
     Each field is labelled. A region is its lines from root's files, or its diff when the question holds one, between
     a BEGIN line naming its `path:first-last` (escaped) and an END line; a diff's BEGIN line ends with `diff`. A region
     that is gone has no lines now, so its diff follows the regions of its label.
     """
-    lines = ["", f"Question: {question.kind}", "Statement:", question.item.statement]
+    lines = [
+        "",
+        f"Question: {question.kind}",
+        "Requirement:",
+        *_block("requirement", judged_text(question.item).encode()),
+    ]
     for label, kind in (("Code regions:", "implemented"), ("Test regions:", "tested")):
         lines.append(label)
         shown = {(each.path, each.first, each.last): each for each in question.diffs if each.type in KINDS[kind]}
@@ -535,14 +540,13 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
                 observed = observation(
                     question, "maintainer", Verdict("satisfied", override.reason, override.path, override.line)
                 )
-                if override.fingerprint != now:
-                    verdicts[question.kind] = _settle(plan, question, full, model)
-                    rerun = observation(question, "judge", located(root, question, verdicts[question.kind]))
-                    found.append(drift(override, now, observed, rerun))
-            else:
+            if override is None or override.fingerprint != now:
                 verdicts[question.kind] = _settle(plan, question, full, model)
                 verdict = located(root, question, verdicts[question.kind])
-                observed = observation(question, "judge", verdict)
+                current = observation(question, "judge", verdict)
+                if override is not None:
+                    found.append(drift(override, now, observed, current))
+                observed = current
                 if verdict.result != "satisfied":
                     found.append(not_satisfied(question, verdict, now, observed))
             observations.append(observed)
