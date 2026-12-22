@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from earnest import evidence, pytest_runner
+from earnest import evidence, pytest_observer, pytest_runner
 from tests.sarif import write
 
 
@@ -29,19 +29,19 @@ class Callbacks:
     functions: list
 
     def begin(self):
-        pytest_runner.pytest_bdd_before_scenario(self.request, self.feature, self.scenario)
+        pytest_observer.pytest_bdd_before_scenario(self.request, self.feature, self.scenario)
 
     def success(self, index, *, attempted=True):
         if attempted:
-            pytest_runner.pytest_bdd_before_step(
+            pytest_observer.pytest_bdd_before_step(
                 self.request, self.feature, self.scenario, self.scenario.steps[index], self.functions[index]
             )
-        pytest_runner.pytest_bdd_after_step(
+        pytest_observer.pytest_bdd_after_step(
             self.request, self.feature, self.scenario, self.scenario.steps[index], self.functions[index]
         )
 
     def finish(self):
-        pytest_runner.pytest_bdd_after_scenario(self.request, self.feature, self.scenario)
+        pytest_observer.pytest_bdd_after_scenario(self.request, self.feature, self.scenario)
 
     def execute(self, order=(0, 1)):
         self.begin()
@@ -139,7 +139,7 @@ def test_a_report_missing_all_attempts_cannot_supply_a_complete_execution(callba
 
 def test_a_step_that_skips_can_identify_its_source_without_supplying_a_success(callbacks):
     callbacks.begin()
-    pytest_runner.pytest_bdd_before_step(
+    pytest_observer.pytest_bdd_before_step(
         callbacks.request, callbacks.feature, callbacks.scenario, callbacks.scenario.steps[0], callbacks.functions[0]
     )
     callbacks.finish()

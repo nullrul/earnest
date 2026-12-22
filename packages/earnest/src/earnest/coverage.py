@@ -113,7 +113,8 @@ def discover(
         if jest is None or _has_python(root, index.scope):
             evidence._copy(root, copy, index.scope)
             evidence.verify_inputs(copy, version, index.scope)
-            result = pytest_runner.run(copy, _project_options(copy), binding)
+            folder = evidence.test_folder(copy)
+            result = pytest_runner.run(copy, _project_options(copy / folder), binding, folder)
             evidence.verify_inputs(copy, version, index.scope)
         # Both runners' executions count before one is matched, so a second claim in either language is ambiguous.
         bdd_nodes, incomplete = _bdd_nodes(required, replace(result, bdd=result.bdd + _jest_executions(jest)))

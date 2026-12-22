@@ -83,6 +83,25 @@ decorator source from production hits. Prefer `functools.wraps` for decorators. 
 also identify one captured callback. Indirection through globals or custom dispatch is outside this
 check. Edits to the recorded sources invalidate saved detection credit.
 
+### Check a package below the top folder
+
+`earnest check` runs pytest and mutmut in the folder that holds `openspec/`. If the package and its pytest settings lie
+below it, name that folder in `earnest.toml` beside `openspec/`, as [this repository does](earnest.toml):
+
+```toml
+[pytest]
+folder = "packages/shop"
+```
+
+Both tools then start there and use its settings, and pytest's root folder is that folder. Reports keep the paths from the
+top folder. `folder` is the only setting. Nothing in the file changes what counts as evidence, and a wrong file stops the
+check with exit 2 before any test runs. One check runs pytest in one folder, so a linked test outside it counts as missing.
+Code outside it is measured, but mutmut cannot change it, so a requirement whose tests run such code stops the check with
+exit 2. During mutation the tests run in a copy one folder deeper, `mutants/`, which holds only the named folder.
+
+The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
+let pytest find the copy, for example with `pythonpath = ["src"]`.
+
 ### Check TypeScript with Jest
 
 Earnest measures each Jest test on its own, as it does with pytest. The project supplies the tools in its root
@@ -443,6 +462,7 @@ unchanged and grants no project completion credit. Proving arbitrary application
 
 ```text
 packages/     # all sub-projects
+earnest.toml  # the folder in which `earnest check` runs the tests
 docs/         # documentation
 ```
 

@@ -1,0 +1,3 @@
+# Where `earnest check` runs this repository's pytest and mutmut. See README.md, "Check a package below the top folder".
+[pytest]
+folder = "packages/earnest"

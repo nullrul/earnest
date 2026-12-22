@@ -17,11 +17,11 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
-from typing import Literal, NamedTuple, TypedDict
+from typing import Literal, NamedTuple, NoReturn, TypedDict
 
 from earnest import adapters, jest_runner, judge, specs, structural
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
@@ -32,6 +32,7 @@ from earnest.reporter import Finding, canonical, evidence_message
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
+_SETTINGS = "earnest.toml"  # names where tests run, and nothing that decides what counts as evidence
 RUN_TIMEOUT = 900  # seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate
 _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
@@ -80,6 +81,53 @@ _INCOMPLETE: dict[int | None, str] = {
 def _environment() -> dict[str, str]:
     """Return Earnest's environment less the variables of a test run already going, for the runs Earnest starts."""
     return {name: value for name, value in os.environ.items() if not name.startswith(_INHERITED)}
+
+
+def _refuse_setting(reason: str) -> NoReturn:
+    msg = f"evidence: {_SETTINGS}: {reason}"
+    raise EvidenceError(msg)
+
+
+def test_folder(root: Path) -> str:
+    """Return the folder in which the project runs pytest, relative to root, and `.` when `earnest.toml` names none.
+
+    Raises:
+        EvidenceError: the file cannot be read, holds another setting, or names no folder of the project.
+    """
+    try:
+        data = tomllib.loads((root / _SETTINGS).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "."
+    except (OSError, ValueError) as error:
+        _refuse_setting(f"cannot read it: {error}")
+    table = data.get("pytest", {})
+    unknown = sorted(data.keys() - {"pytest"}) or sorted(table.keys() - {"folder"} if isinstance(table, dict) else ())
+    if unknown or not isinstance(table, dict):
+        _refuse_setting(f"only `folder` under `[pytest]` can be set, not {', '.join(unknown) or 'a plain `pytest`'}")
+    name = table.get("folder", ".")
+    if not isinstance(name, str) or not name:
+        _refuse_setting("`folder` must be the path of a folder")
+    path = PurePosixPath(name)
+    inside = not path.is_absolute() and ".." not in path.parts
+    linked = inside and any((root / part).is_symlink() for part in (path, *path.parents[:-1]))
+    if not inside or linked or not (root / path).is_dir():
+        _refuse_setting(f"`folder` names {name}, which is no folder of the project")
+    return path.as_posix()
+
+
+def within(folder: str, name: str) -> str:
+    """Name a file or a case from the test folder, for a tool that runs there.
+
+    Raises:
+        EvidenceError: the file lies outside the folder, where mutmut cannot change it.
+    """
+    if folder == ".":
+        return name
+    local = name.removeprefix(f"{folder}/")
+    if local == name:
+        msg = f"evidence: {name} lies outside {folder}, the folder in {_SETTINGS}, so mutmut cannot use it"
+        raise EvidenceError(msg)
+    return local
 
 
 def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
@@ -609,7 +657,13 @@ def _python_campaign(
         selection = _campaign_nodes(copy, index, item.id)
         if not selection.nodes:  # an empty mutmut selection means the entire project
             return ()
-        return _campaign(copy, python, str(item.id), regions, selection)
+        # mutmut runs in the test folder and names everything from there. Its results return with their full paths.
+        folder = test_folder(copy)
+        local = [replace(region, path=within(folder, region.path)) for region in regions]
+        exact = frozenset(within(folder, node) for node in selection.exact)
+        selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact)
+        found = _campaign(copy / folder, python, str(item.id), local, selection)
+        return [replace(mutant, path=(PurePosixPath(folder) / mutant.path).as_posix()) for mutant in found]
 
 
 def _jest_campaign(index: Index, item: Item, jest: "jest_runner.Result | None") -> list[Mutant]:

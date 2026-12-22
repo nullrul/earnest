@@ -76,8 +76,11 @@ Non-obvious rules:
 - [Match each scenario](README.md#link-a-scenario-to-an-executable-case) by a unique direct tag such as
   `@shop-scn-3` and the same title. Keep feature tags and unrelated tags separate. Include each matched
   scenario's tag location in the preview. Lint reads the files without importing bindings.
-- Keep pytest-bdd in the test environment. `pytest_runner.py` records the feature, binding and step
-  sources of each execution. Match rendered titles and steps to individual rows before crediting full
+- `earnest.toml` beside `openspec/` can name the one folder in which pytest and mutmut run. Results name files and
+  cases from the project root (`pytest_runner._at`, `evidence.within`). It never changes an evidence rule.
+- Keep pytest-bdd in the test environment. `pytest_observer.py` records the feature, binding and step
+  sources of each execution. `pytest_runner.py` loads a private copy of it from outside the project under a random name,
+  so that its own lines never count. Keep it free of imports from `earnest`. Match rendered titles and steps to individual rows before crediting full
   pytest node IDs. Every required test and example must pass with individual production hits. A helper
   contributes no production coverage. Mutation checks use only the owner's cases. An edit to a feature,
   binding or step invalidates its saved detection credit even if the judge can reuse the verdicts.
