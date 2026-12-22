@@ -1,21 +1,22 @@
 """Walk the project and read each source or feature file with the adapter for its suffix."""
 
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from functools import partial
+from pathlib import Path, PurePosixPath
 
 from earnest.adapters import gherkin, python, typescript
-from earnest.index import Line, Source, has_marks, split_lines
+from earnest.index import Declaration, Line, Source, has_marks, split_lines
 
 
 _Adapter = tuple[Callable[[str], tuple[Line, ...]], Callable[[str], frozenset[int]]]
 
+TYPESCRIPT = frozenset({".ts", ".tsx", ".mts", ".cts"})
+
 # Each suffix an adapter reads: the scan that gives its comment lines, and the scan that gives the lines that hold code.
 _SCANS: dict[str, _Adapter] = {
     ".py": (python.scan, python.code_lines),
-    ".ts": (typescript.scan, typescript.code_lines),
-    ".tsx": (typescript.scan, typescript.code_lines),
-    ".mts": (typescript.scan, typescript.code_lines),
-    ".cts": (typescript.scan, typescript.code_lines),
+    **dict.fromkeys(TYPESCRIPT, (typescript.scan, typescript.code_lines)),
+    ".tsx": (partial(typescript.scan, jsx=True), partial(typescript.code_lines, jsx=True)),
 }
 
 
@@ -93,4 +94,14 @@ def _source(path: str, data: bytes, adapter: _Adapter | None) -> Source | None:
     if not has_marks(text):
         return None
     scan_lines, code_lines = adapter
-    return Source(path, scan_lines(text), code_lines(text), len(split_lines(text)))
+    return Source(
+        path, scan_lines(text), code_lines(text), len(split_lines(text)), declarations=_declarations(path, text)
+    )
+
+
+def _declarations(path: str, text: str) -> tuple[Declaration, ...]:
+    """Locate a TypeScript file's test calls. Python tests are read from their tagged regions later."""
+    suffix = PurePosixPath(path).suffix
+    if suffix not in TYPESCRIPT:
+        return ()
+    return tuple(Declaration(path, *place) for place in typescript.declarations(text, jsx=suffix == ".tsx"))

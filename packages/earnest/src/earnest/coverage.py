@@ -1,4 +1,4 @@
-"""Measure the production statements executed by each requirement's tagged tests."""
+"""Measure the production lines executed by each requirement's linked pytest and Jest cases."""
 
 import argparse
 import inspect
@@ -19,9 +19,12 @@ from uuid import uuid4
 import pytest
 from _pytest.config.findpaths import locate_config
 
-from earnest import evidence, pytest_runner
+from earnest import adapters, evidence, jest_runner, pytest_runner
 from earnest.index import BddNode, Id, Index, Link, Region, digest, has_marks
 from earnest.reporter import canonical
+
+
+_JAVASCRIPT = frozenset({".js", ".jsx", ".mjs", ".cjs"})  # code that no adapter reads
 
 
 def _project_options(copy: Path) -> list[str]:
@@ -79,7 +82,10 @@ def discover(
     binding: str | None = None,
     version: str | None = None,
 ) -> evidence.Measurement:
-    """Run pytest once on the same inputs and retain each case's hits alongside the grouped regions."""
+    """Run each applicable runner once on the same inputs and retain each case's hits alongside the grouped regions.
+
+    Jest runs when a tag or a feature binding names a TypeScript test. pytest runs unless such a project has no Python.
+    """
     if version is None:
         version = evidence.input_version(root, index.scope)
     if required is None:
@@ -91,16 +97,118 @@ def discover(
         if case.node is not None:
             nodes[case.node].add(case.item.id)
 
+    inputs = jest_runner.prepare(root, index, required, version)  # names a missing tool before any test runs
+    jest = None if inputs is None else _run_jest(root, inputs, binding)
+    result = pytest_runner.RunnerResult((), {}, (), set())
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
-        copy = evidence._copy(root, Path(temporary) / "tree", index.scope)
-        evidence.verify_inputs(copy, version, index.scope)
-        result = pytest_runner.run(copy, _project_options(copy), binding)
-        evidence.verify_inputs(copy, version, index.scope)
-        bdd_nodes, incomplete = _bdd_nodes(required, result)
+        copy = Path(temporary) / "tree"
+        if jest is None or _has_python(root, index.scope):
+            evidence._copy(root, copy, index.scope)
+            evidence.verify_inputs(copy, version, index.scope)
+            result = pytest_runner.run(copy, _project_options(copy), binding)
+            evidence.verify_inputs(copy, version, index.scope)
+        # Both runners' executions count before one is matched, so a second claim in either language is ambiguous.
+        bdd_nodes, incomplete = _bdd_nodes(required, replace(result, bdd=result.bdd + _jest_executions(jest)))
         regions, hits = _read_regions(copy, result, nodes, bdd_nodes)
+    if jest is None:
+        measured = _with_regions(index, regions, bdd_nodes)
+        return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete)
+    cases = _owned_cases(jest, nodes, bdd_nodes)
+    phases = jest_runner.phases(jest)
+    return evidence.Measurement(
+        _with_regions(index, [*regions, *_jest_regions(cases)], bdd_nodes),
+        result.phases + phases,
+        {**hits, **{case.node: case.hits for case in jest.cases if case.status in ("passed", "failed")}},
+        tuple(sorted({*result.failing, *(evidence.test_name(p.node) for p in phases if p.outcome == "failed")})),
+        incomplete,
+        jest,
+        tuple(_unresolved(cases)),
+    )
+
+
+def _with_regions(index: Index, regions: list[Region], bdd_nodes: tuple[BddNode, ...]) -> Index:
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
-    measured = replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes)
-    return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete)
+    return replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes)
+
+
+def _has_python(root: Path, scope: str) -> bool:
+    return any(path.endswith(".py") for path in evidence._project_paths(root, inputs_only=True, scope=scope))
+
+
+def _run_jest(root: Path, inputs: jest_runner.Inputs, binding: str) -> jest_runner.Result:
+    """Run the original TypeScript tests in a copy of their own, which pytest cannot have written to."""
+    with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
+        copy = evidence._copy(root, Path(temporary) / "tree", inputs.scope)
+        evidence.verify_inputs(copy, inputs.version, inputs.scope)
+        result = jest_runner.run(copy, inputs, binding)
+        evidence.verify_inputs(copy, inputs.version, inputs.scope)
+    return result
+
+
+def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.BddExecution, ...]:
+    """Give each `earnestScenario` that names an expected row the shape of a pytest-bdd execution."""
+    found = []
+    for case in jest.cases if jest else ():
+        feature = case.feature
+        if feature is None or feature.line is None or feature.title is None:
+            continue  # no expected row, so it binds nothing and the row it meant stays unmet
+        if scripts := [path for path in case.loaded if Path(path).suffix in _JAVASCRIPT]:
+            msg = (
+                f"jest: the binding of {feature.id} in {case.file} loads {scripts[0]}, which is no TypeScript file,"
+                " so Earnest cannot tell when its code changes"
+            )
+            raise evidence.EvidenceError(msg)
+        found.append(
+            pytest_runner.BddExecution(
+                case.node,
+                feature.path,
+                feature.line,
+                (feature.id,),
+                feature.title,
+                feature.steps,
+                # Step and helper code, as for pytest-bdd. Data files are bound by neither.
+                tuple(sorted({case.file, *(p for p in case.loaded if Path(p).suffix in adapters.TYPESCRIPT)})),
+                bool(feature.steps) and feature.completed == feature.steps,
+            )
+        )
+    return tuple(found)
+
+
+def _owned_cases(
+    jest: jest_runner.Result, nodes: dict[str, set[Id]], bdd_nodes: tuple[BddNode, ...]
+) -> dict[Id, list[jest_runner.Case]]:
+    """Group the measured Jest cases by the requirements whose tags or examples they are."""
+    owners = {node: set(targets) for node, targets in nodes.items()}
+    for match in bdd_nodes:
+        owners.setdefault(match.node, set()).add(match.owner)
+    found: dict[Id, list[jest_runner.Case]] = defaultdict(list)
+    for case in jest.cases:
+        for owner in owners.get(case.node, ()):
+            found[owner].append(case)
+    return found
+
+
+def _jest_regions(owned: dict[Id, list[jest_runner.Case]]) -> Iterator[Region]:
+    """Merge each owner's hits and their supporting declarations into runs of consecutive original lines."""
+    for owner, cases in sorted(owned.items(), key=lambda pair: str(pair[0])):
+        lines: dict[str, set[int]] = defaultdict(set)
+        for path, line in {place for case in cases for place in case.hits | case.context}:
+            lines[path].add(line)
+        for path, numbers in sorted(lines.items()):
+            for _, group in groupby(enumerate(sorted(numbers)), key=lambda entry: entry[1] - entry[0]):
+                run = [line for _, line in group]
+                yield Region(owner, path, run[0], run[-1])
+
+
+def _unresolved(owned: dict[Id, list[jest_runner.Case]]) -> Iterator[str]:
+    """Name each line that would show the judge an arm that none of the owner's cases on that line ran."""
+    for owner, cases in sorted(owned.items(), key=lambda pair: str(pair[0])):
+        for path, arm, line in sorted({entry for case in cases for entry in case.excluded}):
+            if all((path, arm, line) in case.excluded for case in cases if (path, line) in case.hits):
+                yield (
+                    f"jest: {path}:{line} holds a branch that the tests of {owner} run and one that they do not:"
+                    " cover both branches or put them on separate lines"
+                )
 
 
 def _bdd_nodes(

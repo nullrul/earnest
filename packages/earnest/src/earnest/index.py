@@ -58,6 +58,19 @@ class BddScenario:
 
 
 @dataclass(frozen=True)
+class Declaration:
+    """One static `test`, `it` or `earnestScenario` call in a TypeScript file, with one-based UTF-16 columns.
+
+    The form is `test`, `scenario`, or the spelling of a call that names no fixed test, such as `it.each`.
+    """
+
+    path: str
+    line: int
+    column: int
+    form: str
+
+
+@dataclass(frozen=True)
 class Source:
     """One scanned file with code and comments or the scenarios in a feature."""
 
@@ -66,6 +79,7 @@ class Source:
     code_lines: frozenset[int] = frozenset()
     line_count: int = 0
     scenarios: tuple[BddScenario, ...] = ()
+    declarations: tuple[Declaration, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -259,6 +273,7 @@ class Index:
     invalid: bool = False
     scenarios: tuple[BddScenario, ...] = ()
     bdd_nodes: tuple[BddNode, ...] = ()
+    declarations: tuple[Declaration, ...] = ()
 
     @cached_property
     def defined(self) -> dict[tuple[str, int], Item]:
@@ -389,8 +404,10 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
     misses: list[NearMiss] = list(specs.near_misses)
     regions: list[Region] = []
     scenarios: list[BddScenario] = []
+    declarations: list[Declaration] = []
     for source in sources:
         scenarios.extend(source.scenarios)
+        declarations.extend(source.declarations)
         found_links, found_misses = _tags(source)
         links.extend(found_links)
         misses.extend(found_misses)
@@ -408,6 +425,7 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
         unfinished=specs.unfinished,
         invalid=specs.invalid,
         scenarios=tuple(scenarios),
+        declarations=tuple(declarations),
     )
 
 

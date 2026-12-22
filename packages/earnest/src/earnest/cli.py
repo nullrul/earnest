@@ -80,8 +80,8 @@ def main(argv: Sequence[str] | None = None, *, _observation: _Observation | None
 
     An error or blocked mandatory evidence exits 1. An empty check or a command that cannot run exits 2: the folder has
     no OpenSpec specs or changes, a folder, a file or the record cannot be read or written, the record is corrupt or
-    newer, `earnest check` has no model in `EARNEST_JUDGE` or the model or mutmut cannot run, or the reader of the log or
-    the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
+    newer, `earnest check` has no model in `EARNEST_JUDGE` or the model, mutmut or Jest cannot run, or the reader of the
+    log or the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
     """
     if sys.stdout is None or sys.stderr is None:  # Python leaves a closed fd 1 or 2 as None, with nowhere to write
         return 2
@@ -136,7 +136,8 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
     check = commands.add_parser(
         "check",
         allow_abbrev=False,
-        help="lint, measure the code each tagged test runs, ask the model named by EARNEST_JUDGE, and run mutmut",
+        help="lint, measure the code each tagged test runs, ask the model named by EARNEST_JUDGE, and change that "
+        "code: pytest and mutmut run Python tests, and the project's own Jest 30 runs TypeScript tests",
     )
     for command in (lint, check):
         command.add_argument(
@@ -314,9 +315,11 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     if validation.blocked:
         return _report(index, levels, findings, blocked=True)
 
+    evidence.verify_tools(root, measured)
     judged = judge.judge(index, levels, model, root, record)
     evidence.verify_inputs(root, version, scope)
-    proof = evidence.gather(root, index, judged.levels, failing=measured.failing)
+    evidence.verify_tools(root, measured)
+    proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
     if observation is not None and proof.mutants:
@@ -328,6 +331,7 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     record.judge.update(judged.slot)
     record.evidence = entries
     evidence.verify_inputs(root, version, scope)
+    evidence.verify_tools(root, measured)
     reporter.write_record(root, record)
     run = Run(model=model.id, prompt=judge.PROMPT_HASH, observations=tuple(judged.observations), evidence=True)
     return _report(index, levels, findings, run)

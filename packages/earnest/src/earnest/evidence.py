@@ -1,4 +1,4 @@
-"""Evidence: the tagged tests and the mutants that `earnest check` runs, and what they leave in the record."""
+"""Evidence: the linked pytest and Jest tests and the changes `earnest check` runs, and what they leave in the record."""
 
 import ast
 import configparser
@@ -20,10 +20,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, TypedDict
 
-from earnest import adapters, judge, specs, structural
+from earnest import adapters, jest_runner, judge, specs, structural
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
 from earnest.judge.change import entry_parts, matches_scenario_ids
 from earnest.reporter import Finding, canonical, evidence_message
@@ -122,20 +122,55 @@ def tagged_tests(root: Path, index: Index, keys: Collection[tuple[str, int]]) ->
 
     Only Python test files give node ids: a `def test…` at the top of the file, or in a `class Test…`.
     """
-    return sorted({node for _, nodes in _test_tags(root, index, keys) for node in nodes})
+    return sorted(
+        {node for link, nodes in _test_tags(root, index, keys) if link.path.endswith(".py") for node in nodes}
+    )
+
+
+def jest_nodes(index: Index, keys: Collection[tuple[str, int]] | None = None) -> list[str]:
+    """Return the Jest node names of the tagged tests, from the calls the index holds, for all requirements or keys.
+
+    Raises:
+        EvidenceError: a tagged region has a call that names no fixed test, such as `it.each`.
+    """
+    tags = _tag_regions(index, _req_keys(index) if keys is None else keys)
+    return sorted({node for link, last in tags for node in _declared_ids(index, link, last)})
 
 
 def _test_tags(root: Path, index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, list[str]]]:
-    """Yield each Python test tag that names one of keys, with the node ids of the tests in its region."""
+    """Yield each test tag that names one of keys, with the nodes of the pytest or Jest tests in its region."""
+    for link, last in _tag_regions(index, keys):
+        if link.path.endswith(".py"):
+            yield link, _node_ids(root, link.path, link.line, last)
+        else:
+            yield link, _declared_ids(index, link, last)
+
+
+def _declared_ids(index: Index, link: Link, last: int) -> list[str]:
+    """Name each test call by its place. A feature binding is matched by its scenario ID, never through a tag."""
+    found = []
+    for call in index.declarations:
+        if call.path != link.path or not link.line <= call.line <= last or call.form == "scenario":
+            continue
+        if call.form != "test":
+            msg = (
+                f"jest: {call.path}:{call.line} registers tests for {link.target} through `{call.form}`, which cannot"
+                " be bound to one place: write each required case as its own `test` or `it` call"
+            )
+            raise EvidenceError(msg)
+        found.append(f"{call.path}::{call.line}:{call.column}")
+    return found
+
+
+def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, int]]:
+    """Yield each test tag that names one of keys, with the last line of its region."""
     for link in index.links:
         item = index.resolutions[link.target].item  # none for a tag that names another project than its number's item
         if link.type not in _TEST_TYPES or item is None or item.id.key not in keys:
             continue
-        if not link.path.endswith(".py"):
-            continue
         for region in index.regions_at(link.path, link.line):
             if region.target == link.target:
-                yield link, _node_ids(root, link.path, link.line, region.last)  # from the tag: regions of one id merge
+                yield link, region.last  # tests count from the tag itself: regions of one id merge
 
 
 def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
@@ -192,7 +227,7 @@ def _scanned_ids(path: str, lines: Sequence[str], first: int, last: int) -> list
 
 
 class EvidenceError(Exception):
-    """The evidence layer cannot run: mutmut is missing or of another version, or a run gives no result."""
+    """The evidence layer cannot run: a tool is missing or of another version, or a run gives no reliable result."""
 
 
 @dataclass(frozen=True)
@@ -210,7 +245,7 @@ class RequiredCase:
 
 @dataclass(frozen=True)
 class Phase:
-    """One original pytest outcome, with its complete node ID and reported source file."""
+    """One original test outcome in pytest's terms, with its complete node ID and reported source file."""
 
     node: str
     when: str
@@ -228,6 +263,8 @@ class Measurement:
     failing: tuple[str, ...]
     # Diagnostics only. An unfinished step cannot bind a scenario to code or a mutation campaign.
     incomplete: Mapping[tuple[Id, Id, int], str] = field(default_factory=dict)
+    jest: "jest_runner.Result | None" = None  # The original Jest run, which each TypeScript change repeats.
+    unresolved: tuple[str, ...] = ()  # Lines of a passing owner that also hold an arm none of its cases ran.
 
 
 class CaseOutcome(TypedDict):
@@ -361,7 +398,7 @@ def _bdd_failures(
             label += f" ({attempt})"
             reason = _unmet(attempt, phases.get(attempt, ()), measured) or "steps did not complete"
         elif not node or not phases.get(node):
-            reason = "no unique execution. Check the pytest-bdd plugin and bind the scenario exactly once"
+            reason = f"no unique execution. {_binding_hint(measured.index)} and bind the scenario exactly once"
         else:
             label += f" ({node})"
             reason = _unmet(node, phases[node], measured)
@@ -370,6 +407,18 @@ def _bdd_failures(
         outcomes.append(_outcome(position, node, reason, measured, phases))
         if reason is not None:
             yield _failed(pair.case.path, line, str(case.item.id), f"{label}: {reason}")
+
+
+def _binding_hint(index: Index) -> str:
+    if any(call.form == "scenario" for call in index.declarations):
+        return "Check the pytest-bdd plugin or the `earnestScenario` arguments"
+    return "Check the pytest-bdd plugin"
+
+
+def _require_resolved(measured: Measurement, *, blocked: bool) -> None:
+    """Stop on a line that cannot be judged for its owner, unless an unmet case is there to report first."""
+    if measured.unresolved and not blocked:
+        raise EvidenceError(measured.unresolved[0])
 
 
 def validate(
@@ -415,7 +464,9 @@ def validate(
                 empty.setdefault(case.item.id, set()).add(node)
     failures.extend(_bdd_failures(required, measured, phases, empty, outcomes))
     gaps = {target: tuple(sorted(nodes)) for target, nodes in empty.items()}
-    return Validation(missing or bool(failures or gaps), tuple(failures), gaps, tuple(outcomes))
+    blocked = missing or bool(failures or gaps)
+    _require_resolved(measured, blocked=blocked)
+    return Validation(blocked, tuple(failures), gaps, tuple(outcomes))
 
 
 @dataclass(frozen=True)
@@ -431,12 +482,13 @@ class Mutant:
 
 @dataclass(frozen=True)
 class Evidence:
-    """What `earnest check` found: the tool that ran, the failing tagged tests, and every mutant mutmut ran.
+    """What `earnest check` found: the mutmut that ran, the failing tagged tests, and every mutant of either runner.
 
-    With a failing tagged test mutmut does not run, so `mutants` is empty.
+    With a failing tagged test no mutation runs, so `mutants` is empty. Without Python code to mutate mutmut is not
+    needed, and `tool` is None.
     """
 
-    tool: str
+    tool: str | None
     failing: tuple[str, ...]
     mutants: tuple[Mutant, ...]
     inputs: dict[str, dict[str, object]] = field(default_factory=dict)
@@ -452,8 +504,13 @@ def tool() -> str | None:
 
 def mutation_files(index: Index, levels: Mapping[str, str]) -> list[str]:
     """Return the files mutmut mutates: the Python files holding a covered region of a traced requirement."""
+    return [path for path in _measured_files(index, levels) if path.endswith(".py")]
+
+
+def _measured_files(index: Index, levels: Mapping[str, str]) -> list[str]:
+    """Return the Python and TypeScript files holding a covered region of a traced requirement."""
     paths = {region.path for item, region in _impl_regions(index) if levels.get(str(item.id), "untraced") != "untraced"}
-    return sorted(path for path in paths if path.endswith(".py"))
+    return sorted(path for path in paths if PurePosixPath(path).suffix in {".py", *adapters.TYPESCRIPT})
 
 
 def _impl_regions(index: Index) -> Iterator[tuple[Item, Region]]:
@@ -472,27 +529,31 @@ def _req_keys(index: Index) -> list[tuple[str, int]]:
 verified_survivors: ContextVar[dict[str, object] | None] = ContextVar("earnest_verified_survivors", default=None)
 
 
-def gather(
+def gather(  # noqa: PLR0913 - the two facts of the original run are optional and passed by name
     root: Path,
     index: Index,
     levels: Mapping[str, str],
     python: str = sys.executable,
     *,
     failing: Sequence[str] | None = None,
+    jest: "jest_runner.Result | None" = None,
 ) -> Evidence:
     """Measure each requirement with its own linked tests after the original run passes.
 
     mutmut runs under python, and only when the suite passes on the unmutated copy, since mutmut's own stats run
-    aborts on any failing test. A failing tagged test gives the result without mutmut.
+    aborts on any failing test. A failing tagged test gives the result without mutmut. jest is the original Jest run
+    of a project with linked TypeScript tests. Each owner's TypeScript code is then changed under its Jest cases, and
+    mutmut is needed only for Python code.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
             config already defines mutmut settings; an untagged test fails; or a run gives no reliable result.
         OSError: the copy cannot be written.
     """
-    name = _tool(python)
     files = mutation_files(index, levels)
-    selected = {req: pair for req, pair in _mutated(index, files).items() if levels.get(req, "untraced") != "untraced"}
+    name = _tool(python) if files or jest is None else None
+    reached = _mutated(index, _measured_files(index, levels))
+    selected = {req: pair for req, pair in reached.items() if levels.get(req, "untraced") != "untraced"}
     source = _KeyInputs(root, index, name)
     inputs = {req: source.key(item) for req, (item, _) in selected.items()}
     if failing is None:
@@ -501,30 +562,72 @@ def gather(
             _configure(copy, files)
             failing = _suite(copy, Path(temporary) / "junit.xml", python)
     if failing:
-        untagged = sorted(set(failing) - set(tagged_tests(root, index, _req_keys(index))))
+        untagged = sorted(set(failing).difference(tagged_tests(root, index, _req_keys(index)), jest_nodes(index)))
         if untagged:
-            msg = f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so mutmut cannot run"
+            stopped = "the mutations cannot run" if any(map(jest_runner.is_node, untagged)) else "mutmut cannot run"
+            msg = f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so {stopped}"
             raise EvidenceError(msg)
         return Evidence(name, tuple(failing), ())
 
     mutants = []
     survivors = verified_survivors.get()
     for req, (item, code) in selected.items():
-        with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-            copy = _copy(root, Path(temporary) / "tree", index.scope)
-            _verified_key(_KeyInputs(copy, index, name), item, inputs[req])
-            selection = _campaign_nodes(copy, index, item.id)
-            if not selection.nodes:  # an empty mutmut selection means the entire project
-                continue
-            regions = [region for region in code if region.path in files]
-            campaign = _campaign(copy, python, req, regions, selection)
-            mutants.extend(campaign)
-            if survivors is not None and any(
-                finding.subject == req for finding in _mutant_findings(index, _surviving(campaign))
-            ):
-                _verified_key(_KeyInputs(root, index, name), item, inputs[req])
-                survivors[req] = "failed"
+        regions = [region for region in code if region.path in files]
+        # Both languages must finish before a survivor in either one counts for this owner.
+        campaign = [
+            *(_python_campaign(source, python, item, regions, inputs[req]) if regions else ()),
+            *_jest_campaign(index, item, jest),
+        ]
+        mutants.extend(campaign)
+        if survivors is not None and any(
+            finding.subject == req for finding in _mutant_findings(index, _surviving(campaign))
+        ):
+            _verified_key(_KeyInputs(root, index, name), item, inputs[req])
+            survivors[req] = "failed"
     return Evidence(name, (), tuple(mutants), inputs)
+
+
+def _python_campaign(
+    source: "_KeyInputs", python: str, item: Item, regions: Sequence[Region], expected: Mapping[str, object]
+) -> Sequence[Mutant]:
+    """Mutate one owner's Python code in a fresh copy that still matches the original inputs."""
+    index = source.index
+    with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
+        copy = _copy(source.root, Path(temporary) / "tree", index.scope)
+        _verified_key(_KeyInputs(copy, index, source.name, source.root), item, expected)
+        selection = _campaign_nodes(copy, index, item.id)
+        if not selection.nodes:  # an empty mutmut selection means the entire project
+            return ()
+        return _campaign(copy, python, str(item.id), regions, selection)
+
+
+def _jest_campaign(index: Index, item: Item, jest: "jest_runner.Result | None") -> list[Mutant]:
+    """Change each operator the owner's Jest cases executed, and require exactly one outcome for each."""
+    nodes = _owned_jest_nodes(index, item)
+    if not nodes:
+        return []
+    if jest is None:
+        msg = f"jest: the original run of {item.id}'s TypeScript tests is missing, so no change can be checked"
+        raise EvidenceError(msg)
+    found = jest_runner.campaign(jest, str(item.id), nodes)
+    expected = [(site.path, site.line, site.key, str(item.id)) for site in jest_runner.sites(jest, nodes)]
+    if sorted((each.path, each.line, each.key, each.subject) for each in found) != sorted(expected):
+        msg = f"jest: the changes for {item.id} do not match the operators its tests ran, so its campaign is incomplete"
+        raise EvidenceError(msg)
+    return found
+
+
+def _owned_jest_nodes(index: Index, item: Item) -> list[str]:
+    """Select the owner's tagged Jest cases and its matched feature executions."""
+    examples = {case.node for case in index.bdd_nodes if case.owner == item.id and jest_runner.is_node(case.node)}
+    return sorted(examples.union(jest_nodes(index, [item.id.key])))
+
+
+def verify_tools(root: Path, measured: Measurement) -> None:
+    """Reject a package change since the original Jest run, as verify_inputs does for the project's files."""
+    if measured.jest is not None and jest_runner.identity(root) != measured.jest.versions:
+        msg = "jest: the installed packages changed during the check"
+        raise EvidenceError(msg)
 
 
 @dataclass(frozen=True)
@@ -538,7 +641,7 @@ class _Selection:
 def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
     """Select the owner's tagged cases and each verified BDD example exactly once."""
     tagged = set(tagged_tests(root, index, [owner.key]))
-    examples = {case.node for case in index.bdd_nodes if case.owner == owner}
+    examples = {case.node for case in index.bdd_nodes if case.owner == owner and not jest_runner.is_node(case.node)}
     # A tag can also cover a BDD function. Selecting its whole group would repeat the exact rows.
     tagged.difference_update(test_name(node) for node in examples)
     return _Selection(tuple(sorted(tagged | examples)), frozenset(examples))
@@ -920,7 +1023,7 @@ def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
 def entries(
     root: Path, index: Index, levels: Mapping[str, str], found: Evidence, failed: Iterable[Finding]
 ) -> dict[str, dict[str, object]]:
-    """Return the evidence entry of each requirement with a covered region in a mutated file, keyed as E1 gives.
+    """Return the evidence entry of each requirement with a covered region in a measured file, keyed as E1 gives.
 
     The key includes the current implementation and test regions, tool and detection rule. A finding against
     the requirement yields a failed entry. A judged requirement passes if its linked tests detected a mutation
@@ -930,7 +1033,7 @@ def entries(
         EvidenceError: the measured code or linked tests changed during the run.
         OSError: a tagged file cannot be read.
     """
-    files = set(mutation_files(index, levels))
+    files = set(_measured_files(index, levels))
     against = {each.subject for each in failed}
     kept: dict[str, dict[str, object]] = {}
     source = _KeyInputs(root, index, found.tool)
@@ -1008,12 +1111,13 @@ def _saved_bindings(value: object) -> list[_Binding]:
 
 def _binding_source(row: _Binding) -> bool:
     path, _, case = row.node.partition("::")
+    suffixes = adapters.TYPESCRIPT if jest_runner.is_node(row.node) else {".py"}
     return (
         bool(case.strip())
         and path in row.paths
         and not any(char in row.node for char in "\r\n\0")
         and row.feature.endswith(".feature")
-        and all(source.endswith(".py") for source in row.paths)
+        and all(PurePosixPath(source).suffix in suffixes for source in row.paths)
     )
 
 
@@ -1054,7 +1158,8 @@ class _KeyInputs:
 
     root: Path
     index: Index
-    name: str
+    name: str | None  # the mutmut that Python code needs, or None without one
+    project: Path | None = None  # the original project of a copy, which holds no installed packages
     _hashes: dict[str, str] = field(default_factory=dict, init=False)
 
     @cached_property
@@ -1064,6 +1169,17 @@ class _KeyInputs:
             return folder.name == "__pycache__" or (folder / ".git").exists() or (folder / "CACHEDIR.TAG").is_file()
 
         return frozenset(path for path in adapters.source_paths(self.root, exclude=excluded) if _input(Path(path)))
+
+    @cached_property
+    def _packages(self) -> dict[str, str]:
+        return jest_runner.identity(self.project or self.root)
+
+    def _jest(self, item: Item, rows: Sequence[_Binding]) -> dict[str, object] | None:
+        """Bind an owner's Jest cases to the installed packages. Another owner never reads a manifest."""
+        nodes = {row.node for row in rows if jest_runner.is_node(row.node)}.union(jest_nodes(self.index, [item.id.key]))
+        if not nodes:
+            return None
+        return {"rule": jest_runner.RULE, "versions": dict(self._packages), "tests": sorted(nodes)}
 
     def file(self, path: str) -> Path | None:
         """Accept only a current source and recheck each component before opening it."""
@@ -1096,16 +1212,25 @@ class _KeyInputs:
         rows = _bindings(self.index, item, saved)
         if code is None:
             code = judge.regions(self.index, item, judge.KINDS["implemented"])
+        jest = self._jest(item, rows)
+        name = self.name
+        if jest is not None and not any(region.path.endswith(".py") for region in code):
+            name = f"jest {self._packages['jest']}"
+        if name is None:
+            msg = f"evidence: mutmut is not installed, and the Python code of {item.id} needs it"
+            raise EvidenceError(msg)
         result: dict[str, object] = {
             "regions": region_hash(self.root, code),
             "tests": region_hash(self.root, judge.regions(self.index, item, judge.KINDS["tested"])),
-            "tool": self.name,
+            "tool": name,
             "detection": _DETECTION,
         }
         if self.index.scope != "main":
             result["scope"] = self.index.scope
         if rows:
             result["bdd"] = [self._record(row) for row in rows]
+        if jest is not None:
+            result["jest"] = jest
         return result
 
 
@@ -1141,17 +1266,18 @@ def keys(
     version: int | None = None,
 ) -> dict[str, dict[str, object]]:
     """Rehash current files at measured locations. Only a raw version 3 slot can omit the record version."""
-    if not held or (name := tool()) is None:
+    if not held:
         return {}
     entries = recorded.get("requirements") if recorded is not None else None
-    source = _KeyInputs(root, index, name)
+    source = _KeyInputs(root, index, tool())
     current = {}
     for item in index.defined.values():
         req = str(item.id)
         if req not in held:
             continue
         if recorded is None:
-            current[req] = source.key(item)
+            if source.name is not None or _owned_jest_nodes(index, item):
+                current[req] = source.key(item)
         elif isinstance(entries, dict):
             entry = held.get(req) if isinstance(held, Mapping) else None
             previous = entry.get("key") if isinstance(entry, dict) else None
@@ -1162,6 +1288,49 @@ def keys(
     return current
 
 
+def _current_key(index: Index, item: Item, value: object) -> bool:
+    """Return whether a key has exactly the fields and shapes that this version writes for the item."""
+    if not isinstance(value, dict):
+        return False
+    fields = {"regions", "tests", "tool", "detection"}
+    if index.scope != "main":
+        fields.add("scope")
+    fields.update(value.keys() & {"bdd", "jest"})
+    if value.keys() != fields or value.get("scope", "main") != index.scope:
+        return False
+    try:
+        _bindings(index, item, _saved_bindings(value))
+    except EvidenceError:
+        return False
+    return (
+        value["detection"] == _DETECTION
+        and _current_tool(value["tool"], value.get("jest"))
+        and all(
+            isinstance(part, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", part)
+            for part in (value["regions"], value["tests"])
+        )
+    )
+
+
+def _current_tool(name: object, jest: object) -> bool:
+    """Accept mutmut for Python code, and the Jest of a well-formed `jest` field for TypeScript alone."""
+    mutmut = isinstance(name, str) and re.fullmatch(rf"mutmut {MUTMUT_MAJOR}\.\d[\w.+-]*", name) is not None
+    if jest is None:
+        return mutmut
+    if not isinstance(jest, dict) or jest.keys() != {"rule", "versions", "tests"}:
+        return False
+    versions, tests = jest["versions"], jest["tests"]
+    return (
+        jest["rule"] == jest_runner.RULE
+        and isinstance(versions, dict)
+        and versions.keys() == jest_runner.PACKAGES.keys()
+        and isinstance(tests, list)
+        and bool(tests)
+        and all(isinstance(node, str) and jest_runner.is_node(node) for node in tests)
+        and (mutmut or name == f"jest {versions['jest']}")
+    )
+
+
 def merged(
     held: Mapping[str, dict[str, object]],
     fresh: Mapping[str, dict[str, object]],
@@ -1170,37 +1339,11 @@ def merged(
 ) -> dict[str, dict[str, object]]:
     """Return the evidence slot as a run leaves it: held, with the run's own requirements' entries replaced.
 
-    The run's own are the requirements whose files it set out to mutate: each takes its fresh entry, or none when the
+    The run's own are the requirements whose files it set out to change: each takes its fresh entry, or none when the
     run reached no verdict on it. Keep extensions only for an unchanged valid result under the same current key.
     """
     owners = {str(item.id): item for item in index.defined.values()}
-
-    def current_key(req: str, value: object) -> bool:
-        if not isinstance(value, dict) or req not in owners:
-            return False
-        fields = {"regions", "tests", "tool", "detection"}
-        if index.scope != "main":
-            fields.add("scope")
-        if "bdd" in value:
-            fields.add("bdd")
-        if value.keys() != fields or value.get("scope", "main") != index.scope:
-            return False
-        try:
-            _bindings(index, owners[req], _saved_bindings(value))
-        except EvidenceError:
-            return False
-        name = value["tool"]
-        return (
-            value["detection"] == _DETECTION
-            and isinstance(name, str)
-            and re.fullmatch(rf"mutmut {MUTMUT_MAJOR}\.\d[\w.+-]*", name) is not None
-            and all(
-                isinstance(part, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", part)
-                for part in (value["regions"], value["tests"])
-            )
-        )
-
-    files = set(mutation_files(index, levels))
+    files = set(_measured_files(index, levels))
     reached = _mutated(index, files)
     kept = {req: entry for req, entry in held.items() if req not in reached}
     for req, entry in fresh.items():
@@ -1211,7 +1354,8 @@ def merged(
             result in ("passed", "failed")
             and previous.get("result") == result
             and previous.get("key") == current
-            and current_key(req, current)
+            and req in owners
+            and _current_key(index, owners[req], current)
         ):
             kept[req] = {**previous, **entry}
         else:

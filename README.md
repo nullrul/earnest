@@ -83,6 +83,53 @@ decorator source from production hits. Prefer `functools.wraps` for decorators. 
 also identify one captured callback. Indirection through globals or custom dispatch is outside this
 check. Edits to the recorded sources invalidate saved detection credit.
 
+### Check TypeScript with Jest
+
+Earnest measures each Jest test on its own, as it does with pytest. The project supplies the tools in its root
+`node_modules`: Node, Jest 30 (`jest`, `jest-circus`, `jest-environment-node`, `babel-jest`) and Babel 7
+(`@babel/core`, `@babel/parser`, `@babel/preset-typescript`, `@babel/plugin-transform-modules-commonjs`).
+Earnest installs nothing. Lint reads the files and never starts Node.
+
+Tag a direct `test` or `it` call in a `.ts`, `.tsx`, `.mts` or `.cts` file. For `shop-req-12` with the scenario
+`shop-scn-3` at line 4 of `tests/sign.feature`, bind the feature with the global `earnestScenario` that Earnest supplies.
+
+```ts
+import { sign } from "../src/sign";
+
+// [utest->shop-req-12]
+test("labels a negative number", () => {
+  expect(sign(-1)).toBe("negative");
+});
+
+earnestScenario("tests/sign.feature", "shop-scn-3", 4, [
+  ["a negative number is labelled", () => expect(sign(-1)).toBe("negative")],
+]);
+```
+
+The third argument is the line of the `Scenario:` heading, or of the row in an Examples table. List every step with its
+rendered text, including Background steps. Earnest awaits each callback in order. A step you leave out keeps the scenario unmet.
+
+Run the same command as for Python, from the project root.
+
+```bash
+EARNEST_JUDGE=stub:/path/to/verdicts.json earnest check
+```
+
+Only original lines that a test body runs count as its hits. Imports, hooks, setup and helpers do not.
+Put helpers under `test`, `tests`, `__tests__` or `__mocks__`. Earnest then changes one executed operator at a
+time (`+` and `-`, comparisons, equality) and runs the requirement's own cases. An assertion must fail on the changed line's
+operator. A change that passes is an error at its line. A timeout or another kind of error makes the check exit 2.
+
+| Message or result | What to do |
+| --- | --- |
+| A line holds a branch that the tests run and one that they do not (exit 2) | Cover both branches or put them on separate lines, also for `&&`, `\|\|`, `??` and `if (x) return y;`. |
+| A tagged `it.each`, `.concurrent` or `.failing`, or a tagged call in a loop (exit 2) | Write each required case as its own `test` or `it` call. |
+| Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
+| A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
+
+Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
+are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.
+
 ### Preview one open change
 
 Pass `--change NAME` once, using the folder name under `openspec/changes/`. A first addition works even
