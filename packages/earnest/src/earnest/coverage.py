@@ -7,7 +7,7 @@ import tempfile
 import tokenize
 import warnings
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import replace
 from io import BytesIO
@@ -20,7 +20,7 @@ import pytest
 from _pytest.config.findpaths import locate_config
 
 from earnest import evidence, pytest_runner
-from earnest.index import Id, Index, Link, Region, digest
+from earnest.index import BddNode, Id, Index, Link, Region, digest, has_marks
 from earnest.reporter import canonical
 
 
@@ -96,16 +96,50 @@ def discover(
         evidence.verify_inputs(copy, version, index.scope)
         result = pytest_runner.run(copy, _project_options(copy), binding)
         evidence.verify_inputs(copy, version, index.scope)
-        regions, hits = _read_regions(copy, result, nodes)
+        bdd_nodes, incomplete = _bdd_nodes(required, result)
+        regions, hits = _read_regions(copy, result, nodes, bdd_nodes)
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
-    measured = replace(index, links=index.links + links, regions=index.regions + tuple(regions))
-    return evidence.Measurement(measured, result.phases, hits, result.failing)
+    measured = replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes)
+    return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete)
+
+
+def _bdd_nodes(
+    required: tuple[evidence.RequiredCase, ...], result: pytest_runner.RunnerResult
+) -> tuple[tuple[BddNode, ...], dict[tuple[Id, Id, int], str]]:
+    """Match rendered examples to unique executions, without inferring rows from test names or run order."""
+    observed: dict[tuple[str, int, str, tuple[str, ...]], list[pytest_runner.BddExecution]] = defaultdict(list)
+    for event in result.bdd:
+        # Count incomplete attempts too. One success beside another binding is still ambiguous.
+        observed[event.path, event.line, event.title, event.steps].append(event)
+
+    matches = []
+    unfinished = set()
+    for case in required:
+        pair, row = case.pair, case.example
+        if case.kind != "bdd" or pair is None or row is None or pair.parent != case.item:
+            continue
+        candidates = observed.get((pair.case.path, pair.case.line, row.title, row.steps))
+        if not candidates or len(candidates) != 1:
+            continue
+        event = candidates[0]
+        tags = [tag for tag in event.tags if has_marks(tag.lower())]
+        if tags == [str(pair.scenario.id)]:
+            matches.append(BddNode(case.item.id, pair.scenario.id, row.line, event.node, event.paths))
+            if not event.complete:
+                unfinished.add(event.node)
+
+    # A full node can supply only one obligation, even if two rows rendered identically.
+    counts = Counter(match.node for match in matches)
+    unique = [match for match in matches if counts[match.node] == 1]
+    incomplete = {(m.owner, m.scenario, m.example): m.node for m in unique if m.node in unfinished}
+    return tuple(m for m in unique if m.node not in unfinished), incomplete
 
 
 def _read_regions(
-    root: Path, result: pytest_runner.RunnerResult, nodes: dict[str, set[Id]]
+    root: Path, result: pytest_runner.RunnerResult, nodes: dict[str, set[Id]], bdd_nodes: tuple[BddNode, ...] = ()
 ) -> tuple[list[Region], dict[str, frozenset[tuple[str, int]]]]:
     root = root.resolve()
+    bdd_owners = {binding.node: {binding.owner} for binding in bdd_nodes}
     regions: list[Region] = []
     observed: dict[str, set[tuple[str, int]]] = {}
     try:
@@ -142,7 +176,9 @@ def _read_regions(
                 if not valid:
                     continue
                 observed[node].update((relative, line) for line in valid)
-                for target in nodes.get(node, set()) | nodes.get(evidence.test_name(node), set()):
+                # Ordinary tags cover a parametrized function. A BDD match owns only the exact example node.
+                targets = nodes.get(node, set()) | nodes.get(evidence.test_name(node), set())
+                for target in targets | bdd_owners.get(node, set()):
                     grouped[target].update(executed[line] for line in valid)
             if grouped:
                 imports = _import_statements(source, relative, data.contexts, executed)

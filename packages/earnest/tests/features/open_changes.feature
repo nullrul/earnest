@@ -6,7 +6,7 @@ Feature: Preview one open change
   Scenario: Only the named change joins the main specs
     Given the repo maintainer has tested main specs, two proposals and an archive
     When the coding agent runs both commands by default and with one proposal
-    Then only the chosen addition joins main and only its test link is missing
+    Then only the chosen addition joins main and it lacks both unit and BDD links
 
   @earnest-scn-78
   Scenario: A first addition works without main specs
@@ -59,18 +59,39 @@ Feature: Preview one open change
   @earnest-scn-86
   Scenario: Pending notes leave unrelated gaps visible
     Given the coding agent has two unrelated errors beside an unfinished change
-    When both commands preview an untested addition and a removal with a stale tag
+    When both commands preview a missing unit test and a removal with a stale unit tag
     Then both count two pending notes apart from the two errors and exit 1
 
   @earnest-scn-87
   Scenario: The final tick restores ordinary link errors
-    Given the repo maintainer has an untested addition and one unchecked task
+    Given the repo maintainer has a paired addition missing its unit test and one unchecked task
     When the coding agent lints before and after the tick and with no active task
     Then only the first lint passes with a note and all others fail on the same gap
 
+  @earnest-scn-103
+  Scenario: An unfinished addition needs its missing BDD link before judgement
+    Given the coding agent has a unit-tested addition with an unpaired scenario and an unchecked task
+    And a second copy has saved verdicts from a passing match in the same change
+    When the agent runs both commands on the unpaired addition in both copies
+    Then both report one pending note at the scenario and leave the requirement untraced
+    And lint passes but check stops before judgement, reuse or mutation and preserves history
+    When the agent ticks the last task and repeats both commands
+    Then both fail at the same scenario heading without using or replacing saved verdicts
+
+  @earnest-scn-104
+  Scenario: A removed scenario leaves a pending tag without excusing unrelated errors
+    Given the repo maintainer has an unfinished modification removing a scenario but keeping its BDD tag
+    When the coding agent runs both commands on the modified requirement
+    Then both pass with one pending note at the removed scenario's tag
+    And only the retained scenario contributes BDD evidence to the questions and saved regions
+    When the agent adds an unrelated BDD scenario with an unknown ID and repeats lint
+    Then lint fails with the unrelated error beside the pending note
+    When the agent ticks the last task and repeats lint
+    Then both unmatched tags are errors at their own files and lines
+
   @earnest-scn-88
   Scenario: A pending required link blocks fresh and saved verdicts
-    Given the coding agent has a pending required link beside a tested requirement
+    Given the coding agent has a pending unit link beside a tested requirement
     When the coding agent checks the change with and without saved verdicts
     Then both checks fail on the link without verdicts, mutation or assessment edits
 
@@ -82,7 +103,7 @@ Feature: Preview one open change
 
   @earnest-scn-90
   Scenario: A tag left by a removal gives the removed requirement no credit
-    Given the coding agent kept a removed requirement's tag beside a tested sibling
+    Given the coding agent kept only a removed requirement's unit tag beside a tested sibling
     When the coding agent runs lint and check on the unfinished removal
     Then both pass with one pending tag and only the sibling earns verdicts
 

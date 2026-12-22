@@ -145,8 +145,11 @@ def test_only_real_task_items_make_a_gap_pending(tmp_path, text, pending):
     write(tmp_path, tasks(CHANGE), text)
     found = specs.read(tmp_path, CHANGE)
     assert found.unfinished is pending
-    (gap,) = structural.check(build_index(found, []))
-    assert (gap.rule, gap.level) == (("earnest/pending", "note") if pending else ("earnest/gap", "error"))
+    rule, level = ("earnest/pending", "note") if pending else ("earnest/gap", "error")
+    assert sorted((gap.subject, gap.rule, gap.level, gap.line) for gap in structural.check(build_index(found, []))) == [
+        ("shop-req-1", rule, level, 3),
+        ("shop-scn-1", rule, level, 9),
+    ]
 
 
 def test_repeated_sections_ignore_front_matter_and_fences_without_moving_lines(tmp_path):

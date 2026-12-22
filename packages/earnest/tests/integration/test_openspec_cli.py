@@ -25,7 +25,7 @@ from tests.open_changes_support import (
     tasks,
 )
 from tests.open_changes_support import main as orders_spec
-from tests.sarif import located, write
+from tests.sarif import located, read, write
 
 
 REPO = Path(__file__).resolve().parents[4]
@@ -177,6 +177,13 @@ def _check_orders(root, capsys, *selection):
     return lint, check
 
 
+def _links(n, *, paired=True):
+    tests = [{"kind": "utest", "path": f"tests/test_{n}.py", "line": 3}]
+    if paired:
+        tests.append({"kind": "bdd", "scenarioId": f"shop-scn-{n}", "path": f"tests/shop_scn_{n}.feature", "line": 3})
+    return tests
+
+
 def test_archiving_a_fully_tested_change_preserves_the_judged_requirements_and_evidence(tmp_path, capsys):
     root = tmp_path
     finished(root, missing=False)
@@ -211,7 +218,7 @@ def test_archiving_a_fully_tested_change_preserves_the_judged_requirements_and_e
                 "id": f"shop-req-{n}",
                 "heading": heading,
                 "scenarioIds": [f"shop-scn-{n}"],
-                "tests": [{"kind": "utest", "path": f"tests/test_{n}.py", "line": 3}],
+                "tests": _links(n),
             }
             for n, heading in active
         ]
@@ -225,6 +232,13 @@ def test_archiving_a_fully_tested_change_preserves_the_judged_requirements_and_e
     requirements = {str(entry.id): entry for entry in found.items if entry.id.kind == "req"}
     assert list(requirements) == [f"shop-req-{n}" for n, _ in active]
     assert requirements["shop-req-1"].statement == "The counter SHALL return 1 for an accepted order."
+    selected_record = json.loads(preview[1].after)["changeScopes"][f"change:{name}"]
+    archived_record = json.loads(main[1].after)
+    for saved in (selected_record, archived_record):
+        assert set(saved["evidence"]) == set(requirements)
+        assert {key: entry["scenario_ids"] for key, entry in saved["judge"]["requirements"].items()} == {
+            f"shop-req-{n}": [f"shop-scn-{n}"] for n, _ in active
+        }
     for check in (preview[1], main[1]):
         assert [(q.subject, q.kind) for q in check.questions] == pairs
         assert [(obs["subject"], obs["question"]) for obs in check.observations] == pairs
@@ -240,7 +254,7 @@ def test_archiving_a_fully_tested_change_preserves_the_judged_requirements_and_e
 
 def test_a_pure_rename_preserves_the_missing_id_finding_across_archive(tmp_path, capsys):
     name = "rename-count"
-    offline(tmp_path, 2)
+    offline(tmp_path, 2, matches={1: "Count 1 works", 2: "Count 2 works"})
     write(tmp_path, MAIN, orders_spec(item(1).replace("`shop-req-1`\n\n", ""), item(2)))
     write(
         tmp_path,
@@ -287,6 +301,37 @@ def _archive_between_runs(root, capsys, name, change):
     return archive["totals"], zip(preview, main, strict=True)
 
 
+def test_missing_bdd_link_stays_a_blocking_error_after_archive(tmp_path, capsys):
+    name = "add-count"
+    offline(tmp_path, 1, 2, matches={1: "Count 1 works"})
+    write(tmp_path, MAIN, orders_spec(item(1)))
+    write(tmp_path, delta(name), section("ADDED", item(2)))
+    sources = snapshot_files(tmp_path, "src", "tests")
+    totals, runs = _archive_between_runs(tmp_path, capsys, name, "Add Count 2.")
+    assert totals == {"renamed": 0, "removed": 0, "modified": 0, "added": 1}
+    assert snapshot_files(tmp_path, "src", "tests") == sources
+    moved = read(tmp_path, MAIN).splitlines().index("#### Scenario: Count 2 works") + 1
+    for (preview, main), measurements in zip(runs, (0, 1), strict=True):
+        assert preview.props["requirements"] == [
+            {"id": "shop-req-1", "heading": "Count 1", "scenarioIds": ["shop-scn-1"], "tests": _links(1)},
+            {"id": "shop-req-2", "heading": "Count 2", "scenarioIds": ["shop-scn-2"], "tests": _links(2, paired=False)},
+        ]
+        assert preview.levels == main.levels == {"shop-req-1": "traced", "shop-req-2": "untraced"}
+        assert preview.props["percentages"] == main.props["percentages"]
+        for run, location in ((preview, (delta(name), 9)), (main, (MAIN, moved))):
+            assert run.code == 1, run.err
+            assert run.measurements == measurements
+            assert run.judgements == run.mutations == 0
+            assert not run.questions
+            assert not run.observations
+            assert run.before is None
+            assert run.after is None
+            (gap,) = run.results
+            assert (gap["ruleId"], gap["level"], located(gap)) == ("earnest/gap", "error", location)
+            assert gap["properties"]["observations"][0]["subject"] == "shop-scn-2"
+        assert preview.results[0]["message"] == main.results[0]["message"]
+
+
 def test_removals_inside_and_after_a_comment_match_archive(tmp_path, capsys):
     name = "retire-counts"
     offline(tmp_path, 3)
@@ -306,11 +351,12 @@ def test_removals_inside_and_after_a_comment_match_archive(tmp_path, capsys):
         (survivor,) = preview.props["requirements"]
         assert survivor["id"] == "shop-req-3"
         assert survivor["scenarioIds"] == ["shop-scn-3"]
+        assert survivor["tests"] == _links(3)
 
 
 def test_missing_id_repairs_follow_effective_capability_order_across_archive(tmp_path, capsys):
     name = "add-billing"
-    offline(tmp_path)
+    offline(tmp_path, matches={1: "Order count works", 2: "Billing count works"})
     write(tmp_path, MAIN, orders_spec(item(1, "Order count").replace("`shop-req-1`\n\n", "")))
     billing = delta(name, "billing")
     write(

@@ -12,6 +12,15 @@ from tests.conftest import lay_over, verdicts_file
 from tests.spec_text import HEAD, SPEC, requirement
 
 
+BDD = "tests/test_lockout_bdd.py"
+RATE = f"{BDD}::test_a_member_is_locked_out_after_five_failed_logins"
+NOTICE = f"{BDD}::test_a_lockedout_member_is_told_when_to_try_again"
+AUDIT = f"{BDD}::test_a_lockout_is_recorded"
+RATE_SELECTION = ["./tests/test_auth.py::test_count_failed_logins", f"./{RATE}"]
+NOTICE_SELECTION = ["./tests/test_auth.py::test_lockout_message", f"./{NOTICE}"]
+AUDIT_SELECTION = ["./tests/test_auth.py::test_audit_lockout", f"./{AUDIT}"]
+
+
 @pytest.fixture
 def siblings(files_repo):
     repo = files_repo(
@@ -77,26 +86,40 @@ def test_same_nodes_real_coverage_requires_the_original_attempt(siblings, monkey
         pytest_runner.read_contexts(report, digest(b"next attempt"))
 
 
-def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, monkeypatch):
+@pytest.fixture
+def campaigns(monkeypatch):
+    """Keep the exact configured nodes and the exit of each real mutmut run."""
+    launch = evidence._run
+    runs = []
+
+    def observe(command, root, env):
+        if "mutmut" not in command:
+            return launch(command, root, env)
+        config = configparser.ConfigParser()
+        config.read(root / "setup.cfg")
+        selected = config["mutmut"]["pytest_add_cli_args_test_selection"].strip().splitlines()
+        code = launch(command, root, env)
+        runs.append((sorted(selected), code))
+        return code
+
+    monkeypatch.setattr(evidence, "_run", observe)
+    return runs
+
+
+def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campaigns):
     """The three requirements share one file. Only the message has a mutation target."""
     repo = fixture_repo("seeded-change")
     measured = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
     assert not measured.failing
     index = measured.index
+    assert sorted((str(n.owner), str(n.scenario), n.example, n.node, n.paths) for n in index.bdd_nodes) == [
+        ("checkout-req-1", "checkout-scn-1", 4, RATE, (BDD,)),
+        ("checkout-req-2", "checkout-scn-2", 10, NOTICE, (BDD,)),
+        ("checkout-req-3", "checkout-scn-3", 16, AUDIT, (BDD,)),
+    ]
     levels = dict.fromkeys(structural.traced(index), "judged")
-    launch = evidence._run
-    selections = []
-
-    def observe(command, root, env):
-        if "mutmut" in command:
-            config = configparser.ConfigParser()
-            config.read(root / "setup.cfg")
-            selections.append(config["mutmut"]["pytest_add_cli_args_test_selection"].strip())
-        return launch(command, root, env)
-
-    monkeypatch.setattr(evidence, "_run", observe)
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert selections == ["./tests/test_auth.py::test_lockout_message"]
+    assert campaigns == [(NOTICE_SELECTION, 0)]
     assert {mutant.subject for mutant in found.mutants} == {"checkout-req-2"}
     fresh = evidence.entries(repo, index, levels, found, evidence.evidence_failed(repo, index, found))
     assert {key: value["result"] for key, value in fresh.items()} == {"checkout-req-2": "passed"}
@@ -104,7 +127,7 @@ def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, monke
     assert evidence.merged(held, fresh, index, levels) == fresh
 
 
-def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixture_repo, monkeypatch):
+def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixture_repo, campaigns):
     """A pin, green from the start: `checkout-req-1` is evidenced by five killed mutants, not by a skipped run."""
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
     index = build_index(specs.read(repo), adapters.scan(repo))
@@ -112,18 +135,8 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     assert not measured.failing
     index = measured.index
     levels = structural.traced(index)
-    launch = evidence._run
-    exits = []
-
-    def observe(command, root, env):
-        code = launch(command, root, env)
-        if "mutmut" in command:
-            exits.append(code)
-        return code
-
-    monkeypatch.setattr(evidence, "_run", observe)
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert exits == [0, 0, 0]
+    assert sorted(campaigns) == sorted([(RATE_SELECTION, 0), (NOTICE_SELECTION, 0), (AUDIT_SELECTION, 0)])
     region = [
         mutant
         for mutant in found.mutants
@@ -168,3 +181,11 @@ def test_notice_questions_use_the_measured_production_and_linked_test_bodies(fix
         assert {r.path for r in tests} == {"tests/test_auth.py"}
         tested = {line for region in tests for line in range(region.first, region.last + 1)}
         assert tested & {6, 7, 12, 17} == {12}
+        rendered = judge.question_text(repo, question)
+        assert "the member is told when they may try again" in rendered
+        assert "return 15 if failures >= 5 else 0" in rendered
+        assert 'assert lockout_message().startswith("Try again")' in rendered
+        assert "the notice starts with Try again" not in rendered
+        assert "def notice_prefix" not in rendered
+        assert "tests/lockout.feature" not in rendered
+        assert BDD not in rendered

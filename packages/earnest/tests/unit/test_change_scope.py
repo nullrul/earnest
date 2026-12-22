@@ -9,6 +9,7 @@ import pytest
 
 from earnest import adapters, coverage, evidence, judge, reporter, specs, structural
 from earnest.index import Id, Region, build_index
+from tests.bdd_support import pair
 from tests.conftest import commit_all
 from tests.judge_support import Counting, measured
 from tests.open_changes_support import MAIN, delta, item, main, offline, section, tasks
@@ -42,6 +43,8 @@ def test_only_real_edits_and_the_exact_removed_requirement_allow_pending_links(f
             "tests/tags.py": code("utest", "shop-req-2", "other-req-2", "shop-req-6"),
         }
     )
+    for n in (2, 4, 5, 6):
+        pair(root, f"shop-scn-{n}", f"Count {n} works")
     found = _index(root)
     assert found.scope == FIRST
     assert found.unfinished
@@ -56,6 +59,10 @@ def test_only_real_edits_and_the_exact_removed_requirement_allow_pending_links(f
         ("shop-req-4", "earnest/gap", "error"),
         ("shop-req-5", "earnest/gap", "error"),
         ("shop-req-7", "earnest/pending", "note"),
+        ("shop-scn-1", "earnest/gap", "error"),
+        ("shop-scn-2", "earnest/pending", "note"),
+        ("shop-scn-3", "earnest/pending", "note"),
+        ("shop-scn-7", "earnest/pending", "note"),
     ]
     assert structural.traced(found) == {
         **{f"shop-req-{n}": "untraced" for n in (1, 3, 4, 5, 7)},
@@ -176,8 +183,16 @@ def test_lint_requires_the_active_scope_on_both_history_slots(previews):
     saved = _judge(previews, judge.load_model(f"stub:{previews / 'stub.json'}", previews)).slot
     entry = saved["requirements"][REQ]
     code_regions = [Region(current.id, "src/pkg/value.py", 1, 2)]
-    main_key = evidence.key(previews, _index(previews, None), current, TOOL, code_regions)
-    assert main_key.keys() == {"regions", "tests", "tool", "detection"}
+    baseline = coverage.discover(previews, _index(previews, None))
+    assert not baseline.failing
+    (case,) = baseline.index.bdd_nodes
+    assert (case.owner, str(case.scenario), case.example) == (current.id, "shop-scn-1", 4)
+    main_key = evidence.key(previews, baseline.index, current, TOOL, code_regions)
+    assert main_key.keys() == {"regions", "tests", "tool", "detection", "bdd"}
+    (claim,) = main_key["bdd"]
+    assert claim["feature"] == "tests/shop_scn_1.feature"
+    assert claim["node"] == "tests/test_shop_scn_1.py::test_shop_scn_1"
+    assert claim["paths"] == ["tests/test_shop_scn_1.py"]
     fresh = {REQ: {"key": {**main_key, "scope": FIRST}, "result": "passed"}}
     held = {REQ: {**fresh[REQ], "details": [1]}}
     assert evidence.merged(held, fresh, found, {REQ: "judged"}) == held
@@ -267,7 +282,7 @@ def test_unverified_prior_delta_requires_both_full_questions(files_repo, fault):
     }[fault]
     path = delta("second" if fault == "absent" else "first")
     root = commit_all(files_repo({path: section("ADDED", previous)}))
-    offline(root, 1)
+    offline(root, 1, matches={1: "Count 1 works", 2: "Another count"})
     model = Counting(judge.load_model(f"stub:{root / 'stub.json'}", root))
     write(root, delta("first"), section("ADDED", original))
     saved = _judge(root, model.model).slot

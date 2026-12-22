@@ -1,9 +1,9 @@
-"""Host adapters: the walk over the project folder, and the adapter, picked by suffix, that reads each code file."""
+"""Walk the project and read each source or feature file with the adapter for its suffix."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from earnest.adapters import python, typescript
+from earnest.adapters import gherkin, python, typescript
 from earnest.index import Line, Source, has_marks, split_lines
 
 
@@ -52,33 +52,44 @@ def _unscanned(folder: Path) -> bool:
     )
 
 
+def source_paths(root: Path, *, exclude: Callable[[Path], bool] | None = None) -> Iterator[str]:
+    """List regular project source paths before filtering code for test tags."""
+
+    def skip(folder: Path) -> bool:
+        return folder == root / "mutants" or _unscanned(folder) or (exclude is not None and exclude(folder))
+
+    for path in walk(root, skip):
+        file = root / path
+        if (file.suffix in _SCANS or file.suffix == ".feature") and not file.is_symlink() and file.is_file():
+            yield path
+
+
 def scan(root: Path) -> list[Source]:
-    """Scan each Python and TypeScript file of the project, in path order.
+    """Scan Python, TypeScript and Gherkin files in project path order.
 
     Hidden and generated folders, a top-level `mutants`, virtual environments and nested projects are left out, and so
-    are symlinks, binary files, which hold a NUL byte in their first 8000 bytes, and files with no mark of an ID, since
-    every tag holds one, written or not. Text decodes as UTF-8, with a byte order mark dropped and each byte that is not
-    UTF-8 replaced.
+    are symlinks and binary files with a NUL byte in the first 8000 bytes. Code files need an ID mark.
+    Read feature files even without marks to find untagged scenarios. Decode UTF-8, dropping a byte order mark
+    and replacing invalid bytes.
 
     Raises:
         OSError: a folder or a file cannot be read.
     """
     sources: list[Source] = []
-    for path in walk(root, lambda folder: folder == root / "mutants" or _unscanned(folder)):
+    for path in source_paths(root):
         file = root / path
-        adapter = _SCANS.get(file.suffix)
-        if adapter is None or file.is_symlink() or not file.is_file():
-            continue
-        if (found := _source(path, file.read_bytes(), adapter)) is not None:
+        if (found := _source(path, file.read_bytes(), _SCANS.get(file.suffix))) is not None:
             sources.append(found)
     return sources
 
 
-def _source(path: str, data: bytes, adapter: _Adapter) -> Source | None:
-    """Return the source of a file's bytes as its suffix's adapter reads them, or None: binary, or with no mark."""
+def _source(path: str, data: bytes, adapter: _Adapter | None) -> Source | None:
+    """Decode a supported file once. Only code adapters use the ID mark filter."""
     if b"\0" in data[:8000]:
         return None
     text = data.decode("utf-8-sig", errors="replace")
+    if adapter is None:
+        return Source(path, (), line_count=len(split_lines(text)), scenarios=gherkin.scan(path, text))
     if not has_marks(text):
         return None
     scan_lines, code_lines = adapter

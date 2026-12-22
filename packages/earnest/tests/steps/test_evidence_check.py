@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from earnest import cli, evidence, reporter
+from tests.bdd_support import pair
 from tests.conftest import FIXTURES, lay_over
 from tests.judge_support import answer
 from tests.sarif import located, read, record, results, run_earnest, sarif_run, write
@@ -143,7 +144,7 @@ def assessment_unchanged(repo, previous):
     assert (repo / reporter.RECORD).read_bytes() == previous
 
 
-@given("the repo maintainer has a weak and an exact test of the same result", target_fixture="repo")
+@given("the repo maintainer has weak and exact tests of the same result with matching BDD cases", target_fixture="repo")
 def shared_line(files_repo, monkeypatch):
     source = "src/pkg/value.py"
     tests = "tests/test_value.py"
@@ -168,6 +169,10 @@ def shared_line(files_repo, monkeypatch):
             "stub.json": json.dumps(verdicts),
         }
     )
+    imports = "from pkg.value import value"
+    # Only the second unit test catches 2 here. In test_bdd_mutations only the second BDD case catches it.
+    pair(repo, "shop-scn-1", "Initial count works", imports=imports, assertion="assert value() > 0")
+    pair(repo, "shop-scn-2", "Default count works", imports=imports, assertion="assert value() > 0")
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     return repo
 

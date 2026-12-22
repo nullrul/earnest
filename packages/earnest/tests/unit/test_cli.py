@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from earnest import adapters, cli, evidence, judge, reporter, specs
+from tests.bdd_support import pair
 from tests.conftest import lay_over, location_cell, verdicts_file
 from tests.judge_support import answer, cli_result, fake_claude
 from tests.sarif import REQUIREMENTS, located, sarif_run, write
@@ -567,13 +568,45 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
     first = (repo / ASSESSMENT).read_bytes()
     slot = held_evidence(repo)
     assert sorted(slot) == sorted(CANNED)
-    for entry in slot.values():
+    for subject, entry in slot.items():
         assert entry["result"] == "passed"
-        assert sorted(entry["key"]) == ["detection", "regions", "tests", "tool"]
+        assert sorted(entry["key"]) == ["bdd", "detection", "regions", "tests", "tool"]
+        (claim,) = entry["key"]["bdd"]
+        assert claim["scenario"] == subject.replace("-req-", "-scn-")
+        assert claim["feature"] == "tests/lockout.feature"
+        assert claim["paths"] == ["tests/test_lockout_bdd.py"]
+        assert claim["node"].startswith("tests/test_lockout_bdd.py::test_")
+        assert claim["digest"].startswith("sha256:")
         assert entry["key"]["detection"] == "linked-test-failure-v3"
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check")
     assert (repo / ASSESSMENT).read_bytes() == first
+
+
+def test_lint_requires_the_feature_and_step_sources_from_the_measured_run(fixture_repo, monkeypatch, capsys, tmp_path):
+    repo = fixture_repo("seeded-change")
+    canned_model(monkeypatch, tmp_path)
+    calls = recording(monkeypatch)
+    status, _, err = run(repo, monkeypatch, capsys, "check")
+    assert status == 0, err
+    calls.clear()
+    record = (repo / ASSESSMENT).read_bytes()
+
+    def levels(expected):
+        status, out, err = run(repo, monkeypatch, capsys, "lint")
+        assert status == 0, err
+        assert sarif_run(out)["properties"]["traceLevels"] == dict.fromkeys(CANNED, expected)
+        assert not calls
+        assert (repo / ASSESSMENT).read_bytes() == record
+
+    levels("evidenced")
+    for path in ("tests/lockout.feature", "tests/test_lockout_bdd.py"):
+        source = repo / path
+        original = source.read_bytes()
+        source.write_bytes(original + b"\n# Edited after the run.\n")
+        levels("traced")
+        source.write_bytes(original)
+        levels("evidenced")
 
 
 def forbid_after_measurement(monkeypatch):
@@ -753,6 +786,8 @@ def test_lint_requires_each_listed_test_kind_and_recognizes_its_repair(
             "orders.py": "def place(count):\n    return count > 0\n",
         }
     )
+
+    pair(repo, "shop-scn-1", "Placed works")
 
     def link(kind):
         write(

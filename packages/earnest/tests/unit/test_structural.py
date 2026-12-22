@@ -111,6 +111,7 @@ def test_a_cover_of_a_scenario_is_unwanted_and_names_no_needs_line():
     scenario = Item(Id("shop", "scn", 2), SPEC, 17)
     tag = Link("utest", scenario.id, "tests/test_b.py", 4)
     found = check(UTEST, tag, items=(ITEM, scenario))
+    assert located("earnest/gap", found) == [(SPEC, 17)]
     assert located("earnest/unwanted", found) == [("tests/test_b.py", 4)]
     assert message("earnest/unwanted", found) == (
         "`shop-scn-2` is a scenario, which needs no cover, so it counts toward nothing:"
@@ -125,11 +126,14 @@ def test_an_explicit_needs_line_replaces_the_default():
     assert structural.traced(index(itest, items=(item,))) == {"shop-req-2": "traced"}
 
 
-def test_a_scenario_needs_no_cover_and_is_no_requirement():
-    scenario = Item(Id("shop", "scn", 2), SPEC, 17)
-    found = check(UTEST, items=(ITEM, scenario))
-    assert found == []
-    assert structural.traced(index(UTEST, items=(ITEM, scenario))) == {"shop-req-2": "traced"}
+def test_a_standalone_scenario_needs_a_bdd_partner_but_has_no_requirement_level():
+    scenario = Item(Id("shop", "scn", 2), SPEC, 17, name="Invoice paid")
+    linked = index(UTEST, items=(ITEM, scenario))
+    (finding,) = structural.check(linked)
+    assert (finding.rule, finding.path, finding.line, finding.subject) == ("earnest/gap", SPEC, 17, "shop-scn-2")
+    assert "@shop-scn-2" in finding.message
+    assert "Invoice paid" in finding.message
+    assert structural.traced(linked) == {"shop-req-2": "traced"}
 
 
 def test_needs_are_the_items_needs_line_or_the_default_of_its_kind():
@@ -171,7 +175,8 @@ def test_a_duplicate_is_left_out_of_the_search_for_code_and_tests():
 
 def test_a_requirement_and_a_scenario_of_one_number_are_no_duplicates():
     scenario = Item(Id("shop", "scn", 2), SPEC, 17)
-    assert [finding.rule for finding in check(UTEST, items=(ITEM, scenario))] == []
+    (finding,) = check(UTEST, items=(ITEM, scenario))
+    assert (finding.rule, finding.subject) == ("earnest/gap", "shop-scn-2")
 
 
 def test_an_item_with_another_projects_name_says_what_to_write_and_is_still_searched_for_code_and_tests():
@@ -196,9 +201,10 @@ def test_a_scenario_with_another_projects_name_is_named_the_same_way():
     assert "write `shop-scn-5`" in message("earnest/other-project", found)
 
 
-def test_no_project_name_to_compare_with_makes_no_finding():
+def test_no_project_name_to_compare_with_leaves_only_the_missing_bdd_link():
     foreign = Item(Id("other", "scn", 5), SPEC, 22)
-    assert check(items=(foreign,), project=None) == []
+    (finding,) = check(items=(foreign,), project=None)
+    assert (finding.rule, finding.subject) == ("earnest/gap", "other-scn-5")
 
 
 @pytest.mark.parametrize(
@@ -269,7 +275,12 @@ def test_each_broken_link_keeps_its_own_rule_level_and_location():
 # [utest->earnest-req-15]
 def test_each_seeded_trace_finding_suggests_an_edit_for_its_rule(fixture_repo):
     repo = fixture_repo("broken-links")
-    findings = structural.check(build_index(specs.read(repo), adapters.scan(repo)))
+    linked = build_index(specs.read(repo), adapters.scan(repo))
+    findings = structural.check(linked)
+    assert structural.traced(linked)["shop-req-1"] == "untraced"
+    (conflict,) = [f for f in findings if f.path == "tests/sign_in.feature"]
+    assert (conflict.rule, conflict.line, conflict.subject) == ("earnest/duplicate", 3, "shop-scn-1")
+    assert "give each scenario a unique ID" in conflict.message
     edits = {
         "earnest/duplicate": "give one of them another number",
         "earnest/gap": "tag a unit test that verifies it with",
@@ -283,6 +294,8 @@ def test_each_seeded_trace_finding_suggests_an_edit_for_its_rule(fixture_repo):
     }
     assert {finding.rule for finding in findings} == edits.keys()
     for finding in findings:
+        if finding is conflict:
+            continue
         assert edits[finding.rule] in finding.message
         if finding.rule == "earnest/gap":
             assert f"[utest->{finding.subject}]" in finding.message

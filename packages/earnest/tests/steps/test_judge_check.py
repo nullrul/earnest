@@ -16,6 +16,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from earnest import cli, evidence, judge
 from earnest.index import Id, Region
+from tests.bdd_support import pair
 from tests.conftest import commit_all, git, lay_over, location_cell, verdicts_file
 from tests.judge_support import answer, cli_result, fake_claude
 from tests.sarif import REQUIREMENTS, located, read, record, results, rows, run_earnest, sarif_run, write
@@ -391,13 +392,17 @@ def no_model(monkeypatch):
     target_fixture="repo",
 )
 def requirement_of_two_sentences(files_repo):
-    return files_repo(
+    repo = files_repo(
         {
             "openspec/specs/lockout/spec.md": TWO_SENTENCES,
             "src/lockout.py": "def lock() -> None:\n    return None\n",
             "tests/test_lockout.py": "from src.lockout import lock\n\n# [utest->shop-req-1]\ndef test_lock() -> None:\n    assert lock() is None\n",
         }
     )
+    imports = "from src.lockout import lock"
+    pair(repo, "shop-scn-1", "A member is locked out", imports=imports, assertion="assert lock() is None")
+    pair(repo, "shop-scn-2", "The lockout expires", imports=imports, assertion="assert lock() is None")
+    return repo
 
 
 @given('"checkout-req-3" has MUST in a scenario but no SHALL or MUST in its statement')
@@ -412,20 +417,27 @@ def no_implementation_answers(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'tested.json'}")
 
 
+def pair_tables(repo, *, weak=False):
+    imports = "from tables import seats"
+    pair(repo, "tables-scn-1", "Small table", imports=imports, assertion="assert seats(False) == 2")
+    # In the wrong-table controls the tests deliberately permit the four-seat implementation.
+    pair(
+        repo,
+        "tables-scn-2",
+        "Large table",
+        imports=imports,
+        assertion="assert seats(True) in (4, 6)" if weak else "assert seats(True) == 6",
+    )
+
+
 @given(
     "the table size tests pass for even seat counts but the large table has four seats instead of six",
     target_fixture="repo",
 )
-def even_seating(files_repo, model):
+def even_seating(table_project, model):
     model.verdict = table_verdict
-    return files_repo(
-        {
-            "openspec/specs/tables/spec.md": TABLE_SPEC,
-            "pytest.ini": "[pytest]\npythonpath = src\n",
-            TABLE_CODE: TABLE_SOURCE,
-            TABLE_TEST: TABLE_TESTS,
-        }
-    )
+    set_wrong_table(table_project)
+    return table_project
 
 
 @given('the code of "checkout-req-2" has changed since its override')
@@ -461,10 +473,17 @@ def override_written_with_printed_fingerprint(repo, printed):
     write(repo, REQUIREMENTS, "\n".join(lines))
 
 
-@given(parsers.parse('"{req}" has a second scenario'))
+@given(parsers.parse('"{req}" has a second scenario with a matching BDD case'))
 def second_scenario(repo, req):
     assert req == "checkout-req-3"  # the last requirement of the spec, so that the scenario goes at its end
     write(repo, REQUIREMENTS, read(repo, REQUIREMENTS) + SECOND_SCENARIO)
+    pair(
+        repo,
+        "checkout-scn-5",
+        "Two lockouts are two records",
+        imports="from checkout.auth import audit_lockout",
+        assertion='assert [audit_lockout("one"), audit_lockout("two")] == ["one", "two"]',
+    )
 
 
 @given("the judge finds the audit implementation satisfactory but its test unsatisfactory")
@@ -477,12 +496,12 @@ def audit_verdicts(model):
     model.verdict = respond
 
 
-@given("a second linked test checks two lockouts")
+@given("a second linked unit test checks two lockouts")
 def second_linked_test(repo):
     write(repo, SECOND_TEST, f"from checkout.auth import audit_lockout\n\n{SECOND_CASE}")
 
 
-@given("the repo maintainer removes its linked test")
+@given("the repo maintainer removes its linked unit test")
 def remove_linked_test(repo):
     replaced(repo, SECOND_TEST, SECOND_CASE, "")
 
@@ -525,10 +544,17 @@ def statement_changed(repo, req):
     replaced(repo, REQUIREMENTS, section(read(repo, REQUIREMENTS), req)[0], CHANGED[req])
 
 
-@given(parsers.parse('the repo maintainer has added a scenario under "{req}"'))
+@given(parsers.parse('the repo maintainer has added a scenario under "{req}" with a matching BDD case'))
 def scenario_added(repo, req):
     assert req == "checkout-req-1"
     replaced(repo, REQUIREMENTS, "### Requirement: Lockout notice", f"{ADDED_SCENARIO}### Requirement: Lockout notice")
+    pair(
+        repo,
+        "checkout-scn-4",
+        "A member stays locked out for the whole window",
+        imports="from checkout.auth import count_failed_logins",
+        assertion="assert count_failed_logins(5) == 5",
+    )
 
 
 @given(parsers.parse('the repo maintainer has changed a step of a scenario under "{req}"'))
@@ -537,10 +563,21 @@ def step_changed(repo, req):
     replaced(repo, REQUIREMENTS, STEP, STEP_CHANGED)
 
 
-@given(parsers.parse('the repo maintainer has removed the second scenario under "{req}"'))
+def judged_regions(repo):
+    return {req: entry["regions"] for req, entry in record(repo)["judge"]["requirements"].items()}
+
+
+@given(
+    parsers.parse('the repo maintainer has removed the second scenario under "{req}" and its matching BDD case'),
+    target_fixture="prior_regions",
+)
 def scenario_removed(repo, req):
     assert req == "checkout-req-3"
+    before = judged_regions(repo)
     replaced(repo, REQUIREMENTS, SECOND_SCENARIO, "")
+    (repo / "tests/checkout_scn_5.feature").unlink()
+    (repo / "tests/test_checkout_scn_5.py").unlink()
+    return before
 
 
 @given("the repo maintainer has kept all three statements")
@@ -565,6 +602,20 @@ def code_edited(repo, req):
 
 
 # The checks.
+
+
+@when("the coding agent runs earnest check and records the stub's questions", target_fixture="run")
+def check_recording_stub(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    with (
+        patch.object(judge.Stub, "ask", autospec=True, side_effect=judge.Stub.ask) as asked,
+        patch.object(judge.Stub, "change", autospec=True, side_effect=judge.Stub.change) as changed,
+    ):
+        code = cli.main(["check"])
+    out, err = capsys.readouterr()
+    changed.assert_not_called()
+    questions = [call.args[1] for call in asked.call_args_list]
+    return SimpleNamespace(returncode=code, stdout=out, stderr=err, asked=questions)
 
 
 @when("the coding agent runs earnest check, with a model that records each question", target_fixture="run")
@@ -735,6 +786,22 @@ def mixed_audit_verdicts(run):
     assert [row["result"] for row in verdicts(run, "checkout-req-3")] == ["satisfied", "not-satisfied"]
 
 
+@then("all measured code and tagged test regions remain unchanged")
+def same_regions(repo, run, prior_regions):
+    assert run.returncode == 0, run.stderr
+    assert run.measured == 1
+    assert judged_regions(repo) == prior_regions
+
+
+@then("only the deleted unit test has left the judged regions")
+def only_unit_test_removed(repo, prior_regions):
+    audit = prior_regions["checkout-req-3"]
+    (removed,) = [region for region in audit if region["path"] == SECOND_TEST]
+    assert removed["type"] == "utest"
+    remaining = [region for region in audit if region != removed]
+    assert judged_regions(repo) == {**prior_regions, "checkout-req-3": remaining}
+
+
 @then(
     "the remaining test passes and both questions hold only the remaining scenario and a deletion diff for the removed test"
 )
@@ -851,11 +918,13 @@ def observation_reasoning(run, req, question, reasoning):
     assert observation["reasoning"] == reasoning
 
 
-@then("the record holds exactly these verdicts of the judge:")
-def record_holds(repo, datatable):
+@then("the stub receives and the assessment stores exactly these verdict questions:")
+def record_holds(repo, run, datatable):
+    expected = sorted((row["subject"], row["question"]) for row in rows(datatable))
+    assert pairs(run.asked) == expected
     entries = record(repo)["judge"]["requirements"].items()
     actual = sorted((req, question) for req, entry in entries for question in entry["verdicts"])
-    assert actual == sorted((row["subject"], row["question"]) for row in rows(datatable))
+    assert actual == expected
 
 
 @then(parsers.parse('the earnest/override-drift finding names "{req}" and the current fingerprint "{fingerprint}"'))
@@ -904,7 +973,7 @@ def offline_cli(tmp_path, monkeypatch):
 
 @pytest.fixture
 def table_project(files_repo):
-    return files_repo(
+    repo = files_repo(
         {
             TABLE_PATH: TABLE_SPEC,
             "pytest.ini": "[pytest]\npythonpath = src\n",
@@ -912,6 +981,14 @@ def table_project(files_repo):
             TABLE_TEST: EXACT_SEATS,
         }
     )
+    pair_tables(repo)
+    return repo
+
+
+def set_wrong_table(repo):
+    write(repo, TABLE_CODE, TABLE_SOURCE)
+    write(repo, TABLE_TEST, TABLE_TESTS)
+    pair_tables(repo, weak=True)
 
 
 @pytest.fixture
@@ -1053,8 +1130,7 @@ def unchanged_table(run, repeat, offline_cli):
 
 @given("an offline Claude Code reporting a different model and a negative implementation verdict for the large table")
 def wrong_table(table_project, offline_cli):
-    write(table_project, TABLE_CODE, TABLE_SOURCE)
-    write(table_project, TABLE_TEST, TABLE_TESTS)
+    set_wrong_table(table_project)
     negative = answer("not-satisfied", TABLE_CODE, 3, "A large table needs 6 seats and gets 4.")
     offline_cli.configure(cli_result({**TABLE_PAIR, "implemented": negative}, model=OTHER_MODEL))
 

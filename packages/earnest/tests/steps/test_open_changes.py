@@ -2,12 +2,13 @@
 
 import json
 import re
-from shutil import copytree
+from shutil import copytree, ignore_patterns
 
 from pytest_bdd import given, scenarios, then, when
 
-from earnest import adapters, specs
+from earnest import adapters, cli, specs
 from earnest.index import build_index
+from tests.bdd_support import pair
 from tests.integration.test_openspec_cli import ask, cli_view
 from tests.open_changes_support import (
     MAIN,
@@ -55,12 +56,19 @@ def _both(root, capsys, name=None):
     return lint, invoke(root, capsys, "check", *args)
 
 
-def _row(n, heading=None, *, tested=True, cases=()):
+def _row(n, heading=None, *, unit=True, cases=(), paired=True):
+    cases = cases or (n,)
+    tests = [{"kind": "utest", "path": f"tests/test_{n}.py", "line": 3}] if unit else []
+    if paired:
+        tests.extend(
+            {"kind": "bdd", "scenarioId": f"shop-scn-{scn}", "path": f"tests/shop_scn_{scn}.feature", "line": 3}
+            for scn in cases
+        )
     return {
         "id": f"shop-req-{n}",
         "heading": heading or f"Count {n}",
-        "scenarioIds": [f"shop-scn-{scn}" for scn in cases or (n,)],
-        "tests": [{"kind": "utest", "path": f"tests/test_{n}.py", "line": 3}] if tested else [],
+        "scenarioIds": [f"shop-scn-{scn}" for scn in cases],
+        "tests": tests,
     }
 
 
@@ -81,8 +89,8 @@ def _findings(run, code, *expected):
         assert obs["location"] == result["locations"][0]["physicalLocation"]
         actual.append((result["ruleId"], result["level"], obs["subject"], *located(result)))
     assert sorted(actual) == sorted(
-        (f"earnest/{rule}", "note" if rule == "pending" else "error", f"shop-req-{n}", path, line)
-        for rule, n, path, line in expected
+        (f"earnest/{rule}", "note" if rule == "pending" else "error", subject, path, line)
+        for rule, subject, path, line in expected
     ), run.err
     pending = sum(rule == "pending" for rule, *_ in expected)
     assert run.props.get("pending", 0) == pending
@@ -134,17 +142,23 @@ def default_and_selected(tmp_path, capsys):
     return _both(tmp_path, capsys), _both(tmp_path, capsys, "chosen")
 
 
-@then("only the chosen addition joins main and only its test link is missing")
+@then("only the chosen addition joins main and it lacks both unit and BDD links")
 def only_one_proposal(tmp_path, reports):
     default, selected = reports
     for run in default:
         _findings(run, 0)
         assert set(run.levels) == {"shop-req-1"}
     _passed(default[1], 1)
-    _selected(selected, "chosen", _row(1), _row(2, tested=False))
+    _selected(selected, "chosen", _row(1), _row(2, unit=False, paired=False))
     path = delta("chosen")
+    text = read(tmp_path, path)
     for run in selected:
-        _findings(run, 1, ("gap", 2, path, _line(read(tmp_path, path), "### Requirement: Count 2")))
+        _findings(
+            run,
+            1,
+            ("gap", "shop-req-2", path, _line(text, "### Requirement: Count 2")),
+            ("gap", "shop-scn-2", path, _line(text, "#### Scenario: Count 2 works")),
+        )
         assert run.levels == {"shop-req-1": "traced", "shop-req-2": "untraced"}
     _quiet(selected[1], measurements=1)
     assert selected[1].before == default[1].after
@@ -228,8 +242,8 @@ def remove_last(tmp_path, capsys):
 @then("both reject the bad inputs and report zero after removal without completion")
 def empty_selection(selections):
     failures, empty = selections
-    for name, pair in failures.items():
-        for run in pair:
+    for name, runs in failures.items():
+        for run in runs:
             _unavailable(run, name)
     _selected(empty, "last")
     for run, code in zip(empty, (0, 2), strict=True):
@@ -240,7 +254,8 @@ def empty_selection(selections):
 
 @given("the repo maintainer has matching headings in two nested capabilities")
 def nested_capabilities(tmp_path):
-    offline(tmp_path, 1, 4, 5, 6)
+    matches = {1: "Placed works", 4: "Count 4 works", 5: "Count 5 works", 6: "Placed works"}
+    offline(tmp_path, 1, 4, 5, 6, matches=matches)
     write(tmp_path, "openspec/specs/east/orders/spec.md", main(item(1, "Placed"), item(2), item(3)))
     write(tmp_path, "openspec/specs/west/orders/spec.md", main(item(6, "Placed")))
 
@@ -301,7 +316,7 @@ def archive_and_repeat(tmp_path, capsys):
 @then("only the gap location moves to main and both commands still exit 1")
 def archive_parity(tmp_path, archive):
     preview, archived, added = archive
-    expected = [_row(1, "Accepted"), _row(3, "Default"), _row(4, "Receipt", tested=False)]
+    expected = [_row(1, "Accepted"), _row(3, "Default"), _row(4, "Receipt", unit=False)]
     _selected(preview, CHANGE, *expected)
     assert cli_view(tmp_path) == {
         "orders": [("Accepted", ["Placed works"]), ("Default", ["Default works"]), ("Receipt", ["Receipt works"])]
@@ -309,23 +324,11 @@ def archive_parity(tmp_path, archive):
     index = build_index(specs.read(tmp_path), adapters.scan(tmp_path))
     active = [entry for entry in index.items if entry.id.kind == "req"]
     assert active[0].statement == REVISED
-    assert [
-        {
-            "id": str(entry.id),
-            "heading": entry.name,
-            "scenarioIds": list(entry.scenario_ids),
-            "tests": [
-                {"kind": link.type, "path": link.path, "line": link.line}
-                for link in index.links
-                if index.resolutions[link.target].item == entry
-            ],
-        }
-        for entry in active
-    ] == expected
+    assert [{**row, "scenarioIds": list(row["scenarioIds"])} for row in cli._requirements(index)] == expected
     moved = _line(read(tmp_path, MAIN), "### Requirement: Receipt")
     for before, after in zip(preview, archived, strict=True):
-        _findings(before, 1, ("gap", 4, delta(CHANGE), added))
-        _findings(after, 1, ("gap", 4, MAIN, moved))
+        _findings(before, 1, ("gap", "shop-req-4", delta(CHANGE), added))
+        _findings(after, 1, ("gap", "shop-req-4", MAIN, moved))
         assert before.results[0]["message"] == after.results[0]["message"]
         assert "utest" in before.results[0]["message"]["text"]
         assert (
@@ -350,8 +353,8 @@ def _bad_edits(root, capsys, cases):
 
 
 def _located_errors(rejected, *, lost_id=False):
-    for pair, path, line, subject in rejected:
-        for run in pair:
+    for runs, path, line, subject in rejected:
+        for run in runs:
             assert run.code == 1, run.err
             _quiet(run)
             assert set(run.levels.values()) <= {"untraced", "traced"}
@@ -453,12 +456,12 @@ def restore_lost_ids(rejected):
 
 @given("the coding agent has two unrelated errors beside an unfinished change")
 def unrelated_gaps(tmp_path):
-    offline(tmp_path, 1, 4)
+    offline(tmp_path, 1, 4, matches={2: "Count 2 works", 3: "Count 3 works"})
     write(tmp_path, MAIN, main(item(1), item(2)))
     write(tmp_path, tasks("mixed"), OPEN)
 
 
-@when("both commands preview an untested addition and a removal with a stale tag", target_fixture="runs")
+@when("both commands preview a missing unit test and a removal with a stale unit tag", target_fixture="runs")
 def preview_mixed(tmp_path, capsys):
     write(tmp_path, delta("mixed"), section("ADDED", item(3)) + section("REMOVED", "### Requirement: Count 1"))
     return _both(tmp_path, capsys, "mixed")
@@ -466,22 +469,27 @@ def preview_mixed(tmp_path, capsys):
 
 @then("both count two pending notes apart from the two errors and exit 1")
 def mixed_findings(tmp_path, runs):
-    _selected(runs, "mixed", _row(2, tested=False), _row(3, tested=False))
+    _selected(runs, "mixed", _row(2, unit=False), _row(3, unit=False))
     for run in runs:
         _findings(
             run,
             1,
-            ("pending", 1, "tests/test_1.py", 3),
-            ("pending", 3, delta("mixed"), _line(read(tmp_path, delta("mixed")), "### Requirement: Count 3")),
-            ("gap", 2, MAIN, _line(read(tmp_path, MAIN), "### Requirement: Count 2")),
-            ("orphaned", 4, "tests/test_4.py", 3),
+            ("pending", "shop-req-1", "tests/test_1.py", 3),
+            (
+                "pending",
+                "shop-req-3",
+                delta("mixed"),
+                _line(read(tmp_path, delta("mixed")), "### Requirement: Count 3"),
+            ),
+            ("gap", "shop-req-2", MAIN, _line(read(tmp_path, MAIN), "### Requirement: Count 2")),
+            ("orphaned", "shop-req-4", "tests/test_4.py", 3),
         )
     _quiet(runs[1], measurements=1)
 
 
-@given("the repo maintainer has an untested addition and one unchecked task")
+@given("the repo maintainer has a paired addition missing its unit test and one unchecked task")
 def unfinished(tmp_path):
-    offline(tmp_path, 1)
+    offline(tmp_path, 1, matches={1: "Count 1 works", 2: "Count 2 works"})
     write(tmp_path, MAIN, main(item(1)))
     write(tmp_path, delta("next"), section("ADDED", item(2)))
     write(tmp_path, tasks("next"), OPEN)
@@ -509,14 +517,182 @@ def task_states(tmp_path, capsys):
 
 @then("only the first lint passes with a note and all others fail on the same gap")
 def ordinary_gaps(runs):
-    _selected(runs, "next", _row(1), _row(2, tested=False))
+    _selected(runs, "next", _row(1), _row(2, unit=False))
     for i, run in enumerate(runs):
         _quiet(run)
-        _findings(run, int(i > 0), ("gap" if i else "pending", 2, delta("next"), 3))
+        _findings(run, int(i > 0), ("gap" if i else "pending", "shop-req-2", delta("next"), 3))
         assert run.levels["shop-req-2"] == "untraced"
 
 
-@given("the coding agent has a pending required link beside a tested requirement", target_fixture="tagged")
+@given(
+    "the coding agent has a unit-tested addition with an unpaired scenario and an unchecked task", target_fixture="cold"
+)
+def unpaired_addition(tmp_path):
+    root = tmp_path / "cold"
+    offline(root, 1, matches={})
+    write(root, delta("next"), section("ADDED", item(1)))
+    write(root, tasks("next"), OPEN)
+    return root
+
+
+@given("a second copy has saved verdicts from a passing match in the same change", target_fixture="copies")
+def saved_pair(tmp_path, capsys, cold):
+    seed = copytree(cold, tmp_path / "paired")
+    pair(seed, "shop-scn-1", "Count 1 works", imports="from pkg.value import value", assertion="assert value() == 1")
+    initial = invoke(seed, capsys, "check", "--change", "next")
+    repeat = invoke(seed, capsys, "check", "--change", "next")
+    _selected((initial, repeat), "next", _row(1))
+    _passed(initial, 1)
+    _passed(repeat, 1, reused=True)
+    assert initial.before is None
+    assert initial.after == repeat.before
+    assert initial.observations == repeat.observations
+    warm = copytree(seed, tmp_path / "warm", ignore=ignore_patterns("shop_scn_1.feature", "test_shop_scn_1.py"))
+    return (cold, None), (warm, repeat.after)
+
+
+@when("the agent runs both commands on the unpaired addition in both copies", target_fixture="pending_bdd")
+def preview_unpaired(copies, capsys):
+    return [(root, saved, _both(root, capsys, "next")) for root, saved in copies]
+
+
+def _unpaired_reports(reports, *, pending):
+    path = delta("next")
+    for root, saved, runs in reports:
+        heading = _line(read(root, path), "#### Scenario: Count 1 works")
+        _selected(runs, "next", _row(1, paired=False))
+        for run, code in zip(runs, (0 if pending else 1, 1), strict=True):
+            _findings(run, code, ("pending" if pending else "gap", "shop-scn-1", path, heading))
+            assert run.levels == {"shop-req-1": "untraced"}
+            assert run.before == run.after == saved
+
+
+@then("both report one pending note at the scenario and leave the requirement untraced")
+def pending_bdd_link(pending_bdd):
+    _unpaired_reports(pending_bdd, pending=True)
+
+
+@then("lint passes but check stops before judgement, reuse or mutation and preserves history")
+def blocked_by_bdd(pending_bdd):
+    for _, _, (_, check) in pending_bdd:
+        _quiet(check, measurements=1)
+
+
+@when("the agent ticks the last task and repeats both commands", target_fixture="required_bdd")
+def tick_unpaired(copies, capsys):
+    for root, _ in copies:
+        write(root, tasks("next"), DONE)
+    return preview_unpaired(copies, capsys)
+
+
+@then("both fail at the same scenario heading without using or replacing saved verdicts")
+def required_bdd_link(required_bdd):
+    _unpaired_reports(required_bdd, pending=False)
+    blocked_by_bdd(required_bdd)
+
+
+@given("the repo maintainer has an unfinished modification removing a scenario but keeping its BDD tag")
+def retired_scenario(tmp_path):
+    offline(tmp_path, 1, matches={})
+    second = item(2, title="Accepted order counts").split("#### Scenario: ")[1]
+    write(tmp_path, MAIN, main(item(1) + "#### Scenario: " + second.replace("one order", "one accepted order")))
+    write(tmp_path, delta("revise"), section("MODIFIED", item(1)))
+    write(tmp_path, tasks("revise"), OPEN)
+    # Distinct bodies make it possible to spot credit borrowed from the removed case.
+    write(
+        tmp_path,
+        "src/pkg/value.py",
+        "def value():\n    return 1\n\ndef current():\n    return 1\n\ndef retired():\n    return 1\n",
+    )
+    pair(
+        tmp_path,
+        "shop-scn-1",
+        "Count 1 works",
+        imports="from pkg.value import current",
+        assertion="assert current() == 1",
+    )
+    pair(
+        tmp_path,
+        "shop-scn-2",
+        "Accepted order counts",
+        imports="from pkg.value import retired",
+        assertion="assert retired() == 1",
+    )
+
+
+@when("the coding agent runs both commands on the modified requirement", target_fixture="removal")
+def preview_removal(tmp_path, capsys):
+    return _both(tmp_path, capsys, "revise")
+
+
+@then("both pass with one pending note at the removed scenario's tag")
+def pending_retired_tag(removal):
+    _selected(removal, "revise", _row(1))
+    for run in removal:
+        _findings(run, 0, ("pending", "shop-scn-2", "tests/shop_scn_2.feature", 3))
+
+
+@then("only the retained scenario contributes BDD evidence to the questions and saved regions")
+def retained_evidence(removal):
+    check = removal[1]
+    _passed(check, 1)
+    for question in check.questions:
+        assert question.item.scenario_ids == ("shop-scn-1",)
+        assert question.item.steps == (_steps(item(1)),)
+        lines = {line for region in question.tagged["implemented"] for line in range(region.first, region.last + 1)}
+        assert lines & {2, 5, 8} == {2, 5}
+    saved = json.loads(check.after)["changeScopes"]["change:revise"]
+    entry = saved["judge"]["requirements"]["shop-req-1"]
+    assert entry["scenario_ids"] == ["shop-scn-1"]
+    measured = [part for part in entry["regions"] if part["type"] == "impl"]
+    assert {part["path"] for part in measured} == {"src/pkg/value.py"}
+    saved_lines = {line for part in measured for line in range(part["first"], part["last"] + 1)}
+    assert saved_lines & {2, 5, 8} == {2, 5}
+    assert set(saved["evidence"]) == {"shop-req-1"}
+    (claim,) = saved["evidence"]["shop-req-1"]["key"]["bdd"]
+    assert claim["scenario"] == "shop-scn-1"
+    assert claim["feature"] == "tests/shop_scn_1.feature"
+    assert claim["node"] == "tests/test_shop_scn_1.py::test_shop_scn_1"
+    assert claim["paths"] == ["tests/test_shop_scn_1.py"]
+
+
+@when("the agent adds an unrelated BDD scenario with an unknown ID and repeats lint", target_fixture="mixed_tags")
+def unrelated_tag(tmp_path, capsys):
+    pair(tmp_path, "shop-scn-9", "Unrelated order")
+    return invoke(tmp_path, capsys, "lint", "--change", "revise")
+
+
+@then("lint fails with the unrelated error beside the pending note")
+def unrelated_error(mixed_tags):
+    _quiet(mixed_tags)
+    _selected((mixed_tags,), "revise", _row(1))
+    _findings(
+        mixed_tags,
+        1,
+        ("pending", "shop-scn-2", "tests/shop_scn_2.feature", 3),
+        ("orphaned", "shop-scn-9", "tests/shop_scn_9.feature", 3),
+    )
+
+
+@when("the agent ticks the last task and repeats lint", target_fixture="orphaned_tags")
+def tick_last_removal(tmp_path, capsys):
+    write(tmp_path, tasks("revise"), DONE)
+    return invoke(tmp_path, capsys, "lint", "--change", "revise")
+
+
+@then("both unmatched tags are errors at their own files and lines")
+def orphaned_errors(orphaned_tags):
+    _quiet(orphaned_tags)
+    _selected((orphaned_tags,), "revise", _row(1))
+    _findings(
+        orphaned_tags,
+        1,
+        ("orphaned", "shop-scn-2", "tests/shop_scn_2.feature", 3),
+        ("orphaned", "shop-scn-9", "tests/shop_scn_9.feature", 3),
+    )
+
+
+@given("the coding agent has a pending unit link beside a tested requirement", target_fixture="tagged")
 def missing_link(tmp_path):
     offline(tmp_path, 1, 2)
     write(tmp_path, MAIN, main(item(1)))
@@ -547,9 +723,9 @@ def no_credit(checks):
     assert cold.before is None
     _passed(complete, 1, 2)
     assert complete.after == warm.before
-    _selected((cold, warm), "next", _row(1), _row(2, tested=False))
+    _selected((cold, warm), "next", _row(1), _row(2, unit=False))
     for run in (cold, warm):
-        _findings(run, 1, ("pending", 2, delta("next"), 3))
+        _findings(run, 1, ("pending", "shop-req-2", delta("next"), 3))
         _quiet(run, measurements=1)
         assert run.levels == {"shop-req-1": "traced", "shop-req-2": "untraced"}
 
@@ -586,9 +762,9 @@ def reuse_within_scope(checks):
         assert view["judge"]["requirements"]["shop-req-1"]["scope"] == scope
 
 
-@given("the coding agent kept a removed requirement's tag beside a tested sibling")
+@given("the coding agent kept only a removed requirement's unit tag beside a tested sibling")
 def stale_tag(tmp_path):
-    offline(tmp_path, 1, 2)
+    offline(tmp_path, 1, 2, matches={2: "Count 2 works"})
     write(tmp_path, MAIN, main(item(1), item(2)))
     write(tmp_path, delta("retire"), section("REMOVED", "### Requirement: Count 1"))
     write(tmp_path, tasks("retire"), OPEN)
@@ -603,7 +779,7 @@ def unfinished_removal(tmp_path, capsys):
 def only_sibling(runs):
     _selected(runs, "retire", _row(2))
     for run in runs:
-        _findings(run, 0, ("pending", 1, "tests/test_1.py", 3))
+        _findings(run, 0, ("pending", "shop-req-1", "tests/test_1.py", 3))
     _passed(runs[1], 2)
     saved = json.loads(runs[1].after)["changeScopes"]["change:retire"]
     assert set(saved["judge"]["requirements"]) == set(saved["evidence"]) == {"shop-req-2"}
@@ -612,7 +788,7 @@ def only_sibling(runs):
 @given("the repo maintainer has a tested requirement with two scenarios", target_fixture="scenarios_text")
 def two_scenarios(tmp_path):
     root = tmp_path / "original"
-    offline(root, 1)
+    offline(root, 1, matches={1: "Count 1 works", 2: "Count 2 works"})
     start, first = item(1).split("#### Scenario: ")
     second = item(2).split("#### Scenario: ")[1].replace("one order", "a single accepted order")
     write(root, MAIN, main(start + "#### Scenario: " + first + "#### Scenario: " + second))
@@ -625,7 +801,16 @@ def scenario_edits(tmp_path, capsys, scenarios_text):
     revised = first.replace("Count 1 works", "A single order counts")
     previews = {}
     for name, prefix in (("retitle", "#### Scenario: " + revised), ("remove", "")):
-        root = copytree(tmp_path / "original", tmp_path / name)
+        removed = ignore_patterns("shop_scn_1.feature", "test_shop_scn_1.py") if name == "remove" else None
+        root = copytree(tmp_path / "original", tmp_path / name, ignore=removed)
+        if name == "retitle":
+            pair(
+                root,
+                "shop-scn-1",
+                "A single order counts",
+                imports="from pkg.value import value",
+                assertion="assert value() == 1",
+            )
         write(root, delta(name), section("MODIFIED", start + prefix + "#### Scenario: " + second))
         before = snapshot_files(root, "openspec")
         previews[name] = _both(root, capsys, name)

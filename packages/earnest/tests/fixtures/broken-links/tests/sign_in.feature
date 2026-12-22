@@ -11,3 +11,9 @@ Feature: Sign in
     Given a member with a password
     When the member signs in
     Then the auth service records the time
+
+  @shop-scn-2
+  Scenario: The refusal says when to try again
+    Given a client that the auth service refuses
+    When the client signs in again
+    Then the member is told when to try again

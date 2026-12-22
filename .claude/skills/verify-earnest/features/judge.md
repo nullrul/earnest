@@ -2,7 +2,22 @@
 
 `earnest check` measures the current tests before judging, reusing verdicts or checking mutations. Missing or
 failing mandatory evidence blocks all three. Use the explicit offline stub for every manual judgement.
-The separate pytest example uses a fake Claude Code process. Neither exercise uses a live model.
+The [offline process example](#offline-process-example) uses a fake Claude Code process.
+
+The seeded project requires `pytest-bdd` in Earnest's environment. Every linked scenario, required
+unit test and required integration test must pass with its own production hits. A Scenario Outline has
+one static link and one execution per example row. Rows can share a title if their rendered steps
+distinguish them. Each needs its own full pytest node ID and all steps must succeed in order,
+including the Background. Missing, skipped, deselected, failing or empty cases block the check,
+even with saved verdicts. If no execution matches, check the plugin version with
+[Doctor](../SKILL.md#doctor) and the binding in the fixture. A missing plugin can also prevent
+pytest from loading the bindings.
+
+The judge receives the OpenSpec statement and scenario steps, the production code reached by those tests
+and BDD cases, and the tagged test bodies. Each mutation run uses only that requirement's linked tests
+and BDD nodes. A kill by an unrelated case earns no credit. After an edit to a linked feature,
+binding or step file, lint must withhold the old mutation evidence for the affected requirement.
+An unchanged judge verdict alone cannot restore that evidence.
 
 ## Sub-features
 
@@ -35,7 +50,8 @@ canned file in `V`. Use the helper below to capture evidence.
 
 ## Driving it with run-earnest.sh
 
-Follow [Launch](../SKILL.md#launch) with the `override` overlay and create [the evidence directory](../SKILL.md#drive).
+Use the variables from [Launch](../SKILL.md#launch) and create [the evidence directory](../SKILL.md#drive).
+For this recipe, use `REPO=$("$SK/scripts/build-fixture.sh" override)` in place of the bare build.
 Run from the repository root. The fixture deliberately produces exit `1`.
 
 ```bash
@@ -52,8 +68,9 @@ export EARNEST_JUDGE="stub:$V"
   `judge.requirements` and evidence for `checkout-req-2`. Each entry has `scope`, `schema`, `scenario_ids`, `commit`,
   `model`, `prompt`, `regions`, `text` and `verdicts`. Here `commit` is `null`. Only the `tested` verdicts are saved.
   Matching implementation overrides supply the two other observations.
-- **Repeat.** Run the same command with label `judge2`. Expect exit `1` and byte-identical stdout. Use the process
-  example below to verify request counts independently of the displayed observations.
+- **Repeat.** Run `"$SK/scripts/run-earnest.sh" "$REPO" "$EV" judge2 check` without any edits.
+  Expect exit `1` again. Check for identical SARIF with `cmp "$EV/judge1.stdout" "$EV/judge2.stdout"`.
+  Use the [recording controls](#measurements-and-reuse) to count calls independently of displayed observations.
 - **Override.** In `$REPO/openspec/specs/lockout/spec.md`, insert
   `Override: checkout-req-1 tested at <fingerprint>, <reason>` immediately under the first override, using the
   fingerprint from the warning and a reason. Run with label `judge3`. Expect exit `1`, summary starting
@@ -72,7 +89,42 @@ export EARNEST_JUDGE="stub:$V"
   with an unmodified copy of `$V` for both runs. Use fresh labels. Expect exit `1` then `2`, empty stdout on the
   second run and stderr ``earnest: the stub model's file holds no answer to `checkout-req-2` change``.
 
-### Offline process example
+## Missing binding
+
+From the repository root, leave the three feature tags intact and put only the binding file aside
+in a fresh copy. Use the [evidence directory](../SKILL.md#drive) for both commands.
+
+```bash
+unset EARNEST_JUDGE
+UNBOUND=$("$SK/scripts/build-fixture.sh" evidence)
+mv "$UNBOUND/tests/test_lockout_bdd.py" "$UNBOUND/tests/test_lockout_bdd.py.saved"
+"$SK/scripts/run-earnest.sh" "$UNBOUND" "$EV" linked lint
+EARNEST_JUDGE="stub:$PKG/tests/fixtures/seeded-change/evidence-verdicts.json" \
+  "$SK/scripts/run-earnest.sh" "$UNBOUND" "$EV" unbound check
+```
+
+Expect lint to exit `0` because all three IDs and titles match. Expect check to exit `1` and name
+each missing execution at `tests/lockout.feature` lines 4, 10 and 16. Look for only the `trace` layer
+in `unbound.stdout`, zero judged and evidenced credit, and no `.earnest/assessment.json` in `$UNBOUND`.
+Follow [Cleanup](../SKILL.md#cleanup) for `$UNBOUND`.
+
+## Measurements and reuse
+
+From the repository root, run these offline behavior tests to distinguish recorded questions from
+observations carried forward in the report.
+
+```bash
+unset EARNEST_JUDGE
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_bdd_evidence.py
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_bdd_mutations.py
+```
+
+Expect three passing scenarios in the first module, two in the second and exit `0` for each. The unchanged pair measures all three required cases
+twice. The stub receives two questions on the first run and zero on the repeat. Both reports show
+the same two observations. The other controls check each outline row's own branch and verify that
+only an owner's linked tests and BDD cases can detect mutations for that owner.
+
+## Offline process example
 
 From the repository root, use this focused scenario to exercise the adapter. The test puts a fake executable
 on an isolated path with a synthetic home. Never invoke the installed Claude Code executable from this recipe.

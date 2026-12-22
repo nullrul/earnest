@@ -127,6 +127,11 @@ def _requirements(index: Index) -> tuple[Mapping[str, object], ...]:
     for link in index.links:
         if link.type in TYPES and index.resolutions[link.target].item is not None:
             tests.setdefault(link.target, []).append({"kind": link.type, "path": link.path, "line": link.line})
+    for pair in sorted(index.pairing.pairs, key=lambda match: (match.case.path, match.tag_line)):
+        if pair.parent is not None:
+            tests.setdefault(pair.parent.id, []).append(
+                {"kind": "bdd", "scenarioId": str(pair.scenario.id), "path": pair.case.path, "line": pair.tag_line}
+            )
     return tuple(
         {"id": str(item.id), "heading": item.name, "scenarioIds": item.scenario_ids, "tests": tests.get(item.id, [])}
         for item in index.defined.values()

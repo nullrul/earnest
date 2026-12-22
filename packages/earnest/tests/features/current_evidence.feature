@@ -2,14 +2,14 @@ Feature: Check the current evidence before judging or reusing verdicts
 
   @earnest-scn-54
   Scenario: Missing mandatory evidence blocks both fresh and cached judgement
-    Given the coding agent has two required tests and a recording offline judge
+    Given the coding agent has two required unit tests, a matching BDD case and a recording offline judge
     When the agent runs earnest check with one result missing before and after a passing run
     Then each incomplete run measures the tests and names the missing case without credit or a write
     And a passing repeat measures and mutates again but reuses both verdicts without asking
 
   @earnest-scn-55
   Scenario: A passing unit test cannot excuse a missing integration pass
-    Given the maintainer requires unit and integration tests and an optional test skips
+    Given the maintainer requires unit, integration and BDD cases and an optional test skips
     When the agent checks a skipped, deselected, failing and finally passing integration test
     Then only the passing integration case allows judgement and mutation
 
@@ -61,7 +61,7 @@ Feature: Check the current evidence before judging or reusing verdicts
 
   @earnest-scn-63
   Scenario: An absent required link blocks the entire check
-    Given the maintainer has a passing test for only the first of two requirements
+    Given the maintainer has passing BDD cases but a unit test for only the first of two requirements
     When the agent runs earnest check with the recording judge
     Then a gap at the second requirement identifies the missing unit test link
     And the check exits 1 without judgement, reuse, mutation or a write

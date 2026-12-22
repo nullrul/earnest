@@ -35,6 +35,14 @@ def _snapshot(root):
     return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
+def _unit(n):
+    return {"kind": "utest", "path": f"tests/test_{n}.py", "line": 3}
+
+
+def _bdd(n, *, line=3):
+    return {"kind": "bdd", "scenarioId": f"shop-scn-{n}", "path": f"tests/shop_scn_{n}.feature", "line": line}
+
+
 @pytest.fixture(scope="module")
 def saved(tmp_path_factory):
     """Seed genuine scoped history once through the installed console script. Each edit uses a new copy."""
@@ -55,9 +63,12 @@ def saved(tmp_path_factory):
         env.setenv("EARNEST_JUDGE", "stub:stub.json")
         checked = run_earnest(root, "check", *SELECT)
     assert checked.returncode == 0, checked.stderr
-    assert sarif_run(checked.stdout)["properties"]["traceLevels"] == dict.fromkeys(
-        ("shop-req-1", "shop-req-2"), "evidenced"
-    )
+    props = sarif_run(checked.stdout)["properties"]
+    assert props["traceLevels"] == dict.fromkeys(("shop-req-1", "shop-req-2"), "evidenced")
+    assert props["requirements"] == [
+        {"id": f"shop-req-{n}", "heading": f"Count {n}", "scenarioIds": [f"shop-scn-{n}"], "tests": [_unit(n), _bdd(n)]}
+        for n in (1, 2)
+    ]
     assert set(record(root)["changeScopes"]["change:build"]["judge"]["requirements"]) == {"shop-req-1", "shop-req-2"}
     assert not (root / ".git").exists()
     return root
@@ -140,12 +151,42 @@ def test_finished_addition_needs_a_statement_at_its_heading(tmp_path, capsys):
         assert "SHALL" in problem["message"]["text"]
 
 
+def _two_scenarios():
+    extra = item(4).split("#### Scenario: ")[1]
+    return item(1).replace("#### Scenario: ", f"#### Scenario: {extra}#### Scenario: ")
+
+
+def test_a_first_addition_lists_ids_in_spec_order_and_tags_in_scan_order(tmp_path, monkeypatch):
+    offline(tmp_path, 1, matches={4: "Count 4 works", 1: "Count 1 works"})
+    write(tmp_path, ADDITION, section("ADDED", _two_scenarios()))
+    feature = "tests/shop_scn_1.feature"
+    write(tmp_path, feature, "# Count a single order\n" + read(tmp_path, feature))
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    for command, level in (("lint", "traced"), ("check", "evidenced")):
+        selected = run_earnest(tmp_path, command, *SELECT)
+        assert selected.returncode == 0, selected.stderr
+        run = sarif_run(selected.stdout)
+        assert not run["results"]
+        props = run["properties"]
+        assert props["scope"] == "change:build"
+        assert props["traceLevels"] == {"shop-req-1": level}
+        assert props["requirements"] == [
+            {
+                "id": "shop-req-1",
+                "heading": "Count 1",
+                "scenarioIds": ["shop-scn-4", "shop-scn-1"],
+                "tests": [_unit(1), _bdd(1, line=4), _bdd(4)],
+            }
+        ]
+        assert not (tmp_path / "openspec/specs").exists()
+    saved = record(tmp_path)["changeScopes"]["change:build"]["judge"]["requirements"]
+    assert saved["shop-req-1"]["scenario_ids"] == ["shop-scn-4", "shop-scn-1"]
+
+
 def test_the_console_lists_only_selected_links_in_spec_order(tmp_path, monkeypatch):
     offline(tmp_path, 3)
     write(tmp_path, MAIN, main(item(3)))
-    extra = item(4).split("#### Scenario: ")[1]
-    first = item(1).replace("#### Scenario: ", f"#### Scenario: {extra}#### Scenario: ")
-    write(tmp_path, delta("build"), section("ADDED", first, item(2)))
+    write(tmp_path, delta("build"), section("ADDED", _two_scenarios(), item(2)))
     write(tmp_path, TASKS, OPEN)
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     before = _snapshot(tmp_path)
@@ -167,14 +208,22 @@ def test_the_console_lists_only_selected_links_in_spec_order(tmp_path, monkeypat
                 "id": f"shop-req-{n}",
                 "heading": f"Count {n}",
                 "scenarioIds": ["shop-scn-4", "shop-scn-1"] if n == 1 else [f"shop-scn-{n}"],
-                "tests": [{"kind": "utest", "path": "tests/test_3.py", "line": 3}] if n == 3 else [],
+                "tests": [_unit(3), _bdd(3)] if n == 3 else [],
             }
             for n in (3, 1, 2)
         ]
-        assert [(r["ruleId"], r["level"]) for r in run["results"]] == [("earnest/pending", "note")] * 2
-        assert props["pending"] == 2
+        assert [(r["ruleId"], r["level"]) for r in run["results"]] == [("earnest/pending", "note")] * 5
+        assert {r["properties"]["observations"][0]["subject"]: located(r) for r in run["results"]} == {
+            "shop-req-1": (delta("build"), 3),
+            "shop-scn-4": (delta("build"), 9),
+            "shop-scn-1": (delta("build"), 17),
+            "shop-req-2": (delta("build"), 25),
+            "shop-scn-2": (delta("build"), 31),
+        }
+        assert props["pending"] == 5
+        assert "observations" not in props
         assert f"pending: {props['pending']}" in selected.stderr
-        assert "findings: 2, errors: 0" in selected.stderr
+        assert "findings: 5, errors: 0" in selected.stderr
         if command == "lint":
             assert _snapshot(tmp_path) == before
 
@@ -224,6 +273,7 @@ def test_one_missing_or_bad_case_blocks_all_verdicts(tmp_path, capsys, saved, pr
     run = invoke(root, capsys, "check", *SELECT)
     _stopped(run, 1, measurements=1)
     assert run.before == ((saved / reporter.RECORD).read_bytes() if warm else None)
+    assert run.props["requirements"][1]["tests"] == ([_bdd(2)] if problem == "missing" else [_unit(2), _bdd(2)])
     (finding,) = run.results
     assert finding["properties"]["observations"][0]["subject"] == "shop-req-2"
     assert (finding["ruleId"], finding["level"], located(finding)) == {
@@ -238,7 +288,7 @@ def test_one_missing_or_bad_case_blocks_all_verdicts(tmp_path, capsys, saved, pr
 
 
 def test_a_pending_tag_for_a_retired_requirement_does_not_block_its_sibling(tmp_path, capsys):
-    offline(tmp_path, 1, 2)
+    offline(tmp_path, 1, 2, matches={2: "Count 2 works"})
     write(tmp_path, MAIN, main(item(1), item(2)))
     write(tmp_path, delta("build"), section("REMOVED", "### Requirement: Count 1"))
     write(tmp_path, TASKS, OPEN)
@@ -246,6 +296,9 @@ def test_a_pending_tag_for_a_retired_requirement_does_not_block_its_sibling(tmp_
     assert run.code == 0, run.err
     assert run.measurements == run.judgements == run.mutations == 1
     assert run.levels == {"shop-req-2": "evidenced"}
+    assert run.props["requirements"] == [
+        {"id": "shop-req-2", "heading": "Count 2", "scenarioIds": ["shop-scn-2"], "tests": [_unit(2), _bdd(2)]}
+    ]
     assert [(q.subject, q.kind) for q in run.questions] == [("shop-req-2", "implemented"), ("shop-req-2", "tested")]
     (note,) = run.results
     assert (note["ruleId"], note["level"], located(note)) == ("earnest/pending", "note", ("tests/test_1.py", 3))

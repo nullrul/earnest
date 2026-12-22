@@ -55,7 +55,8 @@ Feature: Judge check
     And the SARIF log holds no observation of record for "checkout-req-3"
     And the SARIF log holds an observation of record for "checkout-req-2"
 
-  Scenario: A not-satisfied verdict is a warning with the judge's reasoning and location (SC3)
+  @earnest-scn-94
+  Scenario: A not-satisfied verdict is a warning with the judge's reasoning and location
     Given the repo maintainer's "seeded-change" repository, with overrides
     And the judge is the stub model with the canned verdicts of "seeded-change"
     When the coding agent runs earnest check
@@ -69,8 +70,10 @@ Feature: Judge check
       | reasoning | test_count_failed_logins counts three failed logins and never reaches the fifth, so no lockout is asserted. |
       | location  | tests/test_auth.py:6                                                                                        |
     And the summary lists the finding with its reasoning
+    And the check exits with code 1
 
-  Scenario: The judged percentage counts the requirements whose every question is satisfied or overridden (SC3)
+  @earnest-scn-95
+  Scenario: The judged percentage counts the requirements whose every question is satisfied or overridden
     Given the repo maintainer's "seeded-change" repository, with overrides
     And the judge is the stub model with the canned verdicts of "seeded-change"
     When the coding agent runs earnest check
@@ -81,11 +84,13 @@ Feature: Judge check
       | checkout-req-3 | traced    |
     And the SARIF log gives the judged percentage as 33
     And the summary leads with "traced 100%, judged 33%, evidenced 33%; requirements: 3"
+    And the check exits with code 1
 
-  Scenario: An override is the observation of record, and the judge is not asked its question (SC11)
+  @earnest-scn-96
+  Scenario: An override is the observation of record, and the judge is not asked its question
     Given the repo maintainer's "seeded-change" repository, with overrides
     And the judge is the stub model with the canned verdicts of "seeded-change"
-    When the coding agent runs earnest check
+    When the coding agent runs earnest check and records the stub's questions
     Then the SARIF log holds exactly these observations of record:
       | subject        | question    | author     | result        | location                          |
       | checkout-req-1 | implemented | maintainer | satisfied     | openspec/specs/lockout/spec.md:16 |
@@ -93,10 +98,11 @@ Feature: Judge check
       | checkout-req-2 | implemented | maintainer | satisfied     | openspec/specs/lockout/spec.md:33 |
       | checkout-req-2 | tested      | judge      | satisfied     | tests/test_auth.py:11             |
     And the observation of record for "checkout-req-1" "implemented" gives the reasoning "the gateway enforces the lockout; this code only counts the window."
-    And the record holds exactly these verdicts of the judge:
+    And the stub receives and the assessment stores exactly these verdict questions:
       | subject        | question |
       | checkout-req-1 | tested   |
       | checkout-req-2 | tested   |
+    And the check exits with code 1
 
   @earnest-scn-8
   Scenario: An override whose code has changed is reported, and both verdicts show
@@ -236,12 +242,12 @@ Feature: Judge check
   @earnest-scn-41
   Scenario: A requirement whose scenario changed gets the change question first
     Given the repo maintainer's "seeded-change" repository
-    And "checkout-req-3" has a second scenario
+    And "checkout-req-3" has a second scenario with a matching BDD case
     And the judge finds the audit implementation satisfactory but its test unsatisfactory
     And the specs are committed in a Git repository, and the coding agent has run earnest check, with a model that records each question
-    And the repo maintainer has added a scenario under "checkout-req-1"
+    And the repo maintainer has added a scenario under "checkout-req-1" with a matching BDD case
     And the repo maintainer has changed a step of a scenario under "checkout-req-2"
-    And the repo maintainer has removed the second scenario under "checkout-req-3"
+    And the repo maintainer has removed the second scenario under "checkout-req-3" and its matching BDD case
     And the repo maintainer has kept all three statements
     And the model answers the change question for "checkout-req-1" with "yes"
     And the model answers the change question for "checkout-req-2" with "no"
@@ -257,21 +263,23 @@ Feature: Judge check
     And the SARIF log gives "checkout-req-2" its saved verdicts
     And the SARIF log gives "checkout-req-3" its saved verdicts
     And those audit verdicts include one satisfied and one unsatisfied answer
+    And all measured code and tagged test regions remain unchanged
 
   @earnest-scn-67
   Scenario: Removing a scenario and its linked test changes the judgement inputs
     Given the repo maintainer's "seeded-change" repository
-    And "checkout-req-3" has a second scenario
-    And a second linked test checks two lockouts
+    And "checkout-req-3" has a second scenario with a matching BDD case
+    And a second linked unit test checks two lockouts
     And the specs are committed in a Git repository, and the coding agent has run earnest check, with a model that records each question
-    And the repo maintainer has removed the second scenario under "checkout-req-3"
-    And the repo maintainer removes its linked test
+    And the repo maintainer has removed the second scenario under "checkout-req-3" and its matching BDD case
+    And the repo maintainer removes its linked unit test
     When the coding agent runs earnest check again
     Then the questions that the model receives in that run are exactly these:
       | subject        | kind        |
       | checkout-req-3 | implemented |
       | checkout-req-3 | tested      |
     And the remaining test passes and both questions hold only the remaining scenario and a deletion diff for the removed test
+    And only the deleted unit test has left the judged regions
 
   @earnest-scn-42
   Scenario: A requirement whose code changed is judged again from the diff

@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from earnest import cli, coverage, evidence, judge, reporter
+from tests.bdd_support import pair
 from tests.judge_support import answer
 from tests.sarif import sarif_run, write
 from tests.spec_text import spec
@@ -58,8 +59,8 @@ def snapshot_files(root: Path, *folders: str) -> dict[Path, bytes]:
     }
 
 
-def offline(root: Path, *numbers: int) -> None:
-    """Give each linked requirement an executable test and two answers citing the measured lines."""
+def offline(root: Path, *numbers: int, matches: dict[int, str] | None = None) -> None:
+    """Write unit tests and stub answers for numbers. Explicit matches replace the default BDD cases."""
     source = "src/pkg/value.py"
     write(root, "pytest.ini", "[pytest]\npythonpath = src\n")
     write(root, "src/pkg/__init__.py", "")
@@ -78,6 +79,10 @@ def offline(root: Path, *numbers: int) -> None:
             "tested": answer(file=test, line=5, reasoning="The test requires exactly 1."),
         }
     write(root, "stub.json", json.dumps(answers))
+    if matches is None:
+        matches = {n: f"Count {n} works" for n in numbers}
+    for n, title in matches.items():
+        pair(root, f"shop-scn-{n}", title, imports="from pkg.value import value", assertion="assert value() == 1")
 
 
 def finished(root: Path, *, missing: bool = True) -> None:
@@ -103,7 +108,8 @@ def finished(root: Path, *, missing: bool = True) -> None:
         + section("MODIFIED", accepted)
         + section("ADDED", item(4, "Receipt")),
     )
-    offline(root, *((1, 3) if missing else (1, 3, 4)))
+    matches = {1: "Placed works", 3: "Default works", 4: "Receipt works"}
+    offline(root, *((1, 3) if missing else (1, 3, 4)), matches=matches)
 
 
 @dataclass(frozen=True)

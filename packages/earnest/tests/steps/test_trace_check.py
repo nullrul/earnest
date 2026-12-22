@@ -51,12 +51,19 @@ def findings_name_fix(run, datatable):
         assert any(row["fix"] in text for text in texts), (row, texts)
 
 
-@then("each untraced requirement has a located finding that names it")
+@then("each untraced requirement has a located finding for itself or its unpaired scenario")
 def untraced_have_reasons(run):
-    run_log = sarif_run(run.stdout)
-    for requirement, level in run_log["properties"]["traceLevels"].items():
-        if level == "untraced":
-            assert any(f"`{requirement}`" in result["message"]["text"] for result in run_log["results"]), requirement
+    log = sarif_run(run.stdout)
+    expected = {
+        "shop-req-1": ("shop-scn-1", "tests/sign_in.feature", 3),
+        "shop-req-2": ("shop-req-2", "openspec/specs/sign-in/spec.md", 26),
+        "shop-req-5": ("shop-req-5", "openspec/specs/sign-in/spec.md", 41),
+    }
+    assert {req for req, level in log["properties"]["traceLevels"].items() if level == "untraced"} == expected.keys()
+    for subject, file, line in expected.values():
+        assert any(
+            located(result) == (file, line) and f"`{subject}`" in result["message"]["text"] for result in log["results"]
+        ), subject
 
 
 @then(parsers.parse("the SARIF log gives the traced percentage as {percent:d}"))

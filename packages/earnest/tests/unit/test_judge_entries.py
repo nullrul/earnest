@@ -7,9 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from earnest import cli, evidence, judge, reporter, specs
+from earnest import cli, coverage, evidence, judge, reporter, specs
 from earnest.judge.change import Part, text_digest
 from earnest.reporter import Record
+from tests.bdd_support import pair
 from tests.judge_support import (
     GREET,
     GREET_ITEM,
@@ -850,8 +851,19 @@ def test_read_only_lint_credits_version_four_cli_history_only_with_the_matching_
     offline_cli, monkeypatch, capsys
 ):
     fake, root, model = offline_cli
-    found = files_index(root, {**TAGGED, SPEC: TAGGED[SPEC].partition("### Requirement: Prose")[0]})
-    fake.configure(cli_result({"implemented": answer(line=5), "tested": answer(file="tests/a.py", line=2)}))
+    pair(root, "shop-scn-1", "A member logs in", imports="from src.a import greet", assertion="assert greet() == 1")
+    files = {
+        SPEC: TAGGED[SPEC].partition("### Requirement: Prose")[0],
+        "src/a.py": TAGGED["src/a.py"],
+        "tests/test_a.py": "from src.a import greet\n\n# [utest->shop-req-1]\ndef test_greet():\n    assert greet() == 1\n",
+    }
+    inputs = files_index(root, files, covered=[])
+    required = evidence.required_cases(root, inputs)
+    measured = coverage.discover(root, inputs, required)
+    assert not evidence.validate(root, evidence.input_version(root), required, measured).blocked
+    found = measured.index
+    assert [str(case.scenario) for case in found.bdd_nodes] == ["shop-scn-1"]
+    fake.configure(cli_result({"implemented": answer(line=5), "tested": answer(file="tests/test_a.py", line=5)}))
     run = ask(found, model, root)
     single_request(fake.calls, "implemented", "tested")
     key = evidence.key(root, found, found.defined[GREET_ITEM.id.key], evidence.tool())

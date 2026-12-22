@@ -38,7 +38,8 @@ Feature: Evidence check
     And the check exits with code 2
     And the previous assessment has not changed
 
-  Scenario: Each requirement lands at exactly one trace level, with three percentages (SC3)
+  @earnest-scn-99
+  Scenario: Each requirement lands at exactly one trace level, with three percentages
     Given the repo maintainer's "seeded-change" repository, with a test too weak for its code
     And the judge is the stub model with the canned evidence verdicts of "seeded-change"
     When the coding agent runs earnest check
@@ -72,7 +73,7 @@ Feature: Evidence check
 
   @earnest-scn-48
   Scenario: One requirement cannot borrow another test's mutation detection
-    Given the repo maintainer has a weak and an exact test of the same result
+    Given the repo maintainer has weak and exact tests of the same result with matching BDD cases
     When the coding agent runs earnest check
     Then only the weak requirement misses the mutation on the shared line
     And the check exits with code 1

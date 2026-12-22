@@ -21,7 +21,7 @@ Use an offline judge for verification. Paths in the table start at `packages/ear
 | `check`, `_bdd_links` (new), `traced`, `measured` | `structural.py` | Index and any empty measurements | Repairs, levels and pending notes | Memory |
 | `_read`, `_requirements`, `_lint`, `_check` | `cli.py` | Selected scope, links, history and outcomes | Eligibility, preview and exit | Order existing commands and report only valid links |
 | `required_cases`, `validate` | `evidence.py` | Required kinds, static pairings, run and input version | Obligations before a run, then eligibility or failures | Read the current inventory |
-| `run`, `pytest_bdd_before_scenario`, `pytest_bdd_after_step`, `pytest_bdd_after_scenario` (hooks new) | `pytest_runner.py` | Disposable project and fresh binding | Existing phase and context results plus bound BDD executions | Run pytest once, write and validate private results |
+| `run`, `pytest_bdd_before_scenario`, `pytest_bdd_before_step`, `pytest_bdd_after_step`, `pytest_bdd_after_scenario` (hooks new) | `pytest_runner.py` | Disposable project and fresh binding | Existing phase and context results plus bound BDD executions | Run pytest once, write and validate private results |
 | `discover`, `_read_regions` | `coverage.py` | Obligations, executions and exact node contexts | Per-case `Measurement`, implementation regions and ownership | Original lines from the checked copy |
 | `gather`, `_campaign`, `_check_campaign`, `key`, `keys` | `evidence.py` | Verified nodes, regions and saved inputs | Per-owner mutation results and compatible evidence keys | Separate temporary copy per campaign, file-only lint comparison |
 
@@ -125,6 +125,7 @@ sequenceDiagram
   R->>P: pytest on original code in copy
   loop each BDD execution
     P->>R: pytest_bdd_before_scenario
+    P->>R: pytest_bdd_before_step records the source even on a skip
     P->>R: pytest_bdd_after_step for each success
     P->>R: pytest_bdd_after_scenario
   end
@@ -264,7 +265,12 @@ Approved (Astra under owner delegation, 2026-12-22)
   Match each expected row by project-relative feature path, heading line, ID and rendered title and steps.
   Require one completed execution with all steps successful and its own full node ID, passed phases and
   [individual production hits](/openspec/changes/openspec-only-0-design/design/architecture.md#d17).
-  Keep feature row locations and per-node hits available for verification. Exclude step definition files from production.
+  Keep feature row locations and per-node hits available for verification. Record the step's source before
+  it runs so that a skipped or failing helper also stays out of production coverage. Only completed steps count.
+  Include the file registering the scenario and its underlying callback, including an imported binding.
+  Follow explicit `__wrapped__` metadata or one captured callable in a Python closure. Reject ambiguous
+  chains, cycles and sources outside the project. Exclude the framework's own generated wrapper and
+  no-op from the recorded project files. Use the same rule for registration via `scenarios()`.
   A failed input check before or after execution exits 2 and preserves history.
 - Keep static pairs out of judged test regions. On the measured `Index` retain the owner, expected scenario
   and example, full pytest node, feature, binding and step paths for each matched execution. `validate`

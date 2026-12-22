@@ -9,6 +9,7 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from earnest import cli, evidence, judge, reporter
+from tests.bdd_support import pair
 from tests.conftest import commit_all, git
 from tests.judge_support import answer
 from tests.sarif import located, read, record, sarif_run, write
@@ -20,6 +21,7 @@ scenarios("current_evidence.feature")
 FIRST, SECOND = "shop-req-1", "shop-req-2"
 CODE = "src/pkg/value.py"
 UNIT, OTHER = "tests/test_first.py", "tests/test_other.py"
+IMPORT = "from pkg.value import value"
 CONFIG = "[pytest]\npythonpath = src\n"
 DESELECT = f"addopts = --deselect={OTHER}::test_other\n"
 ONE = block("Initial value", FIRST, "shop-scn-1", statement="The initial value SHALL be 1.")
@@ -42,7 +44,7 @@ def repo(files_repo, tmp_path, monkeypatch):
         }
         write(tmp_path, f"{name}.json", json.dumps(answers))
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'first.json'}")
-    return files_repo(
+    project = files_repo(
         {
             SPEC: spec(ONE),
             "pytest.ini": CONFIG,
@@ -52,6 +54,8 @@ def repo(files_repo, tmp_path, monkeypatch):
             OTHER: case("other", "assert value() == 1"),
         }
     )
+    pair(project, "shop-scn-1", "Initial value works", imports=IMPORT, assertion="assert value() == 1")
+    return project
 
 
 @pytest.fixture
@@ -140,7 +144,7 @@ def passed(run, *, reused=False):
     assert run.after is not None
 
 
-@given("the coding agent has two required tests and a recording offline judge")
+@given("the coding agent has two required unit tests, a matching BDD case and a recording offline judge")
 def both_required(repo):
     assert all(f"[utest->{FIRST}]" in read(repo, path) for path in (UNIT, OTHER))
 
@@ -174,8 +178,9 @@ def passing_repeat(checks):
     assert repeat.observations == first.observations
 
 
-@given("the maintainer requires unit and integration tests and an optional test skips")
+@given("the maintainer requires unit, integration and BDD cases and an optional test skips")
 def both_kinds(repo):
+    pair(repo, "shop-scn-1", "Value works", imports=IMPORT, assertion="assert value() == 1")
     write(repo, SPEC, spec(block("Value", FIRST, "shop-scn-1", keys=("Needs: utest, itest",))))
     write(repo, "tests/test_optional.py", "import pytest\n\ndef test_optional():\n    pytest.skip('optional')\n")
 
@@ -258,6 +263,8 @@ def changed_early(checks, previous):
 
 @given("the maintainer links separate requirements to two tests of different branches")
 def two_branches(repo):
+    pair(repo, "shop-scn-1", "Initial value works", imports=IMPORT, assertion="assert value(True) > 0")
+    pair(repo, "shop-scn-2", "Default value works", imports=IMPORT, assertion="assert value(False) == 2")
     write(repo, SPEC, spec(ONE, TWO.replace("be 1.", "be 2.")))
     write(repo, CODE, "def value(initial):\n    if initial:\n        return 1\n    return 2\n")
     write(repo, UNIT, case("first", "assert value(True) > 0"))
@@ -292,6 +299,7 @@ def surviving_mutation(checked):
 
 @given("the maintainer has a version 3 assessment with two compatible entries and an extension")
 def legacy(repo, invoke):
+    pair(repo, "shop-scn-2", "Default value works", imports=IMPORT, assertion="assert value() == 1")
     write(repo, SPEC, spec(ONE, TWO))
     write(repo, OTHER, case("other", "assert value() == 1", SECOND))
     commit_all(repo)
@@ -392,8 +400,9 @@ def empty_case(repo):
     write(repo, OTHER, case("other", "assert 1 == 1"))
 
 
-@given("the maintainer has a passing test for only the first of two requirements")
+@given("the maintainer has passing BDD cases but a unit test for only the first of two requirements")
 def missing_link(repo):
+    pair(repo, "shop-scn-2", "Default value works", imports=IMPORT, assertion="assert value() == 1")
     write(repo, SPEC, spec(ONE, TWO))
 
 

@@ -64,13 +64,21 @@ Non-obvious rules:
   additions from `openspec/changes/<name>/specs/` in that order. A first addition needs no main spec. Keep IDs
   on retained blocks. Other open changes and archived deltas count only toward the next free IDs.
 - Only an unchecked task in the selected `tasks.md` permits `earnest/pending` notes for missing links on added
-  or modified requirements and tags for removed requirements. Count notes separately. Pure renames, unrelated
-  gaps and ID errors keep their usual levels. Pending links never supply evidence.
+  or modified work and tags for removed requirements or scenarios. Count notes separately. Pure renames, unrelated
+  gaps, conflicts, mismatched titles and ID errors keep their usual levels. Pending links never supply evidence.
 - Each requirement and scenario has an ID on the first non-blank line
   under its heading, as `shop-req-12` or `shop-scn-3`: project, `req` or `scn`, number. Tests
-  tag a requirement as `[utest->shop-req-12]` or `[itest->...]`. A requirement's code is the source lines its tagged tests execute.
+  tag a requirement as `[utest->shop-req-12]` or `[itest->...]`. A requirement's code is the production lines its tests and linked BDD cases execute.
   A requirement needs a unit test by default. Its `Needs:` line can specify unit or integration tests.
   Each requirement also needs a statement with SHALL or MUST and a scenario.
+- [Match each scenario](README.md#link-a-scenario-to-an-executable-case) by a unique direct tag such as
+  `@shop-scn-3` and the same title. Keep feature tags and unrelated tags separate. Include each matched
+  scenario's tag location in the preview. Lint reads the files without importing bindings.
+- Keep pytest-bdd in the test environment. `pytest_runner.py` records the feature, binding and step
+  sources of each execution. Match rendered titles and steps to individual rows before crediting full
+  pytest node IDs. Every required test and example must pass with individual production hits. A helper
+  contributes no production coverage. Mutation checks use only the owner's cases. An edit to a feature,
+  binding or step invalidates its saved detection credit even if the judge can reuse the verdicts.
 - An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
 - Choose `EARNEST_JUDGE=stub:<path>` offline or `claude-code:<full-id>` live. The `anthropic:` selector is retired.
@@ -79,7 +87,8 @@ Non-obvious rules:
   `claude auth status` only when a request is needed. Leave login, policy and plan selection to Claude Code.
   Never look for, add, require or use an API key, switch accounts or fall back to another provider, the SDK or the stub.
 - Send only the unresolved verdict questions for one requirement together in a bounded noninteractive call.
-  Include its statement, all scenario steps, measured code and linked tests. Disable tools and session persistence.
+  Include its statement, all OpenSpec scenario steps, measured code and tagged unit or integration tests.
+  Disable tools and session persistence.
   Validate all answers and their current citations together. On failure, stop without retry or assessment replacement.
   Keep the requested full model ID unchanged. Reported model identity is optional diagnostic information.
 - Reuse valid verdicts for unchanged inputs, scope, selector, prompt and schema with no status or model call.

@@ -23,15 +23,65 @@ Lint reads files without running tests or a judge. Check requires a [judge selec
 
 By default, both commands read every `spec.md` under `openspec/specs/`. Each requirement and scenario has an ID on the line under
 its heading, such as `shop-req-12` for a requirement and `shop-scn-3` for a scenario. A requirement has a statement with
-SHALL or MUST and at least one scenario. A test names the requirement it checks. Earnest finds the implementation from the lines that test executes.
+SHALL or MUST and at least one scenario. Give the requirement a tagged unit test (`utest`) by default.
+Use `Needs: itest` for an integration test or `Needs: utest, itest` for both. Earnest finds implementation
+lines from the individual tests that execute them.
 
-```python
-# [utest->shop-req-12]
-def test_lock_out(): ...
+### Link a scenario to an executable case
+
+Suppose `shop-req-12` has the OpenSpec scenario `#### Scenario: New counter` with ID `shop-scn-3`.
+In `tests/counter.feature`, put the same ID directly above a scenario with the same title.
+
+```gherkin
+Feature: Counters
+
+  @shop-scn-3
+  Scenario: New counter
+    Then the initial value is one
 ```
 
-A requirement needs a unit test (`utest`) by default. For a requirement covered by an integration test, write `Needs: itest`.
-A finding for a missing ID gives the ID to write.
+For a Python project with `initial` in `counter.py`, put the tagged test in `tests/test_counter.py`.
+
+```python
+from counter import initial
+
+
+# [utest->shop-req-12]
+def test_initial():
+    assert initial() == 1
+```
+
+Bind the feature to an executable test in `tests/test_counter_bdd.py`.
+
+```python
+from pytest_bdd import scenario, then
+from counter import initial
+
+
+@scenario("counter.feature", "New counter")
+def test_new_counter():
+    pass
+
+
+@then("the initial value is one")
+def check_initial():
+    assert initial() == 1
+```
+
+Lint checks the one-to-one link using the direct tag and trimmed title. Equal titles alone cannot match.
+Keep the tag on the case, even if the feature has tags too. For a missing tag, lint suggests a specific ID
+only when the title has one matching spec scenario and no BDD case already claims that ID.
+
+Check needs [pytest-bdd](https://pytest-bdd.readthedocs.io/en/8.1.0/#hooks) in the environment running
+Earnest. This checkout includes it for development. Without the plugin or a working binding, a linked
+case cannot supply evidence. In an English Scenario Outline, make every Examples row distinguishable
+by its rendered title or steps. Each row must pass and execute production code on its own. A missing,
+skipped, failed or empty case blocks the entire check even if every other test passes.
+
+Keep test helpers separate from production files. Earnest excludes each binding, step and recognized
+decorator source from production hits. Prefer `functools.wraps` for decorators. A plain closure can
+also identify one captured callback. Indirection through globals or custom dispatch is outside this
+check. Edits to the recorded sources invalidate saved detection credit.
 
 ### Preview one open change
 
@@ -53,11 +103,12 @@ A preview leaves the specs untouched. OpenSpec still validates the change at arc
 
 Both commands write SARIF 2.1.0 to stdout and a summary to stderr. For the preview above, `runs[0].properties`
 contains `scope` set to `change:first` and `requirements` listing headings, requirement and scenario IDs,
-and each linked test's kind, tag file and line. Missing targets, conflicting edits, lost IDs and malformed
-scenarios are errors at the offending file and line.
+and each linked test's kind, tag file and line. A matched BDD entry adds `kind: bdd` and `scenarioId`.
+Missing targets, conflicting edits, lost IDs and malformed scenarios are errors at the offending file and line.
 
 An unchecked task in the selected `tasks.md` allows `earnest/pending` notes for missing links on added or
-modified requirements and for tags pointing to removed requirements. The summary counts these separately.
+modified work and for tags pointing to removed requirements or scenarios. The summary counts these separately.
+Conflicting IDs, malformed claims and mismatched titles remain errors.
 A rename alone leaves gaps unchanged. Ticking the last task restores ordinary errors. Pending notes supply
 no evidence. A missing required link still stops `check` before judgement, reuse or mutation.
 
@@ -91,7 +142,9 @@ production code before any login check, judgement, verdict reuse or mutation tes
 settles its own verdict question.
 
 With Claude Code selected, Earnest sends one request per requirement needing fresh verdicts. It includes
-the statement, all current scenario steps, measured code and linked tests. The request is time-limited and
+the statement, all current OpenSpec scenario steps, measured code and the tagged unit or integration tests.
+A BDD case contributes the production lines it executes. Its feature and separate bindings add no tagged
+test regions. The request is time-limited and
 noninteractive, with tools and session persistence disabled. Each requested verdict (`implemented` or `tested`)
 needs a result, reasoning and a citation in the corresponding code or tests. A valid negative verdict
 produces a warning.
@@ -103,6 +156,10 @@ After judgement and mutation checks, Earnest writes `.earnest/assessment.json` (
 requirement has an entry with its text digest, scenario IDs, measured code, linked tests and verdicts.
 Main keeps the top-level `judge` and `evidence` maps. Each preview has its own pair under `changeScopes`,
 keyed by `change:<name>`. A check updates only its scope. Even identical changes have separate history.
+
+Each requirement's mutation check uses its own linked tests and executed BDD cases. Lint withholds
+saved detection credit after edits to the feature, Python binding or step files, or when their recorded
+evidence is incomplete. Check measures again even when it can reuse the verdicts.
 
 - With unchanged inputs, scope, requested judge, prompt and schema, valid verdicts are reused. Neither
   a status check nor a model request runs.
@@ -120,6 +177,8 @@ from the working files. Commit the assessment with the specs so other checks can
 - Put the requirements in `openspec/specs/<capability>/spec.md`.
 - Give each requirement and scenario an ID line such as `shop-req-12`, and write each requirement as a statement with
   SHALL or MUST, with a scenario.
+- [Pair each scenario](#link-a-scenario-to-an-executable-case) with its own executable case. Keep the required
+  unit and integration links. Rerun check to refresh detection evidence for the new pairings.
 - Remove implementation tags from source and the `impl` entry from any `Needs:` lines. Update test tags to the new IDs.
 - Move each `Override:` line into the requirement's text, above its first scenario. Give it the new ID and a new
   fingerprint, which a finding of `earnest check` prints.

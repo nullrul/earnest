@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping
 
-from earnest.index import Id, Index, Item, Link, Resolution
+from earnest.index import BddIssue, Id, Index, Item, Link, Resolution
 from earnest.reporter import Finding, RuleId
 
 
@@ -15,6 +15,11 @@ _PROBLEMS: dict[str, tuple[RuleId, str]] = {
     "no-id": ("earnest/no-id", "has no ID"),
     "no-statement": ("earnest/no-statement", "has no statement with SHALL or MUST"),
     "no-scenario": ("earnest/no-scenario", "has no scenario"),
+}
+_BDD_TAG_ERRORS: dict[str, tuple[RuleId, str]] = {
+    "no-id": ("earnest/no-id", "has no scenario ID"),
+    "near-miss": ("earnest/near-miss", "needs a plain scenario ID without a revision or leading zero"),
+    "other-project": ("earnest/other-project", "names a different project"),
 }
 
 
@@ -29,7 +34,7 @@ def check(index: Index) -> list[Finding]:
     """Return the ID findings, in the order of the index; the reporter sorts them.
 
     The spec reader's problems and near-misses, repeated numbers, project names, links that resolve to no item, covers
-    that count toward nothing, and needs that no cover meets.
+    that count toward nothing, missing covers and mismatched BDD scenarios.
     """
     return [
         *_problems(index),
@@ -38,6 +43,7 @@ def check(index: Index) -> list[Finding]:
         *_other_projects(index),
         *_links(index),
         *_gaps(index),
+        *_bdd_links(index),
     ]
 
 
@@ -47,10 +53,14 @@ def resolved_covers(index: Index) -> set[tuple[str, Item]]:
 
 
 def traced(index: Index) -> dict[str, str]:
-    """Give each requirement its trace level, keyed by its ID: traced when a cover of every type it needs resolves."""
+    """Trace a requirement only when its required test kinds and every scenario have matching links."""
     resolved = resolved_covers(index)
+    paired = {(pair.parent, str(pair.scenario.id)) for pair in index.pairing.pairs if pair.parent is not None}
     return {
-        str(item.id): "traced" if all((kind, item) in resolved for kind in needs(item)) else "untraced"
+        str(item.id): "traced"
+        if all((kind, item) in resolved for kind in needs(item))
+        and all((item, scenario_id) in paired for scenario_id in item.scenario_ids)
+        else "untraced"
         for item in index.defined.values()
         if item.id.kind == "req"
     }
@@ -160,6 +170,13 @@ def _closest(index: Index, target: Id, closest: Item | None) -> str:
     return f"did you mean {_titled(fixed, closest.name)}?"
 
 
+def _gap_rule(index: Index, item: Item) -> RuleId:
+    """Allow missing links to wait only on unfinished additions and modifications without a conflicting claim."""
+    if index.unfinished and item.from_delta and item.id in index.affected and item.id not in index.pairing.conflicts:
+        return "earnest/pending"
+    return "earnest/gap"
+
+
 def _gaps(index: Index) -> Iterator[Finding]:
     """A need that no cover meets is a gap."""
     covered = {(kind, resolution.item) for kind, resolution in _covers(index)}
@@ -168,9 +185,45 @@ def _gaps(index: Index) -> Iterator[Finding]:
             if (kind, item) not in covered:
                 hint = _COVER_HINTS[kind].format(id=item.id.of(index.project))
                 message = f"{_titled(item.id, item.name)} needs a `{kind}` cover and has none: {hint}"
-                pending = index.unfinished and item.from_delta and item.id in index.affected
-                rule: RuleId = "earnest/pending" if pending else "earnest/gap"
-                yield Finding(item.path, item.line, rule, str(item.id), message)
+                yield Finding(item.path, item.line, _gap_rule(index, item), str(item.id), message)
+
+
+def _bdd_links(index: Index) -> Iterator[Finding]:
+    """Locate missing matches on spec headings and rejected feature claims at their tags or headings."""
+    for item in index.pairing.missing:
+        message = (
+            f"{_titled(item.id, item.name)} has no matching BDD scenario: "
+            f"put `@{item.id}` directly above one feature scenario with the same title"
+        )
+        yield Finding(item.path, item.line, _gap_rule(index, item), str(item.id), message)
+
+    retired = {str(target) for target in index.removed if target.kind == "scn"} if index.unfinished else set()
+    for issue in index.pairing.issues:
+        case, tag = issue.case, issue.tag
+        line = case.line if tag is None or issue.reason == "unwanted" else tag.number
+        subject = case.title if tag is None else tag.text
+        shown = f"`{case.title}`" if tag is None else _titled(subject, case.title)
+        rule, repair = _bdd_repair(issue, index.project, removed=subject in retired)
+        yield Finding(case.path, line, rule, subject, f"BDD scenario {shown} {repair}")
+
+
+def _bdd_repair(issue: BddIssue, project: str | None, *, removed: bool) -> tuple[RuleId, str]:
+    """Suggest a direct scenario tag only when the index identifies a unique target."""
+    if issue.reason == "orphaned":
+        if removed:
+            return "earnest/pending", "names a scenario removed by this change: update or retire the BDD case"
+        return "earnest/orphaned", "has no spec scenario: use the ID of an existing spec scenario with the same title"
+    if issue.reason == "duplicate":
+        return (
+            "earnest/duplicate",
+            "has conflicting claims: give each scenario a unique ID and tag exactly one BDD case",
+        )
+    if issue.reason == "unwanted":
+        title = f"`{issue.scenario.name}`" if issue.scenario else "the exact spec title"
+        return "earnest/unwanted", f"has the wrong title: change the BDD heading to {title}"
+    rule, problem = _BDD_TAG_ERRORS[issue.reason]
+    target = str(issue.scenario.id) if issue.scenario else f"{project or '<project>'}-scn-<number>"
+    return rule, f"{problem}: write `@{target}` directly above the BDD heading"
 
 
 def _covers(index: Index) -> set[tuple[str, Resolution]]:

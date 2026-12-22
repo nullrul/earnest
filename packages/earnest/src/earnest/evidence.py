@@ -14,13 +14,16 @@ import tempfile
 import tomllib
 import warnings
 import xml.etree.ElementTree as ET
+from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import NamedTuple
 
 from earnest import adapters, judge, specs, structural
-from earnest.index import Id, Index, Item, Link, Region, digest
+from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
 from earnest.judge.change import entry_parts, matches_scenario_ids
 from earnest.reporter import Finding, canonical, evidence_message
 
@@ -199,6 +202,8 @@ class RequiredCase:
     kind: str
     link: Link | None
     node: str | None
+    pair: BddPair | None = None
+    example: BddExample | None = None
 
 
 @dataclass(frozen=True)
@@ -219,6 +224,8 @@ class Measurement:
     phases: tuple[Phase, ...]
     hits: Mapping[str, frozenset[tuple[str, int]]]
     failing: tuple[str, ...]
+    # Diagnostics only. An unfinished step cannot bind a scenario to code or a mutation campaign.
+    incomplete: Mapping[tuple[Id, Id, int], str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -231,7 +238,7 @@ class Validation:
 
 
 def required_cases(root: Path, index: Index) -> tuple[RequiredCase, ...]:
-    """Bind the required kinds to the existing test tags before seeing any runner results."""
+    """Bind required test kinds and expected BDD examples before seeing any runner results."""
     needs = {(item.id, kind): item for item in index.defined.values() for kind in structural.needs(item)}
     missing = dict(needs)
     tagged = dict(_test_tags(root, index, _req_keys(index)))
@@ -250,12 +257,26 @@ def required_cases(root: Path, index: Index) -> tuple[RequiredCase, ...]:
         for node in nodes:
             named[link.target, link.type, node] = RequiredCase(needs[key], link.type, link, node)
     absent = (RequiredCase(item, kind, None, None) for (_, kind), item in missing.items())
-    return (*absent, *unbound, *named.values())
+    return (*absent, *unbound, *named.values(), *_bdd_cases(index))
+
+
+def _bdd_cases(index: Index) -> Iterator[RequiredCase]:
+    """Start from retained obligations so even a missing or malformed scenario ID blocks credit."""
+    pairs = {(pair.parent, str(pair.scenario.id)): pair for pair in index.pairing.pairs if pair.parent is not None}
+    for item in index.defined.values():
+        for scenario_id in item.scenario_ids:
+            pair = pairs.get((item, scenario_id))
+            if pair is None:
+                yield RequiredCase(item, "bdd", None, None)
+            else:
+                for example in pair.case.examples or (None,):
+                    yield RequiredCase(item, "bdd", None, None, pair, example)
 
 
 def test_name(node: str) -> str:
-    """Return the existing linked name for grouping only. Evidence stays keyed by the full node ID."""
-    return node.partition("[")[0]
+    """Group ordinary parameters without changing literal brackets in the path."""
+    path, separator, case = node.partition("::")
+    return path + separator + (case.partition("[")[0] if case.endswith("]") else case)
 
 
 def _unmet(node: str, phases: Sequence[Phase], measured: Measurement) -> str | None:
@@ -271,6 +292,50 @@ def _unmet(node: str, phases: Sequence[Phase], measured: Measurement) -> str | N
     if node not in measured.hits:
         return "missing coverage measurement"
     return None
+
+
+def _bdd_bindings(index: Index) -> dict[tuple[Id, Id, int], str | None]:
+    """Reject multiple executions per expected row and any full node credited to multiple rows."""
+    counts = Counter(binding.node for binding in index.bdd_nodes)
+    nodes: dict[tuple[Id, Id, int], str | None] = {}
+    for binding in index.bdd_nodes:
+        key = binding.owner, binding.scenario, binding.example
+        nodes[key] = binding.node if key not in nodes and counts[binding.node] == 1 else None
+    return nodes
+
+
+def _bdd_failures(
+    required: Sequence[RequiredCase],
+    measured: Measurement,
+    phases: Mapping[str, Sequence[Phase]],
+    empty: dict[Id, set[str]],
+) -> Iterator[Finding]:
+    """Check each expected example against its exact execution, including the full parameter suffix."""
+    nodes = _bdd_bindings(measured.index)
+    for case in required:
+        pair = case.pair
+        if pair is None:
+            continue
+        line = case.example.line if case.example else pair.case.line
+        key = case.item.id, pair.scenario.id, line
+        node = nodes.get(key)
+        label = f"required BDD scenario `{pair.scenario.id}`"
+        reason: str | None
+        if case.example is None:
+            reason = "no usable examples. Give the outline distinct rows with complete values"
+        elif attempt := measured.incomplete.get(key):
+            label += f" ({attempt})"
+            reason = _unmet(attempt, phases.get(attempt, ()), measured) or "steps did not complete"
+        elif not node or not phases.get(node):
+            reason = "no unique execution. Check the pytest-bdd plugin and bind the scenario exactly once"
+        else:
+            label += f" ({node})"
+            reason = _unmet(node, phases[node], measured)
+            if reason is None:
+                if not measured.hits[node]:
+                    empty.setdefault(case.item.id, set()).add(f"{label} at {pair.case.path}:{line}")
+                continue
+        yield _failed(pair.case.path, line, str(case.item.id), f"{label}: {reason}")
 
 
 def validate(
@@ -294,7 +359,8 @@ def validate(
     for case in required:
         link = case.link
         if link is None:
-            missing = True  # structural.check already located the missing kind at the requirement.
+            # Bound BDD cases are checked by example below. Structural checks already located missing links.
+            missing = missing or case.pair is None
             continue
         subject = str(case.item.id)
         if case.node is None:
@@ -307,6 +373,7 @@ def validate(
                 failures.append(_failed(link.path, link.line, subject, f"required test {node}: {reason}"))
             elif not measured.hits[node]:
                 empty.setdefault(case.item.id, set()).add(node)
+    failures.extend(_bdd_failures(required, measured, phases, empty))
     gaps = {target: tuple(sorted(nodes)) for target, nodes in empty.items()}
     return Validation(missing or bool(failures or gaps), tuple(failures), gaps)
 
@@ -382,7 +449,8 @@ def gather(
     name = _tool(python)
     files = mutation_files(index, levels)
     selected = {req: pair for req, pair in _mutated(index, files).items() if levels.get(req, "untraced") != "untraced"}
-    inputs = {req: key(root, index, item, name) for req, (item, _) in selected.items()}
+    source = _KeyInputs(root, index, name)
+    inputs = {req: source.key(item) for req, (item, _) in selected.items()}
     if failing is None:
         with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
             copy = _copy(root, Path(temporary) / "tree", index.scope)
@@ -399,13 +467,30 @@ def gather(
     for req, (item, code) in selected.items():
         with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
             copy = _copy(root, Path(temporary) / "tree", index.scope)
-            _verified_key(copy, index, item, name, inputs[req])
-            tests = tagged_tests(copy, index, [item.id.key])
-            if not tests:  # an empty mutmut selection means the entire project
+            _verified_key(_KeyInputs(copy, index, name), item, inputs[req])
+            selection = _campaign_nodes(copy, index, item.id)
+            if not selection.nodes:  # an empty mutmut selection means the entire project
                 continue
             regions = [region for region in code if region.path in files]
-            mutants.extend(_campaign(copy, python, req, regions, tests))
+            mutants.extend(_campaign(copy, python, req, regions, selection))
     return Evidence(name, (), tuple(mutants), inputs)
+
+
+@dataclass(frozen=True)
+class _Selection:
+    """An ordinary tag selects a function. A BDD link selects only its exact executions."""
+
+    nodes: tuple[str, ...]
+    exact: frozenset[str]
+
+
+def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
+    """Select the owner's tagged cases and each verified BDD example exactly once."""
+    tagged = set(tagged_tests(root, index, [owner.key]))
+    examples = {case.node for case in index.bdd_nodes if case.owner == owner}
+    # A tag can also cover a BDD function. Selecting its whole group would repeat the exact rows.
+    tagged.difference_update(test_name(node) for node in examples)
+    return _Selection(tuple(sorted(tagged | examples)), frozenset(examples))
 
 
 def _targets(copy: Path, python: str, req: str, regions: Sequence[Region]) -> dict[str, set[str]]:
@@ -433,10 +518,10 @@ def _targets(copy: Path, python: str, req: str, regions: Sequence[Region]) -> di
     raise EvidenceError(msg)
 
 
-def _campaign(copy: Path, python: str, req: str, regions: Sequence[Region], tests: Sequence[str]) -> list[Mutant]:
+def _campaign(copy: Path, python: str, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
     """Run only this requirement's linked tests against a fresh mutation inventory."""
     files = sorted({region.path for region in regions})
-    _configure(copy, files, tests)
+    _configure(copy, files, selection.nodes)
     expected = _targets(copy, python, req, regions)
     if not expected:
         return []
@@ -450,7 +535,7 @@ def _campaign(copy: Path, python: str, req: str, regions: Sequence[Region], test
         raise EvidenceError(msg)
     by_file = {path: _mutants(copy, path, req) for path in files}
     found = [mutant for results in by_file.values() for mutant in results]
-    _check_campaign(copy, req, tests)
+    _check_campaign(copy, req, selection.nodes, exact=selection.exact)
     if not found:
         msg = f"evidence: mutmut returned no mutants for {req} despite confirmed targets, so its run is incomplete"
         raise EvidenceError(msg)
@@ -462,20 +547,15 @@ def _campaign(copy: Path, python: str, req: str, regions: Sequence[Region], test
     return found
 
 
-def _check_campaign(copy: Path, req: str, tests: Sequence[str]) -> None:
+def _check_campaign(copy: Path, req: str, tests: Sequence[str], *, exact: frozenset[str] = frozenset()) -> None:
     """Reject an unconfirmed test scope before crediting any mutation result to this requirement."""
     try:
         stats = json.loads((copy / "mutants" / "mutmut-stats.json").read_text(encoding="utf-8"))
         durations = stats["duration_by_test"]
-        if isinstance(durations, dict):
-            observed = set()
-            for node in durations:
-                path, separator, case = node.partition("::")
-                # Only a suffix on the test name can be a case label. Brackets in the path are literal.
-                if case.endswith("]"):
-                    case = case.partition("[")[0]
-                observed.add(path + separator + case)
-            if observed == set(tests):
+        if isinstance(durations, dict) and exact.issubset(durations):
+            # Remove exact examples before grouping. An unexpected suffix cannot stand in for a plain BDD node.
+            ordinary = {test_name(node) for node in durations.keys() - exact}
+            if ordinary == set(tests) - exact:
                 return
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -802,24 +882,25 @@ def entries(
     files = set(mutation_files(index, levels))
     against = {each.subject for each in failed}
     kept: dict[str, dict[str, object]] = {}
+    source = _KeyInputs(root, index, found.tool)
     for req, (item, code) in _mutated(index, files).items():
         tested = found.inputs.get(req)
         if tested is not None:
-            _verified_key(root, index, item, found.tool, tested)
+            _verified_key(source, item, tested)
         if req in against:
             result = "failed"
         elif levels.get(req) == "judged" and _killed(code, found.mutants):  # none with a failing test
             result = "passed"
         else:
             continue
-        kept[req] = {"key": tested or key(root, index, item, found.tool), "result": result}
+        kept[req] = {"key": tested or source.key(item), "result": result}
     return kept
 
 
-def _verified_key(root: Path, index: Index, item: Item, name: str, expected: Mapping[str, object]) -> None:
+def _verified_key(source: "_KeyInputs", item: Item, expected: Mapping[str, object]) -> None:
     """Check that the campaign copy and the final work tree still match the original inputs."""
     with contextlib.suppress(FileNotFoundError):
-        if key(root, index, item, name) == expected:
+        if source.key(item) == expected:
             return
     msg = f"evidence: the code or tests for {item.id} changed during the mutation run, so its run is incomplete"
     raise EvidenceError(msg)
@@ -834,28 +915,159 @@ def region_hash(root: Path, found: Sequence[Region]) -> str:
     return digest(b"".join(chunks))
 
 
-def key(root: Path, index: Index, item: Item, name: str, code: Sequence[Region] | None = None) -> dict[str, object]:
-    """Hash the path, lines and current text of the covered code and tagged tests."""
-    if code is None:
-        code = judge.regions(index, item, judge.KINDS["implemented"])
-    tests = region_hash(root, judge.regions(index, item, judge.KINDS["tested"]))
-    # Older keys could credit tool errors, another test's detection or an incomplete set of results.
-    result: dict[str, object] = {
-        "regions": region_hash(root, code),
-        "tests": tests,
-        "tool": name,
-        "detection": _DETECTION,
+class _Binding(NamedTuple):
+    """One current or recorded execution. Its source bytes are always read from the project."""
+
+    scenario: str
+    example: int
+    feature: str
+    node: str
+    paths: tuple[str, ...]
+
+
+_BAD_BINDING = "evidence: missing or incompatible BDD binding for the current scenarios"
+
+
+def _saved_binding(row: object) -> _Binding:
+    """Decode a single row without treating any of its strings as a file to open."""
+    if not isinstance(row, dict) or row.keys() != {*_Binding._fields, "digest"}:
+        raise EvidenceError(_BAD_BINDING)
+    paths = row["paths"]
+    if (
+        not all(isinstance(row[field], str) for field in ("scenario", "feature", "node", "digest"))
+        or type(row["example"]) is not int
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", row["digest"])
+        or not isinstance(paths, list)
+        or not all(isinstance(path, str) for path in paths)
+        or sorted(set(paths)) != paths
+    ):
+        raise EvidenceError(_BAD_BINDING)
+    return _Binding(row["scenario"], row["example"], row["feature"], row["node"], tuple(paths))
+
+
+def _saved_bindings(value: object) -> list[_Binding]:
+    """Legacy keys can still describe owners with no paired BDD scenarios."""
+    if not isinstance(value, dict) or "bdd" not in value:
+        return []
+    raw = value["bdd"]
+    if not isinstance(raw, list) or not raw:
+        raise EvidenceError(_BAD_BINDING)
+    return [_saved_binding(row) for row in raw]
+
+
+def _binding_source(row: _Binding) -> bool:
+    path, _, case = row.node.partition("::")
+    return (
+        bool(case.strip())
+        and path in row.paths
+        and not any(char in row.node for char in "\r\n\0")
+        and row.feature.endswith(".feature")
+        and all(source.endswith(".py") for source in row.paths)
+    )
+
+
+def _bindings(index: Index, item: Item, saved: list[_Binding] | None = None) -> list[_Binding]:
+    """Join all rows to the exact owner and feature. Only a measured check can supply new node IDs."""
+    cases = {
+        pair.scenario.id: pair.case
+        for pair in index.pairing.pairs
+        if pair.parent is not None and pair.parent.id == item.id
     }
-    if index.scope != "main":
-        result["scope"] = index.scope
-    return result
+    if cases and (len(cases) != len(item.scenario_ids) or not all(case.examples for case in cases.values())):
+        raise EvidenceError(_BAD_BINDING)
+    expected = sorted((str(scenario), row.line, case.path) for scenario, case in cases.items() for row in case.examples)
+    if saved is None:
+        saved = []
+        for match in index.bdd_nodes:
+            if match.owner != item.id:
+                continue
+            if match.scenario not in cases:
+                raise EvidenceError(_BAD_BINDING)
+            feature = cases[match.scenario].path
+            saved.append(
+                _Binding(str(match.scenario), match.example, feature, match.node, tuple(sorted(set(match.paths))))
+            )
+        saved.sort()
+    if (
+        [(row.scenario, row.example, row.feature) for row in saved] != expected
+        or len({row.node for row in saved}) != len(saved)
+        or not all(_binding_source(row) for row in saved)
+    ):
+        raise EvidenceError(_BAD_BINDING)
+    return saved
 
 
-def _recorded_code(root: Path, item: Item, entry: object, version: int | None, scope: str) -> list[Region]:
+@dataclass
+class _KeyInputs:
+    """Share one lazy project inventory and file fingerprints within a single recheck."""
+
+    root: Path
+    index: Index
+    name: str
+    _hashes: dict[str, str] = field(default_factory=dict, init=False)
+
+    @cached_property
+    def _paths(self) -> frozenset[str]:
+        # A runner copy also contains fixtures and hidden data that are not sources for lint.
+        def excluded(folder: Path) -> bool:
+            return folder.name == "__pycache__" or (folder / ".git").exists() or (folder / "CACHEDIR.TAG").is_file()
+
+        return frozenset(path for path in adapters.source_paths(self.root, exclude=excluded) if _input(Path(path)))
+
+    def file(self, path: str) -> Path | None:
+        """Accept only a current source and recheck each component before opening it."""
+        if path not in self._paths or self.root.is_symlink():
+            return None
+        file = self.root
+        for part in Path(path).parts:
+            file /= part
+            if file.is_symlink():
+                return None
+        return file if file.is_file() else None
+
+    def _source(self, path: str) -> str:
+        if path not in self._hashes:
+            file = self.file(path)
+            if file is None:
+                raise EvidenceError(_BAD_BINDING)
+            self._hashes[path] = digest(file.read_bytes())
+        return self._hashes[path]
+
+    def _record(self, row: _Binding) -> dict[str, object]:
+        fields = {**row._asdict(), "paths": list(row.paths)}
+        hashes = [self._source(path) for path in (row.feature, *row.paths)]
+        return {**fields, "digest": digest(canonical([fields, hashes]).encode("ascii"))}
+
+    def key(
+        self, item: Item, code: Sequence[Region] | None = None, *, saved: list[_Binding] | None = None
+    ) -> dict[str, object]:
+        """Compute the detection key from measured rows or a complete set of file-only history claims."""
+        rows = _bindings(self.index, item, saved)
+        if code is None:
+            code = judge.regions(self.index, item, judge.KINDS["implemented"])
+        result: dict[str, object] = {
+            "regions": region_hash(self.root, code),
+            "tests": region_hash(self.root, judge.regions(self.index, item, judge.KINDS["tested"])),
+            "tool": self.name,
+            "detection": _DETECTION,
+        }
+        if self.index.scope != "main":
+            result["scope"] = self.index.scope
+        if rows:
+            result["bdd"] = [self._record(row) for row in rows]
+        return result
+
+
+def key(root: Path, index: Index, item: Item, name: str, code: Sequence[Region] | None = None) -> dict[str, object]:
+    """Hash current code, tagged tests and each linked BDD execution from the measurement."""
+    return _KeyInputs(root, index, name).key(item, code)
+
+
+def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int | None) -> list[Region]:
     """Read the last check's measured locations, treating a missing or unsafe location as stale."""
     if (
         not isinstance(entry, dict)
-        or not judge.compatible(entry, version, item, scope)
+        or not judge.compatible(entry, version, item, source.index.scope)
         or not matches_scenario_ids(entry, item)
     ):
         return []
@@ -863,11 +1075,7 @@ def _recorded_code(root: Path, item: Item, entry: object, version: int | None, s
     for part in entry_parts(entry.get("regions")) or ():
         if part.type != "impl":
             continue
-        path = Path(part.path)
-        if path.is_absolute() or ".." in path.parts or not (0 < part.first <= part.last):
-            return []
-        file = root / path
-        if any((root / parent).is_symlink() for parent in (path, *path.parents)) or not file.is_file():
+        if not (0 < part.first <= part.last) or part.path.endswith(".feature") or source.file(part.path) is None:
             return []
         code.append(Region(item.id, part.path, part.first, part.last))
     return code
@@ -885,15 +1093,21 @@ def keys(
     if not held or (name := tool()) is None:
         return {}
     entries = recorded.get("requirements") if recorded is not None else None
+    source = _KeyInputs(root, index, name)
     current = {}
     for item in index.defined.values():
         req = str(item.id)
         if req not in held:
             continue
         if recorded is None:
-            current[req] = key(root, index, item, name)
-        elif isinstance(entries, dict) and (code := _recorded_code(root, item, entries.get(req), version, index.scope)):
-            current[req] = key(root, index, item, name, code)
+            current[req] = source.key(item)
+        elif isinstance(entries, dict):
+            entry = held.get(req) if isinstance(held, Mapping) else None
+            previous = entry.get("key") if isinstance(entry, dict) else None
+            # A stale saved claim affects this owner only. Never fall back to a live measurement in lint.
+            with contextlib.suppress(EvidenceError, OSError):
+                if code := _recorded_code(source, item, entries.get(req), version):
+                    current[req] = source.key(item, code, saved=_saved_bindings(previous))
     return current
 
 
@@ -908,12 +1122,21 @@ def merged(
     The run's own are the requirements whose files it set out to mutate: each takes its fresh entry, or none when the
     run reached no verdict on it. Keep extensions only for an unchanged valid result under the same current key.
     """
+    owners = {str(item.id): item for item in index.defined.values()}
 
-    def current_key(value: object) -> bool:
+    def current_key(req: str, value: object) -> bool:
+        if not isinstance(value, dict) or req not in owners:
+            return False
         fields = {"regions", "tests", "tool", "detection"}
         if index.scope != "main":
             fields.add("scope")
-        if not isinstance(value, dict) or value.keys() != fields or value.get("scope", "main") != index.scope:
+        if "bdd" in value:
+            fields.add("bdd")
+        if value.keys() != fields or value.get("scope", "main") != index.scope:
+            return False
+        try:
+            _bindings(index, owners[req], _saved_bindings(value))
+        except EvidenceError:
             return False
         name = value["tool"]
         return (
@@ -937,7 +1160,7 @@ def merged(
             result in ("passed", "failed")
             and previous.get("result") == result
             and previous.get("key") == current
-            and current_key(current)
+            and current_key(req, current)
         ):
             kept[req] = {**previous, **entry}
         else:

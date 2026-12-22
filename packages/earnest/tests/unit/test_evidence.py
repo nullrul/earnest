@@ -8,13 +8,16 @@ import signal
 import subprocess
 import sys
 import time
+from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from earnest import adapters, evidence, judge, reporter, specs
-from earnest.index import Id, Item, Region, build_index
+from earnest.index import BddNode, Id, Item, Region, build_index
 from earnest.specs import Specs
+from tests.bdd_support import pair
 from tests.judge_support import measured
 from tests.sarif import write
 
@@ -1060,3 +1063,250 @@ def test_lint_rehashes_only_measured_ranges_and_current_tagged_tests(files_repo,
     assert keys() == {}
     path.symlink_to(repo / "src/pkg/other.py")
     assert keys() == {}
+
+
+OUTLINE = ("tests/test_a.py::test_a[left]", "tests/test_a.py::test_a[right]")
+BINDING = ("tests/steps_a.py", "tests/test_a.py")
+U_NODE = "tests/test_shop_scn_2.py::test_shop_scn_2"
+JUDGED = dict.fromkeys(LEVELS, "judged")
+
+
+@pytest.fixture
+def bound_cases(files_repo):
+    repo = files_repo(
+        {
+            **{path: text for path, text in EVIDENCE.items() if path != "web/a.ts"},
+            "tests/test_other.py": "from pkg.other import other\n# [utest->shop-req-2]\ndef test_other():\n    assert other() == 3\n",
+            "tests/a.feature": (
+                "Feature: A\n\n  @shop-scn-1\n  Scenario Outline: A works\n    Then <side> is one\n\n"
+                "    Examples:\n      | side |\n      | left |\n      | right |\n"
+            ),
+            "tests/test_a.py": (
+                "from pytest_bdd import scenario\nfrom steps_a import check_one\n\n"
+                "@scenario('a.feature', 'A works')\ndef test_a():\n    pass\n"
+            ),
+            "tests/steps_a.py": (
+                "from pytest_bdd import then, parsers\nfrom pkg.core import one\n\n"
+                "@then(parsers.parse('{side} is one'))\ndef check_one(side):\n    assert one() == 1\n"
+            ),
+        }
+    )
+    pair(repo, "shop-scn-2", "U works", imports="from pkg.other import other", assertion="assert other() == 3")
+    nodes = (
+        BddNode(Id("shop", "req", 1), Id("shop", "scn", 1), 10, OUTLINE[1], BINDING),
+        BddNode(Id("shop", "req", 2), Id("shop", "scn", 2), 4, U_NODE, ("tests/test_shop_scn_2.py",)),
+        BddNode(Id("shop", "req", 1), Id("shop", "scn", 1), 9, OUTLINE[0], BINDING),
+    )
+    return repo, replace(scanned(repo), bdd_nodes=nodes)
+
+
+# [utest->earnest-req-4]
+def test_each_mutation_campaign_selects_only_its_owners_tagged_tests_and_exact_examples(bound_cases, monkeypatch):
+    repo, found = bound_cases
+    campaigns = {}
+
+    def capture(copy, python, req, regions, selection):
+        assert req not in campaigns
+        campaigns[req] = selection
+        return ()
+
+    monkeypatch.setattr(evidence, "_tool", lambda _: "mutmut 3.8.0")
+    monkeypatch.setattr(evidence, "_campaign", capture)
+    evidence.gather(repo, found, JUDGED, failing=())
+    assert campaigns == {
+        "shop-req-1": evidence._Selection(
+            tuple(sorted(["tests/test_core.py::test_one", "tests/test_core.py::test_size", *OUTLINE])),
+            frozenset(OUTLINE),
+        ),
+        "shop-req-2": evidence._Selection(("tests/test_other.py::test_other", U_NODE), frozenset({U_NODE})),
+    }
+
+
+def test_mutation_confirmation_requires_exact_outline_suffixes_but_accepts_ordinary_parameter_groups(tmp_path):
+    ordinary = "tests/test_core.py::test_one"
+    expected = [ordinary, *OUTLINE]
+
+    def confirm(*nodes):
+        observed = dict.fromkeys([ordinary + "[1]", ordinary + "[2]", *nodes], 0.1)
+        write(tmp_path, "mutants/mutmut-stats.json", json.dumps({"duration_by_test": observed}))
+        evidence._check_campaign(tmp_path, "shop-req-1", expected, exact=frozenset(OUTLINE))
+
+    confirm(*OUTLINE)
+    for wrong in [
+        (OUTLINE[0],),
+        (*OUTLINE, U_NODE),
+        (*OUTLINE, "tests/test_a.py::test_a[extra]"),
+        (OUTLINE[0], "tests/test_a.py::test_a[other]"),
+    ]:
+        with pytest.raises(evidence.EvidenceError, match=r"test scope.*incomplete"):
+            confirm(*wrong)
+
+
+@pytest.mark.parametrize("observed", [(U_NODE + "[other]",), (U_NODE, U_NODE + "[extra]")], ids=["substitute", "extra"])
+def test_mutation_confirmation_requires_the_exact_plain_bdd_node(tmp_path, observed):
+    ordinary = "tests/[shop]/test_other.py::test_other"
+    expected = [ordinary, U_NODE]
+
+    def confirm(nodes):
+        durations = dict.fromkeys([ordinary + "[1]", ordinary + "[2]", *nodes], 0.1)
+        write(tmp_path, "mutants/mutmut-stats.json", json.dumps({"duration_by_test": durations}))
+        evidence._check_campaign(tmp_path, "shop-req-2", expected, exact=frozenset({U_NODE}))
+
+    confirm((U_NODE,))
+    with pytest.raises(evidence.EvidenceError, match=r"test scope.*incomplete"):
+        confirm(observed)
+
+
+@pytest.fixture
+def binding_history(bound_cases, monkeypatch):
+    repo, found = bound_cases
+    proof = evidence.Evidence("mutmut 3.8.0", (), KILLED)
+    held = evidence.entries(repo, found, JUDGED, proof, ())
+    measured_code = {}
+    for number, (path, value) in enumerate([("src/pkg/core.py", 1), ("src/pkg/other.py", 3)], start=1):
+        region = {"type": "impl", "path": path, "first": 3, "last": 3, "text": f"    return {value}"}
+        measured_code[f"shop-req-{number}"] = {
+            "prompt": judge.PROMPT_HASH,
+            "model": "stub:unit",
+            "schema": judge.SCHEMA_HASH,
+            "scope": "main",
+            "scenario_ids": [f"shop-scn-{number}"],
+            "regions": [region],
+        }
+    monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
+
+    static = build_index(specs.read(repo), adapters.scan(repo))
+
+    def lint(entries, *, implementation=None):
+        recorded = deepcopy(measured_code)
+        if implementation is not None:
+            recorded["shop-req-1"]["regions"][0]["path"] = implementation
+        return evidence.keys(repo, static, entries, recorded={"requirements": recorded}, version=reporter.VERSION)
+
+    return held, lint
+
+
+# [utest->earnest-req-5]
+def test_detection_key_binds_each_example_to_its_own_node_and_executable_sources(bound_cases, binding_history):
+    _, found = bound_cases
+    held, lint = binding_history
+    assert lint(held) == {req: entry["key"] for req, entry in held.items()}
+    rows = held["shop-req-1"]["key"]["bdd"]
+    assert len(rows) == 2
+    for line, node, row in zip((9, 10), OUTLINE, rows, strict=True):
+        assert row == {
+            "scenario": "shop-scn-1",
+            "example": line,
+            "feature": "tests/a.feature",
+            "node": node,
+            "paths": list(BINDING),
+            "digest": row["digest"],
+        }
+        assert re.fullmatch(r"sha256:[0-9a-f]{64}", row["digest"])
+    assert rows[0]["digest"] != rows[1]["digest"]
+    assert [row["node"] for row in held["shop-req-2"]["key"]["bdd"]] == [U_NODE]
+    prior = {"shop-req-1": {**held["shop-req-1"], "annotation": "keep"}}
+    assert evidence.merged(prior, held, found, JUDGED)["shop-req-1"] == prior["shop-req-1"]
+
+
+@pytest.mark.parametrize("source", BINDING)
+def test_file_only_rehash_invalidates_only_the_owner_of_a_changed_binding_or_step(bound_cases, binding_history, source):
+    repo, found = bound_cases
+    held, lint = binding_history
+    traced = dict.fromkeys(held, "traced")
+    assert evidence.evidenced(traced, held, lint(held), judged=False) == dict.fromkeys(held, "evidenced")
+    path = repo / source
+    path.write_text(path.read_text() + "\n# edit\n")
+    fresh = evidence.key(repo, found, requirement(found, "shop-req-1"), "mutmut 3.8.0")
+    old = held["shop-req-1"]["key"]
+    assert fresh["bdd"] != old["bdd"]
+    assert {**fresh, "bdd": old["bdd"]} == old
+    assert evidence.evidenced(traced, held, lint(held), judged=False) == {
+        "shop-req-1": "traced",
+        "shop-req-2": "evidenced",
+    }
+
+
+def test_lint_rejects_legacy_incomplete_and_incompatible_binding_history(binding_history):
+    held, lint = binding_history
+    owner = "shop-req-1"
+    key = held[owner]["key"]
+    legacy = {field: value for field, value in key.items() if field != "bdd"}
+    first, last = key["bdd"]
+    invalid = [
+        None,
+        {},
+        [],
+        [first],
+        [first, first],
+        [last, first],
+        *[
+            [{**first, **change}, last]
+            for change in (
+                {"scenario": "shop-scn-2"},
+                {"example": 9.0},
+                {"example": 8},
+                {"feature": "tests/shop_scn_2.feature"},
+                {"node": last["node"]},
+                {"node": "tests/test_a.py"},
+                {"extra": True},
+                {"digest": "broken"},
+                {"paths": [BINDING[0]]},
+                {"paths": list(reversed(BINDING))},
+                {"paths": [*BINDING, BINDING[1]]},
+            )
+        ],
+    ]
+    for bad in [legacy, *[{**key, "bdd": rows} for rows in invalid]]:
+        altered = {**held, owner: {"result": "passed", "key": bad}}
+        assert lint(altered) == {"shop-req-2": held["shop-req-2"]["key"]}, bad
+
+
+@pytest.mark.parametrize("source", ["implementation", "step", "binding"])
+def test_lint_never_opens_saved_paths_outside_the_current_python_inputs(
+    bound_cases, binding_history, monkeypatch, source
+):
+    repo, _ = bound_cases
+    held, lint = binding_history
+    write(repo.parent, "outside.py", "# outside\n")
+    write(repo, "build/ignored.py", "# ignored\n")
+    (repo / "nested/openspec").mkdir(parents=True)
+    write(repo, "nested/helper.py", "# belongs to another project\n")
+    write(repo, "tests/.scratch/helper.py", "# hidden\n")
+    write(repo, "tests/data/benign.py", "# private to this control\n")
+    write(repo, "tests/notes.txt", "notes\n")
+    (repo / "tests/alias.py").symlink_to(repo / "tests/data/benign.py")
+    (repo / "alias").symlink_to(repo / "tests/data", target_is_directory=True)
+    unsafe = [
+        str(repo.parent / "outside.py"),
+        "../outside.py",
+        "build/ignored.py",
+        "nested/helper.py",
+        "tests/.scratch/helper.py",
+        "tests/notes.txt",
+        "tests/alias.py",
+        "alias/benign.py",
+    ]
+    forbidden = {(repo / path).resolve() for path in unsafe}
+    original = Path.open
+
+    def guard(path, *args, **kwargs):
+        assert path.resolve() not in forbidden, path
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guard)
+    assert lint(held) == {req: entry["key"] for req, entry in held.items()}
+    for path in unsafe:
+        altered = deepcopy(held)
+        row = altered["shop-req-1"]["key"]["bdd"][0]
+        if source == "step":
+            row["paths"] = sorted([path, BINDING[1]])
+        elif source == "binding":
+            row["node"] = path + "::test_a[left]"
+            row["paths"] = [path]
+        keys = lint(altered, implementation=path if source == "implementation" else None)
+        assert keys == {"shop-req-2": held["shop-req-2"]["key"]}, path
+        assert evidence.evidenced(dict.fromkeys(held, "traced"), altered, keys, judged=False) == {
+            "shop-req-1": "traced",
+            "shop-req-2": "evidenced",
+        }

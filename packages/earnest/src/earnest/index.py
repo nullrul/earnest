@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -37,13 +38,34 @@ def digest(data: bytes) -> str:
 
 
 @dataclass(frozen=True)
+class BddExample:
+    """One expected execution at its scenario or example row, with the rendered title and steps."""
+
+    line: int
+    title: str
+    steps: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BddScenario:
+    """A feature heading with every direct tag in source order, including repeated tags without the leading @."""
+
+    path: str
+    line: int
+    title: str
+    tags: tuple[Line, ...]
+    examples: tuple[BddExample, ...]
+
+
+@dataclass(frozen=True)
 class Source:
-    """One scanned code file: its comment lines, the numbers of the lines that hold code, and the lines Git counts."""
+    """One scanned file with code and comments or the scenarios in a feature."""
 
     path: str
     lines: tuple[Line, ...]
     code_lines: frozenset[int] = frozenset()
     line_count: int = 0
+    scenarios: tuple[BddScenario, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -121,6 +143,50 @@ class Item:
 
 
 @dataclass(frozen=True)
+class BddNode:
+    """One measured case bound to its owner, scenario, example line, full node ID and source paths."""
+
+    owner: Id
+    scenario: Id
+    example: int
+    node: str
+    paths: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BddPair:
+    """One unique spec and feature match, with a parent only when ownership is unambiguous."""
+
+    parent: Item | None
+    scenario: Item
+    case: BddScenario
+    tag_line: int
+
+
+_BddReason = Literal["no-id", "near-miss", "other-project", "duplicate", "unwanted", "orphaned"]
+
+
+@dataclass(frozen=True)
+class BddIssue:
+    """A feature claim that cannot establish a match, with the relevant spec scenario when known."""
+
+    case: BddScenario
+    tag: Line | None
+    reason: _BddReason
+    scenario: Item | None
+
+
+@dataclass(frozen=True)
+class BddPairing:
+    """Unique matches, unmatched spec headings, rejected feature claims and IDs with conflicting claims."""
+
+    pairs: tuple[BddPair, ...]
+    missing: tuple[Item, ...]
+    issues: tuple[BddIssue, ...]
+    conflicts: frozenset[Id]
+
+
+@dataclass(frozen=True)
 class Link:
     """An ID named by a tag in code or a test: the tag's artifact type, the ID, and where it was written."""
 
@@ -191,6 +257,8 @@ class Index:
     removed: frozenset[Id] = frozenset()
     unfinished: bool = False
     invalid: bool = False
+    scenarios: tuple[BddScenario, ...] = ()
+    bdd_nodes: tuple[BddNode, ...] = ()
 
     @cached_property
     def defined(self) -> dict[tuple[str, int], Item]:
@@ -203,6 +271,61 @@ class Index:
                 del found[item.id.key]
                 found[item.id.key] = item
         return found
+
+    @cached_property
+    def pairing(self) -> BddPairing:
+        """Count all claims before resolving a match, keeping static pairs separate from measured test regions."""
+        # Numbers are unique within each kind, even when a definition spells the wrong project.
+        definitions = Counter(item.id.key for item in self.items)
+        specs = [
+            item
+            for item in self.items
+            if item.id.kind == "scn" and (self.project is None or item.id.project == self.project)
+        ]
+        duplicates = {str(item.id) for item in specs if definitions[item.id.key] > 1}
+        titles = Counter(item.name.strip() for item in specs)
+        unique = {str(item.id): item for item in specs if definitions[item.id.key] == 1}
+        parents = _scenario_parents(self.items, definitions)
+
+        # A second ID on one heading must also invalidate any other heading claiming that ID.
+        cases = [(case, [tag for tag in case.tags if has_marks(tag.text.lower())]) for case in self.scenarios]
+        claims = Counter(tag.text for _, tags in cases for tag in tags)
+        hints = {
+            item.name.strip(): item
+            for identifier, item in unique.items()
+            if identifier not in claims and titles[item.name.strip()] == 1
+        }
+        pairs: list[BddPair] = []
+        issues: list[BddIssue] = []
+        for case, tags in cases:
+            title = case.title.strip()
+            if not tags:
+                issues.append(BddIssue(case, None, "no-id", hints.get(title)))
+            for tag in tags:
+                scenario = unique.get(tag.text)
+                repeated = len(tags) > 1 or claims[tag.text] > 1 or tag.text in duplicates
+                problem = _bdd_tag_problem(tag, self.project, repeated=repeated)
+                if problem is not None:
+                    if problem in ("near-miss", "other-project"):
+                        scenario = hints.get(title)
+                    issues.append(BddIssue(case, tag, problem, scenario))
+                elif scenario is None:
+                    issues.append(BddIssue(case, tag, "orphaned", None))
+                elif title != scenario.name.strip():
+                    issues.append(BddIssue(case, tag, "unwanted", scenario))
+                else:
+                    pairs.append(BddPair(parents.get(tag.text), scenario, case, tag.number))
+
+        # Spec ID diagnostics already locate missing, foreign and repeated definitions.
+        matched = {pair.scenario.id for pair in pairs}
+        missing = tuple(item for item in unique.values() if item.id not in matched)
+        # An invalid tag can implicate a missing scenario only when it has a unique target.
+        conflicts = frozenset(
+            issue.scenario.id
+            for issue in issues
+            if issue.reason != "no-id" and issue.scenario is not None and issue.scenario.id not in matched
+        )
+        return BddPairing(tuple(pairs), missing, tuple(issues), conflicts)
 
     @cached_property
     def regions_by_path(self) -> dict[str, tuple[Region, ...]]:
@@ -228,6 +351,28 @@ class Index:
         return Resolution(item)
 
 
+def _scenario_parents(items: tuple[Item, ...], definitions: Counter[tuple[str, int]]) -> dict[str, Item]:
+    """Only a uniquely identified requirement with sole ownership can receive a scenario's evidence."""
+    requirements = [item for item in items if item.id.kind == "req"]
+    owners = Counter(scenario for item in requirements for scenario in item.scenario_ids)
+    return {
+        scenario: item
+        for item in requirements
+        if definitions[item.id.key] == 1
+        for scenario in item.scenario_ids
+        if scenario and owners[scenario] == 1
+    }
+
+
+def _bdd_tag_problem(tag: Line, project: str | None, *, repeated: bool) -> _BddReason | None:
+    match = ID_ENTRY.fullmatch(tag.text)
+    if match is None or match[2] != "scn":
+        return "near-miss"
+    if project is not None and match[1] != project:
+        return "other-project"
+    return "duplicate" if repeated else None
+
+
 def split_lines(text: str) -> tuple[Line, ...]:
     """Number text's lines from 1, split at each newline alone, as Git counts them; a final newline adds no line."""
     return tuple(Line(number, raw) for number, raw in enumerate(text.removesuffix("\n").split("\n"), 1)) if text else ()
@@ -243,7 +388,9 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
     links: list[Link] = []
     misses: list[NearMiss] = list(specs.near_misses)
     regions: list[Region] = []
+    scenarios: list[BddScenario] = []
     for source in sources:
+        scenarios.extend(source.scenarios)
         found_links, found_misses = _tags(source)
         links.extend(found_links)
         misses.extend(found_misses)
@@ -260,6 +407,7 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
         removed=specs.removed,
         unfinished=specs.unfinished,
         invalid=specs.invalid,
+        scenarios=tuple(scenarios),
     )
 
 
