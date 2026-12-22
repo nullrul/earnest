@@ -184,7 +184,8 @@ every project with untested code on upgrade. A note for both would hide the loss
 A saved region is comparable when its text stands at its saved lines, or stands exactly once elsewhere in the same file.
 Its lines move with it. The other place can be an untested twin of code that was edited. So a moved region must keep its
 order among the saved regions of the file without a new overlap, and the nearest less indented code above it must be
-saved as well. The second rule finds a TypeScript twin below the edited function, which the order alone accepts. Decide each uncovered line in this order:
+saved as well. In TypeScript it can also have run on load, because a `let` initializer or a top-level statement is never
+saved. A Python `def` that ran on load does not count, or a new untested twin would read as a loss. The second rule finds a TypeScript twin below the edited function, which the order alone accepts. Decide each uncovered line in this order:
 
 1. The whole comparison is unavailable without a main record, with one older than version 4, with a malformed entry,
    or when mandatory evidence is unmet, because a line may be uncovered only through the failed case.
@@ -210,4 +211,8 @@ edited regions with a diff, which would guess which statement is the old one.
 - `survey` parses every unloaded TypeScript file on the original run. Mutation runs skip it.
 - Existing tests that compare whole finding lists can gain notes. Update an expectation only where the code in the fixture
   is truly untested.
+- One unrelated identical twin can downgrade other moved regions that it crosses. Their gaps are unknown and not a loss,
+  and the comparison is `partial`, which is the safe side.
+- A class inside an untaken top-level TypeScript branch still counts its header, static fields and `static {` line as
+  run.
 - There are no open questions.

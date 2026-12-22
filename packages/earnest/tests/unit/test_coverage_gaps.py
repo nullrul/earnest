@@ -178,12 +178,12 @@ def assessment(*regions, version=4, **others):
     return Record(version=version, judge={"requirements": entries})
 
 
-def compared(root, main, source=CODE, *, lines=(1, 2, 3, 4), gap=(3,), mixed=(), blocked=False):
-    """Compare one file, in which a case ran every line that is no gap."""
-    write(root, "a.py", source)
-    ran = frozenset(("a.py", line) for line in set(lines) - set(gap))
-    sources = {"a.py": Source(frozenset(lines), mixed=frozenset(mixed))}
-    measured = Measurement(build_index(Specs(items=()), []), (), {"tests/test_a.py::test_a": ran}, (), sources=sources)
+def compared(root, main, source=CODE, *, path="a.py", lines=(1, 2, 3, 4), gap=(3,), ran=(), mixed=(), blocked=False):
+    """Compare one file, in which a case ran every line that is no gap, and the lines of `ran` ran on load."""
+    write(root, path, source)
+    hits = frozenset((path, line) for line in set(lines) - set(gap) - set(ran))
+    sources = {path: Source(frozenset(lines), frozenset(ran), mixed=frozenset(mixed))}
+    measured = Measurement(build_index(Specs(items=()), []), (), {"tests/test_a.py::test_a": hits}, (), sources=sources)
     findings, comparison = coverage.compare(root, measured, main, blocked=blocked)
     return [(f.rule.removeprefix("earnest/"), f.line) for f in findings], comparison, [f.message for f in findings]
 
@@ -249,6 +249,30 @@ def test_an_untested_twin_of_edited_code_is_no_loss(tmp_path, source, lines, gap
     found, comparison, _ = compared(tmp_path, assessment(*saved), source, lines=lines, gap=(gap,))
     assert found == [("uncovered", gap)]
     assert comparison == Comparison("partial", (CHANGED,))
+
+
+# [utest->earnest-req-52]
+def test_a_new_python_twin_of_edited_code_is_no_loss_though_its_def_ran_on_load(tmp_path):
+    saved = part("a.py", 2, "\n".join(PY_FEE.split("\n")[1:6]))
+    found, comparison, _ = compared(
+        tmp_path, assessment(saved), f"{PY_EDITED}{PY_TWIN}", lines=range(1, 11), ran=(1, 5), gap=(9,)
+    )
+    assert found == [("uncovered", 9)]
+    assert comparison == Comparison("partial", (CHANGED,))
+
+
+# A TypeScript line that runs on load is never saved, though the code below it can be.
+TS_ROUTE = 'get("/x", (v) => {\n  if (v) {\n    return 1;\n  }\n  return 2;\n});\n'
+
+
+# [utest->earnest-req-52]
+def test_a_moved_typescript_region_below_a_line_that_ran_on_load_is_a_loss(tmp_path):
+    saved = part("a.ts", 2, "\n".join(TS_ROUTE.split("\n")[1:5]))
+    found, comparison, _ = compared(
+        tmp_path, assessment(saved), f"// route\n{TS_ROUTE}", path="a.ts", lines=(2, 3, 4, 6), ran=(2,), gap=(6,)
+    )
+    assert found == [("newly-uncovered", 6)]
+    assert comparison == Comparison("available")
 
 
 # [utest->earnest-req-52]

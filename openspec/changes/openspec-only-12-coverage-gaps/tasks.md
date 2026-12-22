@@ -78,6 +78,8 @@
   - [x] 5.4.6 Keep the regions of a requirement that a main check left unjudged.
   - [x] 5.4.7 Count a Python definition as run when a case ran its body, though it loaded before the measurement.
   Red: 14 tests failed without real Jest, and the test with the real packages failed too. Green: all pass.
+  - [x] 5.4.8 Call a moved TypeScript region below a line that ran on load a loss, and keep a Python twin unknown.
+    Red: the TypeScript case failed and the Python twin case passed. Green: both pass.
 - [ ] 5.5 Run `openspec-verify-change` on the final diff, or its checks by hand if it is unavailable, and show the report.
   Compare the code with the linked design files and the [runtime paths](design.md#runtime).
 - [ ] 5.6 Record recurring lessons, or record none.

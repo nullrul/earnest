@@ -472,7 +472,7 @@ def _places(root: Path, parts: Iterable[tuple[str, Part]], sources: Mapping[str,
     """Find each saved region at its saved lines, or else at the only other place in its file that holds its text.
 
     Such a text can also be an untested twin of code that was edited. So a region that moved must keep its order among
-    the other regions of the file, and the code that it is nested in must be saved too.
+    the other regions of the file, and the code that it is nested in must be saved too, or, outside Python, have run on load.
     """
     files: dict[str, list[tuple[str, Part]]] = defaultdict(list)
     for owner, part in parts:
@@ -488,7 +488,7 @@ def _places(root: Path, parts: Iterable[tuple[str, Part]], sources: Mapping[str,
             if part.first == place.start
             or (
                 all(_same_order(part, place, *other) for other in standing.items())
-                and _nested_in_saved(text, place.start, sources[path].lines, standing.values())
+                and _nested_in_saved(text, place.start, sources[path], path.endswith(".py"), standing.values())
             )
         }
         places[path] = [(owner, standing[part]) if part in kept else None for owner, part in held]
@@ -512,15 +512,19 @@ def _same_order(part: Part, place: range, other: Part, beside: range) -> bool:
     return place.start - part.first == beside.start - other.first
 
 
-def _nested_in_saved(text: list[str], first: int, lines: Collection[int], saved: Collection[range]) -> bool:
-    """Return whether the nearest code above a line that is indented less is saved, or whether there is none."""
+def _nested_in_saved(text: list[str], first: int, source: Source, python: bool, saved: Collection[range]) -> bool:
+    """Return whether the nearest code above a line that is indented less is saved, or whether there is none.
+
+    Outside Python such a line can also have run on load, because no region ever saves it. A Python `def` that ran on
+    load says nothing about its body, which may be an untested twin.
+    """
     indent = _indent(text[first - 1])
     for at in range(first - 1, 0, -1):
         if text[at - 1].strip() and _indent(text[at - 1]) < indent:
             if any(at in place for place in saved):
                 return True
-            if at in lines:
-                return False
+            if at in source.lines:
+                return at in source.ran and not python
     return True
 
 
