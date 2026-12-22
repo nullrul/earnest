@@ -75,6 +75,34 @@ def test_a_validator_cannot_replace_the_input_of_another_one(tmp_path, edited):
     }
 
 
+# [utest->earnest-req-44]
+def test_a_validator_cannot_supply_a_missing_file(tmp_path):
+    names = ("first.json", "second.json")
+    (tmp_path / "first.json").write_text("first")
+    launched = []
+
+    def validate(argv):
+        launched.append(argv[-1])
+        (tmp_path / "second.json").write_text("written by the validator")
+        return 0, b"accepted"
+
+    results = verify(tmp_path, tuple(Output(path=name, validator=VALIDATOR) for name in names), validate)
+    assert launched == [str(tmp_path / "first.json")]
+    assert results["first.json"]["status"] == "accepted"
+    assert results["second.json"] == {"status": "missing", "version": None}
+
+
+# [utest->earnest-req-44]
+def test_an_unreadable_file_is_unavailable_rather_than_missing(tmp_path, monkeypatch):
+    (tmp_path / ATLAS).write_bytes(b"{}")
+    launch = Mock(return_value=(0, b"accepted"))
+    monkeypatch.setattr(os, "open", Mock(side_effect=PermissionError))  # root can read every file
+    results = verify(tmp_path, (Output(path=ATLAS, validator=VALIDATOR),), launch)
+    monkeypatch.undo()
+    assert results == {ATLAS: {"status": "unavailable", "version": None}}
+    launch.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("left", "right"),
     [

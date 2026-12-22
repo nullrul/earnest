@@ -49,6 +49,24 @@ def _compiler(tmp_path, mode="ok"):
     return _offline_lean(tmp_path / "selected", mode), folder
 
 
+_MISMATCH = "Proof.lean:5:3: error: type mismatch\n"
+
+
+def _hang(monkeypatch, step):
+    """Let the given compiler step run until its caller's own limit stops it, and return what stopped it."""
+    run, stopped = subprocess.run, []
+
+    def hang(argv, **kwargs):
+        if step not in argv:
+            return run(argv, **kwargs)
+        assert kwargs["timeout"], "nothing would stop this compiler"
+        stopped.append(subprocess.TimeoutExpired(argv, kwargs["timeout"]))
+        raise stopped[0]
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    return stopped
+
+
 # [utest->earnest-req-47]
 def test_check_uses_the_selected_compiler_and_an_independent_witness_for_the_counter(tmp_path, monkeypatch):
     executable, folder = _compiler(tmp_path)
@@ -250,12 +268,18 @@ def test_every_step_of_a_check_sees_only_the_selected_compiler_and_its_own_fresh
         assert Path(argv[0]) == executable
         if "--version" not in argv:
             assert (Path(kwargs["cwd"]) / kwargs["env"]["LEAN_PATH"]).resolve() == folder
-            steps.append(next(arg for arg in argv if arg == "--stdin" or arg.endswith(".lean")))
+            assert kwargs["env"] == {"LANG": "C.UTF-8", "LEAN_PATH": "."}, "the caller's settings have no bound version"
+        step = next(arg for arg in argv if arg in ("--version", "--stdin") or arg.endswith(".lean"))
+        # Without an input of its own, a step would read whatever the caller's standard input holds.
+        steps.append((step, kwargs["input"]))
         return run(argv, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", observe)
-    assert lean.check_proof(executable, folder, COUNTER, CANDIDATE)["status"] == "checked"
-    assert steps == ["Counter.lean", "Proof.lean", "--stdin"]
+    proof = lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert proof["status"] == "checked"
+    *others, (last, witness) = steps
+    assert others == [("--version", ""), ("Counter.lean", b""), ("Proof.lean", b"")]
+    assert (last, digest(witness)) == ("--stdin", proof["theorem"])
 
 
 # [utest->earnest-req-48]
@@ -276,6 +300,7 @@ def test_the_approved_review_still_names_its_validation_in_any_key_order():
         ("relative", "Expected an absolute path to Lean 4.19.0 release build at commit 6caaee842e94"),
         ("failing", "Lean --version exited with status 3"),
         ("complaining", "Lean --version wrote diagnostics to stderr"),
+        ("hanging", "Lean --version timed out"),
     ],
 )
 def test_a_toolchain_that_does_not_cleanly_identify_itself_is_bound_to_nothing(tmp_path, monkeypatch, problem, reason):
@@ -283,6 +308,8 @@ def test_a_toolchain_that_does_not_cleanly_identify_itself_is_bound_to_nothing(t
     if problem == "relative":
         monkeypatch.chdir(tmp_path)
         executable = executable.relative_to(tmp_path)
+    elif problem == "hanging":
+        _hang(monkeypatch, "--version")
     else:
         # Lean's own banner is correct in both cases.
         extra = "raise SystemExit(3)" if problem == "failing" else "print('incompatible library', file=sys.stderr)"
@@ -291,6 +318,49 @@ def test_a_toolchain_that_does_not_cleanly_identify_itself_is_bound_to_nothing(t
         lean.check_proof(executable, folder, COUNTER, CANDIDATE)
     assert str(error.value) == reason
     assert not list(folder.iterdir())
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("step", "answer", "error", "reason"),
+    [
+        ("Proof.lean", (0, _MISMATCH, ""), lean.ProofRejectedError, "Lean rejected Proof"),
+        ("Proof.lean", (1, "", _MISMATCH), lean.ProofRejectedError, "Lean rejected Proof"),
+        ("--stdin", (1, _MISMATCH, ""), lean.ProofRejectedError, "Lean rejected the remaining_correct witness"),
+        ("Proof.lean", (2, "", ""), lean.CheckerUnavailableError, "Lean could not finish checking Proof"),
+        (
+            "--stdin",
+            (0, "", "no space left"),
+            lean.CheckerUnavailableError,
+            "Lean could not finish checking the witness",
+        ),
+    ],
+    ids=["error-at-exit-zero", "error-on-stderr", "wrong-witness", "silent-failure", "noise"],
+)
+def test_only_a_build_that_lean_finishes_and_accepts_has_versions_to_bind(tmp_path, step, answer, error, reason):
+    """The compiler leaves every module that a passing build leaves, so only its answer can withhold the record."""
+    executable, folder = _compiler(tmp_path)
+    code, stdout, stderr = answer
+    with executable.open("a") as script:
+        script.write(f"""    if {step!r} in sys.argv:
+        print({stdout!r}, end="")
+        print({stderr!r}, end="", file=sys.stderr)
+        sys.exit({code})
+""")
+    with pytest.raises(lean.ValidationError) as failure:
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert (type(failure.value), str(failure.value)) == (error, reason)
+    assert (folder / "Proof.olean").is_file()
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("step", ["-o", "--stdin"])
+def test_a_build_that_never_finishes_has_no_versions_to_bind(tmp_path, monkeypatch, step):
+    executable, folder = _compiler(tmp_path)
+    stopped = _hang(monkeypatch, step)
+    with pytest.raises(lean.CheckerUnavailableError) as failure:
+        lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert str(failure.value) == f"Lean {step} unavailable: {stopped[0]}"
 
 
 # [utest->earnest-req-48]
@@ -465,13 +535,15 @@ def test_nonzero_driver_exit_still_fails_the_case_with_unreadable_stdout(tmp_pat
     assert not gaps
 
 
+# The bound theorem speaks only of natural numbers, so its evidence covers no other input.
+# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("values", [(-1, 0), (5, -1), (5.0, 2), (5, True), ("5", 2)])
 def test_only_natural_numbers_reach_the_checked_counter(tmp_path, monkeypatch, values):
     executable, folder = _compiler(tmp_path)
     proof = lean.check_proof(executable, folder, COUNTER, CANDIDATE)
     monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError("must not launch")))
-    with pytest.raises(lean.ValidationError, match="natural numbers"):
+    with pytest.raises(lean.ValidationError, match=r"^Expected two natural numbers for remaining capacity$"):
         lean.invoke_counter(executable, folder, proof, *values)
 
 
@@ -626,7 +698,7 @@ def _answered(tmp_path, monkeypatch, generated, checked=None, *, submitted=None,
         target = [str(folder / "out/Proof.lean")] if action == "check" else []
         assert list(argv) == [*command, action, str(folder / "plan.json"), *target]
         plan = json.loads((folder / "plan.json").read_bytes())
-        if action == "generate" and checked:
+        if action == "generate" and checked and artifact is not None:
             (folder / "out/Proof.lean").write_bytes(artifact)
         reply = {"binding": plan["binding"], "reasons": []}
         if callable(answer):
@@ -823,6 +895,47 @@ def test_a_proof_file_that_differs_from_its_reported_version_is_never_checked(tm
 
 
 # [utest->earnest-req-48]
+def test_a_reported_proof_without_its_file_is_never_checked(tmp_path, monkeypatch):
+    def check(_reply):
+        pytest.fail("checked a proof that is not there")
+
+    result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, check, artifact=None)
+    assert result["status"] == "Incomplete"
+    # The missing file itself stops the attempt, before the comparison of all versions for the receipt finds it too.
+    assert result["reasons"] == [
+        "Changed or unavailable proof artifact",
+        "Changed or unavailable versions: Proof.lean",
+        "Validation verified, proof unavailable, behavior incomplete",
+    ]
+    assert result["proof"] == {**GENERATED, "status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("status", "reasons"),
+    [
+        (
+            "rejected",
+            ["Changed or unavailable proof artifact", "Validation verified, proof rejected, behavior incomplete"],
+        ),
+        ("unavailable", ["Validation verified, proof unavailable, behavior incomplete"]),
+    ],
+    ids=["verdict", "no-verdict"],
+)
+def test_a_verdict_does_not_carry_over_to_a_file_that_replaced_the_checked_one(tmp_path, monkeypatch, status, reasons):
+    """The new file has the same text, so only a verdict on the old one can be lost. An untouched rejection is Failed."""
+
+    def check(reply):
+        copy = tmp_path / "copy.lean"
+        copy.write_bytes(CANDIDATE)
+        copy.replace(tmp_path / "attempt/out/Proof.lean")
+        return 0, json.dumps(reply | {"proof": {**GENERATED, "status": status}, "behavior": {}}).encode()
+
+    result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, check)
+    assert (result["status"], result["reasons"]) == ("Incomplete", reasons)
+
+
+# [utest->earnest-req-48]
 @pytest.mark.parametrize(
     ("options", "reason"),
     [
@@ -831,8 +944,20 @@ def test_a_proof_file_that_differs_from_its_reported_version_is_never_checked(tm
         ({"candidate": Path("Submitted.lean")}, "Expected absolute declared input paths"),
         ({"command": ()}, "Expected the counter inputs and trusted command"),
         ({"command": ("python",)}, "Expected an absolute worker executable"),
+        ({"command": (sys.executable, 5)}, "Expected worker arguments"),
+        ({"command": (sys.executable, "prove.py\0")}, "Expected worker arguments"),
+        ({"deadline": float("inf")}, "Expected a finite absolute deadline"),
     ],
-    ids=["missing-input", "relative-input", "relative-proof", "no-command", "relative-command"],
+    ids=[
+        "missing-input",
+        "relative-input",
+        "relative-proof",
+        "no-command",
+        "relative-command",
+        "no-text-command",
+        "cut-command",
+        "no-deadline",
+    ],
 )
 def test_an_attempt_that_leaves_a_version_open_never_starts(tmp_path, monkeypatch, options, reason):
     project, inputs, command = _declared(tmp_path)
@@ -850,7 +975,7 @@ def test_an_attempt_that_leaves_a_version_open_never_starts(tmp_path, monkeypatc
             command=options.get("command", command),
             inputs=inputs,
             cases=_cases(),
-            deadline=time.time() + 60,
+            deadline=options.get("deadline", time.time() + 60),
             candidate=options.get("candidate"),
         )
     assert not (tmp_path / "attempt").exists()
@@ -917,6 +1042,8 @@ def test_a_late_edit_of_any_bound_file_makes_a_checked_proof_stale_whatever_its_
     assert attempt.finish()["reasons"][0] == "Changed or unavailable versions: counter, spec"
 
 
+# The deadline is part of the bound plan: a checked proof is stale from then on.
+# [utest->earnest-req-48]
 # [utest->earnest-req-50]
 @pytest.mark.parametrize(
     ("wall", "steady", "current"),
@@ -936,6 +1063,7 @@ def test_either_clock_can_expire_a_checked_attempt_before_its_receipt(tmp_path, 
         assert "Attempt deadline expired" in result["reasons"]
 
 
+# [utest->earnest-req-48]
 # [utest->earnest-req-50]
 @pytest.mark.parametrize(
     ("event", "reason"), [("interrupt", "Attempt interrupted"), ("slow", "Attempt deadline expired")]
@@ -959,8 +1087,11 @@ def test_an_attempt_that_stops_during_generation_stays_incomplete(tmp_path, monk
     assert result["status"] == "Incomplete"
     assert reason in result["reasons"]
     assert result["proof"]["status"] != "checked"
+    assert result["versions"]["build"] is None
 
 
+# A receipt inside the project, or in the folder of another run, could change a bound input or an earlier receipt.
+# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("place", ["inside", "alias"])
 def test_an_attempt_keeps_its_records_in_a_folder_of_its_own_outside_the_project(tmp_path, monkeypatch, place):
