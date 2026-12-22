@@ -301,18 +301,21 @@ Scenario: Valid password
 | A tag names a removed requirement or scenario | error, with pending links under [D4](#d4) | [SC9](../proposal.md#sc9) |
 | A tag names an ID that no spec defines | error | [SC8](../proposal.md#sc8), [SC9](../proposal.md#sc9) |
 
-`earnest check` adds one finding of the same kind, because only its test run can see it:
+`earnest check` adds these findings, because only its test run can see them:
 
 | Problem | Level | Criteria |
 | --- | --- | --- |
 | A required test passes without running production code ([D17](#d17)) | error | [SC1](../proposal.md#sc1), [SC2](../proposal.md#sc2) |
+| No measured test runs a region of production code ([D17](#d17)) | note | [SC13](../proposal.md#sc13) |
+| A region lost its last test since the main assessment ([D17](#d17)) | warning | [SC13](../proposal.md#sc13) |
+| A production file could not be measured | note | [SC13](../proposal.md#sc13) |
 
 ### Assessment record
 
 Keep compatible verdicts, measured regions and evidence in `.earnest/assessment.json`. Migrate version 3
 atomically on the next successful check. Preserve compatible entries and extensions. Reject unknown newer
 formats. A missing key is a cache miss. Keep project, scope and version provenance for the last reliable
-per-scenario measurements. A failed or interrupted run cannot replace this history. Separate the
+measurements of each requirement, which include those of its scenarios. A failed or interrupted run cannot replace this history. Separate the
 supervisor and proof receipts from the assessment. Historical evidence may inform lint but cannot establish
 a fresh run.
 
