@@ -348,6 +348,25 @@ is **Incomplete**, even after an earlier rejection. A timely attempt is **Failed
 a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a surviving
 mutation. Otherwise, missing output, validation or evidence leaves it **Incomplete**.
 
+### Cancel a remote worker at its deadline
+
+`earnest.remote` launches one GitHub Actions run, cancels it at an absolute deadline and confirms how it ended.
+The workflow needs one job, a `workflow_dispatch` input named `correlation` and `run-name: earnest ${{ inputs.correlation }}`.
+Requests go through the installed `gh` and its login, which needs write access to Actions.
+
+```python
+controller = GitHubActions("owner/name", "worker.yml", "main", gh="/usr/bin/gh")  # earnest.github_actions
+attempt = RemoteAttempt("nightly", "first", deadline=time.time() + 3600)  # earnest.remote
+done = supervise_remote(attempt, controller, records)
+done = resume_remote(records / "nightly/first", controller)  # after a crash or an Incomplete result
+```
+
+A resume keeps the original deadline and never launches again. Pass `cancel=True` to cancel now. **Cancelled** and
+**Finished** come with `termination.json`, written only after GitHub shows the same run, attempt and runner as ended.
+An accepted cancel request proves nothing, so without that status the result is **Incomplete** and you can resume again.
+Finished says how the worker ended and leaves its outputs unchecked. Restarting a dead supervisor is up to you.
+This is tested offline only. It has not yet cancelled a real run.
+
 ### Verify the capacity counter with Lean
 
 Run this offline example from the repository root with `uv`, the development environment
