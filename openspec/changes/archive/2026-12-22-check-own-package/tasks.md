@@ -21,8 +21,10 @@
 
 - [x] 4.1 Run every scenario including the [exit scenario](proposal.md#exit-scenario). See the
   [record](#verification-record).
-- [ ] 4.2 Pass all tests, lint, type checks and the build.
-  Lint, type checks and the focused tests pass. The full suite and the build wait for CI on the pushed commit.
+- [x] 4.2 Pass all tests, lint, type checks and the build.
+  CI on commit `3113345` passed in the [push run](https://github.com/nullrul/earnest/actions/runs/51146137318) and the
+  [PR run](https://github.com/nullrul/earnest/actions/runs/51146158755): 2186 tests passed, 38 skipped, 95% coverage,
+  with lint, type checks and the build.
 - [x] 4.3 Match every spec scenario of the change by ID and title to a passing BDD case.
 - [x] 4.4 Review the diff for defects and simplify it. Fix every finding.
 - [x] 4.5 Run `openspec-verify-change` on the final diff, or its checks by hand if it is unavailable.

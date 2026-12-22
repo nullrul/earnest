@@ -117,6 +117,13 @@ for example in `conftest.py`. A hook that calls production code gives every test
 count as detecting a mutation, even if the test itself checks nothing. Earnest cannot tell the two apart, so keep
 production calls and assertions out of hooks. Earnest's own hooks never count.
 
+### Know the limit of mutation checks
+
+When the measured code of a requirement holds nothing to mutate, no mutation check runs for it. That is code that mutmut
+cannot change, or TypeScript without the [operators Earnest changes](#check-typescript-with-jest). A test that runs such
+code without asserting anything then passes `earnest check` with exit 0, and the requirement shows as judged, not
+evidenced, when the judge accepts it.
+
 ### Check TypeScript with Jest
 
 Earnest measures each Jest test on its own, as it does with pytest. The project supplies the tools in its root

@@ -8,6 +8,10 @@ requires a validated contract, checked proof and passing behavioral tests.
 Revised (owner decision, 2026-12-22): change 15 is dropped and its number stays unused. Remote supervision
 and production cancellation are [out of scope](proposal.md#scope).
 
+Revised (Claude under owner delegation, 2026-12-22): the small change
+[check-own-package](/openspec/changes/archive/2026-12-22-check-own-package/proposal.md) added `pytest_observer.py` and
+`earnest.toml`, an evidence integrity fix found by the self-trial.
+
 Revised on 2026-12-07 (user decision): earnest never tags code. A requirement's code is the lines that its tests run, from
 per-test coverage, which restores the decision of PR #41 ([D17](design/architecture.md#d17)). Change 9 becomes
 `openspec-only-9-code-from-coverage` and comes before changes 5 to 8.
@@ -33,7 +37,7 @@ this the same day.
 | --- | --- | --- |
 | [proposal.md](proposal.md) | What has to work and for whom? | approved (user, 2026-12-20), revised (owner decision, 2026-12-22) |
 | [design/architecture.md](design/architecture.md) | Which components make each decision? | approved (user, 2026-12-20), revised (owner decision, 2026-12-22) |
-| [design/structure.md](design/structure.md) | Where does each responsibility live? | approved (user, 2026-12-20) |
+| [design/structure.md](design/structure.md) | Where does each responsibility live? | approved (user, 2026-12-20), revised (Claude under owner delegation, 2026-12-22) |
 | [Change sequence](#change-sequence) | What must each change prove before the next? | approved (Astra under owner delegation, 2026-12-21 UTC), revised (owner decision, 2026-12-22) |
 
 The first three decisions cover the agreed product and structure. The sequence records a delegated engineering

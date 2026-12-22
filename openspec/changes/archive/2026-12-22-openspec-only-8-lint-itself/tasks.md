@@ -27,9 +27,10 @@
 
 - [x] 4.1 Run every scenario including the [exit scenario](proposal.md#exit-scenario). Show commands, output and exit
   codes. See the [record](#verification-record).
-- [ ] 4.2 Pass all tests, lint, type checks and the build.
-  Lint, type checks and the focused tests pass. The full suite, the build and the new step on GitHub's runner wait for
-  CI on the pushed commit.
+- [x] 4.2 Pass all tests, lint, type checks and the build.
+  CI on commit `3113345` passed in the [push run](https://github.com/nullrul/earnest/actions/runs/51146137318) and the
+  [PR run](https://github.com/nullrul/earnest/actions/runs/51146158755): 2186 tests passed, 38 skipped, 95% coverage,
+  with lint, type checks, the build and the new step on GitHub's runner.
 - [x] 4.3 Match every spec scenario of the change by ID and title to a passing BDD case.
 - [x] 4.4 Review the diff for defects and simplify it. Add a task for each finding and fix it.
   - [x] 4.4.1 Apply open changes. Linting main alone gave 11 errors for this change's own tests.

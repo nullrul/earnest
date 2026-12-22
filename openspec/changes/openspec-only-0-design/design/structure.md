@@ -3,11 +3,14 @@
 The [architecture](architecture.md) defines behavior and permissions. This is the target layout after the
 build changes. Each line names a responsibility. Paths start at the project root.
 
+Revised (Claude under owner delegation, 2026-12-22): added `pytest_observer.py` and `earnest.toml`.
+
 ## File tree
 
 ```text
 .
 ├─ Makefile                        (edit) Run project lint from the root.
+├─ earnest.toml                    (new)  Name the folder in which pytest and mutmut run.
 ├─ scripts/lint-specs.sh           (new)  Lint main, or each open change applied to it.
 ├─ .pre-commit-config.yaml         (edit) Check links before commit.
 ├─ .github/workflows/ci.yml        (edit) Run the same file checks in CI.
@@ -30,6 +33,7 @@ build changes. Each line names a responsibility. Paths start at the project root
 │  │  ├─ index.py                  (edit) Link stable IDs, parents and test locations.
 │  │  ├─ structural.py             (edit) Decide link errors and pending findings.
 │  │  ├─ pytest_runner.py          (new)  Read pytest outcomes and line contexts.
+│  │  ├─ pytest_observer.py        (new)  Observe pytest cases from a copy outside the project.
 │  │  ├─ jest_runner.py            (new)  Map Jest cases to TypeScript source lines.
 │  │  ├─ jest_bridge.cjs           (new)  Run Jest and reconcile case results.
 │  │  ├─ jest_environment.cjs      (new)  Observe Jest bodies and feature steps.
@@ -70,6 +74,7 @@ build changes. Each line names a responsibility. Paths start at the project root
 
 | Path | Responsible for | Component |
 | --- | --- | --- |
+| `earnest.toml` (new) | The one folder in which pytest and mutmut run | Runners |
 | `src/earnest/cli.py` | Arguments, the `lint` and `check` commands, the order of one run, the exit code | Command surface |
 | `src/earnest/adapters/__init__.py` | Walking the project folder, leaving out the folders of [D6](architecture.md#d6) and [D9](architecture.md#d9), and giving each file to its reader | Scanner |
 | `src/earnest/adapters/gherkin.py` | Tags and the start of each scenario in a `.feature` file | Scanner |
@@ -81,6 +86,7 @@ build changes. Each line names a responsibility. Paths start at the project root
 | `src/earnest/judge/` | The question, the model call, saved answers, judged texts and overrides; calls `specs.py` for old spec text; gets the code regions from `cli.py` | Judge |
 | `src/earnest/judge/change.py`, `change.txt` | New in change 4: the judged text and its digest, the comparison with the record entry, region pairs and diffs; the prompt for the change question | Judge |
 | `src/earnest/pytest_runner.py`, `jest_runner.py` (new) | Return current case outcomes and measured original lines | Runners |
+| `src/earnest/pytest_observer.py` (new) | Record the feature, binding and step sources of each pytest execution | Runners |
 | `src/earnest/jest_bridge.cjs`, `jest_environment.cjs`, `jest_source.cjs` (new) | Observe individual Jest cases and original locations inside the Node process | Runners |
 | `src/earnest/coverage.py` | Attribute shared lines, report current gaps and compare prior scenario coverage | Coverage |
 | `src/earnest/evidence.py` | Check required passes before judgment, then assess mutations | Evidence |

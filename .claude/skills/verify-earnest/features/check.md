@@ -2,7 +2,8 @@
 
 Run `earnest lint` at the project root containing `openspec/`. It reads main specs by default.
 Passing `--change NAME` applies one open change in memory. The file walk excludes hidden folders,
-`node_modules`, `build`, `dist`, virtual environments, top-level `mutants` and nested projects.
+`node_modules`, `build`, `dist`, virtual environments, nested projects, and `mutants/` at the top and in the test folder
+that `earnest.toml` names.
 Lint checks the links, reports SARIF on stdout and prints a summary on stderr. It runs no tests or
 judge and leaves any existing assessment unchanged.
 
