@@ -113,12 +113,12 @@ Keep the existing prompt templates, stub protocol, evidence order and record for
 
 - [x] 3.1 Run all nine behaviour scenarios and the [exit command](proposal.md#exit-scenario) on the final
   change. Show the commands, passing output and exit codes, including the cold and repeat process counts.
-- [ ] 3.2 Confirm the full test suite, lint, type checks and package build pass in normal CI on the exact candidate.
-- [ ] 3.3 Match every [spec scenario](specs/judge-check/spec.md#added-requirements) by ID and title to a passing test.
+- [x] 3.2 Confirm the full test suite, lint, type checks and package build pass in normal CI on the exact candidate.
+- [x] 3.3 Match every [spec scenario](specs/judge-check/spec.md#added-requirements) by ID and title to a passing test.
 - [x] 3.4 Obtain independent defect and simplification reviews. In disposable copies, break each retained
   behaviour covered by migrated tests in turn. Require a failing check, restore any lost assertion, fix
   every finding and recheck the final diff.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue
   and warning and verify remaining unchecked items by hand. Compare the implementation with the
   [linked designs](design.md#maps-to), [runtime paths](design.md#runtime) and [layer review](design.md#layer-review).
   Confirm no gaps or added pass-through layers remain.
@@ -247,6 +247,37 @@ Independent defect and simplification reviews verified the corrections. The recu
 executable checks. Validate the original region before translating a citation. Check both kinds before
 sharing a historical diff. Compare actual request bytes with expectations independent of the template.
 The tests record those rules. No additional shared guidance change is needed.
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/50947003307) and [PR CI](https://github.com/nullrul/earnest/actions/runs/50947011170) at [`ccf6f1f`](https://github.com/nullrul/earnest/commit/ccf6f1f44b9248395c28432805d35b395efc9e54) each passed 1151 tests with 98% reported coverage, Python and documentation lint, and the package build.
+
+All 63 main and proposed scenarios match BDD cases by ID and title. Both CI logs confirm
+that all 69 BDD tests passed. Change 6 tracks the 6 additional cases that need stable IDs.
+
+The wheel and source distribution matched all 18 tracked package files. The unpacked wheel
+and checkout agreed on exit codes, findings, levels and assessment digests for seven independent
+offline CLI checks. The repeated offline adapter proof on the same wheel reproduced the A, B,
+unchanged B and broken results above. File-only lint before sync reported 25 orphaned links, all
+to the three new requirements. A disposable copy with the reviewed delta applied traced all 28
+requirements with no findings. The live Mac smoke preceded this revision. It supplies no live
+verification for the new build.
+
+### OpenSpec verification
+
+The [selection path](design.md#select-and-measure-before-consulting-the-judge) checks the selector and
+reads the record before measurement. A failed mandatory case stops before any judge process.
+The [comparison](design.md#compare-an-edited-obligation-separately) checks prior text and IDs, then
+compares changed obligations separately. The judge resolves overrides, full context, diffs and reuse
+per kind. The adapter checks the selected login only for pending work, bounds both processes and checks
+the entire response before the reporter can replace the record.
+
+The three proposed requirements have nine matching scenarios. The four runtime diagrams cover all nine.
+The [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries)
+and [runtime permissions](/openspec/changes/openspec-only-0-design/design/architecture.md#runtime-and-permissions)
+match the implementation. Independent defect and simplification reviews closed the recorded findings.
+No critical issue, warning, unverified scenario or pass-through layer remains in this change.
+The separate verification fixture builder and a new live request were outside the exit checks.
 
 ## Scope paths
 
