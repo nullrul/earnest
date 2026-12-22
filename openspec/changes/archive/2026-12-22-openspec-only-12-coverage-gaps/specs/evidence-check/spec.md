@@ -47,11 +47,11 @@ and project files unchanged.
 
 `earnest-req-52`
 
-`earnest check` SHALL compare uncovered lines with the code measured in the last main assessment, also for a
-selected change. A line in a saved region that its file still holds, in the same order as the other regions, SHALL
-be a warning naming the requirements that ran it. Other uncovered lines SHALL stay notes. Lines that a remaining test
-runs SHALL be neither. Without a reliable comparison, or for a saved file that now has no measurement, the check SHALL
-say why it is unavailable. A loss SHALL leave the exit code and project files unchanged.
+`earnest check` SHALL compare uncovered lines with the last main assessment, also for a selected change. A line
+of a saved region that its file still holds, in the same order as other regions, SHALL be a warning naming the
+requirements that ran it. Other uncovered lines SHALL stay notes. Lines that a test runs SHALL be neither. The check
+SHALL say why a comparison is unreliable or a saved file now has no measurement. A loss SHALL leave the exit code
+and project files unchanged.
 
 #### Scenario: Removing a scenario exposes only the lines that lost their final test
 

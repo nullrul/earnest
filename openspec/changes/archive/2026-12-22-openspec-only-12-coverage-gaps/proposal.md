@@ -46,6 +46,8 @@ scenario. [SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12) supp
 
 Specs approved (Claude under owner delegation, 2026-12-22)
 
+The shortened statement of `earnest-req-52` was approved (Claude under owner delegation, 2026-12-22)
+
 [Removing a scenario exposes only the lines that lost their final test](specs/evidence-check/spec.md#scenario-removing-a-scenario-exposes-only-the-lines-that-lost-their-final-test)
 in `evidence-check`. From the repository root, run the scenario in `test_coverage_gaps.py` (new):
 

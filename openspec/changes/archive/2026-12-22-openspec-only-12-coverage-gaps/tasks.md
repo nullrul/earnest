@@ -47,9 +47,9 @@
   The behaviour scenarios of 1.1 gave the red run at the command. These tests came after 3.5. Green: 3 passed.
 - [x] 3.5 Connect `_check`. Pass 3.4 and all behaviour scenarios.
   Green: `test_coverage_gaps.py` in `integration` and `steps`.
-- [ ] 3.6 Run the full suite. For each finding list that gained a note, confirm that the fixture's code is untested
+- [x] 3.6 Run the full suite. For each finding list that gained a note, confirm that the fixture's code is untested
   before changing the expectation.
-  Open: the full suite runs in CI. Of the focused files, three existing lists gained the note for `clear_failures` at
+  The full suite passed in CI at `4df6c09`, see the [record](#full-suite). Of the focused files, three existing lists gained the note for `clear_failures` at
   `src/checkout/auth.py` line 28, which no test calls: `earnest-scn-6`, `earnest-scn-35` and one test in `test_cli.py`.
 
 ## 4. Documentation
@@ -65,11 +65,11 @@
   with `EARNEST_TEST_REAL_JEST=1`. Show commands, output and exit codes.
   Exit 0 each: the exit scenario (1 passed), all delta scenarios scripted, and `test_coverage_gaps.py` and
   `test_jest_coverage.py` with real Jest.
-- [ ] 5.2 Pass all tests, lint, type checks and the build.
-  `make lint` and `uv build` exit 0. Open: all tests, in CI.
+- [x] 5.2 Pass all tests, lint, type checks and the build.
+  All CI jobs passed at `4df6c09`: tests, Python and documentation lint with type checks, and the build.
 - [x] 5.3 Match every spec scenario of the change by ID and title to a passing BDD case.
   `earnest lint --change openspec-only-12-coverage-gaps` exits 0 with no findings, and the cases pass under 5.1.
-- [ ] 5.4 Review the diff for defects and simplify it. Add a task for each finding and fix it.
+- [x] 5.4 Review the diff for defects and simplify it. Add a task for each finding and fix it.
   - [x] 5.4.1 An untested twin of edited code is no loss: require the saved order and saved enclosing code.
   - [x] 5.4.2 Include a production file with a test-like name once a case ran it, and call a file gone only if it is.
   - [x] 5.4.3 Report a Python file that is too large to parse as unmeasured.
@@ -80,9 +80,69 @@
   Red: 14 tests failed without real Jest, and the test with the real packages failed too. Green: all pass.
   - [x] 5.4.8 Call a moved TypeScript region below a line that ran on load a loss, and keep a Python twin unknown.
     Red: the TypeScript case failed and the Python twin case passed. Green: both pass.
-- [ ] 5.5 Run `openspec-verify-change` on the final diff, or its checks by hand if it is unavailable, and show the report.
+  - [x] 5.4.9 Bring `earnest-req-52` to at most 500 characters and have the changed text approved.
+    `94e1202` changed it after the specs were approved, from 476 to 567 characters, and strict validation failed.
+    Now 500 characters with the same meaning, approved again. Strict validation passes with 10 of 10 items.
+- [x] 5.5 Run `openspec-verify-change` on the final diff, or its checks by hand if it is unavailable, and show the report.
   Compare the code with the linked design files and the [runtime paths](design.md#runtime).
-- [ ] 5.6 Record recurring lessons, or record none.
+  Checked by hand, with no critical issue left after 5.4.9. See the [record](#openspec-verification).
+- [x] 5.6 Record recurring lessons, or record none.
+  See [lessons](#lessons).
+
+## Verification record
+
+Every result is for [`4df6c09`](https://github.com/nullrul/earnest/commit/4df6c096c56b9e5853d293a797c74b53e33bf95e) on
+2026-12-22. The judge was an offline stub in every run.
+
+### Focused checks
+
+Run from the repository root. `/tmp/ts` holds the Jest toolchain.
+
+```bash
+export EARNEST_TEST_JEST_ROOT=/tmp/ts
+T=packages/earnest/tests
+uv run --project packages/earnest pytest $T/steps/test_coverage_gaps.py -k removing_a_scenario_exposes_only_the_lines_that_lost_their_final_test
+uv run --project packages/earnest pytest $T/steps/test_coverage_gaps.py
+uv run --project packages/earnest pytest $T/steps/test_evidence_check.py $T/steps/test_bdd_mutations.py
+uv run --project packages/earnest pytest $T/unit/test_coverage_gaps.py $T/unit/test_jest_runner.py $T/unit/test_reporter.py $T/integration/test_coverage_gaps.py
+EARNEST_TEST_REAL_JEST=1 uv run --project packages/earnest pytest $T/steps/test_coverage_gaps.py $T/steps/test_jest_coverage.py
+EARNEST_TEST_REAL_JEST=1 uv run --project packages/earnest pytest $T/integration/test_coverage_gaps.py $T/unit/test_coverage_gaps.py $T/integration/test_jest_coverage.py -k "coverage_gaps or real_packages"
+```
+
+| Check | Summary | Exit |
+| --- | --- | --- |
+| Exit scenario | 1 passed, 7 deselected | 0 |
+| All 8 new scenarios, scripted Jest | 8 passed | 0 |
+| Step modules with 6 of the 8 modified scenarios | 9 passed | 0 |
+| Unit and integration, scripted Jest | 232 passed, 1 skipped | 0 |
+| All 8 new scenarios, and the Jest module with the other 2 modified ones, real Jest | 20 passed | 0 |
+| Unit and integration, real Jest | 47 passed, 87 deselected | 0 |
+
+### Full suite
+
+It ran in CI and not locally. The [branch run](https://github.com/nullrul/earnest/actions/runs/51095271525) and the
+[pull request run](https://github.com/nullrul/earnest/actions/runs/51095297890) both succeeded. The branch run passed
+2130 tests with 38 skipped. CI has no Jest packages, so it runs the scripted protocol only.
+
+### OpenSpec verification
+
+The `openspec-verify-change` skill is not available in this environment, so its checks were done by hand.
+
+- Each of the 16 delta scenarios matches one BDD case by ID and title, and all pass.
+- `earnest lint --change openspec-only-12-coverage-gaps` exits 0 with no finding. Plain `earnest lint` exits 1 with 29
+  `earnest/orphaned` errors until the archive adds the two new requirements to the main spec.
+- The code follows the [runtime paths](design.md#runtime): only the original run surveys files, and `compare` runs after
+  `validate` and before the judge, also for a blocked check. The diagram leaves out `keep_unjudged`, which the
+  [structure](design.md#structure) lists. It runs just before `write_record`.
+- **Critical, fixed:** at `4df6c09`, `openspec validate --all --strict` with OpenSpec 2.2.0 exited 1, with 9 of 10 items
+  passed, because the text of `earnest-req-52` was over 500 characters (5.4.9). With the shortened text it exits 0, with
+  10 of 10 items passed. This result is for the shortened text, which changes no code.
+
+### Lessons
+
+- `earnest lint --change <name>` does not check what `openspec validate --all --strict` checks, such as the length of a
+  requirement. After any edit to a delta spec, run both and have the new text approved again. No CI job runs the strict
+  validation, so a review fix could break it unnoticed.
 
 ## Scope paths
 

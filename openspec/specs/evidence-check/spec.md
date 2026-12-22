@@ -23,7 +23,8 @@ prior assessment.
 - **GIVEN** the repo maintainer's "seeded-change" repository, with a test too weak for its code, and the stub model as the judge
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** the SARIF log holds an error at each covered source line where a break went unnoticed
-- **AND** its only other finding is the warning for the test that the judge finds not satisfied
+- **AND** its only other findings are the warning for the test that the judge finds not satisfied and the note for the
+  function that no test runs
 - **AND** the check exits with code 1
 
 #### Scenario: The code that a requirement's tests run is judged and broken
@@ -35,7 +36,8 @@ prior assessment.
 - **THEN** the saved implementation for the notice includes the two exercised bodies and excludes unrelated bodies
 - **AND** the report includes the implementation and test verdicts for the notice
 - **AND** its surviving mutations are attributed to the notice at the two exercised lines only
-- **AND** there is no finding on the unused function and the check exits 1
+- **AND** the only finding on the unused function is a separate `earnest/uncovered` note at its file and line
+- **AND** the check exits 1
 
 #### Scenario: An inconclusive mutation run cannot establish test detection
 
@@ -365,3 +367,107 @@ leave the prior assessment intact. A completed check with findings SHALL still r
 - **GIVEN** the CI pipeline has an assessment newer than the installed Earnest supports
 - **WHEN** it runs `earnest lint` and `earnest check` with an offline judge configured
 - **THEN** both commands explain the unsupported version, exit 2 and leave the assessment unchanged
+
+### Requirement: Code that no measured test runs is reported
+
+`earnest-req-51`
+
+`earnest check` SHALL report by original file and line the production code that no measured pytest or Jest
+case runs, including a file that no test loads, which it SHALL read without running it. Module and class
+statements that ran during a load SHALL count as run. A file that cannot be measured SHALL be reported as
+unmeasured, apart from zero coverage. These findings SHALL be notes that leave the exit code, levels, verdicts
+and project files unchanged.
+
+#### Scenario: Uncovered code in both languages is reported at its file and line
+
+`earnest-scn-144`
+
+- **GIVEN** the repo maintainer has a tested Python function and a tested TypeScript function, each beside a function that no test runs
+- **WHEN** the CI pipeline runs `earnest check` twice without edits, with a satisfying offline judge
+- **THEN** each report holds one `earnest/uncovered` note for each untested function at its original file and first uncovered line
+- **AND** no such note names a line that a test runs
+- **AND** both requirements reach evidenced and both checks exit 0
+
+#### Scenario: A file that no test loads is reported without running it
+
+`earnest-scn-145`
+
+- **GIVEN** the coding agent has added a Python file in a folder without `__init__.py` and a TypeScript file, and no test loads either
+- **AND** each file would write a marker file if it ran, and a third file holds only TypeScript types
+- **WHEN** the coding agent runs `earnest check` with passing tests and a satisfying offline judge
+- **THEN** `earnest/uncovered` notes cover the executable lines of the first two files and none names the third
+- **AND** no marker file exists and the check exits 0
+
+#### Scenario: A missing measurement is not reported as zero coverage
+
+`earnest-scn-146`
+
+- **GIVEN** the repo maintainer has a passing pytest project with a function that no test runs
+- **AND** it holds a TypeScript file without any linked Jest test, and an unloaded Python file outside any package that does not parse
+- **WHEN** the CI pipeline runs `earnest check` with a satisfying offline judge
+- **THEN** the function gets an `earnest/uncovered` note
+- **AND** each of the two files gets one `earnest/unmeasured` note with its reason and no `earnest/uncovered` note
+- **AND** the check exits 0 without starting Node
+
+### Requirement: Coverage lost since the main assessment is reported apart from other gaps
+
+`earnest-req-52`
+
+`earnest check` SHALL compare uncovered lines with the last main assessment, also for a selected change. A line
+of a saved region that its file still holds, in the same order as other regions, SHALL be a warning naming the
+requirements that ran it. Other uncovered lines SHALL stay notes. Lines that a test runs SHALL be neither. The check
+SHALL say why a comparison is unreliable or a saved file now has no measurement. A loss SHALL leave the exit code
+and project files unchanged.
+
+#### Scenario: Removing a scenario exposes only the lines that lost their final test
+
+`earnest-scn-147`
+
+- **GIVEN** the repo maintainer has a completed main assessment of a requirement with a unit test and two linked BDD cases
+- **AND** all three run a shared Python line, only the second BDD case runs one branch, and no test runs an unused function
+- **AND** a finished change removes the second scenario, and its BDD case is deleted
+- **WHEN** the CI pipeline runs `earnest check` twice with the change selected and a satisfying offline judge
+- **THEN** each report holds one `earnest/newly-uncovered` warning, at that branch, which names the requirement
+- **AND** the unused function stays an `earnest/uncovered` note and the shared line has no finding
+- **AND** both checks exit 0 and leave the source files and the main assessment unchanged
+
+#### Scenario: A removed Jest scenario exposes its original TypeScript line
+
+`earnest-scn-148`
+
+- **GIVEN** the repo maintainer has a completed main assessment of a TypeScript requirement whose second linked scenario alone runs one branch
+- **AND** a finished change removes that scenario, and its feature case and Jest binding are deleted
+- **WHEN** the CI pipeline runs `earnest check` with the change selected and a satisfying offline judge
+- **THEN** the only `earnest/newly-uncovered` warning is at the original line of that branch
+- **AND** the declaration and the condition that the remaining cases run have no finding and the check exits 0
+
+#### Scenario: A loss follows moved code and stays unknown for edited code
+
+`earnest-scn-149`
+
+- **GIVEN** the repo maintainer has a completed main assessment and a finished change that removes the only scenario of a branch
+- **WHEN** the coding agent adds comment lines above the function and runs `earnest check` with the change selected
+- **THEN** the `earnest/newly-uncovered` warning is at the new line of the branch
+- **WHEN** the coding agent instead edits the function's saved text and repeats the check
+- **THEN** the branch is an `earnest/uncovered` note that says its comparison is unavailable because the code changed
+- **AND** neither check exits nonzero
+
+#### Scenario: Gaps are reported when no comparison is possible
+
+`earnest-scn-150`
+
+- **GIVEN** the CI pipeline has a project with a function that no test runs
+- **WHEN** it runs `earnest check` with no main assessment, with a version 3 one, with one whose saved regions are malformed, and with a failing required test
+- **THEN** each report holds an `earnest/uncovered` note for the function and no `earnest/newly-uncovered` warning
+- **AND** each log and summary marks the comparison unavailable with its own reason
+- **AND** only the check with the failing test exits 1
+
+#### Scenario: A loss stays new until the main specs are assessed without the scenario
+
+`earnest-scn-151`
+
+- **GIVEN** the repo maintainer has checked a change that removes the only scenario of a branch, and then archived it
+- **WHEN** the coding agent runs `earnest check` on the main specs twice without edits
+- **THEN** the first report holds the same `earnest/newly-uncovered` warning as the check of the change
+- **AND** the second report holds an `earnest/uncovered` note at that line instead
+- **AND** `earnest lint` reports neither and both checks exit 0
