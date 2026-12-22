@@ -1,6 +1,7 @@
 """Exercise the counter command in a disposable project with a single selected Lean executable."""
 
 import ast
+import hashlib
 import json
 import os
 import shutil
@@ -11,7 +12,9 @@ from types import MappingProxyType
 from typing import Any, NamedTuple
 
 
-_SOURCE = Path(__file__).resolve().parents[3] / "examples/capacity-counter"
+_EXAMPLE = "examples/capacity-counter"
+# mutmut runs a copy of the tests one folder deeper, so the depth of this file is not fixed.
+_SOURCE = next(top / _EXAMPLE for top in Path(__file__).resolve().parents if (top / _EXAMPLE).is_dir())
 _FIXTURE = Path(__file__).parent / "fixtures/capacity-checker/lean.py"
 
 
@@ -32,6 +35,11 @@ CASES = MappingProxyType(
         "capacity-scn-4": _Case("No capacity", "tests/test_counter.py::test_no_capacity", (0, 0), 0),
     }
 )
+
+
+def digest(data: bytes) -> str:
+    """Compute an expected version without Earnest's own digest, which these tests check."""
+    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def _offline_lean(folder: Path, mode: str) -> Path:

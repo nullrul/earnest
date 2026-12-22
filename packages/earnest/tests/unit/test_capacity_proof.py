@@ -11,8 +11,7 @@ from pathlib import Path
 import pytest
 
 from earnest import lean, outputs, supervisor
-from earnest.index import digest
-from tests.capacity_proof_support import CASES, _offline_lean
+from tests.capacity_proof_support import CASES, _offline_lean, digest
 
 
 COUNTER = b"def remaining (capacity occupied : Nat) : Nat := capacity - occupied\n"
@@ -190,9 +189,11 @@ def test_checked_versions_identify_the_exact_sources_and_fresh_modules(tmp_path)
 
 
 # [utest->earnest-req-48]
-@pytest.mark.parametrize("artifact", ["Counter.olean", "Main.lean", "lean"])
+@pytest.mark.parametrize(
+    "artifact", ["Counter.lean", "Counter.olean", "Proof.lean", "Proof.olean", "Main.lean", "lean"]
+)
 @pytest.mark.parametrize("when", ["before", "during"])
-def test_the_driver_and_compiler_must_still_match_the_checked_build(tmp_path, monkeypatch, artifact, when):
+def test_every_source_module_and_the_compiler_must_still_match_the_checked_build(tmp_path, monkeypatch, artifact, when):
     executable, folder = _compiler(tmp_path)
     proof = lean.check_proof(executable, folder, COUNTER, CANDIDATE)
     target = executable if artifact == "lean" else folder / artifact
@@ -228,6 +229,15 @@ def test_each_changed_or_absent_version_is_stale_even_when_missing_from_both_obs
             assert outputs.stale_fields(other, prior) == [key]
     unavailable = {**prior, "spec": None, "validation": None, "counter": None}
     assert outputs.stale_fields(unavailable, unavailable.copy()) == ["counter", "spec", "validation"]
+
+
+# [utest->earnest-req-48]
+def test_a_version_beyond_the_required_ones_is_stale_when_it_is_dropped_added_or_edited():
+    prior = {key: digest(key.encode()) for key in (*INPUTS, "validation", *PROOF_FIELDS)}
+    bound = {**prior, "appendix": digest(b"appendix")}
+    assert outputs.stale_fields(bound, bound.copy()) == []
+    for one, other in ((bound, prior), (prior, bound), (bound, {**bound, "appendix": digest(b"edited")})):
+        assert outputs.stale_fields(one, other) == ["appendix"]
 
 
 # [utest->earnest-req-48]
