@@ -11,8 +11,9 @@ let the maintainer overrule it.
 
 `earnest-req-2`
 
-`earnest check` SHALL add a warning for each question the judge answers with "not satisfied", at the file and line the
-judge names, to its findings.
+`earnest check` SHALL report each unsatisfied judge verdict as a warning at the cited file and line.
+The warning SHALL carry the judge's observation, including its reasoning, and the summary SHALL include
+that reasoning.
 
 #### Scenario: Against the stub model the judge check reports its findings
 
@@ -33,14 +34,23 @@ judge names, to its findings.
 - **THEN** the SARIF log holds exactly one finding, the error for the requirement that has no SHALL statement
 - **AND** the summary gives the judged percentage as 0
 
+#### Scenario: A not-satisfied verdict is a warning with the judge's reasoning and location
+
+`earnest-scn-94`
+
+- **GIVEN** the repo maintainer's "seeded-change" repository has overrides and a stub judge that finds the rate-limit test unsatisfactory
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the `earnest/judge-not-satisfied` warning carries the judge's negative test observation at `tests/test_auth.py` line 6
+- **AND** the warning and summary explain that the test counts three failures and never reaches the fifth
+
 ### Requirement: An override holds while its code or tests are unchanged
 
 `earnest-req-6`
 
-`earnest check` SHALL accept an override while its fingerprint matches the code or tests it covers.
-When the fingerprint changes, it SHALL ask the judge again, report both verdicts at the override line
-and use the judge's verdict for the result and trace level. A negative verdict SHALL also produce a
-warning at the location the judge cites.
+`earnest check` SHALL use a matching override as the maintainer's observation without asking its question.
+On fingerprint drift it SHALL ask again, report both verdicts at the override line, use the judge's verdict
+for the result and trace level, and warn at the cited location for a negative verdict. Only requirements
+with every question satisfied or overridden SHALL count as judged.
 
 #### Scenario: An override whose code has changed is reported, and both verdicts show
 
@@ -62,6 +72,27 @@ warning at the location the judge cites.
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** the maintainer's verdict is the result for that question
 - **AND** the SARIF log holds no finding about the override
+
+#### Scenario: The judged percentage counts the requirements whose every question is satisfied or overridden
+
+`earnest-scn-95`
+
+- **GIVEN** the repo maintainer's "seeded-change" repository has two matching implementation overrides
+- **AND** one test verdict is satisfied, another is unsatisfied and the third requirement has no SHALL statement
+- **WHEN** the coding agent runs `earnest check` with the stub judge
+- **THEN** only the requirement with the matching override and satisfied test verdict reaches evidenced
+- **AND** the other two remain traced
+- **AND** the SARIF log and summary report 33 percent judged across the three requirements
+
+#### Scenario: An override is the observation of record, and the judge is not asked its question
+
+`earnest-scn-96`
+
+- **GIVEN** the repo maintainer's "seeded-change" repository has matching implementation overrides for the rate limit and lockout notice
+- **WHEN** the coding agent runs `earnest check` with the stub judge
+- **THEN** the SARIF log gives the maintainer's implementation observations at their override locations with the rate-limit reason
+- **AND** it gives the judge's unsatisfied rate-limit test verdict and satisfied lockout-notice test verdict at their cited lines
+- **AND** the judge receives only the two test questions and the assessment stores only those two judge verdicts
 
 ### Requirement: The judge's finding gives the fingerprint for an override
 
@@ -193,11 +224,11 @@ full judgement.
 
 `earnest-req-27`
 
-With compatible history and verified prior text, `earnest check` SHALL first ask whether a statement edit,
-a step edit or an added scenario changes the demand. Send only the old and new statements and scenario steps.
-On "yes" it SHALL judge in full. On "no" it SHALL keep valid verdicts for unchanged code and tests.
-Removing a scenario alone SHALL skip the change question and preserve positive and negative verdicts
-without asking the judge when code and tests are unchanged.
+With compatible history and verified prior text, `earnest check` SHALL first ask whether statement edits, step
+edits or added scenarios change the demand. Send only old and new statements and steps. On "yes" judge in full.
+A removal alone skips that question. On "no" or removal alone it SHALL keep valid positive and negative
+verdicts only if measured code and tagged unit and integration test regions match. Changed regions require verdict questions
+showing their diffs.
 
 #### Scenario: A reworded requirement keeps its verdict, and a requirement whose demand changed is judged again
 
@@ -220,7 +251,8 @@ without asking the judge when code and tests are unchanged.
 - **GIVEN** the coding agent has run `earnest check` on committed specs with a model that records each question
 - **AND** the third requirement has one satisfied and one unsatisfied verdict
 - **AND** the repo maintainer has added a scenario under the first requirement, reworded a step under the second
-  and removed a scenario under the third, keeping all statements, code and tests unchanged
+  and removed a scenario under the third, updating the matching BDD cases
+- **AND** all statements, measured code regions and tagged unit and integration test bodies remain unchanged
 - **AND** the model answers the change question with "yes" for the first and "no" for the second
 - **WHEN** the coding agent runs `earnest check` again
 - **THEN** only the first two requirements get a change question, each with just the old and new statements and scenario steps
@@ -231,8 +263,8 @@ without asking the judge when code and tests are unchanged.
 
 `earnest-scn-67`
 
-- **GIVEN** the coding agent has run `earnest check` on committed specs with two scenarios and two linked tests
-- **AND** the repo maintainer removes one scenario and its test while the remaining test still supplies all mandatory evidence
+- **GIVEN** the coding agent has run `earnest check` on committed specs with two scenarios, their matching BDD cases and two linked unit tests
+- **AND** the repo maintainer removes one scenario, its matching BDD case and its linked unit test while all remaining mandatory cases pass and measure production code
 - **WHEN** the coding agent runs `earnest check` again
 - **THEN** the judge receives no change question
 - **AND** both verdict questions include the statement, only the remaining scenario's steps and a diff removing the deleted test

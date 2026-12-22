@@ -10,8 +10,9 @@ Tell the coding agent, the repo maintainer and the CI pipeline which links from 
 
 `earnest-req-1`
 
-`earnest lint` and `earnest check` SHALL report every broken link between a test tag and a requirement as a finding with
-its rule, its file and its line, at the level of its rule.
+`earnest lint` and `earnest check` SHALL report every broken link between a test tag and a requirement
+or scenario at the rule's level, with its rule, file and line. Each requirement SHALL have exactly one
+trace level. Repeated lint runs on unchanged inputs SHALL produce identical SARIF.
 
 #### Scenario: Every seeded broken link is a finding at its file and line
 
@@ -29,6 +30,24 @@ its rule, its file and its line, at the level of its rule.
 - **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the check exits with code 1, with the SARIF log on stdout
+
+#### Scenario: Two checks of an unchanged repository write the same SARIF log
+
+`earnest-scn-92`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **WHEN** the coding agent runs `earnest lint` twice without changing any input
+- **THEN** both runs write byte-for-byte identical SARIF logs
+
+#### Scenario: Each requirement lands at exactly one trace level
+
+`earnest-scn-93`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the SARIF log gives each requirement exactly one trace level
+- **AND** a located finding identifies each untraced requirement or its unpaired scenario
+- **AND** the SARIF log and summary give the same traced percentage calculated from those levels
 
 ### Requirement: The check reads the project folder
 

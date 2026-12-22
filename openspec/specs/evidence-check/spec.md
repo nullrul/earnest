@@ -10,11 +10,10 @@ Show the repo maintainer and the coding agent which requirements have tests that
 
 `earnest-req-4`
 
-A requirement's code SHALL be the source lines its tagged tests execute, measured per test.
-`earnest check` SHALL judge those lines and report an error at each mutation's file and line
-when the linked tests miss it, even if other tests detect it. A failed mutation process,
-timeout, runner error or type-check rejection SHALL take precedence. The command SHALL then
-explain the incomplete run, exit 2 and preserve the previous assessment.
+`earnest check` SHALL judge the production lines measured per tagged test and linked BDD case for each
+requirement. It SHALL report an error at each mutant's file and line if these tests miss it, even if other
+tests detect it. A mutation process failure, timeout, runner error or type-check rejection SHALL take
+precedence. The command SHALL explain the incomplete run, exit 2 and preserve the prior assessment.
 
 #### Scenario: Against the stub model the evidence check reports a surviving mutant in code its tagged test executes
 
@@ -56,14 +55,35 @@ explain the incomplete run, exit 2 and preserve the previous assessment.
 - **THEN** only the first requirement gets a surviving mutation error at that line
 - **AND** only the second is evidenced and the check exits 1
 
+#### Scenario: A linked BDD case detects a mutation on its own branch
+
+`earnest-scn-97`
+
+- **GIVEN** the repo maintainer has a tagged unit test and a linked BDD case that execute a shared line
+- **AND** only the BDD case executes a second branch and checks its exact result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge and a mutation that changes that result
+- **THEN** the judged implementation includes the shared line and the branch reached only by the BDD case
+- **AND** the BDD case passes on the original code and fails on the mutant
+- **AND** the requirement reaches evidenced and the check exits 0
+
+#### Scenario: An unrelated BDD case cannot supply mutation detection
+
+`earnest-scn-98`
+
+- **GIVEN** the repo maintainer has two requirements whose linked tests execute the same line
+- **AND** only the second requirement's BDD case checks the exact result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge and a mutation only that case detects
+- **THEN** the report identifies the surviving mutation at its file and line for the first requirement only
+- **AND** only the second requirement reaches evidenced and the check exits 1
+
 ### Requirement: Evidence holds until the code or its tests change
 
 `earnest-req-5`
 
-`earnest lint` SHALL count compatible prior evidence only while the code and tests match. `earnest check` SHALL
-require current mandatory passes and a completed mutation check for evidence. A linked test SHALL detect a
-mutation in the requirement's measured code with no surviving mutation there. Passes that relied on unlinked
-tests or inconclusive results are stale. A mandatory stop SHALL give no judged or evidenced credit.
+Lint SHALL credit compatible evidence only for matching code and tests. Check SHALL require current mandatory
+passes and a complete mutation run where linked tests detect at least one mutant and miss none in the measured
+code. Unlinked or inconclusive results cannot count. Mandatory stops preclude judged or evidenced credit.
+Reports SHALL show one level per requirement and cumulative percentages.
 
 #### Scenario: An edit under an evidenced requirement drops it below evidenced until the evidence check reruns
 
@@ -82,14 +102,25 @@ tests or inconclusive results are stale. A mandatory stop SHALL give no judged o
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the requirement remains traced and the assessment stays unchanged
 
+#### Scenario: Each requirement lands at exactly one trace level, with three percentages
+
+`earnest-scn-99`
+
+- **GIVEN** the repo maintainer's "seeded-change" repository has a test too weak for its code
+- **AND** the stub judge uses the repository's canned evidence verdicts
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the SARIF log gives the rate limit only evidenced, the notice only judged and the audit log only traced
+- **AND** the summary reports 100 percent traced, 66 percent judged and 33 percent evidenced across the three requirements
+
 ### Requirement: Every required case passes with current evidence
 
 `earnest-req-33`
 
-`earnest check` SHALL require links for every required test kind and bind cases independently of outcomes.
-Each required case SHALL pass on original code with its own measured lines for this run, project, scope and
-input version. Any missing or invalid mandatory evidence SHALL stop judgement, reuse and mutation with a
-nonzero exit. Optional skips alone SHALL allow progress. Changed inputs SHALL block assessment replacement.
+`earnest check` SHALL require all mandatory links and bind cases independently of outcomes. Each required
+unit, integration and BDD case SHALL pass on original code with its own production hits for this run,
+project, scope and input version. Missing or invalid mandatory evidence SHALL stop judgement, reuse and
+mutation with a nonzero exit. Optional skips alone SHALL allow progress. Changed inputs SHALL block
+assessment replacement.
 
 #### Scenario: Missing mandatory evidence blocks both fresh and cached judgement
 
@@ -152,6 +183,39 @@ nonzero exit. Optional skips alone SHALL allow progress. Changed inputs SHALL bl
 - **GIVEN** the coding agent has a prior assessment and new measured passes for every required case
 - **WHEN** an input changes during offline judgement in `earnest check`
 - **THEN** the check identifies changed inputs, exits nonzero and leaves the prior assessment unchanged
+
+#### Scenario: Fresh BDD evidence precedes both judgement and verdict reuse
+
+`earnest-scn-100`
+
+- **GIVEN** the coding agent has a requirement with passing tagged tests, a linked BDD case and a recording offline judge
+- **WHEN** the agent runs `earnest check` with all cases passing and repeats it unchanged
+- **THEN** both runs measure every required case and the repeat reuses the first run's verdicts with zero new questions
+- **WHEN** the agent runs the check with the BDD case missing, skipped, deselected or failed, with and without saved verdicts
+- **THEN** each affected run identifies the unmet scenario and exits nonzero before judgement, reuse or mutation
+- **AND** no affected run writes an assessment or credits a requirement as judged or evidenced
+
+#### Scenario: BDD coverage cannot replace required tests or excuse an empty measurement
+
+`earnest-scn-101`
+
+- **GIVEN** the repo maintainer requires unit and integration tests and has a linked BDD case
+- **WHEN** the coding agent runs `earnest check` with the BDD case passing and either required test absent
+- **THEN** the report identifies the missing test kind at the requirement
+- **WHEN** both tagged tests exercise production code but the passing BDD case runs none
+- **THEN** the report identifies that case in a gap at the requirement's file and line
+- **AND** each run exits 1 before judgement, reuse or mutation
+
+#### Scenario: Each scenario outline example requires its own passing measurement
+
+`earnest-scn-102`
+
+- **GIVEN** the repo maintainer has one linked scenario outline with two examples that exercise different branches
+- **WHEN** the coding agent runs `earnest check` with both examples passing
+- **THEN** the runner's per-example results show each example's own branch and exclude the other example's branch
+- **AND** the parent requirement's measured code includes both branches
+- **WHEN** one example passes and the other is missing, skipped, deselected, failed or has no production hits
+- **THEN** the check identifies the unmet example and exits nonzero before judgement, reuse or mutation
 
 ### Requirement: A completed check preserves compatible assessment history
 
