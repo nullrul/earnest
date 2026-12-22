@@ -131,14 +131,14 @@ it changes and prints the line that marks it:
 
 ```text
 src/shop/limit.py:2: error earnest/evidence-failed: ... x_limit__mutmut_1 turns `if n > 10:` into `if n >= 10:`: ...
-`Equivalent: shop-req-1 at 91c17f915f4e, <reason>`
+`Equivalent: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, <reason>`
 ```
 
 First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text, above its
-first scenario, and replace `<reason>` with yours:
+first scenario, and replace `<reason>` with yours. It needs at least one letter or digit:
 
 ```text
-Equivalent: shop-req-1 at 91c17f915f4e, at exactly 10 both branches return 10
+Equivalent: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, at exactly 10 both branches return 10
 ```
 
 The next `earnest check` asks the judge one question for this mark: are the two versions functionally equivalent? The
@@ -149,15 +149,20 @@ counting.
 | --- | --- |
 | The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. |
 | The judge rejects it, fails or gives a malformed answer | The mutant still counts, the check exits 1 and the error says why. Earnest does not retry. After a failed Claude Code request it asks no further equivalence question in that run. |
+| Two surviving mutants of the requirement share the fingerprint | Both still count, the judge is not asked and the error says why. |
 | No surviving mutant has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
 
-- One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on.
+- One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on. A line
+  inside an HTML comment marks nothing.
 - The fingerprint covers the path, the function with its name, the changed line's place in it and the mutated function.
   Any edit to the function voids the mark. Moving the function within its file does not. In TypeScript the whole file
   takes the function's place, so any edit to the file voids the mark.
 - The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
-  another `EARNEST_JUDGE`, asks again. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only
-  while the mark, the saved answer and the file are unchanged.
+  another `EARNEST_JUDGE`, asks again. A rejection stays saved when you remove the mark, so writing it again does not ask
+  again. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while the mark, the saved
+  answer, the file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
+- A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
+  function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
 - A requirement still needs one detected mutation to be evidenced. Marks alone leave it judged.
 
 The judge can be wrong. It can miss the input that tells both versions apart, or misjudge code in other files, which it does
@@ -422,6 +427,11 @@ Earnest appends the output's absolute path. The validator starts in the worker's
 Choose distinct relative output names even when the filesystem ignores case or normalizes Unicode.
 The validator must exit 0 and print exactly `accepted` or `rejected`. Any other response leaves
 validation unavailable. Local supervision provides no sandbox or proof of remote cancellation.
+
+The check reuses answers from `.earnest/assessment.json`, so the worker must leave that file alone. If it differs from its
+version at launch, the attempt is **Incomplete** and no check runs. That includes a worker that runs `earnest check`
+itself. The file must not be a link. The comparison runs once, after the worker ends and before the check, so a process
+that the worker leaves behind can still edit the file later.
 
 One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
 Completion requires timely success, fresh accepted files, measured passes for every required case,

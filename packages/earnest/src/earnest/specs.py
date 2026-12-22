@@ -54,8 +54,8 @@ _KEY_NAME = "(Needs|Override|Equivalent)"
 _KEY = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|>[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII)
 _KEY_LINE = re.compile(rf"{_KEY_NAME}:(?: (\S.*))?")
 _OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
-# The reason is no placeholder, so that a line copied as printed still asks for one.
-_MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{12}),\s*(?!<reason>\s*$)(\S.*)")
+_MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{32}),\s*(\S.*)")
+_NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)  # what alone gives no reason
 _KEY_FIX = "write the key exactly as `{}: `, with a capital, no formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
 _NEEDS_FIX = f"write the types separated by `, `, each one of {_TYPE_LIST}"
@@ -64,7 +64,7 @@ _OVERRIDE_FIX = (
     " tests, with the 12 hex digits that the judge's finding prints"
 )
 _MARK_FIX = (
-    "rewrite it as `<project>-req-<number> at <fingerprint>, <reason>`, with the 12 hex digits that the error of the"
+    "rewrite it as `<project>-req-<number> at <fingerprint>, <reason>`, with the 32 hex digits that the error of the"
     " one surviving mutant prints and your own reason why it behaves like the original"
 )
 _KIND_FIX = "a requirement's ID has `req`, and a scenario's has `scn`"
@@ -799,7 +799,7 @@ def _scenario(file: _File, heads: Sequence[_Heading], index: int) -> Block:
     name = _name(head.title, "Scenario")
     found, rest = _identify(file, "scn", head, _body(file, heads, index), name)
     for line in rest:
-        if line.number not in file.fenced and _KEY.match(line.text.rstrip()):
+        if _key_match(file, line):
             file.misses.append(NearMiss(file.path, line.number, line.text.rstrip(), _MISPLACED_FIX))
     if found is not None:
         file.items.append(Item(found, file.path, head.number, name=name))
@@ -867,6 +867,14 @@ def _suggest_ids(found: Specs, free: dict[str, int]) -> Specs:
     return replace(found, problems=problems)
 
 
+def _key_match(file: _File, line: Line) -> re.Match[str] | None:
+    """Recognize a key line outside code fences. A mark inside an HTML comment is text, since no reader would see it."""
+    key = None if line.number in file.fenced else _KEY.match(line.text.rstrip())
+    if key and key.group(1).lower() == "equivalent":
+        return key if _KEY.match(_visible_lines(file.lines, file.fenced)[line.number - 1]) else None
+    return key
+
+
 def _keys(
     file: _File, owner: Id | None, rest: Sequence[Line]
 ) -> tuple[tuple[str, ...] | None, tuple[Override, ...], tuple[Mark, ...], list[Line]]:
@@ -876,7 +884,7 @@ def _keys(
     marks: list[Mark] = []
     kept: list[Line] = []
     for line in rest:
-        key = None if line.number in file.fenced else _KEY.match(line.text.rstrip())
+        key = _key_match(file, line)
         if key is None:
             kept.append(line)
             continue
@@ -933,7 +941,7 @@ def _override(file: _File, number: int, owner: Id, value: str) -> Override | Nea
 def _mark(file: _File, number: int, owner: Id, value: str) -> Mark | NearMiss:
     """Read an `Equivalent:` value under owner: a mark of one mutant of owner, or a near-miss."""
     parsed = _MARK.fullmatch(value)
-    if parsed is None:
+    if parsed is None or not _NO_REASON.sub("", parsed.group(5)):
         return NearMiss(file.path, number, value, _MARK_FIX)
     target = to_id(parsed)
     if fix := _misplaced(file, owner, target, "mark"):

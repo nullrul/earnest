@@ -828,17 +828,6 @@ def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_a
     assert len(raised(repo, mutant("src/pkg/core.py", 3, code))) == count
 
 
-# [utest->earnest-req-4]
-@pytest.mark.parametrize(
-    ("code", "body", "count"),
-    [(33, (5, 6), 0), (33, (3, 6), 1), (33, None, 1), (0, (5, 6), 1)],
-    ids=["never-called", "measured-body", "not-a-header", "called"],
-)
-def test_a_header_that_only_loaded_is_no_gap_in_the_tests_of_that_requirement(files_repo, code, body, count):
-    changed = replace(mutant("src/pkg/core.py", 3, code), body=body)
-    assert len(raised(files_repo(REGIONS), changed)) == count
-
-
 @pytest.mark.parametrize(
     ("code", "status"),
     [(-9, "segfault"), (-11, "segfault"), (35, "suspicious"), (2, "interrupted"), (None, "not checked"), (99, "99")],

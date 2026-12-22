@@ -64,7 +64,6 @@ print(json.dumps({path: inventory(path) for path in regions} if measured else Fa
 """
 # mutmut 3.8's `status_by_exit_code`, read once: no test killed the mutant, or a test or the type check stopped it
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
-_UNCALLED = 33  # no linked test calls the changed function
 # Only a failed executable test proves detection. mutmut also labels pytest's internal error (3) a kill.
 _KILLED = frozenset({1})
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
@@ -555,27 +554,23 @@ class Change:
 
 @dataclass(frozen=True)
 class Mutant:
-    """One mutation outcome from the linked tests of a single requirement. None means unchecked.
-
-    A change above a Python function's body, as to a default, holds the first and last line of that body.
-    """
+    """One mutation outcome from the linked tests of a single requirement. None means unchecked."""
 
     path: str
     line: int
     key: str
     code: int | None
     subject: str
-    body: tuple[int, int] | None = None
     change: Change | None = field(default=None, compare=False)
 
     @property
     def fingerprint(self) -> str:
-        """Return the 12 hex digits that a mark names, which hold while the function only moves within its file."""
+        """Return the 32 hex digits that a mark names, which hold while the function only moves within its file."""
         if self.change is None:
             return ""
         place = [self.path, self.change.name, self.line - self.change.first]
         text = canonical([*place, self.change.original, self.change.mutated])
-        return digest(text.encode()).removeprefix("sha256:")[:12]
+        return digest(text.encode()).removeprefix("sha256:")[:32]
 
     @property
     def edit(self) -> tuple[str, str]:
@@ -1090,9 +1085,7 @@ def _mutants(copy: Path, path: str, req: str) -> list[Mutant]:
         found = []
         for key, code in codes.items():
             change = _change(original, variants, lines, key)
-            line = _line(change)
-            body = _body_below(original[change.name], line)
-            found.append(Mutant(path, line, key, _code(code), req, body, change))
+            found.append(Mutant(path, _line(change), key, _code(code), req, change))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError) as error:
         msg = f"evidence: mutmut gave no readable result for {path}"
         raise EvidenceError(msg) from error
@@ -1116,14 +1109,6 @@ def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
                 if isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef):
                     found[f"{node.name}.{inner.name}"] = inner
     return found
-
-
-def _body_below(function: ast.FunctionDef | ast.AsyncFunctionDef, line: int) -> tuple[int, int] | None:
-    """Return the first and last line of a function's statements if line lies above them, in its header."""
-    first = function.body[1:2] if ast.get_docstring(function, clean=False) is not None else function.body[:1]
-    if not first or line >= first[0].lineno:
-        return None
-    return first[0].lineno, function.end_lineno or first[0].lineno
 
 
 def _function(key: str) -> tuple[str, str]:
@@ -1476,7 +1461,7 @@ def _standing(item: Item, key: object, recorded: Mapping[str, object]) -> dict[s
     return {
         mark: path
         for mark, path in _saved_equivalents(key).items()
-        if mark in marks and equivalent.confirmed(recorded, str(item.id), mark)
+        if mark in marks and (row := equivalent.confirmed(recorded, str(item.id), mark)) and row["path"] == path
     }
 
 
@@ -1624,7 +1609,7 @@ def counted(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
     found = []
     for mutant in _surviving(mutants):
         code = regions.get((mutant.subject, mutant.path), [])
-        if not _only_loaded(mutant, code) and any(region.first <= mutant.line <= region.last for region in code):
+        if any(region.first <= mutant.line <= region.last for region in code):
             found.append(mutant)
     return found
 
@@ -1657,18 +1642,6 @@ def _shown(mutant: Mutant, doubt: str | None) -> str:
         f" it: `Equivalent: {mutant.subject} at {mutant.fingerprint}, <reason>`"
     )
     return f"; {_short(mutant)} turns `{before}` into `{after}`: {advice}"
-
-
-def _only_loaded(mutant: Mutant, code: Iterable[Region]) -> bool:
-    """Return whether the change is to the header of a function that the linked tests never call.
-
-    Loading a module runs each of its `def` lines, so they are measured for every requirement with code in that file.
-    Without a call no test can notice such a change. Both mutmut and the measured lines must say that there is none.
-    """
-    if mutant.code != _UNCALLED or mutant.body is None:
-        return False
-    first, last = mutant.body
-    return not any(region.first <= last and first <= region.last for region in code)
 
 
 def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[Finding]:

@@ -70,6 +70,7 @@ class _Plan:
     end: float
     expected: cli.CheckPlan
     inputs: dict[str, str | None]
+    assessment: str | None
     correlation: str = field(default_factory=lambda: uuid4().hex)
 
     def remaining(self) -> float:
@@ -128,6 +129,12 @@ def _inputs(job: Attempt) -> dict[str, str | None]:
     return {str(path): outputs.fingerprint(path) for path in job.inputs}
 
 
+def _assessment(project: Path) -> str | None:
+    """Return the version of the saved assessment: None without one, and an empty text if it cannot be read safely."""
+    path = project / reporter.RECORD
+    return outputs.fingerprint(path) or ("" if os.path.lexists(path) else None)
+
+
 def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> _Plan:
     _validate(job)
     end = time.monotonic() + (job.deadline - time.time())
@@ -140,7 +147,7 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
     run.mkdir(exist_ok=True)
     folder.mkdir()
     (folder / "out").mkdir()
-    plan = _Plan(job, project, change, folder, end, expected, _inputs(job))
+    plan = _Plan(job, project, change, folder, end, expected, _inputs(job), _assessment(project))
     _publish(
         folder / "plan.json",
         {
@@ -148,6 +155,7 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
             "deadline": job.deadline,
             "command": _command(job.command),
             "inputs": plan.inputs,
+            "assessment": plan.assessment,
             "outputs": {item.path: _command(item.validator) for item in job.outputs},
             "plan": expected,
         },
@@ -347,6 +355,10 @@ def _inspect(plan: _Plan, observed: _Observed) -> None:
         return _run(argv, plan)
 
     observed.files = outputs.verify(plan.folder / "out", plan.job.outputs, validate)
+    # The check trusts the saved answers, and the input version leaves them out. Later the check itself replaces them.
+    if (saved := _assessment(plan.project)) != plan.assessment or saved == "":
+        observed.stops.append("Saved assessment changed or unreadable")
+        return
     if _changed(plan, observed):
         return
     for name, result in observed.files.items():

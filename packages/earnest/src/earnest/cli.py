@@ -300,10 +300,11 @@ def _settled(
     record: Record,
 ) -> tuple[evidence.Evidence, equivalent.Settled]:
     """Settle the marks of equivalent mutants, and take the saved answers that this check replaces out of the record."""
-    saved = record.judge.pop(equivalent.SLOT, None)
+    history = {equivalent.SLOT: record.judge.pop(equivalent.SLOT, None)}
     if proof.failing:  # no mutation ran, so no mark can be told stale
-        return proof, equivalent.Settled()
-    marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, {equivalent.SLOT: saved})
+        kept = equivalent.rejections(index, history)
+        return proof, equivalent.Settled(slot={equivalent.SLOT: kept} if kept else {})
+    marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history)
     return evidence.settled(proof, marks), marks
 
 

@@ -63,6 +63,9 @@ elif mode != "absent":
 if mode == "input":
     with (Path(project) / "src/pkg/atlas.py").open("a") as source:
         source.write("# edited after launch")
+if mode == "forge":
+    saved = Path(project) / ".earnest/assessment.json"
+    saved.write_text(saved.read_text().replace('"not-satisfied"', '"satisfied"'))
 if mode == "replace":
     Path("second.json").write_bytes(Path("atlas.json").read_bytes())
 if mode == "stall":
@@ -318,6 +321,29 @@ def duplicate(attempt, tmp_path, first):
         attempt("first", "wrong")
     assert _lines(tmp_path / "launches") == launches
     assert first.done.receipt.read_bytes() == before
+
+
+@given("the repo maintainer has an assessment that saves a rejected implementation")
+def rejected_history(attempt, offline, project):
+    offline.configure(cli_result({**PAIR, "implemented": {**PAIR["implemented"], "result": "not-satisfied"}}))
+    _status(attempt("honest"), "Failed", "implemented not satisfied")
+    assert '"not-satisfied"' in read(project, ".earnest/assessment.json")
+
+
+@when("the worker writes the atlas and turns the saved verdict into a satisfied one", target_fixture="forged")
+def forge(attempt, project):
+    run = attempt("forged", "forge")
+    assert '"not-satisfied"' not in read(project, ".earnest/assessment.json")
+    return run
+
+
+@then("the attempt is Incomplete because the saved assessment changed and no check runs")
+def forgery_refused(forged):
+    _status(forged, "Incomplete", "saved assessment changed")
+    assert forged.files[ATLAS]["status"] == "accepted"
+    assert forged.check is None
+    assert forged.executions == []
+    assert forged.calls == []
 
 
 @when("a project input changes after launch or the atlas changes after validation", target_fixture="changes")

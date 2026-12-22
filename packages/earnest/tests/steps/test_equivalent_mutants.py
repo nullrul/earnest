@@ -28,6 +28,7 @@ from tests.spec_text import SPEC
 
 scenarios("equivalent_mutants.feature")
 
+FINGERPRINT = "3f9a1c07be4258d6019ce7a4b2f80d35"
 OTHER = "\n\ndef other() -> int:\n    return 1\n"
 
 
@@ -75,7 +76,7 @@ def confirmed_project(tmp_path, state):
 )
 def wrong_marks(tmp_path):
     root = limited(tmp_path / "project")
-    lines = [f"Equivalent: {REQ} at {rest}" for rest in ("*, all", "3f9a1c07be42", "3f9a1c07be42, <reason>")]
+    lines = [f"Equivalent: {REQ} at {rest}" for rest in ("*, all", FINGERPRINT, f"{FINGERPRINT}, <reason>")]
     write(root, SPEC, read(root, SPEC).replace(STATEMENT, "\n".join([STATEMENT, *lines])))
     return root
 

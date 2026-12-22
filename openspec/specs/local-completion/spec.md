@@ -11,10 +11,10 @@ Decide whether one local attempt delivered independently verified work on time.
 `earnest-req-44`
 
 The supervisor SHALL record the run, attempt, worker, absolute deadline, project, scope,
-input versions, required cases and expected outputs before starting a local worker.
-Keep its evidence separate. Only results for this worker, attempt, inputs and independently
-validated output versions SHALL count. A stall, interruption, missed deadline or absent
-terminal result SHALL leave the attempt Incomplete.
+versions of the inputs and saved assessment, required cases and outputs before starting a
+local worker. Keep its evidence separate. Only results for this worker, attempt, inputs and
+independently validated output versions SHALL count. A stall, interruption, missed deadline,
+absent terminal result or assessment changed before the check SHALL leave the attempt Incomplete.
 
 #### Scenario: The worker starts with a recorded plan and fresh output paths
 
@@ -51,6 +51,14 @@ terminal result SHALL leave the attempt Incomplete.
 - **GIVEN** the repo maintainer has an otherwise successful attempt
 - **WHEN** before the completion decision a project input changes after launch or an output changes after validation
 - **THEN** the supervisor reports Incomplete and identifies which version changed
+
+#### Scenario: A worker cannot answer for the judge by editing the saved assessment
+
+`earnest-scn-179`
+
+- **GIVEN** the repo maintainer has an assessment that saves a rejected implementation
+- **WHEN** the worker writes a correct atlas and turns the saved verdict into a satisfied one
+- **THEN** the supervisor reports Incomplete because the saved assessment changed and runs no check
 
 ### Requirement: Require independent evidence to accept finished work
 

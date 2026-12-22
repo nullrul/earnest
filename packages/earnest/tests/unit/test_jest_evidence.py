@@ -361,7 +361,7 @@ def test_a_typescript_survivor_is_marked_confirmed_and_shown_like_a_python_one(p
     node.changed = lambda each, _: each if each["node"] in (NEGATIVE, FIRST) else detected(each, _)
     text = invoke(project, capsys, "check").results[0]["message"]["text"]
     assert "turns `if (value < 0) {` into `if (value >= 0) {`" in text
-    fingerprint = re.search(rf"`Equivalent: {REQ} at ([0-9a-f]{{12}}), <reason>`", text)[1]
+    fingerprint = re.search(rf"`Equivalent: {REQ} at ([0-9a-f]{{32}}), <reason>`", text)[1]
     write(
         project,
         SPEC,

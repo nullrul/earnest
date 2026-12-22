@@ -539,7 +539,8 @@ def test_an_override_under_an_item_with_a_mistyped_project_is_told_the_projects_
     assert miss.fix == fix
 
 
-MARK = "Equivalent: shop-req-1 at 3f9a1c07be42, both branches return ten"
+FINGERPRINT = "3f9a1c07be4258d6019ce7a4b2f80d35"
+MARK = f"Equivalent: shop-req-1 at {FINGERPRINT}, both branches return ten"
 
 
 # [utest->earnest-req-61]
@@ -548,7 +549,7 @@ def test_a_mark_is_kept_with_its_place_and_is_no_part_of_the_statement(files_rep
     (mark,) = found.items[0].marks
     assert (str(mark.target), mark.fingerprint, mark.reason) == (
         "shop-req-1",
-        "3f9a1c07be42",
+        FINGERPRINT,
         "both branches return ten",
     )
     assert (mark.path, mark.line) == (SPEC, 15)
@@ -562,13 +563,18 @@ def test_a_mark_is_kept_with_its_place_and_is_no_part_of_the_statement(files_rep
     "value",
     [
         "shop-req-1 at *, why",
-        "shop-req-1 at 3f9a1c07be42 3f9a1c07be43, why",
-        "shop-req-1 at 3f9a1c07be4, why",
-        "shop-req-1 at 3F9A1C07BE42, why",
-        "shop-req-1 implemented at 3f9a1c07be42, why",
-        "shop-req-1 at 3f9a1c07be42",
-        "shop-req-1 at 3f9a1c07be42, <reason>",
-        "shop-req-*  at 3f9a1c07be42, why",
+        f"shop-req-1 at {FINGERPRINT} {FINGERPRINT[::-1]}, why",
+        f"shop-req-1 at {FINGERPRINT[:12]}, why",
+        f"shop-req-1 at {FINGERPRINT}0, why",
+        f"shop-req-1 at {FINGERPRINT.upper()}, why",
+        f"shop-req-1 implemented at {FINGERPRINT}, why",
+        f"shop-req-1 at {FINGERPRINT}",
+        f"shop-req-1 at {FINGERPRINT}, <reason>",
+        f"shop-req-1 at {FINGERPRINT}, <reason>.",
+        f"shop-req-1 at {FINGERPRINT}, .",
+        f"shop-req-1 at {FINGERPRINT}, \u200b",
+        f"shop-req-1 at {FINGERPRINT}, <!-- why -->",
+        f"shop-req-*  at {FINGERPRINT}, why",
     ],
 )
 def test_a_mark_that_names_no_single_mutant_or_gives_no_reason_is_a_near_miss(files_repo, value):
@@ -577,6 +583,23 @@ def test_a_mark_that_names_no_single_mutant_or_gives_no_reason_is_a_near_miss(fi
     assert (miss.line, miss.text) == (15, value)
     assert "one surviving mutant" in miss.fix
     assert found.items[0].marks == ()
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "lines",
+    [("<!--", MARK, "-->"), ("<!-- was", f"{MARK} -->"), ("<!-- open", "", MARK), ("<!--", "Equivalent: x", "-->")],
+)
+def test_a_mark_inside_a_comment_is_no_mark(files_repo, lines):
+    found = read(files_repo, keyed(*lines))
+    assert found.items[0].marks == ()
+    assert found.near_misses == ()
+
+
+# [utest->earnest-req-61]
+def test_a_comment_beside_a_mark_hides_nothing(files_repo):
+    (mark,) = read(files_repo, keyed("<!-- see below -->", MARK, "<!-- end -->")).items[0].marks
+    assert mark.line == 17
 
 
 # [utest->earnest-req-61]

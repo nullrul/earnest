@@ -1,6 +1,7 @@
 """Decide local attempts through supervise, replacing only the three child processes."""
 
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -71,7 +72,7 @@ def local(files_repo, tmp_path, monkeypatch):
     }
     calls = []
 
-    def run(*, alter=None, missing=False, child_exit=None, validation=b"accepted\n", **options):
+    def run(*, alter=None, missing=False, child_exit=None, validation=b"accepted\n", before_check=None, **options):
         job = supervisor.Attempt(**(defaults | options))
 
         def launch(argv, *args, **kwargs):
@@ -89,6 +90,8 @@ def local(files_repo, tmp_path, monkeypatch):
                 return 0, borrowed.encode()
             if tuple(argv[:-1]) == validate:
                 assert argv[-1] == str(out / ARTIFACT)
+                if before_check:
+                    before_check()
                 return 0, validation
             assert "-I" in argv
             check = _passing_check(plan)
@@ -136,6 +139,53 @@ def test_invalid_plan_cannot_start_a_worker(local, invalid):
         local.run(**invalid)
     assert not local.calls
     assert not local.folder.exists()
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("before", [True, False], ids=["saved", "absent"])
+@pytest.mark.parametrize("edit", ["edited", "hard-linked", "removed", "fifo"])
+def test_a_changed_assessment_stops_the_attempt_before_the_check(local, tmp_path, before, edit):
+    path = local.project / ".earnest/assessment.json"
+    empty = '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}'
+    if before:
+        write(local.project, ".earnest/assessment.json", empty)
+    path.parent.mkdir(exist_ok=True)
+
+    def validated():
+        path.unlink(missing_ok=True)
+        if edit == "fifo":
+            os.mkfifo(path)
+        elif edit != "removed":
+            path.write_text(empty + " ")
+        if edit == "hard-linked":
+            (tmp_path / "alias").hardlink_to(path)
+
+    done = local.run(before_check=validated)
+    if edit == "removed" and not before:
+        assert done.status == "Complete"
+        return
+    assert done.status == "Incomplete"
+    assert done.reasons == ("Saved assessment changed or unreadable",)
+    assert not any("-I" in call for call in local.calls)
+
+
+# [utest->earnest-req-44]
+def test_an_assessment_that_was_never_a_file_of_its_own_stops_the_attempt(local, tmp_path):
+    """Its version is unknown before and after the worker, so nothing would show an edit."""
+    write(local.project, ".earnest/assessment.json", '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}')
+    (tmp_path / "alias").hardlink_to(local.project / ".earnest/assessment.json")
+    done = local.run()
+    assert (done.status, done.reasons) == ("Incomplete", ("Saved assessment changed or unreadable",))
+
+
+# [utest->earnest-req-44]
+def test_the_check_itself_may_save_a_new_assessment(local):
+    def save(_check):
+        write(local.project, ".earnest/assessment.json", "{}")
+
+    write(local.project, ".earnest/assessment.json", '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}')
+    done = local.run(alter=save)
+    assert "Saved assessment changed or unreadable" not in done.reasons
 
 
 # [utest->earnest-req-44]

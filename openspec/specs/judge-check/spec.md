@@ -455,11 +455,11 @@ diagnostic, preserve the previous assessment and stop without retry or fallback.
 
 `earnest-req-61`
 
-For each surviving Python or TypeScript mutant `earnest check` SHALL print the change and the exact `Equivalent:` line
-that marks it. For a marked survivor it SHALL ask the judge once whether the original and the mutated code are
-functionally equivalent. Only a confirmed mark SHALL stop that one mutant from counting as a miss. With any other answer
-or a stale mark it SHALL still count, and the report SHALL say why. An answer SHALL be reused only for the same judge
-and file.
+For each surviving mutant `earnest check` SHALL print the change and the `Equivalent:` line that marks it. For a mark
+that names exactly one survivor it SHALL ask the judge once whether the original and mutated code are functionally
+equivalent. Only a confirmed mark SHALL stop that mutant from counting as a miss. Otherwise it SHALL still count, and the
+report SHALL say why. An answer SHALL be reused only for the same judge and file, and a rejection SHALL outlive a
+removed mark.
 
 #### Scenario: A confirmed mark stops one equivalent mutant from counting
 
@@ -515,7 +515,8 @@ and file.
 
 `earnest check` and `earnest lint` SHALL report each confirmed mark that supports a result as a note at its line, with the
 change, the maintainer's reason, and the judge and its reasoning. The summary SHALL count these notes. Lint SHALL credit
-the saved result only while the mark, the saved answer and the file are unchanged, and SHALL ask no judge.
+the saved result only while the mark, the saved answer, the file and the question's rules are unchanged, and SHALL ask
+no judge.
 
 #### Scenario: Lint shows a confirmed mark and withdraws the credit with it
 

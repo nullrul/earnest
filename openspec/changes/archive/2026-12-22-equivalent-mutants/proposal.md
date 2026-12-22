@@ -70,6 +70,7 @@ Expect pytest exit 0 and one passing scenario.
 ### Modified Capabilities
 
 - `judge-check` gains the equivalence mark, its question and its report.
+- `local-completion` leaves an attempt incomplete when the saved assessment changed before the check.
 
 ## Impact
 

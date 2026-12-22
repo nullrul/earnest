@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from importlib.resources import files
 from typing import TYPE_CHECKING
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 _PROMPT = files(__package__).joinpath("equivalent.txt").read_text(encoding="utf-8")
 SLOT = "equivalents"  # the key of the saved answers in the record's `judge` slot
 _SAVED = {
-    **dict.fromkeys(("model", "question", "result", "reasoning", "path", "before", "after"), str),
+    **dict.fromkeys(("model", "prompt", "question", "result", "reasoning", "path", "before", "after"), str),
     "line": int,
 }
 
@@ -59,6 +60,11 @@ def question_text(root: Path, mutant: Mutant) -> str:
     return _PROMPT + "\n".join(lines) + "\n"
 
 
+def _protocol() -> str:
+    """Identify the question's rules and the answer's schema, so that lint can tell an answer to an older question."""
+    return digest((_PROMPT + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())
+
+
 def saved(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> dict[str, object] | None:
     """Return a well-formed saved answer to one mark, or None."""
     row: object = slot
@@ -75,9 +81,35 @@ def saved(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> dict
 
 
 def confirmed(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> dict[str, object] | None:
-    """Return the saved answer to one mark if it confirms it."""
+    """Return the saved answer if it confirms the mark, answers today's question and comes from the verdicts' judge."""
     row = saved(slot, req, fingerprint)
-    return row if row is not None and row["result"] == claude_code.EQUIVALENT else None
+    entries = slot.get("requirements") if slot is not None else None
+    entry = entries.get(req) if isinstance(entries, dict) else None
+    if (
+        row is None
+        or row["result"] != claude_code.EQUIVALENT
+        or row["prompt"] != _protocol()
+        or not isinstance(entry, dict)
+        or row["model"] != entry.get("model")
+    ):
+        return None
+    return row
+
+
+def rejections(index: Index, slot: Mapping[str, object]) -> dict[str, dict[str, object]]:
+    """Return the saved rejections of the requirements at hand.
+
+    They stay while nothing asks about them, so that removing and restoring a mark cannot win a second answer.
+    """
+    held = slot.get(SLOT)
+    kept: dict[str, dict[str, object]] = {}
+    for req in (str(item.id) for item in index.defined.values()):
+        rows = held.get(req) if isinstance(held, dict) else None
+        for fingerprint in rows if isinstance(rows, dict) else ():
+            row = saved(slot, req, fingerprint)
+            if row is not None and row["result"] != claude_code.EQUIVALENT:
+                kept.setdefault(req, {})[fingerprint] = row
+    return kept
 
 
 def settle(
@@ -90,7 +122,8 @@ def settle(
     """Ask about each marked survivor that no saved answer of the same judge about the same text covers.
 
     A question without a usable answer leaves its mutant counting, so it never stops the check. After a failed request
-    to Claude Code no other one is sent.
+    to Claude Code no other one is sent. A mark that more than one survivor answers to names none of them, so it is not
+    asked about.
 
     Raises:
         OSError: a marked file cannot be read.
@@ -98,7 +131,8 @@ def settle(
     marks, findings = _marks(index)
     accepted: set[_Key] = set()
     doubts: dict[_Key, str] = {}
-    answers: dict[str, dict[str, object]] = {}
+    answers = rejections(index, slot)
+    shared = Counter((mutant.subject, mutant.fingerprint) for mutant in survivors)
     failure = ""
     marked = {
         (mutant.subject, mutant.fingerprint): mutant
@@ -106,6 +140,9 @@ def settle(
         if (mutant.subject, mutant.fingerprint) in marks
     }
     for key, mutant in marked.items():
+        if shared[key] > 1:
+            doubts[key] = f"{shared[key]} surviving mutants share this fingerprint, and a mark must name exactly one"
+            continue
         text = question_text(root, mutant)
         question = digest((text + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())
         row = saved(slot, *key)
@@ -119,7 +156,8 @@ def settle(
                 doubts[key] = f"the judge gave no usable answer: {error}"
                 failure = str(error) if isinstance(error, claude_code.CLIError) else ""
                 continue
-            row = {"model": model.id, "question": question, "result": result, "reasoning": reasoning}
+            row = {"model": model.id, "prompt": _protocol(), "question": question}
+            row |= {"result": result, "reasoning": reasoning}
         before, after = mutant.edit
         row = {**row, "path": mutant.path, "line": mutant.line, "before": before, "after": after}
         answers.setdefault(key[0], {})[key[1]] = row

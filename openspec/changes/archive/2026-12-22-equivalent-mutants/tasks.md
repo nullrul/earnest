@@ -32,7 +32,24 @@
   Checked by hand: IDs, titles, runtime path and strict validation.
 - [x] 4.6 Record recurring lessons, or record none. The rule about marks is in `CLAUDE.md`.
 
+## 5. Independent review
+
+- [x] 5.1 Stop a supervised attempt whose worker changed the assessment. Check: `earnest-scn-179` and the supervisor
+  tests failed before the fix and pass after it.
+- [x] 5.2 Use 32 hex digits and confirm no mark that two survivors share. Check: the test of one mark and two survivors.
+- [x] 5.3 Count a default in a `def` line again, even without a seen call. Check: `test_evidence_check.py` with a
+  subprocess, `inspect.signature`, a coroutine that is never awaited and an unused function.
+- [x] 5.4 Bind lint's credit to the prompt, schema, judge and path. Check: the lint tests with one of them changed.
+- [x] 5.5 Keep a rejection when its mark goes. Check: a mark that is removed and restored asks nothing.
+- [x] 5.6 Require a letter or digit in the reason and ignore marks in HTML comments. Check: the spec tests.
+
+Task 5.3 makes defaults count again for every requirement whose tests only load the module. By a static count for
+`earnest-req-48`, made with its unit tests alone, 37 mutants in 12 files are such defaults. No mutation campaign was run
+to confirm it.
+
 ## Verification record
+
+The table shows the state before the review. It is kept as it was.
 
 Run on 2026-12-22 on the uncommitted working tree, with the offline stub judge and an isolated fake Claude Code. No live
 request was made. TypeScript was checked with a scripted `node`, not with real Jest packages.
@@ -56,6 +73,7 @@ and root can read every file.
 [
   "openspec/changes/equivalent-mutants",
   "openspec/specs/judge-check",
+  "openspec/specs/local-completion",
   "README.md",
   "CLAUDE.md",
   ".claude/skills/verify-earnest",

@@ -27,6 +27,12 @@ Feature: Decide whether a local attempt delivered independently verified work on
     When a project input changes after launch or the atlas changes after validation
     Then both attempts are Incomplete and identify the changed version
 
+  @earnest-scn-179
+  Scenario: A worker cannot answer for the judge by editing the saved assessment
+    Given the repo maintainer has an assessment that saves a rejected implementation
+    When the worker writes the atlas and turns the saved verdict into a satisfied one
+    Then the attempt is Incomplete because the saved assessment changed and no check runs
+
   @earnest-scn-113
   Scenario: An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes
     Given the coding agent selects a first atlas addition with a unit test and a BDD case

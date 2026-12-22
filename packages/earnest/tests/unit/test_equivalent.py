@@ -15,6 +15,7 @@ from tests.equivalent_support import (
     REASON,
     REQ,
     SOURCE,
+    UNIT,
     WHY,
     YES,
     answers,
@@ -159,6 +160,65 @@ def test_a_rejection_is_saved_and_not_asked_again(tmp_path):
     assert "the judge answered not-equivalent: 10 differs." in again.doubts[REQ, FIRST.fingerprint]
 
 
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("other", [FIRST, SECOND], ids=["same change", "colliding change"])
+def test_one_mark_never_settles_two_survivors(tmp_path, other):
+    index = marked(tmp_path, FIRST)
+    fingerprint = FIRST.fingerprint
+    twin = replace(other, key="pkg.limit.x_limit__mutmut_9")
+    with (
+        patch.object(evidence.Mutant, "fingerprint", fingerprint),
+        patch.object(judge.Stub, "equivalent", side_effect=AssertionError("asked")),
+    ):
+        settled = equivalent.settle(tmp_path, index, [FIRST, twin], stub(**{f"m{fingerprint}": YES}), {})
+        found = evidence.settled(evidence.Evidence("mutmut 3.8.0", (), (FIRST, twin)), settled)
+    assert not settled.confirmed
+    assert found.mutants == (FIRST, twin)
+    assert "2 surviving mutants share this fingerprint" in settled.doubts[REQ, fingerprint]
+    assert settled.findings == ()
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("pause", ["unmarked", "failing test"])
+def test_a_rejection_outlives_a_check_that_does_not_ask(tmp_path, pause):
+    root = limited(tmp_path / "project")
+    fingerprint = mark(root)
+    answers(root, **{f"m{fingerprint}": NO})
+    assert len(run(root).asked) == 1
+    path, old, new = (SPEC, "Equivalent: ", "Once: ") if pause == "unmarked" else (UNIT, "== 10", "== 12")
+    text = read(root, path)
+    write(root, path, text.replace(old, new))
+    run(root)
+    write(root, path, text)
+    again = run(root)
+    assert again.asked == []
+    assert "the judge answered not-equivalent" in only(again, "earnest/evidence-failed")["message"]["text"]
+
+
+# [utest->earnest-req-61]
+def test_a_kept_rejection_answers_no_other_question_and_leaves_with_its_requirement(tmp_path):
+    index = marked(tmp_path, FIRST)
+    slot = equivalent.settle(tmp_path, index, [FIRST], stub(**{f"m{FIRST.fingerprint}": NO}), {}).slot
+    write(tmp_path, CODE, SOURCE + "\n\nLIMIT = 3\n")
+    yes = stub(**{f"m{FIRST.fingerprint}": YES})
+    assert equivalent.settle(tmp_path, index, [FIRST], yes, slot).confirmed
+    write(tmp_path, SPEC, HEAD + requirement("shop-req-2", "shop-scn-2"))
+    other = build_index(specs.read(tmp_path), [])
+    assert equivalent.settle(tmp_path, other, [], stub(), slot).slot == {}
+
+
+# [utest->earnest-req-62]
+@pytest.mark.parametrize("name", ["_PROMPT", "EQUIVALENT_SCHEMA"])
+def test_lint_drops_the_credit_when_the_question_itself_changes(tmp_path, name):
+    root = tmp_path / "project"
+    confirmed(root)
+    owner, value = (equivalent, "Stricter rules.") if name == "_PROMPT" else (claude_code, {"type": "object"})
+    with patch.object(owner, name, value):
+        found = run(root, "lint", None)
+    assert sarif_run(found.stdout)["properties"]["traceLevels"] == {REQ: "traced"}
+    assert results(found) == []
+
+
 def test_the_stub_file_maps_fingerprints_to_answers(tmp_path):
     write(tmp_path, "stub.json", json.dumps({REQ: {"equivalent": [YES]}}))
     with pytest.raises(judge.JudgeError, match="equivalent maps fingerprints"):
@@ -196,7 +256,9 @@ def test_a_mark_of_a_mutant_that_a_test_now_kills_is_reported(tmp_path):
 
 
 # [utest->earnest-req-62]
-@pytest.mark.parametrize("damage", ["no answer", "rejected", "malformed row", "other mark"])
+@pytest.mark.parametrize(
+    "damage", ["no answer", "rejected", "other model", "other prompt", "other path", "malformed row", "other mark"]
+)
 def test_lint_credits_no_result_whose_mark_the_record_cannot_vouch_for(tmp_path, damage):
     root = tmp_path / "project"
     fingerprint = confirmed(root)
@@ -206,10 +268,13 @@ def test_lint_credits_no_result_whose_mark_the_record_cannot_vouch_for(tmp_path,
         del held["judge"]["equivalents"]
     elif damage == "rejected":
         held["judge"]["equivalents"][REQ][fingerprint]["result"] = "not-equivalent"
+    elif damage.startswith("other") and damage != "other mark":
+        key = damage.removeprefix("other ")
+        held["judge"]["equivalents"][REQ][fingerprint][key] = "sha256:0"
     elif damage == "malformed row":
         row["path"] = 3
     else:
-        row["mark"] = "0" * 12
+        row["mark"] = "0" * 32
     write(root, ".earnest/assessment.json", json.dumps(held))
     found = run(root, "lint", None)
     assert found.returncode == 0

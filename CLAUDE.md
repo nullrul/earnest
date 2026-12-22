@@ -90,7 +90,12 @@ Non-obvious rules:
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
 - A mark of an equivalent mutant is an `Equivalent: <req-id> at <fingerprint>, <reason>` line in the same place. The error of a
   surviving mutant prints it. `judge/equivalent.py` asks one question for each marked survivor, and only a confirmed answer
-  takes that mutant out of the evidence. A failed or malformed answer leaves it counting and never stops the check.
+  takes that mutant out of the evidence. A failed or malformed answer leaves it counting and never stops the check. Two
+  survivors with one fingerprint both count. Keep a rejection in the record when its mark goes. Each
+  saved answer holds a hash of the prompt and schema, which lint requires.
+- A supervised attempt stops if the worker changed `.earnest/assessment.json`, which `input_version` leaves out.
+- Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without
+  a call that mutmut sees.
   Never add a mark on your own: a person decides on each one.
 - Choose `EARNEST_JUDGE=stub:<path>` offline or `claude-code:<full-id>` live. The `anthropic:` selector is retired.
   Repository tests and automated verification use only offline fixtures (canned verdicts, recording doubles or an isolated fake CLI).

@@ -106,32 +106,45 @@ def campaigns(monkeypatch):
     return runs
 
 
-def test_a_default_counts_only_for_a_requirement_whose_tests_call_the_function(files_repo):
-    """Loading the module runs every `def` line, also that of a function which only another requirement calls."""
+@pytest.mark.parametrize(
+    ("source", "use"),
+    [
+        (
+            "def rate(value=2):\n    return value\n",
+            (
+                "    code = 'from price import rate; print(rate())'\n"
+                "    done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)\n"
+                "    assert int(done.stdout) > 0\n"
+            ),
+        ),
+        (
+            "def rate(value=2):\n    return value\n",
+            "    assert inspect.signature(price.rate).parameters['value'].default > 0\n",
+        ),
+        ("async def rate(value=2):\n    return value\n", "    price.rate().close()\n"),
+        ("def rate(value=2):\n    return value\n", ""),
+    ],
+    ids=["subprocess", "signature", "never-awaited", "unused"],
+)
+def test_a_default_counts_even_when_no_call_of_its_function_is_seen(files_repo, source, use):
+    """A linked test can use a default without a call that mutmut sees, so a survivor there is never left out."""
     repo = files_repo(
         {
-            SPEC: HEAD + requirement() + requirement("shop-req-2", "shop-scn-2", name="Rate"),
-            "price.py": (
-                "def net(value):\n    return value + 1\n\n\n"
-                'def gross(value, rate=2):\n    """Add the rate."""\n    return value + rate\n'
-            ),
+            SPEC: HEAD + requirement(),
+            "price.py": f"def net(value):\n    return value + 1\n\n\n{source}",
             "tests/test_price.py": (
-                "from price import gross, net\n"
-                "# [utest->shop-req-1]\ndef test_net():\n    assert net(3) == 4\n"
-                "# [utest->shop-req-2]\ndef test_gross():\n    assert gross(3) > 3\n"
+                "import inspect\nimport subprocess\nimport sys\n\nimport price\n\n\n"
+                f"# [utest->shop-req-1]\ndef test_net():\n    assert price.net(3) == 4\n{use}"
             ),
         }
     )
     measured = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
     index = measured.index
-    levels = {"shop-req-1": "judged", "shop-req-2": "judged"}
-    found = evidence.gather(repo, index, levels, failing=measured.failing)
-    default = {(each.subject, each.code) for each in found.mutants if (each.path, each.line) == ("price.py", 5)}
-    assert default == {("shop-req-1", 33), ("shop-req-2", 0)}
+    found = evidence.gather(repo, index, {"shop-req-1": "judged"}, failing=measured.failing)
     failed = evidence.evidence_failed(repo, index, found)
-    assert [(each.path, each.line, each.subject) for each in failed] == [("price.py", 5, "shop-req-2")]
-    entries = evidence.entries(repo, index, levels, found, failed)
-    assert {req: entry["result"] for req, entry in entries.items()} == {"shop-req-1": "passed", "shop-req-2": "failed"}
+    assert [(each.path, each.line, each.subject) for each in failed] == [("price.py", 5, "shop-req-1")]
+    entries = evidence.entries(repo, index, {"shop-req-1": "judged"}, found, failed)
+    assert entries["shop-req-1"]["result"] == "failed"
 
 
 def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campaigns):
