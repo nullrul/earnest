@@ -33,7 +33,8 @@ PACKAGES = {
     "@babel/preset-typescript": 7,
     "@babel/plugin-transform-modules-commonjs": 7,
 }
-RULE = "executed-operators-v1"  # part of each detection key: raise it when a change below alters what a pass proves
+RULE = "executed-operators-v2"  # part of each detection key: raise it when a change below alters what a pass proves
+# Each eligible operator and what a change turns it into.
 _REPLACEMENTS = {
     "+": "-",
     "-": "+",
@@ -113,6 +114,7 @@ class Inputs:
     production: tuple[str, ...]
     features: tuple[dict[str, object], ...]
     required: frozenset[str]  # the nodes of the tagged tests
+    tagged: Mapping[str, tuple[tuple[int, int], ...]]  # each test file's lines below a tag, as first and last
     declared: Mapping[str, frozenset[tuple[int, int]]]  # each scanned file's calls
 
 
@@ -184,6 +186,9 @@ def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase],
     bound = {node.partition("::")[0] for node in nodes}
     bound.update(call.path for call in index.declarations if call.form == "scenario")
     tests, production = _files(root, bound)
+    tagged: dict[str, list[tuple[int, int]]] = {}
+    for link, last in evidence._tag_regions(index, evidence._req_keys(index)):
+        tagged.setdefault(link.path, []).append((link.line, last))
     return Inputs(
         root.resolve(),
         version,
@@ -192,6 +197,7 @@ def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase],
         production,
         tuple(_rows(required)),
         frozenset(nodes),
+        {path: tuple(spans) for path, spans in tagged.items()},
         {path: frozenset(places) for path, places in declared.items()},
     )
 
@@ -246,6 +252,8 @@ def run(
         "tests": list(tests),
         "production": list(inputs.production),
         "features": list(inputs.features),
+        "packages": PACKAGES,
+        "operators": _REPLACEMENTS,
         "selected": None if selected is None else list(selected),
         "mutation": None if mutation is None else asdict(mutation),
     }
@@ -276,7 +284,7 @@ def _launch(command: list[str], root: Path) -> None:
 
 _RESULT = frozenset({"binding", "mutation", "versions", "failures", "inventory", "cases"})
 _CASE = frozenset(
-    {"node", "file", "line", "column", "title", "status", "phase", "assertion", "message"}
+    {"node", "file", "line", "column", "origin", "title", "status", "phase", "assertion", "message"}
     | {"hits", "context", "excluded", "sites", "feature", "loaded"}
 )
 _FEATURE = frozenset({"path", "line", "id", "example", "title", "steps", "completed"})
@@ -468,7 +476,7 @@ class _Reader:
         if row["line"] is not None or row["column"] is not None:
             line, column = _number(row["line"], "location line"), _number(row["column"], "location column")
             base = f"{file}::{line}:{column}"
-            calls = "earnestScenario" if feature else "test|it"
+            calls = "earnestScenario" if feature else "test|it|xtest|xit|fit"
             declared = self.inputs.declared.get(file)
             if not re.match(rf"(?:{calls})\b", self.place(file, line, column)) or (
                 declared is not None and (line, column) not in declared
@@ -479,10 +487,21 @@ class _Reader:
         elif feature is not None:
             msg = f"{file} registers {feature.id} through another name, so its binding has no location"
             raise ValueError(msg)
+        else:
+            self.unlocated(file, None if row["origin"] is None else _number(row["origin"], "origin"))
         if not re.fullmatch(re.escape(base) + suffix, node):
             msg = f"the node {node:.200} does not name the location {base}"
             raise ValueError(msg)
         return node
+
+    def unlocated(self, file: str, line: int | None) -> None:
+        """Refuse a test below a tag whose call the scan cannot see, since it could be a skipped part of the tag."""
+        spans = self.inputs.tagged.get(file, ())
+        if spans and (line is None or any(first <= line <= last for first, last in spans)):
+            _stop(
+                f"{file}:{line or '?'} registers a test below a tag through another name or a helper: call `test` or"
+                " `it` there, or move it above the first tag or to a file without tags"
+            )
 
     def outcome(self, row: Mapping[str, object]) -> tuple[str, str | None]:
         """Only a failure has a phase, and only a failure of the body can be an assertion."""
@@ -609,12 +628,29 @@ def sites(result: Result, nodes: Collection[str]) -> tuple[Site, ...]:
 def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidence.Mutant]:
     """Change each operator that the owner's cases executed, in a fresh copy, and run those cases alone.
 
+    They first run alone without a change. A case that then fails would fail under any change too.
+
     Raises:
-        EvidenceError: a change gives no complete result. No other detection makes up for it.
+        EvidenceError: the cases do not all pass alone, or a change gives no complete result. No other detection
+            makes up for either.
     """
     selected = sorted(set(nodes))
-    found = []
-    for site in sites(original, selected):
+    found: list[evidence.Mutant] = []
+    changes = sites(original, selected)
+    if not changes:
+        return found
+    try:
+        unchanged = _alone(original, selected)
+    except evidence.EvidenceError as error:
+        reason = str(error).removeprefix("jest: ")
+        _stop(f"the tests of {owner} did not finish on their own, before any change: {reason}")
+    for case in unchanged:
+        if case.status != "passed":
+            _stop(
+                f"the tests of {owner} pass only together with other tests: {case.node} {case.status} without them"
+                f" ({case.message or 'no message'}), so give it all that it needs"
+            )
+    for site in changes:
         try:
             detected = _challenge(original, selected, site)
         except evidence.EvidenceError as error:
@@ -624,21 +660,26 @@ def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidenc
     return found
 
 
-def _challenge(original: Result, selected: Sequence[str], site: Site) -> bool:
+def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:
+    """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
     inputs = original.inputs
     with tempfile.TemporaryDirectory(prefix="earnest-jest-") as temporary:
         copy = evidence._copy(inputs.project, Path(temporary) / "tree", inputs.scope)
         evidence.verify_inputs(copy, inputs.version, inputs.scope)
-        binding = digest(uuid4().bytes)
-        result = run(copy, inputs, binding, selected=selected, mutation=site)
+        result = run(copy, inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
     if result.versions != original.versions:
         _stop("the installed packages changed after the original run")
     cases = {case.node: case for case in result.cases}
-    # Settle every case before counting a detection: one unfinished case leaves the whole change open.
     for node in selected:
-        case = cases.get(node)
-        if case is None:
+        if node not in cases:
             _stop(f"{node} gave no result")
+    return [cases[node] for node in selected]
+
+
+def _challenge(original: Result, selected: Sequence[str], site: Site) -> bool:
+    cases = _alone(original, selected, site)
+    # Settle every case before counting a detection: one unfinished case leaves the whole change open.
+    for case in cases:
         if case.status != "passed" and not case.assertion:
-            _stop(f"{node} {case.status} in {case.phase or 'setup'}: {case.message or 'no assertion ran'}")
-    return any(case.assertion and site in case.sites for case in cases.values())
+            _stop(f"{case.node} {case.status} in {case.phase or 'setup'}: {case.message or 'no assertion ran'}")
+    return any(case.assertion and site in case.sites for case in cases)

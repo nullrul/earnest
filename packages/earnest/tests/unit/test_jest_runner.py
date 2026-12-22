@@ -72,6 +72,7 @@ def case(node, lines, **changes):
         "file": file,
         "line": int(line),
         "column": int(column),
+        "origin": None,
         "title": "a case",
         "status": "passed",
         "phase": None,
@@ -121,6 +122,7 @@ class Node:
         self.original = cases()
         self.edit = lambda data, _: data
         self.changed = lambda case, _: case
+        self.alone = lambda case: case
         self.done = (0, b"")
 
     def __call__(self, command, root, env):
@@ -132,6 +134,8 @@ class Node:
         rows = deepcopy(self.original)
         if request["selected"] is not None:
             rows = [row for row in rows if row["node"] in request["selected"]]
+            if request["mutation"] is None:
+                rows = [new for row in rows if (new := self.alone(row)) is not None]
         if request["mutation"] is not None:
             rows = [new for row in rows if (new := self.changed(row, request["mutation"])) is not None]
         data = {
@@ -211,6 +215,19 @@ def test_the_request_lists_every_test_and_production_file_and_each_expected_row(
                 "steps": ["it is negative"],
             }
         ],
+        "packages": {name: 7 if name.startswith("@babel/") else 30 for name in VERSIONS},
+        "operators": {
+            "+": "-",
+            "-": "+",
+            "<": ">=",
+            ">": "<=",
+            "<=": "<",
+            ">=": ">",
+            "==": "!=",
+            "!=": "==",
+            "===": "!==",
+            "!==": "===",
+        },
         "selected": None,
         "mutation": None,
     }
@@ -327,6 +344,7 @@ INVALID = {
     "foreign test": (on_case(file="tests/other.test.ts"), "tests/other.test.ts"),
     "foreign node": (on_case(node=f"{UNIT}::9:9"), "9:9"),
     "status": (on_case(status="unrecognized"), "unrecognized"),
+    "text origin": (on_case(node=f"{UNIT}::unlocated[#1]", line=None, column=None, origin="4"), "origin"),
     "boolean line": (on_case(line=True), "line"),
     "test outside its file": (on_case(node=f"{UNIT}::99:1", line=99), "99"),
     "column outside its line": (on_case(node=f"{UNIT}::3:900", column=900), "900"),
@@ -379,6 +397,29 @@ def test_an_untagged_loop_and_an_unlocated_test_keep_their_own_names(project, no
     loop[2].update(node=names[2], line=None, column=None)
     node.original += loop
     assert [each.node for each in execute(project).cases][3:] == names
+
+
+# [utest->earnest-req-33]
+@pytest.mark.parametrize("name", ["xit", "xtest", "fit"])
+def test_each_other_name_of_a_jest_test_has_a_place(project, node, name):
+    write(project, UNIT, FILES[UNIT].replace('test("negative"', f'{name}("negative"'))
+    assert execute(project).cases[0].node == NEGATIVE
+
+
+# [utest->earnest-req-33]
+def test_an_unlocated_test_stops_the_run_only_when_it_can_belong_to_a_tag(project, node):
+    first = "const check = test.skip;\n"
+    body = 'check("hidden", () => {});\n'
+    write(project, UNIT, first + body + FILES[UNIT] + body)
+    hidden = {"hits": {}, "sites": [], "status": "skipped", "line": None, "column": None}
+    unlocated = case(f"{UNIT}::1:1", [], **hidden) | {"node": f"{UNIT}::unlocated[#1]"}
+    located = [case(NEGATIVE.replace("3:1", "5:1"), [1, 2, 3]), case(POSITIVE.replace("5:1", "7:1"), [1, 2, 5])]
+    node.original = [*located, {**unlocated, "origin": 2}]  # above the first tag
+    assert execute(project).cases[2].status == "skipped"
+    for origin, place in ((8, "8"), (None, r"\?")):
+        node.original[2] = {**unlocated, "origin": origin}
+        with pytest.raises(evidence.EvidenceError, match=rf"jest: {UNIT}:{place} registers a test below a tag"):
+            execute(project)
 
 
 # [utest->earnest-req-33]
@@ -513,7 +554,12 @@ def test_each_site_runs_once_in_its_own_copy_with_the_owners_cases_only(project,
     node.changed = fail
     (found,) = challenge(project, NEGATIVE, ROW)
     assert found == evidence.Mutant(SIGN, 2, "< to >= (column 13)", 1, "shop-req-1")
-    original, change = node.requests
+    original, alone, change = node.requests
+    assert alone["mutation"] is None
+    for key in ("selected", "tests", "modules", "production"):
+        assert alone[key] == change[key]
+    assert len({request["binding"] for request in node.requests}) == 3
+    assert alone["root"] not in {original["root"], change["root"]}
     assert change["selected"] == sorted([NEGATIVE, ROW])
     assert change["tests"] == sorted([UNIT, STEPS])
     assert change["mutation"] == BELOW
@@ -529,6 +575,25 @@ def test_a_completed_run_without_a_linked_assertion_on_the_change_is_a_miss(proj
     assert [mutant.code for mutant in challenge(project, NEGATIVE, ROW)] == [0]
     node.changed = lambda row, _: {**row, **failure(), "sites": []}  # it failed, and never reached the changed token
     assert [mutant.code for mutant in challenge(project, NEGATIVE, ROW)] == [0]
+
+
+# [utest->earnest-req-4]
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (failure(message="expected 1"), rf"pass only together with other tests: {ROW}.* failed .*expected 1"),
+        ({"status": "skipped"}, "pass only together with other tests.*skipped"),
+        (None, "did not finish on their own.*gave no result"),
+    ],
+    ids=["failed", "skipped", "missing"],
+)
+def test_the_owners_cases_must_pass_alone_before_the_first_change(project, node, change, message):
+    node.alone = lambda row: row if row["node"] != ROW else change and {**row, **change}
+    node.changed = lambda row, _: {**row, **failure()}
+    with pytest.raises(evidence.EvidenceError, match=message.replace("[3]", r"\[3\]")) as error:
+        challenge(project, NEGATIVE, ROW)
+    assert str(error.value).startswith("jest: the tests of shop-req-1 ")
+    assert [request["mutation"] for request in node.requests] == [None, None]
 
 
 def of_row(**changes):

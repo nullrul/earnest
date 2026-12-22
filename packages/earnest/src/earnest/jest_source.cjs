@@ -9,10 +9,6 @@
 
 const path = require("node:path");
 
-// Each eligible operator and what a mutation turns it into.
-const FLIPS = {
-  "+": "-", "-": "+", "<": ">=", ">": "<=", "<=": "<", ">=": ">", "==": "!=", "!=": "==", "===": "!==", "!==": "===",
-};
 // Alone on a line these show no executed code. The operators that join the arms are here because such a line belongs
 // to its arm: in `&& ready()` on its own line, only `ready()` tells whether the arm ran.
 const TRIVIAL = new Set(["{", "}", "(", ")", "[", "]", ",", ";", ":", "?", "else", "&&", "||", "??", "`", "${"]);
@@ -22,6 +18,7 @@ const FUNCTIONS = new Set([
   "ClassPrivateMethod",
 ]);
 const PROPERTIES = new Set(["ClassProperty", "ClassPrivateProperty", "ClassAccessorProperty"]);
+const TESTS = new Set(["test", "it", "xtest", "xit", "fit"]);
 const CASTS = new Set([
   "TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "TSInstantiationExpression",
 ]);
@@ -69,7 +66,12 @@ function transform(original, filename, options) {
   // own environment module, which is outside the project.
   if (name?.endsWith(".json")) note(run.suite, name);
   if (name === null || !/\.[cm]?[jt]sx?$/.test(filename)) return { code: original };
-  return transformer.process(original.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n"), filename, options);
+  const text = original.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
+  const { code, map } = transformer.process(text, filename, options);
+  // Everything runs inside `load`, so that it also learns when the module throws. An arrow function keeps the `this`,
+  // the `arguments` and the scoping of the module, and the prefix adds no line for the source map to miss.
+  const id = run.files.findIndex((known) => known.path === name);
+  return { code: `globalThis.__earnest__.load(${id}, () => {${code}\n});`, map };
 }
 
 /** Return a function from an offset to its [line, column], both from 1. Only a newline ends a line, as Git counts. */
@@ -130,8 +132,7 @@ function plugin({ types: t, template }) {
           const declaration = template.statement(
             "function GETTER() { const hooks = globalThis.__earnest__; GETTER = () => hooks; return hooks; }",
           )({ GETTER: t.identifier(getter) });
-          const [enter, leave] = ["enter", "leave"].map((method) => t.expressionStatement(call(method, id)));
-          program.node.body = [declaration, enter, ...program.node.body, leave];
+          program.node.body = [declaration, ...program.node.body.flatMap((node) => namespace(t, program, node))];
           // The TypeScript preset drops the imports that nothing uses, and the nodes have moved.
           program.scope.crawl();
         },
@@ -140,7 +141,18 @@ function plugin({ types: t, template }) {
   };
 }
 
-/** Bind each `test(`, `it(`, `earnestScenario(` and their `.only`, `.skip` and `.todo` to where the name starts. */
+/** Return `export * as name from "x"` as an import and an export, since the CommonJS plugin only knows those. */
+function namespace(t, program, node) {
+  const all = node.type === "ExportNamedDeclaration" && node.exportKind !== "type" ? node.specifiers : [];
+  if (all[0]?.type !== "ExportNamespaceSpecifier") return [node];
+  const local = program.scope.generateUidIdentifier("namespace");
+  return [
+    t.importDeclaration([t.importNamespaceSpecifier(local)], node.source),
+    t.exportNamedDeclaration(null, [t.exportSpecifier(t.cloneNode(local), all[0].exported)]),
+  ];
+}
+
+/** Bind each call of a name in TESTS, a `.only`, `.skip` or `.todo` of it, or `earnestScenario` to where it starts. */
 function locate(t, program, at, call) {
   t.traverseFast(program, (node) => {
     if (node.type !== "CallExpression") return;
@@ -148,7 +160,7 @@ function locate(t, program, at, call) {
     const member = callee.type === "MemberExpression" && !callee.computed ? callee.property.name : null;
     const owner = member === null ? callee : callee.object;
     if (owner.type !== "Identifier") return;
-    const tests = owner.name === "test" || owner.name === "it";
+    const tests = TESTS.has(owner.name);
     if (member === null ? !tests && owner.name !== "earnestScenario" : !tests || !/^(only|skip|todo)$/.test(member)) {
       return;
     }
@@ -414,7 +426,8 @@ class Instrumenter {
   /** Count an operator once both its operands have their values, by passing the right one through the counter. */
   BinaryExpression(node, ctx) {
     this.children(node, ctx);
-    if (!Object.hasOwn(FLIPS, node.operator)) return node;
+    const { operators } = run.request;
+    if (!Object.hasOwn(operators, node.operator)) return node;
     let low = 0;
     for (let high = this.tokens.length; low < high; ) {
       const middle = (low + high) >> 1;
@@ -428,7 +441,7 @@ class Instrumenter {
     }
     const [line, column] = this.at(token.start);
     const { operator } = node;
-    const site = { line, column, operator, replacement: FLIPS[operator] };
+    const site = { line, column, operator, replacement: operators[operator] };
     const id = this.unit("operator", token, ctx.unit, { site });
     const wanted = this.mutation;
     if (wanted?.line === line && wanted.column === column && wanted.operator === operator) {

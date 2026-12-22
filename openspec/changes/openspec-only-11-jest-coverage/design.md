@@ -42,10 +42,10 @@ installed dependencies. Lint reads the manifests without invoking Node.
 
 | Record | Fields |
 | --- | --- |
-| Request | Fresh binding, modules directory, tests, production paths, expected feature rows, exact selected nodes and optional mutation |
+| Request | Fresh binding, modules directory, supported packages, operator changes, tests, production paths, expected feature rows, exact selected nodes and optional mutation |
 | Feature row | Relative path, scenario heading line, ID, example line, rendered title and ordered steps |
 | Result | Matching binding and mutation, executed files, case records and original inventory |
-| Case | Original file, line, column, full title, result and assertion status, hits and context per source, executed operator sites, optional feature and completed steps |
+| Case | Original file, line, column, calling line of an undeclared test, full title, result and assertion status, hits and context per source, executed operator sites, optional feature and completed steps |
 | Mutation | Owner, original path, line, column, old operator and replacement |
 
 Write the result exclusively beside the request. Reject foreign keys, paths or cases.
@@ -210,7 +210,8 @@ combines those observations with the final runner outcome. One gate decides mand
   line endings. Bind each direct `test` or `it` call in a tagged region to the original
   file, line and column. Keep these coordinates in a Jest-specific node name. Distinguish
   same titles in separate files. Reject ambiguous identities and unsupported dynamic test
-  tables. A skipped, filtered or absent declaration supplies no pass.
+  tables. A skipped, filtered or absent declaration supplies no pass. A test registered
+  below a tag through another name or a helper has no declaration and stops the check.
 - A feature binding calls the supplied `earnestScenario` with its project-relative feature,
   stable scenario ID, example line and ordered pairs of rendered step text and inline
   callbacks. Match the independently rendered row including background steps. Register
@@ -245,9 +246,12 @@ combines those observations with the final runner outcome. One gate decides mand
   inventory lets the runner verify each expected result without an additional mutation
   engine or a suite-wide detection score. The sign test inverts `<` to
   `>=`. The shipping test tightens `>=` to `>`.
-- Run only the owner’s linked cases for that language. Use the exact test file and
+- Run only the owner’s linked cases for that language. Run them once without a change
+  before the first one. A case that fails there depends on other tests, which leaves the
+  campaign incomplete. Use the exact test file and
   anchored full names, then verify the observed identities. A failure counts only with a
-  linked assertion on an exercised change. A completed run that misses the change or no
+  linked assertion on an exercised change. An assertion error whose innermost project
+  frame is production code is a runtime error. A completed run that misses the change or no
   longer reaches it is a miss. A missing result or process error is inconclusive.
   Derive expected campaigns per owner and language from measured regions. Require
   exactly one result per expected site. Clear old credit for every reassessed owner.

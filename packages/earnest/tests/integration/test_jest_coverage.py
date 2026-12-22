@@ -22,12 +22,14 @@ from tests.jest_support import (
     POSITIVE_CASE,
     POSITIVE_ROW,
     REAL,
+    ROW,
     SIGN,
     SIGN_CASES,
     SIGN_STEPS,
     SIGN_TEST,
     STEPS,
     UNIT,
+    Case,
     Fault,
     Site,
     at,
@@ -63,6 +65,7 @@ def test_cold_and_warm_checks_measure_and_challenge_the_same_code(tmp_path, caps
             assert check.hits(case.node(project.root)) == {(SIGN, line) for line in case.hits[SIGN]}
         assert check.outcomes(1) == {(FIRST, SIGN, 5), (SECOND, SIGN, 5)}
         assert len(check.originals) == 1
+        assert [run["selected"] for run in check.alone] == [change["selected"] for change in check.changes]
         assert len(check.changes) == 2
     assert (len(cold.result.questions), len(warm.result.questions)) == (4, 0)
     assert cold.result.observations == warm.result.observations
@@ -471,6 +474,319 @@ def test_an_assertion_under_the_same_mutation_is_a_detection(tmp_path, capsys):
     check = project.check(capsys)
     assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
     assert check.outcomes(1) == {(FIRST, SOURCE, 4)}
+
+
+ORDERED = """const seen: string[] = [];
+
+export function add(name: string, size: number): number {
+  seen.push(name);
+  return size + 1;
+}
+
+export const all = (): string[] => seen;
+"""
+
+
+def test_a_case_that_needs_another_test_cannot_detect_a_change(tmp_path, capsys):
+    """Alone it fails with and without a change, so its failure under one says nothing."""
+    first = 'import { add, all } from "../src/unit";\n\ntest("starts", () => { add("a", 1); });\n'
+    project = one_project(tmp_path, ORDERED, first, 'add("b", 1); expect(all()).toEqual(["a", "b"]);', "")
+    write(
+        project.root,
+        STEPS,
+        f'{IMPORT.replace("work", "add")}\n{ROW}, [\n  ["the work is done", () => add("c", 1)],\n]);\n',
+    )
+    project.answers({FIRST: (SOURCE, 5, UNIT)})
+    plus = Site(SOURCE, 5, "+")
+    lines = {"sites": (plus,), "context": {SOURCE: (1,)}}
+    tagged, row = one_cases((3, 4, 5, 8), (3, 4, 5), **lines)
+    starts = Case(UNIT, 'test("starts"', {SOURCE: (3, 4, 5)}, **lines)
+    project.script(starts, replace(tagged, dependent=True), row)
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert "pass only together with other tests" in check.result.err
+    assert tagged.node(project.root) in check.result.err
+    assert len(check.alone) == 1
+    assert not check.changes
+    unsaved(check, None)
+
+
+def test_an_unfinished_run_of_the_cases_alone_is_incomplete(tmp_path, capsys):
+    project = sign_project(tmp_path)
+    project.script(*SIGN_CASES, faults=(Fault("exit", "alone"),))
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert FIRST in check.result.err
+    assert "offline runner error" in check.result.err
+    assert not check.changes
+    unsaved(check, None)
+
+
+GUARDED = """import assert from "node:assert";
+
+export function work(due: number, paid: number): number {
+  assert(paid <= due, "overpaid");
+  return 1;
+}
+"""
+GUARD = Site(SOURCE, 4, "<=")
+PLAIN = "export function work(due: number, paid: number): number {\n  return due - paid;\n}\n"
+MINUS = Site(SOURCE, 2, "-")
+
+
+def test_an_assertion_that_production_code_throws_is_a_runtime_error(tmp_path, capsys):
+    project = one_project(tmp_path, GUARDED, IMPORT, "work(5, 5);", "work(5, 5);")
+    project.answers({FIRST: (SOURCE, 4, UNIT)})
+    project.script(*one_cases((3, 4, 5), (3, 4, 5), sites=(GUARD,), crashes=(GUARD,), context={SOURCE: (1,)}))
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert f"{SOURCE}:4" in check.result.err
+    assert len(check.changes) == 1
+    unsaved(check, None)
+
+
+@pytest.mark.parametrize(
+    ("imports", "body"),
+    [
+        pytest.param('import assert from "node:assert";\n', "assert.equal(work(5, 2), 3);", id="node-assert"),
+        pytest.param('import { three } from "./three";\n', "three(work(5, 2));", id="node-assert-in-a-helper"),
+        pytest.param("", "const see = (n: number) => expect(n).toBe(3); [work(5, 2)].forEach(see);", id="callback"),
+        pytest.param("", "expect.assertions(1); if (work(5, 2) === 3) expect(1).toBe(1);", id="expected-count"),
+        pytest.param("", "expect.hasAssertions(); if (work(5, 2) === 3) expect(1).toBe(1);", id="expected-any"),
+        pytest.param("", "expect(work(5, 2)).toMatchSnapshot();", id="snapshot"),
+        pytest.param("", "expect(work(5, 2)).toMatchInlineSnapshot(`3`);", id="inline-snapshot"),
+        pytest.param(
+            'import assert from "node:assert";\nconst quote = `x\\n    at work (${process.cwd()}/src/unit.ts:2:3)\\ny`;\n',
+            "assert(work(5, 2) === 3, quote);",
+            id="message-that-quotes-a-production-frame",
+        ),
+    ],
+)
+def test_an_assertion_of_the_test_or_its_helper_detects_a_change(tmp_path, capsys, imports, body):
+    project = one_project(tmp_path, PLAIN, IMPORT + imports, body, body)
+    helper = 'import assert from "node:assert";\n\nexport const three = (n: number): void => assert(n === 3);\n'
+    write(project.root, "tests/three.ts", helper)
+    header = "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\n"
+    for file, title in ((UNIT, "works"), (STEPS, "Work works")):
+        name = f"tests/__snapshots__/{file.partition('/')[2]}.snap"
+        write(project.root, name, f"{header}exports[`{title} 1`] = `3`;\n")
+    project.answers({FIRST: (SOURCE, 2, UNIT)})
+    loaded = ("tests/three.ts",) if "three" in imports else ()
+    project.script(*one_cases((1, 2), (1, 2), sites=(MINUS,), kills=(MINUS,), loaded=loaded))
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
+    assert check.outcomes(1) == {(FIRST, SOURCE, 2)}
+
+
+@real_only
+def test_a_thrown_object_that_only_looks_like_an_assertion_is_a_runtime_error(tmp_path, capsys):
+    body = "if (work(5, 2) !== 3) throw { matcherResult: {} };"
+    project = one_project(tmp_path, PLAIN, IMPORT, body, body)
+    project.answers({FIRST: (SOURCE, 2, UNIT)})
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert "failed in call" in check.result.err
+    unsaved(check, None)
+
+
+@real_only
+@pytest.mark.parametrize("hook", ["beforeEach", "afterEach"])
+def test_a_snapshot_mismatch_in_a_hook_is_no_assertion_of_the_body(tmp_path, capsys, hook):
+    body = "expect(work(5, 2)).toBeDefined();"
+    imports = f"{IMPORT}{hook}(() => {{ expect(work(5, 2)).toMatchInlineSnapshot(`3`); }});\n"
+    project = one_project(tmp_path, PLAIN, imports, body, body)
+    project.answers({FIRST: (SOURCE, 2, UNIT)})
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert ("setup" if hook == "beforeEach" else "teardown") in check.result.err
+    unsaved(check, None)
+
+
+OPTIONAL = """declare const require: any;
+
+export function work(): number {
+  const base = 1;
+  try {
+    require("./optional");
+  } catch {
+    return after(base);
+  }
+  return base;
+}
+
+function after(base: number): number {
+  return base + 1;
+}
+"""
+
+
+@real_only
+@pytest.mark.parametrize("optional", ['throw new Error("no native module");\n', 'import "./broken";\n', "const = 1;\n"])
+def test_code_after_a_module_that_throws_while_it_loads_is_still_measured(tmp_path, capsys, optional):
+    project = one_project(tmp_path, OPTIONAL, IMPORT, "expect(work()).toBe(2);", "expect(work()).toBe(2);")
+    write(project.root, "src/optional.ts", optional)
+    write(project.root, "src/broken.ts", 'export const x = 1;\nthrow new Error("broken");\n')
+    project.answers({FIRST: (SOURCE, 13, UNIT)})
+    cases = one_cases((), ())
+    project.script(*cases)
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
+    for case in cases:
+        lines = {line for path, line in check.hits(case.node(project.root)) if path == SOURCE}
+        assert lines == {3, 4, 5, 6, 7, 8, 13, 14}
+    assert check.outcomes(1) == {(FIRST, SOURCE, 14)}
+
+
+@real_only
+def test_code_that_a_module_runs_as_it_loads_in_a_body_supplies_no_hit(tmp_path, capsys):
+    source = (
+        "export function prepare(): number {\n  return 1;\n}\n\n"
+        "export const LOADED = prepare();\n\n"
+        "export function work(): number {\n  return LOADED;\n}\n"
+    )
+    body = 'expect(require("../src/unit").work()).toBe(1);'
+    project = one_project(tmp_path, source, "declare const require: any;\n", body, body)
+    project.answers({FIRST: (SOURCE, 8, UNIT)})
+    cases = one_cases((), ())
+    project.script(*cases)
+    check = project.check(capsys)
+    assert check.result.code == 0, check.result.err
+    for case in cases:
+        assert check.hits(case.node(project.root)) == {(SOURCE, 7), (SOURCE, 8)}
+
+
+@real_only
+def test_a_reexported_namespace_keeps_its_module_measurable(tmp_path, capsys):
+    source = 'export * as unit from "./part";\nexport * as default from "./part";\nexport type * as T from "./part";\n'
+    imports = 'import again, { unit } from "../src/unit";\n'
+    project = one_project(tmp_path, source, imports, "expect(unit.f(1)).toBe(2);", "expect(again.f(1)).toBe(2);")
+    write(project.root, "src/part.ts", "export function f(a: number): number {\n  return a + 1;\n}\n")
+    project.answers({FIRST: ("src/part.ts", 2, UNIT)})
+    cases = one_cases((), ())
+    project.script(*cases)
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
+    for case in cases:
+        assert check.hits(case.node(project.root)) == {("src/part.ts", 1), ("src/part.ts", 2)}
+
+
+@real_only
+@pytest.mark.parametrize(
+    ("before", "message"),
+    [
+        pytest.param(
+            'test.concurrent("early", async () => { work(); });\n',
+            rf'{UNIT}: "early" is concurrent, so it has no body of its own',
+            id="concurrent",
+        ),
+        pytest.param(
+            'jest.retryTimes(1);\nlet tries = 0;\ntest("early", () => { tries += 1; expect(tries).toBe(2); });\n',
+            rf'{UNIT}: "early" was retried, so it has no single result',
+            id="retry",
+        ),
+        pytest.param(
+            'test("early", () => { setTimeout(work, 20); });\n'
+            'test("late", async () => { await new Promise((done) => setTimeout(done, 60)); });\n',
+            rf'{UNIT}: the body of "early" still ran in the body of "late"',
+            id="unawaited-work",
+        ),
+    ],
+)
+def test_a_test_without_a_body_and_result_of_its_own_stops_the_check(tmp_path, capsys, before, message):
+    """An untagged one stops it too, since its work can run in the body of a tagged one."""
+    project = done_project(tmp_path)
+    project.edit(UNIT, "// [utest", f"{before}\n// [utest")
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    stopped(check, 2, None)
+    assert message in check.result.err
+
+
+@real_only
+def test_a_server_that_a_hook_started_counts_for_the_body_it_serves(tmp_path, capsys):
+    project = done_project(tmp_path)
+    project.edit(
+        UNIT,
+        "// [utest",
+        """import http from "node:http";
+const server = http.createServer((_, reply) => { reply.end(work()); });
+beforeAll(async () => { await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready)); });
+afterAll(() => { server.close(); });
+
+// [utest""",
+    )
+    project.edit(
+        UNIT,
+        f"() => {{\n  {IS_DONE}",
+        """async () => {
+  const { port } = server.address() as { port: number };
+  const reply = await fetch(`http://127.0.0.1:${port}`, { headers: { connection: "close" } });
+  expect(await reply.text()).toBe("done");""",
+    )
+    cases = one_cases((1, 2), (1, 2))
+    project.script(*cases)
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+    assert check.hits(cases[0].node(project.root)) == {(SOURCE, 1), (SOURCE, 2)}
+
+
+@pytest.mark.parametrize("name", ["xit", "xtest"])
+def test_a_tagged_test_that_an_x_skips_is_an_unmet_case(tmp_path, capsys, name):
+    project = done_project(tmp_path)
+    project.edit(UNIT, 'test("works"', f'{name}("works"')
+    tagged, row = one_cases((1, 2), (1, 2))
+    project.script(replace(tagged, call=f'{name}("works"', hits={}, status="skipped"), row)
+    check = project.check(capsys)
+    stopped(check, 1, None)
+    assert places(check) == [(UNIT, 3)]
+    assert "setup skipped" in check.result.err
+
+
+def test_a_skipped_test_beside_a_passing_one_leaves_the_tag_unmet(tmp_path, capsys):
+    project = done_project(tmp_path)
+    write(project.root, UNIT, read(project.root, UNIT) + '\nxit("fails", () => { expect(work()).toBe("undone"); });\n')
+    tagged, row = one_cases((1, 2), (1, 2))
+    project.script(tagged, Case(UNIT, 'xit("fails"', {}, status="skipped"), row)
+    stopped(project.check(capsys), 1, None)
+
+
+def test_a_focused_fit_is_a_test_at_its_own_place(tmp_path, capsys):
+    project = done_project(tmp_path)
+    project.edit(UNIT, 'test("works"', 'fit("works"')
+    tagged, row = one_cases((1, 2), (1, 2))
+    project.script(replace(tagged, call='fit("works"'), row)
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+
+
+ALIAS = "const check = test.skip;\n"
+HIDDEN = 'check("fails", () => { expect(work()).toBe("undone"); });\n'
+
+
+def test_a_test_below_a_tag_cannot_hide_behind_another_name(tmp_path, capsys):
+    project = done_project(tmp_path)
+    project.edit(UNIT, "\n// [utest", f"{ALIAS}\n// [utest")
+    write(project.root, UNIT, f"{read(project.root, UNIT)}\n{HIDDEN}")
+    tagged, row = one_cases((1, 2), (1, 2))
+    project.script(tagged, Case(UNIT, 'check("fails"', {}, status="skipped", located=False), row)
+    check = project.check(capsys)
+    stopped(check, 2, None)
+    assert f"{UNIT}:9 " in check.result.err
+
+
+@pytest.mark.parametrize("file", [UNIT, "tests/free.test.ts"], ids=["above-the-tag", "in-a-file-without-tags"])
+def test_an_alias_outside_every_tagged_region_is_left_alone(tmp_path, capsys, file):
+    project = done_project(tmp_path)
+    if file == UNIT:
+        project.edit(UNIT, "\n// [utest", f"{ALIAS}{HIDDEN}\n// [utest")
+    else:
+        write(project.root, file, IMPORT + ALIAS + HIDDEN)
+    tagged, row = one_cases((1, 2), (1, 2))
+    project.script(tagged, Case(file, 'check("fails"', {}, status="skipped", located=False), row)
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
 
 
 def observe(project, capsys, monkeypatch):

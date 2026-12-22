@@ -7,6 +7,7 @@
 "use strict";
 
 const { AsyncLocalStorage } = require("node:async_hooks");
+const { sep } = require("node:path");
 const { stripVTControlCharacters, inspect } = require("node:util");
 const { createRequire } = require("node:module");
 const { attribute, note, relative, run } = require("./jest_source.cjs");
@@ -23,10 +24,27 @@ function firstLine(error) {
   return (lines.find((line) => line.trim()) ?? error?.name ?? "").trim().slice(0, 300);
 }
 
-/** Return whether `expect` or `node:assert` threw this. Its class is no help: the test has its own global object. */
+/** Yield the file and the line of each stack frame of an error that is in the project, from the innermost one. */
+function* frames({ message, stack }) {
+  const start = `${run.request.root}${sep}`;
+  // The message comes first in the stack, and can quote another stack.
+  const quoted = typeof message === "string" && stack.includes(message) ? stack.indexOf(message) + message.length : 0;
+  for (const line of stack.slice(quoted).split("\n")) {
+    const at = /^\s+at /.test(line) ? line.indexOf(start) : -1;
+    const place = at === -1 ? null : /^(.+?):(\d+):\d+\)?$/.exec(line.slice(at + start.length));
+    if (place) yield [place[1].split(sep).join("/"), Number(place[2])];
+  }
+}
+
+/**
+ * Return whether `expect` or `node:assert` threw this for the test or a helper of it. Its class is no help: the test
+ * has its own global object. The same error from production code is a runtime error, which any caller could meet.
+ */
 function isAssertion(error) {
-  if (error === null || typeof error !== "object") return false;
-  return "matcherResult" in error || error.code === "ERR_ASSERTION" || error.name === "AssertionError";
+  if (error === null || typeof error !== "object" || typeof error.stack !== "string") return false;
+  if (!("matcherResult" in error) && error.code !== "ERR_ASSERTION" && error.name !== "AssertionError") return false;
+  const [thrower] = frames(error);
+  return !thrower || !run.request.production.includes(thrower[0]);
 }
 
 function names(test) {
@@ -56,14 +74,14 @@ class EarnestEnvironment extends TestEnvironment {
     define("__earnest__", {
       hit: (file, unit, value) => this.hit(file, unit, value),
       at: (file, line, column, owner, member) => this.at(file, line, column, owner, member),
-      enter: (file) => {
+      load: (file, module) => {
         note(this.suite, run.files[file].path);
         this.loading += 1;
-        // Loading is synchronous, so by the next microtask it is over, also when a module threw.
-        queueMicrotask(() => (this.loading = 0));
-      },
-      leave: () => {
-        this.loading = Math.max(0, this.loading - 1);
+        try {
+          return module();
+        } finally {
+          this.loading -= 1; // also when the module threw, since its caller can catch that and go on
+        }
       },
     });
   }
@@ -128,7 +146,9 @@ class EarnestEnvironment extends TestEnvironment {
     switch (event.name) {
       case "add_test":
         // Jest reports a test that is added too late or in another test, and adds none.
-        if (!state.hasStarted && !state.currentlyRunningTest) this.add(state.currentDescribeBlock.children.at(-1));
+        if (!state.hasStarted && !state.currentlyRunningTest) {
+          this.add(state.currentDescribeBlock.children.at(-1), event.asyncError);
+        }
         break;
       case "run_start":
         this.select();
@@ -140,14 +160,23 @@ class EarnestEnvironment extends TestEnvironment {
       case "test_retry":
         fatal(`${this.suite.file}: "${record.title}" was retried, so it has no single result`);
         break;
+      case "test_fn_start":
+        this.unthrown(record, "setup");
+        break;
       case "test_fn_failure":
+        this.unthrown(record, "call");
         record.failures.push({ phase: "call", error: event.error });
         this.end(record);
         break;
       case "test_fn_success":
+        this.unthrown(record, "call");
         this.end(record);
         break;
+      case "hook_success":
+        if (test && record.ended) this.unthrown(record, "teardown");
+        break;
       case "hook_failure":
+        if (test && record.ended) this.unthrown(record, "teardown");
         // Jest reports an afterAll hook for the file and not for a test.
         for (const [known, each] of this.records) {
           const hit = test ? known === test : event.hook.type === "beforeAll" && isUnder(known, event.describeBlock);
@@ -171,9 +200,19 @@ class EarnestEnvironment extends TestEnvironment {
     }
   }
 
-  add(test) {
+  /** Note the snapshot mismatches of the phase that just ended. Jest keeps them until the test is done. */
+  unthrown(record, phase) {
+    const { suppressedErrors } = this.global[Symbol.for("$$jest-matchers-object")].state;
+    for (const error of suppressedErrors) {
+      if (!record.failures.some((known) => known.error === error)) record.failures.push({ phase, error });
+    }
+  }
+
+  add(test, call) {
+    // Where another name for `test`, or a helper that calls it, stands in this file.
+    const origin = this.place ? null : ([...frames(call)].find(([file]) => file === this.suite.file)?.[1] ?? null);
     const record = {
-      test, title: names(test), place: this.place, feature: this.feature,
+      test, title: names(test), place: this.place, origin, feature: this.feature,
       seen: [], failures: [], ended: false, chosen: true, node: null,
     };
     const { fn } = test;
@@ -181,7 +220,6 @@ class EarnestEnvironment extends TestEnvironment {
       this.bodies.run(record, () => {
         if (this.active) fatal(`${this.suite.file}: "${record.title}" started in the body of "${this.active.title}"`);
         this.active = record;
-        this.loading = 0;
         const generator = fn.constructor?.name === "GeneratorFunction";
         return (generator ? co.wrap(fn) : fn).apply(context, args);
       });
@@ -245,8 +283,8 @@ function finish(record, suite) {
   const asserts = (each) => each.phase === "call" && (each.assertion ?? isAssertion(each.error));
   const status = { skip: "skipped", todo: "todo" }[test.status] ?? (errors.length ? "failed" : "passed");
   return {
-    node: record.node, file: suite.file, line: place?.line ?? null, column: place?.column ?? null, title: record.title,
-    status,
+    node: record.node, file: suite.file, line: place?.line ?? null, column: place?.column ?? null,
+    origin: record.origin, title: record.title, status,
     phase: failures[0]?.phase ?? null,
     assertion: failures.length > 0 && failures.every(asserts),
     message: failures.length ? firstLine(failures[0].error) : "",
@@ -256,4 +294,3 @@ function finish(record, suite) {
 }
 
 module.exports = EarnestEnvironment;
-module.exports.firstLine = firstLine;

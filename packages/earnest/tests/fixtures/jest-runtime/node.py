@@ -15,12 +15,13 @@ from pathlib import Path
 HANG = 600  # seconds, far beyond the timeout that a test patches
 
 
-def matches(when, mutation):
-    """Say whether a fault applies to this launch: any launch, the originals, or the change of one named site."""
+def matches(when, request):
+    """Say whether a fault applies to this launch: any, the original, an owner's cases alone, or a named change."""
+    mutation = request["mutation"]
     if when == "any":
         return True
     if mutation is None:
-        return when == "original"
+        return when == ("original" if request["selected"] is None else "alone")
     return when in {"mutation", ":".join(str(mutation[key]) for key in ("path", "line", "operator"))}
 
 
@@ -43,11 +44,13 @@ def feature(case, rows):
 
 def observed(case, request):
     """Return the contract's case record, applying the outcome scripted for the requested change."""
-    private = {"binding", "kills", "crashes"}
+    private = {"binding", "kills", "crashes", "dependent"}
     record = {key: value for key, value in case.items() if key not in private}
     record["feature"] = feature(case, request["features"])
     mutation = request["mutation"]
-    if mutation is not None and case["status"] == "passed":
+    if request["selected"] is not None and case["dependent"]:
+        record.update(status="failed", phase="call", assertion=True, message="expect(received).toEqual(expected)")
+    elif mutation is not None and case["status"] == "passed":
         site = [mutation["path"], mutation["line"], mutation["column"]]
         if site in case["kills"]:
             record.update(status="failed", phase="call", assertion=True, message="expect(received).toBe(expected)")
@@ -124,7 +127,7 @@ def main():
     data = result(script, request)
     text = None
     for fault in script["faults"]:
-        if matches(fault["when"], request["mutation"]):
+        if matches(fault["when"], request):
             text = spoil(fault["kind"], data, request)
     with Path(request["output"]).open("x", encoding="utf-8") as output:
         output.write(json.dumps(data) if text is None else text)

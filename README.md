@@ -109,26 +109,49 @@ earnestScenario("tests/sign.feature", "shop-scn-3", 4, [
 The third argument is the line of the `Scenario:` heading, or of the row in an Examples table. List every step with its
 rendered text, including Background steps. Earnest awaits each callback in order. A step you leave out keeps the scenario unmet.
 
-Run the same command as for Python, from the project root.
+Run the same command as for Python, from the project's top folder. Use Earnest's checkout as it is, or install the
+package from there to have `earnest` on your path. In both cases Earnest uses the `node_modules` of the folder it runs in.
 
 ```bash
+EARNEST_JUDGE=stub:/path/to/verdicts.json uv run --project /path/to/earnest/packages/earnest earnest check
+
+uv tool install /path/to/earnest/packages/earnest
 EARNEST_JUDGE=stub:/path/to/verdicts.json earnest check
 ```
 
 Only original lines that a test body runs count as its hits. Imports, hooks, setup and helpers do not.
-Put helpers under `test`, `tests`, `__tests__` or `__mocks__`. Earnest then changes one executed operator at a
-time (`+` and `-`, comparisons, equality) and runs the requirement's own cases. An assertion must fail on the changed line's
-operator. A change that passes is an error at its line. A timeout or another kind of error makes the check exit 2.
+Put helpers under `test`, `tests`, `__tests__` or `__mocks__`. Earnest then runs the requirement's own cases without the
+other tests, and again for each executed operator (`+` and `-`, comparisons, equality) with that operator changed. An
+assertion must fail in a case that ran the changed operator. A change that passes is an error at its line. A timeout or
+another kind of error makes the check exit 2.
+
+An assertion is a failed `expect`, snapshot or `node:assert` in the test or a helper. One that production code throws is a
+runtime error, so test it with `expect(() => ...).toThrow()`.
 
 | Message or result | What to do |
 | --- | --- |
 | A line holds a branch that the tests run and one that they do not (exit 2) | Cover both branches or put them on separate lines, also for `&&`, `\|\|`, `??` and `if (x) return y;`. |
-| A tagged `it.each`, `.concurrent` or `.failing`, or a tagged call in a loop (exit 2) | Write each required case as its own `test` or `it` call. |
+| A tagged `it.each`, `.concurrent` or `.failing`, or a tagged call that a loop registers twice or more (exit 2) | Write each required case as its own `test` or `it` call. |
+| A test below a tag that is registered through another name, such as `const check = test.skip`, or a helper (exit 2) | Call `test` or `it` there. Move a test that needs no tag above the first tag or to a file without tags. |
+| A tagged `test.skip`, `xit` or `xtest` (exit 1) | A skipped case is not a pass. Enable or remove it. |
+| The tests of a requirement pass only together with other tests (exit 2) | Let each case set up what it needs. |
+| A test ran again after `jest.retryTimes`, or work of one test's body runs in the next one (exit 2) | Remove the retry, or await the work. |
 | Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
 | A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
 
 Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
 are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.
+
+Know these limits:
+
+- Every `*.test.ts` and `*.spec.ts` file and every TypeScript file under `__tests__` runs, tagged or not. A Playwright or
+  other file that is not for Jest, a `@jest-environment` docblock or a `test.concurrent` stops the check, also without a tag.
+- Lint notices edits to the code, to the tagged tests, and to the feature bindings with their TypeScript helpers. An edit
+  to a helper, to imported test data, to a snapshot file or to an import path that only a tagged test uses keeps the
+  requirement evidenced until the next check. The same holds for pytest.
+- A change that makes a loop endless runs until the time limit of 15 minutes and then stops the check.
+- Work that a hook starts and does not await counts for the test whose body runs at that moment. Earnest cannot tell it
+  from a server that a hook started and the body calls. Await such work in the hook.
 
 ### Preview one open change
 

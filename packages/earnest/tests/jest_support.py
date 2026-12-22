@@ -98,6 +98,8 @@ class Case:
     example: int = 0
     omit: tuple[str, ...] = ()
     ordinal: int = 0
+    located: bool = True  # False when the test is registered through another name, such as `const check = test`
+    dependent: bool = False  # it passes only after another test of the file
 
     def position(self, root: Path) -> tuple[int, int]:
         text = read(root, self.file)
@@ -106,6 +108,8 @@ class Case:
         return before.count("\n") + 1, len(before) - (before.rfind("\n") + 1) + 1
 
     def node(self, root: Path) -> str:
+        if not self.located:
+            return f"{self.file}::unlocated[#{self.ordinal or 1}]"
         line, column = self.position(root)
         suffix = f"[{self.example}]" if self.scenario else f"[#{self.ordinal}]" if self.ordinal else ""
         return f"{self.file}::{line}:{column}{suffix}"
@@ -118,8 +122,9 @@ class Case:
         return {
             "node": self.node(root),
             "file": self.file,
-            "line": line,
-            "column": column,
+            "line": line if self.located else None,
+            "column": column if self.located else None,
+            "origin": None if self.located else line,
             "title": self.scenario or self.call.partition('"')[2].partition('"')[0],
             "status": self.status,
             "phase": self.phase if failed else None,
@@ -141,6 +146,7 @@ class Case:
             "loaded": list(self.loaded),
             "kills": [spots[site] for site in self.kills],
             "crashes": [spots[site] for site in self.crashes],
+            "dependent": self.dependent,
             "binding": {"path": self.feature, "id": self.scenario, "example": self.example, "omit": list(self.omit)}
             if self.scenario
             else None,
@@ -149,7 +155,10 @@ class Case:
 
 @dataclass(frozen=True)
 class Fault:
-    """A bad outcome of the fake at `any` launch, the `original` run, any `mutation`, or a site's `path:line:op`."""
+    """A bad outcome of the fake at `any` launch or one kind of it.
+
+    These are the `original` run, an owner's unchanged cases `alone`, any `mutation`, and a site's `path:line:op`.
+    """
 
     kind: str
     when: str = "original"
@@ -176,7 +185,12 @@ class Check:
 
     @property
     def originals(self) -> list[dict]:
-        return [request for request in self.requests if request["mutation"] is None]
+        return [request for request in self.requests if request["mutation"] is None and request["selected"] is None]
+
+    @property
+    def alone(self) -> list[dict]:
+        """Return the runs of one owner's unchanged cases, which come before its changes."""
+        return [request for request in self.requests if request["mutation"] is None and request["selected"] is not None]
 
     @property
     def changes(self) -> list[dict]:

@@ -12,25 +12,19 @@ const { createRequire } = require("node:module");
 const { stripVTControlCharacters } = require("node:util");
 const source = require("./jest_source.cjs");
 
-// Each package that decides what a measurement means, and the major version this module was written for.
-const PACKAGES = {
-  jest: "30", "jest-circus": "30", "jest-environment-node": "30", "babel-jest": "30",
-  "@babel/core": "7", "@babel/parser": "7", "@babel/preset-typescript": "7",
-  "@babel/plugin-transform-modules-commonjs": "7",
-};
 // babel-jest and Babel find these by themselves, so a second copy would run under a version that nobody recorded.
 const SHARED = [["babel-jest", "@babel/core"], ["@babel/core", "@babel/parser"]];
 
 let cache; // Jest's file map for this run alone
 
-/** Return the versions in the project's modules directory. */
-function versions(modules, load) {
+/** Return the version of each requested package, which must be of the major that the request gives. */
+function versions({ modules, packages }, load) {
   const found = {};
-  for (const [name, major] of Object.entries(PACKAGES)) {
+  for (const [name, major] of Object.entries(packages)) {
     const manifest = path.join(modules, name, "package.json");
     if (!fs.existsSync(manifest)) throw new Error(`${name} is not installed in ${modules}`);
     found[name] = JSON.parse(fs.readFileSync(manifest, "utf8")).version;
-    if (String(found[name]).split(".")[0] !== major) throw new Error(`${name} ${found[name]} is not version ${major}`);
+    if (String(found[name]).split(".")[0] !== String(major)) throw new Error(`${name} ${found[name]} is not version ${major}`);
   }
   for (const [user, name] of SHARED) {
     if (createRequire(load.resolve(user)).resolve(name) !== load.resolve(name)) {
@@ -109,7 +103,7 @@ async function main(file) {
   const request = JSON.parse(fs.readFileSync(file, "utf8"));
   request.root = fs.realpathSync(request.root);
   const load = createRequire(path.join(request.modules, "earnest.cjs"));
-  const found = versions(request.modules, load);
+  const found = versions(request, load);
   process.env.NODE_ENV ??= "test"; // as the `jest` command does
   source.configure(request, load);
   const { run } = source;

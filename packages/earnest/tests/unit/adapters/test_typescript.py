@@ -291,6 +291,9 @@ def test_declarations_give_one_based_positions_of_the_identifier():
         ('test.failing("a", f);', "test.failing"),
         ('it.concurrent("a", f);', "it.concurrent"),
         ('it.only.each([1])("a", f);', "it.only.each"),
+        ('xit.each([1])("a", f);', "xit.each"),
+        ('xtest.failing("a", f);', "xtest.failing"),
+        ('fit.each([1])("a", f);', "fit.each"),
         ('test.concurrent.only("a", f);', "test.concurrent.only"),
     ],
 )
@@ -314,6 +317,16 @@ def test_declarations_name_an_unsupported_spelling(code, form):
 )
 def test_text_that_declares_no_case_is_left_out(code):
     assert typescript.declarations(code) == ()
+
+
+@pytest.mark.parametrize("name", ["xit", "xtest", "fit"])
+def test_the_other_names_of_a_jest_test_declare_one(name):
+    assert typescript.declarations(f'  {name}("a", f);') == ((1, 3, "test"),)
+
+
+def test_a_function_named_fit_inside_a_test_is_the_code_under_test():
+    text = 'test("a", () => { expect(fit(box)).toBe(1); fit.each(x); });\nfit("b", f);\n'
+    assert typescript.declarations(text) == ((1, 1, "test"), (2, 1, "test"))
 
 
 def test_jsx_text_and_tag_names_declare_no_case():

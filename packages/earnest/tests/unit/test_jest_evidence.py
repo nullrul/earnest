@@ -314,7 +314,11 @@ def test_a_check_changes_each_owners_operators_and_lint_reuses_the_result_from_f
         ), run.err
         assert len(run.questions) == 4
         mutmut.assert_not_called()
-        assert [request["selected"] for request in node.requests] == [None, [FIRST, NEGATIVE], [SECOND, POSITIVE]]
+        assert [(request["selected"], bool(request["mutation"])) for request in node.requests] == [
+            (None, False),
+            *(([FIRST, NEGATIVE], changed) for changed in (False, True)),
+            *(([SECOND, POSITIVE], changed) for changed in (False, True)),
+        ]
         node.programs.clear()
         lint = invoke(project, capsys, "lint")
         assert lint.levels == {REQ: "evidenced", REST: "evidenced"}
@@ -391,6 +395,7 @@ def test_a_campaign_must_give_one_outcome_for_each_executed_operator(project, no
 # [utest->earnest-req-5]
 def test_a_binding_edit_or_another_package_version_invalidates_only_what_it_reaches(project, node, capsys):
     assert invoke(project, capsys, "check").code == 0
+    node.programs.clear()
     evidenced = {REQ: "evidenced", REST: "evidenced"}
     write(project, STEPS, FILES[STEPS] + "// edit\n")
     assert invoke(project, capsys, "lint").levels == {**evidenced, REQ: "traced"}
@@ -404,7 +409,7 @@ def test_a_binding_edit_or_another_package_version_invalidates_only_what_it_reac
     lint = invoke(project, capsys, "lint")
     assert lint.code == 0
     assert set(lint.levels.values()) == {"traced"}
-    assert not [command for command in node.programs[3:] if command]
+    assert not node.programs
 
 
 # [utest->earnest-req-5]

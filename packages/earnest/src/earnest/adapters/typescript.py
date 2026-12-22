@@ -61,7 +61,8 @@ _BEFORE_DECLARATION = frozenset({"", ";", "{", "}", ")", "export", "declare", "a
 _BEFORE_METHOD = frozenset(
     {"", "{", ",", ";", "}", "*", "async", "get", "set", "static", "public", "private", "protected", "override"}
 )
-_CALLS = frozenset({"test", "it", "earnestScenario"})
+_TESTS = frozenset({"test", "it", "xtest", "xit", "fit"})  # each a name of Jest's own
+_CALLS = _TESTS | {"earnestScenario"}
 
 
 class _Token(NamedTuple):
@@ -464,11 +465,12 @@ def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
 
 
 def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str], ...]:
-    """Return the line, column and form of each static `test`, `it` or `earnestScenario` call.
+    """Return the line, column and form of each static `test`, `it`, `xtest`, `xit`, `fit` or `earnestScenario` call.
 
     Both count from 1 and point at the name that starts the call. The column counts UTF-16 code units. The form is
-    "test" for `test` and `it`, also with `.only`, `.skip` or `.todo`, "scenario" for `earnestScenario`, and else the
-    spelling, such as "it.each". An aliased call is not found.
+    "test" for a call of a test name, also of `test` and `it` with `.only`, `.skip` or `.todo`, "scenario" for
+    `earnestScenario`, and else the spelling, such as "it.each". An aliased call is not found, and `fit` inside another
+    call found here is the code's own function, since a test cannot hold a test.
     """
     text, tokens = _tokens(text, jsx=jsx)
     code = [token for token in tokens if token.kind not in {"comment", "space"}]
@@ -477,11 +479,14 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
     closes = _closing_parens(values)
     found: list[tuple[int, int, str]] = []
     number, counted, column = 1, 0, 1  # the line and column of the position counted
+    inside = 0  # the index after the last call found
     for index, token in enumerate(code):
-        if token.kind != "word" or token.value not in _CALLS:
+        if token.kind != "word" or token.value not in _CALLS or (token.value == "fit" and index < inside):
             continue
         if (form := _form(code, values, closes, index)) is None:
             continue
+        if form in {"test", "scenario"}:
+            inside = max(inside, closes.get(values.index("(", index), 0))
         lines = text.count("\n", counted, token.start)
         if lines:
             counted, column = text.rfind("\n", counted, token.start) + 1, 1
@@ -512,7 +517,7 @@ def _form(code: list[_Token], values: list[str], closes: dict[int, int], index: 
         if previous in _BEFORE_METHOD and values[closes.get(after, len(code))] in {"{", ":"}:
             return None
         return "scenario" if names == ["earnestScenario"] else "test"
-    supported = names[0] != "earnestScenario" and names[1:] in (["only"], ["skip"], ["todo"])
+    supported = names[0] in {"test", "it"} and names[1:] in (["only"], ["skip"], ["todo"])
     return "test" if supported and not tagged else ".".join(names)
 
 
