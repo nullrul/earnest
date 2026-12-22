@@ -124,7 +124,7 @@ class Case:
             "file": self.file,
             "line": line if self.located else None,
             "column": column if self.located else None,
-            "origin": None if self.located else line,
+            "origin": [line],
             "title": self.scenario or self.call.partition('"')[2].partition('"')[0],
             "status": self.status,
             "phase": self.phase if failed else None,

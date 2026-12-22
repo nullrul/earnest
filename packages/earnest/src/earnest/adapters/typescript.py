@@ -469,19 +469,20 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
 
     Both count from 1 and point at the name that starts the call. The column counts UTF-16 code units. The form is
     "test" for a call of a test name, also of `test` and `it` with `.only`, `.skip` or `.todo`, "scenario" for
-    `earnestScenario`, and else the spelling, such as "it.each". An aliased call is not found, and `fit` inside another
-    call found here is the code's own function, since a test cannot hold a test.
+    `earnestScenario`, and else the spelling, such as "it.each". An aliased call is not found. `fit` is the code's own
+    function in a file that `owns_fit`, and inside another call found here, since a test cannot hold a test.
     """
     text, tokens = _tokens(text, jsx=jsx)
     code = [token for token in tokens if token.kind not in {"comment", "space"}]
     values = [token.value if token.kind in {"word", "punct"} else token.kind for token in code]
     values += ["", "", ""]  # so that a look ahead needs no bounds check
     closes = _closing_parens(values)
+    calls = _CALLS - {"fit"} if _declares_fit(code, values) else _CALLS
     found: list[tuple[int, int, str]] = []
     number, counted, column = 1, 0, 1  # the line and column of the position counted
     inside = 0  # the index after the last call found
     for index, token in enumerate(code):
-        if token.kind != "word" or token.value not in _CALLS or (token.value == "fit" and index < inside):
+        if token.kind != "word" or token.value not in calls or (token.value == "fit" and index < inside):
             continue
         if (form := _form(code, values, closes, index)) is None:
             continue
@@ -494,6 +495,60 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
         number, counted = number + lines, token.start
         found.append((number, column, form))
     return tuple(found)
+
+
+def owns_fit(text: str) -> bool:
+    """Return whether the file declares the name `fit`, or imports it from anything but `@jest/globals`."""
+    code = [token for token in _tokens(text, jsx=False)[1] if token.kind not in {"comment", "space"}]
+    values = [token.value if token.kind in {"word", "punct"} else token.kind for token in code]
+    return _declares_fit(code, [*values, "", "", ""])
+
+
+# ponytail: a parameter named `fit`, or one in a later declarator of `const a = 1, fit = 2`, is not seen. The call is
+# then read as Jest's, and the run stops if it is not.
+def _declares_fit(code: list[_Token], values: list[str]) -> bool:
+    for index, value in enumerate(values[: len(code)]):
+        previous = values[index - 1] if index else ""
+        if previous in {".", "declare"}:
+            continue
+        if value == "import" and values[index + 1] not in {"(", "."}:
+            if _imports_fit(code, values, index + 1):
+                return True
+        elif value in {"const", "let", "var", "function", "class"}:
+            after = index + (2 if values[index + 1] == "*" else 1)
+            if values[after] == "fit" or (values[after] in {"{", "["} and _binds_fit(values, after)):
+                return True
+    return False
+
+
+def _imports_fit(code: list[_Token], values: list[str], start: int) -> bool:
+    """Return whether the import that goes on at start binds the value `fit` from another module than Jest's."""
+    if values[start] == "type" and values[start + 1] not in {"from", ",", "="}:
+        return False
+    bound = False
+    for index in range(start, len(code)):
+        if code[index].kind == "literal" and values[index + 1] != "as":
+            return bound and code[index].value[1:-1] != "@jest/globals"
+        if values[index] == "fit" and values[index - 1] != "type":
+            bound = bound or values[index + 1] in {",", "}", "from", "="}
+    return False
+
+
+def _binds_fit(values: list[str], opening: int) -> bool:
+    """Return whether the destructuring pattern that opens here binds the name `fit`."""
+    depth = 0
+    for index in range(opening, len(values)):
+        value = values[index]
+        depth += (value in {"{", "["}) - (value in {"}", "]"})
+        if not depth:
+            break
+        if (
+            value == "fit"
+            and values[index - 1] in {"{", "[", ",", ":", "..."}
+            and values[index + 1] in {",", "}", "]", "="}
+        ):
+            return True
+    return False
 
 
 def _form(code: list[_Token], values: list[str], closes: dict[int, int], index: int) -> str | None:

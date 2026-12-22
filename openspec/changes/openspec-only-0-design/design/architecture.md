@@ -131,8 +131,8 @@ owns completion. A runner supplies observations and cannot decide for itself whi
 | Output validator | Verify the expected artifact and evidence independently | Artifact reader, Lean checker |
 | Command surface | Order the operations, set the exit code and write the report | Readers, index, checks, runners, coverage, evidence, judge, reporter |
 | Judge | Compare compatible entries, apply overrides and validate verdicts | Spec reader for old text, measured regions, installed CLI or stub |
-| Evidence | Verify every required case and run mutations on eligible regions | Coverage, index, mutation tool, finding types |
-| Runners and coverage | Observe each case and attribute original lines | Disposable copy, project test tools, source inventory |
+| Evidence | Verify every required case and run mutations on eligible regions | Coverage, index, mutation tool, Jest runner, finding types |
+| Runners and coverage | Observe each case and attribute original lines | Disposable copy, project test tools, source inventory; the Jest runner calls back into evidence for tag regions, processes and copies |
 | ID checks and index | Resolve links and issue findings | Parsed items, tags and locations |
 | Readers | Parse main specs and tags, then apply one selected delta | Files, pure resolver and optional Git for prior spec text |
 | Reporter | Serialize findings, levels and compatible assessment history | Local files and output streams |
@@ -501,6 +501,6 @@ and change 12 reports gaps. A failed required BDD case blocks judgment like othe
 
 | Question | Owner | When to settle |
 | --- | --- | --- |
-| How can the runner reliably attribute each original TypeScript branch? | Runner maintainer | Demonstrate attribution before choosing instrumentation in change 11 |
+| How can the runner reliably attribute each original TypeScript branch? | Runner maintainer | Settled by change 11: a Babel transform counts original statements and arms in each test body |
 | Which controller supplies independent wake, status, cancel and termination evidence? | Integration owner | Before the production exercise in change 15 |
 | Does a challenge reveal a genuine requirement ambiguity? | Maintainer | Before freezing any affected contract in change 16 |

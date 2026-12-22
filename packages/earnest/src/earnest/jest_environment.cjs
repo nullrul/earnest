@@ -38,13 +38,15 @@ function* frames({ message, stack }) {
 
 /**
  * Return whether `expect` or `node:assert` threw this for the test or a helper of it. Its class is no help: the test
- * has its own global object. The same error from production code is a runtime error, which any caller could meet.
+ * has its own global object. The same error from any other code is a runtime error, which any caller could meet.
+ * With no frame in the project, only a matcher or a check of a promise can have been called for a test.
  */
 function isAssertion(error) {
   if (error === null || typeof error !== "object" || typeof error.stack !== "string") return false;
   if (!("matcherResult" in error) && error.code !== "ERR_ASSERTION" && error.name !== "AssertionError") return false;
   const [thrower] = frames(error);
-  return !thrower || !run.request.production.includes(thrower[0]);
+  if (!thrower) return "matcherResult" in error || /^(rejects|doesNotReject)$/.test(error.operator);
+  return run.request.tests.includes(thrower[0]) || /(^|\/)(tests?|__tests__|__mocks__)\//.test(thrower[0]);
 }
 
 function names(test) {
@@ -209,8 +211,8 @@ class EarnestEnvironment extends TestEnvironment {
   }
 
   add(test, call) {
-    // Where another name for `test`, or a helper that calls it, stands in this file.
-    const origin = this.place ? null : ([...frames(call)].find(([file]) => file === this.suite.file)?.[1] ?? null);
+    // Each line of this file that the registration went through, such as the call of a helper.
+    const origin = [...frames(call)].filter(([file]) => file === this.suite.file).map(([, line]) => line);
     const record = {
       test, title: names(test), place: this.place, origin, feature: this.feature,
       seen: [], failures: [], ended: false, chosen: true, node: null,

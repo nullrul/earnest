@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, NoReturn
 from uuid import uuid4
 
 from earnest import adapters, evidence  # evidence imports this module too, so neither may use the other on import
+from earnest.adapters import typescript
 from earnest.index import digest
 
 
@@ -116,6 +117,7 @@ class Inputs:
     required: frozenset[str]  # the nodes of the tagged tests
     tagged: Mapping[str, tuple[tuple[int, int], ...]]  # each test file's lines below a tag, as first and last
     declared: Mapping[str, frozenset[tuple[int, int]]]  # each scanned file's calls
+    own_fit: frozenset[str]  # the test files whose `fit` is not Jest's
 
 
 @dataclass(frozen=True)
@@ -199,7 +201,12 @@ def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase],
         frozenset(nodes),
         {path: tuple(spans) for path, spans in tagged.items()},
         {path: frozenset(places) for path, places in declared.items()},
+        frozenset(path for path in tests if _owns_fit(root / path)),
     )
+
+
+def _owns_fit(file: Path) -> bool:
+    return typescript.owns_fit(file.read_text(encoding="utf-8-sig", errors="replace"))
 
 
 def _files(root: Path, bound: Collection[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -251,6 +258,7 @@ def run(
         "modules": str(inputs.project / "node_modules"),
         "tests": list(tests),
         "production": list(inputs.production),
+        "ownFit": sorted(inputs.own_fit),
         "features": list(inputs.features),
         "packages": PACKAGES,
         "operators": _REPLACEMENTS,
@@ -472,11 +480,14 @@ class _Reader:
         """Rebuild the node name from the location, which must be that of a call in the original file."""
         node = _text(row["node"], "node")
         _text(row["title"], "title")
+        origin = [_number(line, "origin") for line in _list(row["origin"], "origin")]
         base, suffix = f"{file}::unlocated", r"\[#[1-9][0-9]*\]"
         if row["line"] is not None or row["column"] is not None:
             line, column = _number(row["line"], "location line"), _number(row["column"], "location column")
             base = f"{file}::{line}:{column}"
-            calls = "earnestScenario" if feature else "test|it|xtest|xit|fit"
+            calls = "earnestScenario" if feature else "test|it|xtest|xit"
+            if not feature and file not in self.inputs.own_fit:
+                calls += "|fit"
             declared = self.inputs.declared.get(file)
             if not re.match(rf"(?:{calls})\b", self.place(file, line, column)) or (
                 declared is not None and (line, column) not in declared
@@ -484,20 +495,27 @@ class _Reader:
                 msg = f"{base} is no test location in the original file"
                 raise ValueError(msg)
             suffix = rf"\[{feature.example}\]" if feature else rf"(?:{suffix})?"
+            # A test at its own place below a tag is bound to it, wherever a helper was called from.
+            if not feature and not any(first <= line <= last for first, last in self.inputs.tagged.get(file, ())):
+                self.unlocated(file, origin)
         elif feature is not None:
             msg = f"{file} registers {feature.id} through another name, so its binding has no location"
             raise ValueError(msg)
         else:
-            self.unlocated(file, None if row["origin"] is None else _number(row["origin"], "origin"))
+            self.unlocated(file, origin)
         if not re.fullmatch(re.escape(base) + suffix, node):
             msg = f"the node {node:.200} does not name the location {base}"
             raise ValueError(msg)
         return node
 
-    def unlocated(self, file: str, line: int | None) -> None:
-        """Refuse a test below a tag whose call the scan cannot see, since it could be a skipped part of the tag."""
+    def unlocated(self, file: str, origin: Sequence[int]) -> None:
+        """Refuse a test registered below a tag at a place that the scan cannot bind, since it could be skipped there.
+
+        `origin` is every line of the file that the registration went through, and nothing is known when it is empty.
+        """
         spans = self.inputs.tagged.get(file, ())
-        if spans and (line is None or any(first <= line <= last for first, last in spans)):
+        line = next((each for each in origin if any(first <= each <= last for first, last in spans)), None)
+        if spans and (line is not None or not origin):
             _stop(
                 f"{file}:{line or '?'} registers a test below a tag through another name or a helper: call `test` or"
                 " `it` there, or move it above the first tag or to a file without tags"

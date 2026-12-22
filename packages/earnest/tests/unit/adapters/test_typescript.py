@@ -329,6 +329,58 @@ def test_a_function_named_fit_inside_a_test_is_the_code_under_test():
     assert typescript.declarations(text) == ((1, 1, "test"), (2, 1, "test"))
 
 
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        'import { fit } from "../src/a";',
+        'import { one, fit } from "../src/a";',
+        'import { model as fit } from "../src/a";',
+        'import fit from "../src/a";',
+        'import * as fit from "../src/a";',
+        'import fit = require("../src/a");',
+        "const fit = (n) => n;",
+        "function fit(n) { return n; }",
+        "class fit {}",
+        'const { one, fit } = require("../src/a");',
+        'const { model: fit } = require("../src/a");',
+    ],
+)
+@pytest.mark.parametrize(
+    "use",
+    [
+        'describe("d", () => {\n  const model = fit(1);\n  test("t", f);\n});',
+        'describe("d", () => {\n  beforeEach(() => fit(1));\n  test("t", f);\n});',
+        'test("t", f);\nfunction helper() {\n  return fit(1);\n}',
+    ],
+    ids=["describe", "before-each", "helper"],
+)
+def test_a_file_that_declares_or_imports_fit_does_not_mean_jests(declaration, use):
+    text = f"{declaration}\n{use}\n"
+    assert typescript.owns_fit(text)
+    assert [form for _, _, form in typescript.declarations(text)] == ["test"]
+    assert typescript.declarations(text)[0][0] == next(
+        number for number, line in enumerate(text.split("\n"), 1) if 'test("t"' in line
+    )
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        'import { fit, test } from "@jest/globals";',
+        'import { fit as focus } from "../src/a";',
+        'import type { fit } from "../src/a";',
+        'import { type fit } from "../src/a";',
+        "declare const fit: (name: string, fn: () => void) => void;",
+        'const { fit: other } = require("../src/a");',
+        'const other = { fit: 1 }; // import { fit } from "x"',
+    ],
+)
+def test_jests_own_fit_still_declares_a_case(declaration):
+    text = f'{declaration}\nfit("t", f);\n'
+    assert not typescript.owns_fit(text)
+    assert (2, 1, "test") in typescript.declarations(text)
+
+
 def test_jsx_text_and_tag_names_declare_no_case():
     text = "const a = <test it='it('>test('a')</test>;\nconst b = <p>{it('b', f)}</p>;\n"
     assert typescript.declarations(text, jsx=True) == ((2, 15, "test"),)

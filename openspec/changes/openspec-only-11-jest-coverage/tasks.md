@@ -97,6 +97,10 @@ and owner-specific mutations distinguishable in the checks below.
   "packages/earnest/tests/unit/adapters/test_typescript.py",
   "packages/earnest/tests/unit/test_jest_runner.py",
   "packages/earnest/tests/unit/test_jest_evidence.py",
-  "packages/earnest/tests/integration/test_jest_coverage.py"
+  "packages/earnest/tests/integration/test_jest_coverage.py",
+  "packages/earnest/pyproject.toml",
+  "packages/earnest/uv.lock",
+  "packages/earnest/tests/steps/test_evidence_check.py",
+  "openspec/changes/openspec-only-0-design/design/architecture.md"
 ]
 ```

@@ -125,7 +125,7 @@ function plugin({ types: t, template }) {
             const source = new Instrumenter(t, file, name, at, (...args) => call("hit", id, ...args));
             run.files[id].source = source.instrument(program.node);
           } else if (run.request.tests.includes(name)) {
-            locate(t, program.node, at, (...args) => call("at", id, ...args));
+            locate(t, program.node, at, (...args) => call("at", id, ...args), run.request.ownFit?.includes(name));
           }
           // A declaration is hoisted, so a call that an import cycle makes finds it. It keeps the global at hand,
           // since each lookup in the test's global object is slow.
@@ -152,14 +152,17 @@ function namespace(t, program, node) {
   ];
 }
 
-/** Bind each call of a name in TESTS, a `.only`, `.skip` or `.todo` of it, or `earnestScenario` to where it starts. */
-function locate(t, program, at, call) {
+/**
+ * Bind each call of a name in TESTS, a `.only`, `.skip` or `.todo` of it, or `earnestScenario` to where it starts.
+ * With `ownFit` the file declares or imports a `fit` of its own, which is the code's function and no test.
+ */
+function locate(t, program, at, call, ownFit) {
   t.traverseFast(program, (node) => {
     if (node.type !== "CallExpression") return;
     const { callee } = node;
     const member = callee.type === "MemberExpression" && !callee.computed ? callee.property.name : null;
     const owner = member === null ? callee : callee.object;
-    if (owner.type !== "Identifier") return;
+    if (owner.type !== "Identifier" || (ownFit && owner.name === "fit")) return;
     const tests = TESTS.has(owner.name);
     if (member === null ? !tests && owner.name !== "earnestScenario" : !tests || !/^(only|skip|todo)$/.test(member)) {
       return;

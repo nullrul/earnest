@@ -72,7 +72,7 @@ def case(node, lines, **changes):
         "file": file,
         "line": int(line),
         "column": int(column),
-        "origin": None,
+        "origin": [int(line)],
         "title": "a case",
         "status": "passed",
         "phase": None,
@@ -205,6 +205,7 @@ def test_the_request_lists_every_test_and_production_file_and_each_expected_row(
         "modules": str(project.resolve() / "node_modules"),
         "tests": ["src/__tests__/deep.ts", "tests/extra.spec.tsx", STEPS, UNIT],
         "production": [SIGN],
+        "ownFit": [],
         "features": [
             {
                 "path": FEATURE,
@@ -344,7 +345,7 @@ INVALID = {
     "foreign test": (on_case(file="tests/other.test.ts"), "tests/other.test.ts"),
     "foreign node": (on_case(node=f"{UNIT}::9:9"), "9:9"),
     "status": (on_case(status="unrecognized"), "unrecognized"),
-    "text origin": (on_case(node=f"{UNIT}::unlocated[#1]", line=None, column=None, origin="4"), "origin"),
+    "text origin": (on_case(node=f"{UNIT}::unlocated[#1]", line=None, column=None, origin=["4"]), "origin"),
     "boolean line": (on_case(line=True), "line"),
     "test outside its file": (on_case(node=f"{UNIT}::99:1", line=99), "99"),
     "column outside its line": (on_case(node=f"{UNIT}::3:900", column=900), "900"),
@@ -414,12 +415,24 @@ def test_an_unlocated_test_stops_the_run_only_when_it_can_belong_to_a_tag(projec
     hidden = {"hits": {}, "sites": [], "status": "skipped", "line": None, "column": None}
     unlocated = case(f"{UNIT}::1:1", [], **hidden) | {"node": f"{UNIT}::unlocated[#1]"}
     located = [case(NEGATIVE.replace("3:1", "5:1"), [1, 2, 3]), case(POSITIVE.replace("5:1", "7:1"), [1, 2, 5])]
-    node.original = [*located, {**unlocated, "origin": 2}]  # above the first tag
+    node.original = [*located, {**unlocated, "origin": [2]}]  # above the first tag
     assert execute(project).cases[2].status == "skipped"
-    for origin, place in ((8, "8"), (None, r"\?")):
+    for origin, place in (([8], "8"), ([2, 8], "8"), ([], r"\?")):
         node.original[2] = {**unlocated, "origin": origin}
         with pytest.raises(evidence.EvidenceError, match=rf"jest: {UNIT}:{place} registers a test below a tag"):
             execute(project)
+
+
+# [utest->earnest-req-33]
+def test_a_located_test_registered_below_a_tag_stops_the_run_unless_its_own_place_is_tagged(project, node):
+    write(project, UNIT, 'test("free", () => {});\n' + FILES[UNIT])
+    free = case(f"{UNIT}::1:1", [1, 2, 5], origin=[1, 6])
+    tagged = [case(f"{UNIT}::4:1", [1, 2, 3], origin=[4, 6]), case(f"{UNIT}::6:1", [1, 2, 5], origin=[6])]
+    node.original = tagged
+    assert len(execute(project).cases) == 2
+    node.original = [*tagged, free]
+    with pytest.raises(evidence.EvidenceError, match=rf"jest: {UNIT}:6 registers a test below a tag"):
+        execute(project)
 
 
 # [utest->earnest-req-33]

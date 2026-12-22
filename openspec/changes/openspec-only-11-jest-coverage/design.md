@@ -8,6 +8,8 @@ and [original source regions](/openspec/changes/openspec-only-0-design/design/ar
 Keep the existing [layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers).
 The Node files below are private parts of the planned Jest runner. The TypeScript reader
 still scans comments from files. It also locates ordinary test declarations for preflight.
+Evidence and the Jest runner call each other: evidence starts runs and campaigns, and the
+runner uses evidence's tag regions, bounded process, disposable copy and input check.
 
 ## Structure
 
@@ -42,11 +44,11 @@ installed dependencies. Lint reads the manifests without invoking Node.
 
 | Record | Fields |
 | --- | --- |
-| Request | Fresh binding, modules directory, supported packages, operator changes, tests, production paths, expected feature rows, exact selected nodes and optional mutation |
+| Request | Fresh binding, project root, modules directory, supported packages, operator changes, tests, production paths, test files with their own `fit`, expected feature rows, exact selected nodes and optional mutation |
 | Feature row | Relative path, scenario heading line, ID, example line, rendered title and ordered steps |
-| Result | Matching binding and mutation, executed files, case records and original inventory |
-| Case | Original file, line, column, calling line of an undeclared test, full title, result and assertion status, hits and context per source, executed operator sites, optional feature and completed steps |
-| Mutation | Owner, original path, line, column, old operator and replacement |
+| Result | Matching binding and mutation, package versions, files that did not run, case records and original inventory |
+| Case | Node name, original file, line, column, each line of its file that the registration went through, full title, result, phase, assertion status and message, hits, context and excluded arms per source, executed operator sites, loaded files, optional feature and completed steps |
+| Mutation | Original path, line, column, old operator and replacement |
 
 Write the result exclusively beside the request. Reject foreign keys, paths or cases.
 Match declared registrations to parsed call locations and actual outcomes. Use one-based
@@ -174,6 +176,8 @@ sequenceDiagram
         end
         opt TypeScript targets
             E->>J: campaign on eligible owner sites
+            J->>B: run the owner's cases unchanged in a fresh copy
+            B-->>J: every case passes alone
             J->>B: execute exact Jest cases on each changed copy
             B-->>J: assertion, hits and process outcome
         end
@@ -211,7 +215,10 @@ combines those observations with the final runner outcome. One gate decides mand
   file, line and column. Keep these coordinates in a Jest-specific node name. Distinguish
   same titles in separate files. Reject ambiguous identities and unsupported dynamic test
   tables. A skipped, filtered or absent declaration supplies no pass. A test registered
-  below a tag through another name or a helper has no declaration and stops the check.
+  below a tag through another name or a helper has no declaration and stops the check. So
+  does a test whose own place is in no tagged region but whose registration went through a
+  tagged line. A `fit` that its file declares, or imports from anything but
+  `@jest/globals`, is the code's own function and declares no test.
 - A feature binding calls the supplied `earnestScenario` with its project-relative feature,
   stable scenario ID, example line and ordered pairs of rendered step text and inline
   callbacks. Match the independently rendered row including background steps. Register
@@ -248,10 +255,12 @@ combines those observations with the final runner outcome. One gate decides mand
   `>=`. The shipping test tightens `>=` to `>`.
 - Run only the owner’s linked cases for that language. Run them once without a change
   before the first one. A case that fails there depends on other tests, which leaves the
-  campaign incomplete. Use the exact test file and
-  anchored full names, then verify the observed identities. A failure counts only with a
-  linked assertion on an exercised change. An assertion error whose innermost project
-  frame is production code is a runtime error. A completed run that misses the change or no
+  campaign incomplete. Select cases by test file,
+  line and column, then verify the observed identities. A failure counts only with a
+  linked assertion on an exercised change. An assertion error counts only when its
+  innermost project frame is a test file of the run or under a `test`, `tests`,
+  `__tests__` or `__mocks__` folder. With no project frame, only a matcher error or a
+  `rejects` or `doesNotReject` check counts. Every other one is a runtime error. A completed run that misses the change or no
   longer reaches it is a miss. A missing result or process error is inconclusive.
   Derive expected campaigns per owner and language from measured regions. Require
   exactly one result per expected site. Clear old credit for every reassessed owner.

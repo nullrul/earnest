@@ -789,6 +789,139 @@ def test_an_alias_outside_every_tagged_region_is_left_alone(tmp_path, capsys, fi
     assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
 
 
+@real_only
+@pytest.mark.parametrize(
+    "helper",
+    [
+        pytest.param("const both = (n: string, fn: () => void) => test.skip(n, fn);\n", id="arrow"),
+        pytest.param(
+            "const check = test.skip;\nfunction both(n: string, fn: () => void) { check(n, fn); }\n", id="alias"
+        ),
+        pytest.param("function both(n: string, fn: () => void) {\n  test.skip(n, fn);\n}\n", id="located-call"),
+    ],
+)
+def test_a_helper_above_a_tag_cannot_hide_a_test_that_is_registered_below_it(tmp_path, capsys, helper):
+    project = done_project(tmp_path)
+    project.edit(UNIT, "\n// [utest", f"{helper}\n// [utest")
+    write(project.root, UNIT, f'{read(project.root, UNIT)}\nboth("hidden", () => {{}});\n')
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    stopped(check, 2, None)
+    line = read(project.root, UNIT).split("\n").index('both("hidden", () => {});') + 1
+    assert f"jest: {UNIT}:{line} registers a test below a tag" in check.result.err
+
+
+@real_only
+def test_each_above_a_tag_stays_usable(tmp_path, capsys):
+    project = done_project(tmp_path)
+    each = (
+        'test.each([1, 2])("n %d", () => { expect(work()).toBe("done"); });\n'
+        'describe.each([1, 2])("d %d", () => { it("x", () => { expect(work()).toBe("done"); }); });\n'
+    )
+    project.edit(UNIT, "\n// [utest", f"{each}\n// [utest")
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+
+
+@real_only
+def test_an_assertion_that_production_javascript_throws_is_a_runtime_error(tmp_path, capsys):
+    source = (
+        'import { guard } from "./guard.js";\n\n'
+        "export function work(due: number, paid: number): number {\n  guard(paid <= due);\n  return 1;\n}\n"
+    )
+    project = one_project(tmp_path, source, IMPORT, "work(5, 5);", "work(5, 5);")
+    # A binding cannot load JavaScript, so the scenario runs other code.
+    write(project.root, "src/one.ts", "export function one(): number {\n  return 1;\n}\n")
+    step = '["the work is done", () => { expect(one()).toBe(1); }]'
+    write(project.root, STEPS, f'import {{ one }} from "../src/one";\n{ROW}, [\n  {step},\n]);\n')
+    guard = 'const assert = require("node:assert");\nexports.guard = (ok) => assert(ok, "overpaid");\n'
+    write(project.root, "src/guard.js", guard)
+    project.answers({FIRST: (SOURCE, 4, UNIT)})
+    project.script(*one_cases((3, 4, 5), ()))
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert f"{SOURCE}:4" in check.result.err
+    unsaved(check, None)
+
+
+@real_only
+def test_an_assertion_that_production_code_throws_after_an_await_point_is_a_runtime_error(tmp_path, capsys):
+    """Its stack has no frame of the project, so only the matcher or the operator could show that a test threw it."""
+    source = (
+        'import assert from "node:assert";\n\n'
+        "export function work(due: number, paid: number): Promise<void> {\n"
+        "  return Promise.resolve(paid <= due).then(assert.ok);\n}\n"
+    )
+    project = one_project(tmp_path, source, IMPORT, "return work(5, 5);", "return work(5, 5);")
+    project.answers({FIRST: (SOURCE, 4, UNIT)})
+    project.script(*one_cases((3, 4), (3, 4)))
+    check = project.check(capsys)
+    assert check.result.code == 2, check.result.err
+    assert f"{SOURCE}:4" in check.result.err
+    unsaved(check, None)
+
+
+@real_only
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("await assert.rejects(work(5, 5));", id="rejects-awaited"),
+        pytest.param("return assert.rejects(work(5, 5));", id="rejects-returned"),
+        pytest.param("return assert.doesNotReject(work(5, 6));", id="does-not-reject"),
+        pytest.param("await expect(work(5, 5)).rejects.toThrow();", id="expect-rejects"),
+    ],
+)
+def test_an_assertion_about_a_promise_in_a_test_detects_a_change(tmp_path, capsys, body):
+    source = (
+        "export async function work(due: number, paid: number): Promise<number> {\n"
+        '  if (paid === due) {\n    throw new Error("paid");\n  }\n  return 1;\n}\n'
+    )
+    imports = f'import assert from "node:assert";\n{IMPORT}'
+    project = one_project(tmp_path, source, imports, body, body)
+    for file in (UNIT, STEPS):
+        project.edit(
+            file,
+            "() => {\n  " if file == UNIT else "() => { ",
+            "async () => {\n  " if file == UNIT else "async () => { ",
+        )
+    project.answers({FIRST: (SOURCE, 2, UNIT)})
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
+
+
+FIT = "export function fit(value: number): number {\n  return value + 1;\n}\n"
+
+
+@real_only
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            'describe("d", () => {\n  const model = fit(1);\n  test("works", () => { expect(model).toBe(2); expect(fit(1)).toBe(2); });\n});\n',
+            id="describe",
+        ),
+        pytest.param(
+            'describe("d", () => {\n  let model = 0;\n  beforeEach(() => { model = fit(1); });\n'
+            '  test("works", () => { expect(model).toBe(2); expect(fit(1)).toBe(2); });\n});\n',
+            id="before-each",
+        ),
+        pytest.param(
+            'test("works", () => { expect(two()).toBe(2); });\nfunction two() {\n  return fit(1);\n}\n', id="helper"
+        ),
+    ],
+)
+def test_a_production_function_named_fit_is_not_jests_test(tmp_path, capsys, body):
+    imports = 'import { fit } from "../src/unit";\n'
+    project = one_project(tmp_path, FIT, imports, "", "expect(fit(1)).toBe(2);")
+    write(project.root, UNIT, f"{imports}\n// [utest->shop-req-1]\n{body}")
+    project.answers({FIRST: (SOURCE, 2, UNIT)})
+    project.script(*one_cases((1, 2), (1, 2)))
+    check = project.check(capsys)
+    assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
+
+
 def observe(project, capsys, monkeypatch):
     """Run the supervisor's private check and return its facts, with each planned case beside its outcome."""
     monkeypatch.setenv("PATH", project.search_path())

@@ -125,8 +125,9 @@ other tests, and again for each executed operator (`+` and `-`, comparisons, equ
 assertion must fail in a case that ran the changed operator. A change that passes is an error at its line. A timeout or
 another kind of error makes the check exit 2.
 
-An assertion is a failed `expect`, snapshot or `node:assert` in the test or a helper. One that production code throws is a
-runtime error, so test it with `expect(() => ...).toThrow()`.
+An assertion is a failed `expect`, snapshot or `node:assert` in a test file or a helper under one of those folders. One
+that any other code throws is a runtime error, so test it with `expect(() => ...).toThrow()`. Passing a matcher straight into
+production code counts as a production assertion; wrap it in an arrow function, as in `(value) => expect(value).toBe(2)`.
 
 | Message or result | What to do |
 | --- | --- |
@@ -152,6 +153,9 @@ Know these limits:
 - A change that makes a loop endless runs until the time limit of 15 minutes and then stops the check.
 - Work that a hook starts and does not await counts for the test whose body runs at that moment. Earnest cannot tell it
   from a server that a hook started and the body calls. Await such work in the hook.
+- Jest's stack does not tell that a test only awaits. An assertion with no frame where it is thrown, as in a production
+  `promise.then(assert.ok)`, counts as the test's own when the test awaits it, and so does a production
+  `return assert.rejects(...)`.
 
 ### Preview one open change
 
