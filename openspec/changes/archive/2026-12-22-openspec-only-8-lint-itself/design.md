@@ -12,7 +12,7 @@ direction.
 
 | Operation | Home | Input | Output | Reads or writes |
 | --- | --- | --- | --- | --- |
-| Lint the repository | `scripts/lint-specs.sh` (new) | Folders `openspec/changes/*/specs` | Summary and findings on stderr, exit 0 or 1 | Reads |
+| Lint the repository | `scripts/lint-specs.sh` (new) | Folders `openspec/changes/*/specs` that hold a `spec.md` | Summary and findings on stderr, exit 0 or 1 | Reads |
 | `make lint-specs` (new) | `Makefile` | None | The script's output, nonzero on failure | Reads |
 | `make lint` | `Makefile` | None | Gains `lint-specs` | Reads |
 | Hook `earnest-lint` (new) | `.pre-commit-config.yaml` | Every commit | Runs `make lint-specs` | Reads |
@@ -44,6 +44,8 @@ sequenceDiagram
             S->>E: lint --change=NAME
             E-->>S: summary on stderr, exit code
         end
+        S->>E: lint
+        E-->>S: summary on stderr, of which only the ID and block errors on main count
     else None
         S->>E: lint
         E-->>S: summary on stderr, exit code
@@ -68,6 +70,9 @@ Approved (Claude under owner delegation, 2026-12-22)
   11 `earnest/orphaned` errors until the archive. Every build change would block its own commits and turn CI red
   before it can meet the definition of done. The selection is by folder, so nobody has to name a change. It beat a
   `CHANGE` variable, which CI could not set.
+- **With an open change, main is linted alone too.** A `MODIFIED` block replaces main's block in memory, so a broken ID
+  or statement on main would pass. Only `near-miss`, `no-id`, `duplicate`, `other-project`, `no-statement` and
+  `no-scenario` errors under `openspec/specs/` count from this run, because the change's tests are orphaned in it.
 - **Several open changes are linted one at a time**, because `--change` takes one. The tests of one are errors in the
   run of the other. That matches the rule to propose one build change at a time.
 - **The hook always runs.** pre-commit hands a hook no deleted file, so a filter on file type would skip a commit that
@@ -83,4 +88,7 @@ Approved (Claude under owner delegation, 2026-12-22)
   replaces that text in main too.
 - An open change with an unticked task may leave links pending, which exits 0. Archiving or finishing it ends that.
 - A person who has not installed the pre-commit hook, or commits with `--no-verify`, meets the error in CI.
+- Two open changes that both have tests fail each other. Only one change at a time can have tests.
+- A tag that names a pending or planned ID can pass while a change is open.
+- The hook lints the working tree, not the staged files, so a commit can differ from what it checked. CI is the backstop.
 - There are no open questions.

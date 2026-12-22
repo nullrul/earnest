@@ -1,5 +1,7 @@
 """Integration: `make lint-specs` gives what `earnest lint` gives, and picks the scope from the open changes."""
 
+import re
+
 import pytest
 
 from earnest import cli
@@ -83,3 +85,47 @@ def test_a_finished_change_passes_where_main_alone_would_fail(tmp_path, monkeypa
     monkeypatch.chdir(tmp_path)
     assert cli.main(["lint"]) == 1
     assert make_lint(borrow_lint(tmp_path)).returncode == 0
+
+
+# [itest->earnest-req-53]
+@pytest.mark.parametrize(
+    ("old", "new", "rule"),
+    [
+        ("`shop-req-1`", "`shop-req-01`", "near-miss"),
+        ("`shop-req-1`", "", "no-id"),
+        ("The counter SHALL return 1.", "The counter returns 1.", "no-statement"),
+    ],
+)
+def test_a_broken_block_on_main_fails_though_an_open_change_replaces_it(project, old, new, rule):
+    write(project, delta("revise"), section("MODIFIED", item(1)))
+    write(project, tasks("revise"), "- [x] Revise it.\n")
+    assert make_lint(project).returncode == 0
+    line = swap(project, MAIN, old, new)
+    done = make_lint(project)
+    assert done.returncode != 0, done.stderr
+    assert re.search(rf"^{MAIN}:\d+: error earnest/{rule}:", done.stderr, re.MULTILINE), (line, done.stderr)
+
+
+# [itest->earnest-req-54]
+def test_a_change_specs_folder_without_a_spec_is_skipped(project):
+    (project / "openspec/changes/empty/specs/orders").mkdir(parents=True)
+    done = make_lint(project)
+    assert done.returncode == 0, done.stderr
+    assert "--change" not in done.stdout
+
+
+# [itest->earnest-req-54]
+def test_a_misplaced_spec_in_a_change_still_fails(project):
+    write(project, "openspec/changes/misplaced/specs/spec.md", section("ADDED", item(2)))
+    done = make_lint(project)
+    assert done.returncode != 0
+    assert "--change=misplaced" in done.stdout
+
+
+# [itest->earnest-req-53]
+def test_cdpath_does_not_move_the_lint_elsewhere(project, tmp_path_factory, monkeypatch):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "scripts").mkdir()
+    monkeypatch.setenv("CDPATH", str(elsewhere))
+    done = make_lint(project)
+    assert done.returncode == 0, done.stderr

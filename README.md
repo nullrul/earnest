@@ -442,9 +442,11 @@ openspec/specs/spec-lint/spec.md:159: error earnest/near-miss: `earnest-req-43~1
 ```
 
 While a change is open and has spec deltas, the target lints the main specs with that change applied, because the
-change's tests name IDs that reach the main specs on archive. Several open changes are linted one at a time. Tests of
-one are then errors in the run of the other, so build one change at a time. The hook also runs on a commit that only
-deletes files.
+change's tests name IDs that reach the main specs on archive. It also lints main alone and fails on a broken ID or
+block there, which the change could otherwise hide. Several open changes are linted one at a time. Tests of one are
+then errors in the run of the other, so two open changes that both have tests fail each other: give tests to only one
+change at a time. While a change is open, a tag that names a pending or planned ID can pass. The hook also runs on a
+commit that only deletes files. It lints the working tree, not the staged files, so CI is the backstop.
 
 ## Pre-commit Hooks
 
