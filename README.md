@@ -172,6 +172,71 @@ evidence is incomplete. Check measures again even when it can reuse the verdicts
 Git supplies only the old spec text at the entry's recorded commit, when available. Code and tests always come
 from the working files. Commit the assessment with the specs so other checks can reuse compatible verdicts.
 
+### Supervise a local attempt
+
+From the [disposable preview project](#preview-one-open-change), run this with the Python
+interpreter that has Earnest and the project's test dependencies. Use a passing `first` change
+with both verdicts satisfied in `stub.json` and a writable parent folder. This offline example
+creates a reference file and an empty records directory outside the project.
+
+```python
+import os
+import sys
+import time
+from pathlib import Path
+from tempfile import mkdtemp
+
+from earnest.outputs import Output
+from earnest.supervisor import Attempt, supervise
+
+os.environ["EARNEST_JUDGE"] = "stub:stub.json"
+root = Path.cwd()
+scratch = Path(mkdtemp(prefix="earnest-", dir=root.parent))
+records = scratch / "records"
+records.mkdir()
+reference = scratch / "expected.txt"
+reference.write_bytes(b"2")
+
+worker = """
+from pathlib import Path
+orders = ["book", "pen"]
+Path("count.txt").write_text(str(len(orders)))
+"""
+validate = """
+import sys
+from pathlib import Path
+expected, actual = map(Path, sys.argv[1:])
+print("accepted" if actual.read_bytes() == expected.read_bytes() else "rejected")
+"""
+validator = (sys.executable, "-I", "-c", validate, str(reference))
+job = Attempt(
+    run="orders", attempt="first", worker="counter", deadline=time.time() + 180,
+    command=(sys.executable, "-I", "-c", worker),
+    inputs=(reference,),
+    outputs=(Output(path="count.txt", validator=validator),),
+)
+done = supervise(root, job, records, change="first")
+print(done.status, done.reasons, done.receipt)
+```
+
+Expect **Complete**. Under `records/orders/first/`, Earnest saves `plan.json` before launch,
+starts the worker in an empty `out/` and writes the decision to `result.json`. Use a new attempt
+ID to run again in the same records directory. Omit `change` to check main.
+
+Use trusted local commands with absolute executable paths. Declare reference files and validator
+scripts in `inputs` by absolute path. Pass those same absolute paths in the validator command.
+Earnest appends the output's absolute path. The validator starts in the worker's `out/` directory.
+Choose distinct relative output names even when the filesystem ignores case or normalizes Unicode.
+The validator must exit 0 and print exactly `accepted` or `rejected`. Any other response leaves
+validation unavailable. Local supervision provides no sandbox or proof of remote cancellation.
+
+One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
+Completion requires timely success, fresh accepted files, measured passes for every required case,
+both verdicts satisfied per requirement and detected mutations. A stall, interruption or timeout
+is **Incomplete**, even after an earlier rejection. A timely attempt is **Failed** for a worker error,
+a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a surviving
+mutation. Otherwise, missing output, validation or evidence leaves it **Incomplete**.
+
 ## Upgrading
 
 - Put the requirements in `openspec/specs/<capability>/spec.md`.

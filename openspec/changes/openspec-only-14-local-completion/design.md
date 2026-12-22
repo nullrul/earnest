@@ -23,6 +23,7 @@ Paths below are relative to `packages/earnest/src/earnest/`.
 | Bind and run | `supervisor.py` (new) | Plan, attempt, records path | Exclusive attempt directory and phase outcomes | Write the plan before starting any worker and own each child process |
 | Verify files | `outputs.py` (new) | Fresh directory and named validators | Status and version per file | Read regular files and invoke independent checks |
 | Observe required cases | `evidence.py` | Existing required cases, phases and individual hits | Pass, failure or incomplete observation per obligation | Use the same validation decision that gates judgement |
+| Retain each validated pair | `judge/__init__.py` | Current answers after overrides | Effective verdicts for one requirement | Signal a complete, validated pair before a later request can fail |
 | Observe check | `cli.py` | Supervisor observation request | Current check facts | Capture the existing check in a private child. Keep normal SARIF and assessments unchanged |
 | Decide | `supervisor.py` | Plan, terminal status, file and check results | `Completion` (new) with status, reasons and receipt path | Recheck inputs and file versions and write the decision once |
 
@@ -34,9 +35,11 @@ argument sequences with absolute executable paths. Use no shell. Run the worker 
 empty output directory. Give the validator the artifact path as its last argument.
 A validator exits 0 with one word, `accepted` or `rejected`. A crash, nonzero exit
 or unreadable answer supplies no decision. Run each validator on its own file even
-if another is missing. Bind the manifest and validator source as declared inputs.
-Fingerprint these separately from the checked project. Reject redirected output paths,
-hard links and nonregular files. Compare versions before checking and before deciding.
+if another is missing. Bind the manifest and validator source by absolute path in both the check inputs and
+the validator arguments. Fingerprint them separately from the checked project. Reject
+redirects, hard links and nonregular files. Require distinct file names even on volumes
+that fold case or normalize Unicode. Compare versions before checking and after the
+final project scan.
 
 Reserve `<records>/<run>/<attempt>/` outside the project. Reject unsafe identifiers,
 duplicate attempts and ambiguous output paths before worker launch. Record `plan.json`
@@ -51,7 +54,9 @@ Use a private child running `earnest.cli:main` in the project root. Compare its 
 project, scope, version and obligations with the plan. Case identities carry the owner,
 kind and test link or scenario and example. Record actual nodes with outcomes and hit
 counts, both effective answers per requirement and current mutation outcomes. Preserve
-pending and error state. Missing, duplicate or unmatched facts cannot establish a pass.
+pending and error state. A missing link retains its scenario ID. Require one node per BDD example, and separate
+observations for the individual parameters of a required test. Missing, duplicate or
+unmatched facts cannot establish a pass.
 Completion requires exit 0 as well as all of these checks. In tests use a recording
 offline CLI double with separate logs for test executions and judge requests.
 
@@ -144,12 +149,19 @@ sequenceDiagram
     C->>C: retain outcomes before any early return
     opt all required cases passed with hits
       C->>J: judge current obligations
-      J-->>C: both effective verdicts per requirement
-      C->>C: retain answers before mutation
-      C->>E: gather, evidence_failed and entries
-      E-->>C: current detection results
-      C->>C: retain entries before merging history
-      C->>C: reporter.write_record
+      loop each requirement
+        J-->>C: both validated effective verdicts
+      end
+      C->>E: gather current campaigns
+      loop each completed campaign
+        E-->>C: retain conclusive survivors
+      end
+      opt all phases available
+        C->>E: evidence_failed and entries
+        E-->>C: current detection results
+        C->>C: retain entries before merging history
+        C->>C: reporter.write_record
+      end
     end
   end
   C-->>S: bound observations even on a later check error
@@ -175,12 +187,16 @@ Approved (Astra under owner delegation, 2026-12-22)
   time and the initial monotonic budget. Recheck before acceptance. On interruption or
   timeout, send SIGTERM to the owned local process group. Allow bounded cleanup before
   forced termination and reaping. The check must have time to unwind its runner's
-  separate session. A signal interruption leaves the attempt incomplete. Never signal
-  a process identified only by an old receipt. Per-phase timeouts could extend a run.
+  separate session. Force termination only after the grace period expires. A signal
+  interruption or a missed deadline leaves the attempt incomplete even after an earlier
+  rejection. Keep both reasons. Never signal a process identified only by an old receipt. Per-phase timeouts could extend a run.
 - Use one private observation of the real check. A worker-supplied report could describe
   another attempt. Repeating the check to collect more facts would repeat work and could
   ask a judge twice. Preserve the existing compatible verdict cache and retain earlier
-  conclusive failures if a later phase supplies no result.
+  conclusive failures if a later phase supplies no result. Observe each validated pair
+  and each completed campaign at its source, before the next requirement can fail.
+  An original test failure alone says nothing about a mutation. Keep the saved assessment
+  atomic and retain no raw answer text in attempt records.
 - A missing result and a rejected result have different consequences. Check both effective
   obligations per requirement, including a matching override. Do not equate every warning
   with rejection. Only fresh conclusive mutation results can establish detection.

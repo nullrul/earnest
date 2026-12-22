@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from importlib.resources import files
 from itertools import batched
@@ -42,6 +43,9 @@ _CHANGE = files(__package__).joinpath("change.txt").read_bytes()
 PROMPT_HASH = digest(_PROMPT)
 _CLI_SELECTOR = re.compile(r"claude-code:claude-[a-z0-9]+(?:[.-][a-z0-9]+)*")
 _RESULTS = ("satisfied", "not-satisfied")
+
+# Only the supervised check installs a destination, scoped to this invocation.
+completed_pairs: ContextVar[list[dict[str, object]] | None] = ContextVar("earnest_completed_pairs", default=None)
 
 
 class JudgeError(Exception):
@@ -383,7 +387,8 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     The record's `judge` slot keeps one entry per requirement. A requirement whose text and regions are as its entry
     holds them asks nothing. One whose regions changed asks from diffs, and one whose text changed asks the model first
     whether its demand did. The slot this run leaves holds an entry for each requirement it judged, read from root's
-    work tree, and Git gives the old text of a changed requirement.
+    work tree, and Git gives the old text of a changed requirement. A supervisor can retain completed
+    effective pairs without receiving raw answers or an unfinished requirement.
 
     Raises:
         JudgeError: the model cannot answer a question.
@@ -393,6 +398,7 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     plans = [_plan(root, index, model, record, group) for group in batched(questions(index, levels), len(QUESTIONS))]
     old = _old_texts(root, head, plans)
     standing, found = overrides(index)
+    completed = completed_pairs.get()
     observations: list[dict[str, object]] = []
     satisfied: dict[str, int] = {}
     requirements: dict[str, object] = {}
@@ -407,6 +413,7 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
             raise JudgeError(str(error)) from error
         # A removed scenario can leave both verdicts valid while invalidating a scenario-bound extension.
         keep_extensions = not full and (before is None or set(before.scenario_ids) == set(plan.item.scenario_ids))
+        pair = []
         for question, now, override in cases:
             if override is not None:
                 observed = observation(
@@ -420,8 +427,11 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
                 observed = current
                 if verdict.result != "satisfied":
                     found.append(not_satisfied(question, verdict, now, observed))
-            observations.append(observed)
+            pair.append(observed)
             satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
+        observations.extend(pair)
+        if completed is not None and len(pair) == len(QUESTIONS):
+            completed.extend([{key: row[key] for key in ("subject", "question", "result", "author")} for row in pair])
         current_text = {"text": text_digest(plan.item), "scenario_ids": list(plan.item.scenario_ids)}
         requirements[str(plan.item.id)] = {
             **(plan.entry if keep_extensions else {}),

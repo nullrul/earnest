@@ -16,11 +16,12 @@ import warnings
 import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple, TypedDict
 
 from earnest import adapters, judge, specs, structural
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
@@ -204,6 +205,7 @@ class RequiredCase:
     node: str | None
     pair: BddPair | None = None
     example: BddExample | None = None
+    missing_scenario: str = field(default="", compare=False)  # Label an absent match without binding an execution.
 
 
 @dataclass(frozen=True)
@@ -228,6 +230,15 @@ class Measurement:
     incomplete: Mapping[tuple[Id, Id, int], str] = field(default_factory=dict)
 
 
+class CaseOutcome(TypedDict):
+    """The actual node and its measured outcome for one prebound obligation."""
+
+    case: int
+    node: str
+    status: Literal["passed", "failed", "incomplete"]
+    hits: int
+
+
 @dataclass(frozen=True)
 class Validation:
     """A global stop, failures at the links and measured gaps for the structural report."""
@@ -235,6 +246,8 @@ class Validation:
     blocked: bool
     findings: tuple[Finding, ...]
     empty: Mapping[Id, tuple[str, ...]]
+    # The per-case detail does not change equality of the gate decision.
+    outcomes: tuple[CaseOutcome, ...] = field(default=(), compare=False)
 
 
 def required_cases(root: Path, index: Index) -> tuple[RequiredCase, ...]:
@@ -267,7 +280,7 @@ def _bdd_cases(index: Index) -> Iterator[RequiredCase]:
         for scenario_id in item.scenario_ids:
             pair = pairs.get((item, scenario_id))
             if pair is None:
-                yield RequiredCase(item, "bdd", None, None)
+                yield RequiredCase(item, "bdd", None, None, missing_scenario=scenario_id)
             else:
                 for example in pair.case.examples or (None,):
                     yield RequiredCase(item, "bdd", None, None, pair, example)
@@ -294,6 +307,24 @@ def _unmet(node: str, phases: Sequence[Phase], measured: Measurement) -> str | N
     return None
 
 
+def _outcome(
+    position: int,
+    node: str | None,
+    reason: str | None,
+    measured: Measurement,
+    phases: Mapping[str, Sequence[Phase]],
+) -> CaseOutcome:
+    """Retain the gate's decision. A missing pass is conclusive only with an observed failure."""
+    row = CaseOutcome(case=position, node=node or "", status="incomplete", hits=0)
+    if node:
+        row["hits"] = len(measured.hits.get(node, ()))
+        if any(phase.outcome == "failed" for phase in phases.get(node, ())):
+            row["status"] = "failed"
+        elif reason is None and row["hits"]:
+            row["status"] = "passed"
+    return row
+
+
 def _bdd_bindings(index: Index) -> dict[tuple[Id, Id, int], str | None]:
     """Reject multiple executions per expected row and any full node credited to multiple rows."""
     counts = Counter(binding.node for binding in index.bdd_nodes)
@@ -309,10 +340,11 @@ def _bdd_failures(
     measured: Measurement,
     phases: Mapping[str, Sequence[Phase]],
     empty: dict[Id, set[str]],
+    outcomes: list[CaseOutcome],
 ) -> Iterator[Finding]:
     """Check each expected example against its exact execution, including the full parameter suffix."""
     nodes = _bdd_bindings(measured.index)
-    for case in required:
+    for position, case in enumerate(required):
         pair = case.pair
         if pair is None:
             continue
@@ -322,8 +354,10 @@ def _bdd_failures(
         label = f"required BDD scenario `{pair.scenario.id}`"
         reason: str | None
         if case.example is None:
+            node = None
             reason = "no usable examples. Give the outline distinct rows with complete values"
         elif attempt := measured.incomplete.get(key):
+            node = attempt
             label += f" ({attempt})"
             reason = _unmet(attempt, phases.get(attempt, ()), measured) or "steps did not complete"
         elif not node or not phases.get(node):
@@ -331,11 +365,11 @@ def _bdd_failures(
         else:
             label += f" ({node})"
             reason = _unmet(node, phases[node], measured)
-            if reason is None:
-                if not measured.hits[node]:
-                    empty.setdefault(case.item.id, set()).add(f"{label} at {pair.case.path}:{line}")
-                continue
-        yield _failed(pair.case.path, line, str(case.item.id), f"{label}: {reason}")
+            if reason is None and not measured.hits[node]:
+                empty.setdefault(case.item.id, set()).add(f"{label} at {pair.case.path}:{line}")
+        outcomes.append(_outcome(position, node, reason, measured, phases))
+        if reason is not None:
+            yield _failed(pair.case.path, line, str(case.item.id), f"{label}: {reason}")
 
 
 def validate(
@@ -356,7 +390,12 @@ def validate(
     missing = False
     failures = []
     empty: dict[Id, set[str]] = {}
-    for case in required:
+    outcomes = [
+        CaseOutcome(case=position, node="", status="incomplete", hits=0)
+        for position, case in enumerate(required)
+        if case.node is None and case.pair is None
+    ]
+    for position, case in enumerate(required):
         link = case.link
         if link is None:
             # Bound BDD cases are checked by example below. Structural checks already located missing links.
@@ -369,13 +408,14 @@ def validate(
             continue
         for node in observed.get(case.node, [case.node]):
             reason = _unmet(node, phases.get(node, ()), measured)
+            outcomes.append(_outcome(position, node, reason, measured, phases))
             if reason:
                 failures.append(_failed(link.path, link.line, subject, f"required test {node}: {reason}"))
             elif not measured.hits[node]:
                 empty.setdefault(case.item.id, set()).add(node)
-    failures.extend(_bdd_failures(required, measured, phases, empty))
+    failures.extend(_bdd_failures(required, measured, phases, empty, outcomes))
     gaps = {target: tuple(sorted(nodes)) for target, nodes in empty.items()}
-    return Validation(missing or bool(failures or gaps), tuple(failures), gaps)
+    return Validation(missing or bool(failures or gaps), tuple(failures), gaps, tuple(outcomes))
 
 
 @dataclass(frozen=True)
@@ -428,6 +468,10 @@ def _req_keys(index: Index) -> list[tuple[str, int]]:
     return [key for key in index.defined if key[0] == "req"]
 
 
+# A private check can retain failures before a later campaign raises. Passes still require entries().
+verified_survivors: ContextVar[dict[str, object] | None] = ContextVar("earnest_verified_survivors", default=None)
+
+
 def gather(
     root: Path,
     index: Index,
@@ -464,6 +508,7 @@ def gather(
         return Evidence(name, tuple(failing), ())
 
     mutants = []
+    survivors = verified_survivors.get()
     for req, (item, code) in selected.items():
         with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
             copy = _copy(root, Path(temporary) / "tree", index.scope)
@@ -472,7 +517,13 @@ def gather(
             if not selection.nodes:  # an empty mutmut selection means the entire project
                 continue
             regions = [region for region in code if region.path in files]
-            mutants.extend(_campaign(copy, python, req, regions, selection))
+            campaign = _campaign(copy, python, req, regions, selection)
+            mutants.extend(campaign)
+            if survivors is not None and any(
+                finding.subject == req for finding in _mutant_findings(index, _surviving(campaign))
+            ):
+                _verified_key(_KeyInputs(root, index, name), item, inputs[req])
+                survivors[req] = "failed"
     return Evidence(name, (), tuple(mutants), inputs)
 
 
