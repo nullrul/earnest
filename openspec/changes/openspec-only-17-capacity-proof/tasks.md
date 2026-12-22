@@ -63,13 +63,13 @@
 
 - [x] 3.1 Run all ten delta scenarios and the [real exit command](proposal.md#exit-scenario)
   on the final change. Record commands, output, exit codes and distinct evidence.
-- [ ] 3.2 Confirm the full suite, Python and documentation lint, type checks and build in
+- [x] 3.2 Confirm the full suite, Python and documentation lint, type checks and build in
   [normal CI](/.github/workflows/ci.yml) at the verified candidate. Use focused local checks.
-- [ ] 3.3 Match each effective scenario by ID and title to one passing BDD case and check
+- [x] 3.3 Match each effective scenario by ID and title to one passing BDD case and check
   every requirement and implementation location.
 - [x] 3.4 Review independently for defects and simplification. Add a task for each finding,
   fix it and repeat all five verification checks on the corrected diff.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve critical
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve critical
   issues and warnings and check unverified items by hand. Compare linked designs, call paths and layers.
 - [x] 3.6 Record recurring lessons and their controls or record none. Verify all tasks are checked.
 
@@ -235,6 +235,68 @@ A compiler fixture cannot establish which assumptions the actual theorem uses. K
 real compiler exit and direct witness checks separate from the protocol tests. Preserve
 each execution phase, the build and the independent plan even on a partial run. The new
 regression controls cover these cases. No further shared process change was identified.
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/51019197675) and [PR CI](https://github.com/nullrul/earnest/actions/runs/51019214289) at [`7578a22`](https://github.com/nullrul/earnest/commit/7578a22a45e2cc3016ce54832e0c5084664f43f3) each passed 1729 tests with 95% reported coverage, Python and documentation lint, and the package build.
+
+All 118 main and proposed scenarios match BDD cases by ID and title. Both CI logs confirm
+that all 118 BDD tests passed.
+
+The wheel and source distribution matched all 22 tracked package files. The unpacked wheel
+and checkout agreed on exit codes, findings, levels and assessment digests for 9 independent
+offline CLI checks. The checkout and wheel also produced the same results on the following independent
+Lean 4.19.0 checks. Each column covers twelve attempts on a new set of scratch paths.
+
+| Input or operation | Checkout | Wheel |
+| --- | --- | --- |
+| First generation, resubmission, restoration | Verified, five calls each | Verified, five calls each |
+| Over-capacity test withheld | Incomplete, proof checked, four calls | Incomplete, proof checked, four calls |
+| No proof | Incomplete | Incomplete |
+| Invalid proof, admission, theorem for another function | Failed, zero calls | Failed, zero calls |
+| Changed wording or altered frozen contract | Failed validation | Failed validation |
+| Stale candidate or changed implementation | Incomplete | Incomplete |
+
+The same executable ran the required examples in each successful attempt. For the
+[verified candidate](https://github.com/nullrul/earnest/commit/7578a22a45e2cc3016ce54832e0c5084664f43f3):
+
+- Proof digest `sha256:ad5375c32c898bcc947e811d4f9ab9ebadacb27fc93b24fcf76ef463f38028d5`
+- Executable digest `sha256:088c1e7c0f520df50d561c7feb46f36b36977b10c3d4aa52abcd1fde50f92418`
+- Wheel digest `sha256:8692c4d43ae6c1bd15e7993812d3674c1f620a2c401ce2b6624309f183b6ff8d`
+
+The separate negative control compiled a theorem for another function and then asked
+Lean to use it for the actual counter. The required consumer rejected the theorem.
+
+### OpenSpec verification
+
+| Dimension | Evidence |
+| --- | --- |
+| Completeness | 4 added requirements, all 36 tasks checked at close |
+| Correctness | 4 of 4 requirements mapped, 10 of 10 new scenarios passing |
+| Coherence | All four runtime paths match the structure and layer review |
+
+The first check left the CI run, scenario inventory and verification report open. The next
+check left only this report. The final check covers the same changes and tested inputs.
+
+| Requirement | Implementation | Passing scenarios |
+| --- | --- | --- |
+| [`earnest-req-47`](specs/capacity-proof/spec.md#requirement-check-the-theorem-on-the-actual-counter) | [`verified_inputs`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/validate.py#L189-L201), [`generate`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/prove.py#L123-L159), [`_source`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/prove.py#L96-L100), [`_submission_issue`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/prove.py#L103-L120), [`check_proof`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/lean.py#L271-L303), [`_check_lean`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/lean.py#L218-L235) | 4 |
+| [`earnest-req-48`](specs/capacity-proof/spec.md#requirement-bind-proof-evidence-to-exact-versions) | [`run`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/prove.py#L48-L93), [`_build`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/lean.py#L246-L247), [`_require_current`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/lean.py#L250-L268), [`stale_fields`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/outputs.py#L147-L152) | 1 |
+| [`earnest-req-49`](specs/capacity-proof/spec.md#requirement-verify-every-planned-execution-independently) | [`supervise_counter`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/supervisor.py#L603-L658), [`observe`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/prove.py#L253-L285), [`_Observer`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/examples/capacity-counter/prove.py#L162-L250), [`invoke_counter`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/lean.py#L306-L325), [`assess_counter`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/outputs.py#L196-L236) | 2 |
+| [`earnest-req-50`](specs/capacity-proof/spec.md#requirement-decide-the-counter-run-from-three-independent-results) | [`_CounterAttempt`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/supervisor.py#L457-L600), [`_run`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/supervisor.py#L172-L199), [`_interrupts`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/supervisor.py#L406-L417), [`verify`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/outputs.py#L107-L125), [`_publish`](https://github.com/nullrul/earnest/blob/7578a22a45e2cc3016ce54832e0c5084664f43f3/packages/earnest/src/earnest/supervisor.py#L116-L120) | 3 |
+
+The [runtime review](design.md#runtime) matched 49 implementation references and 61 call
+sites. The example verifies the frozen inputs, supplies the proof for the actual counter
+and asks Lean to check it. The supervisor binds the expected executions before launching
+them. The verifier checks the observed inputs, actual outputs and evidence versions.
+The result keeps contract validation, checked proof and test outcomes separate.
+
+File-only lint on a pre-archive copy found 34 references to the new requirements and
+scenarios. Every one matched the selected change. Applying its delta in the copy brought
+the main specs to 41 traced requirements, 118 matching scenarios and zero findings.
+
+No critical issues, warnings, suggestions or unverified checks remain for this change.
+It is ready to archive. This evidence covers the example and local supervision only.
 
 ## Scope paths
 
