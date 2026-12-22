@@ -37,17 +37,22 @@ judge names, to its findings.
 
 `earnest-req-6`
 
-`earnest check` SHALL accept an override while its fingerprint matches the text of the code or tests that it is about.
-When they no longer match, it SHALL ask the judge again and report the override with both verdicts.
+`earnest check` SHALL accept an override while its fingerprint matches the code or tests it covers.
+When the fingerprint changes, it SHALL ask the judge again, report both verdicts at the override line
+and use the judge's verdict for the result and trace level. A negative verdict SHALL also produce a
+warning at the location the judge cites.
 
 #### Scenario: An override whose code has changed is reported, and both verdicts show
 
 `earnest-scn-8`
 
 - **GIVEN** the repo maintainer has written an override, and the code it is about has changed since
+- **AND** the judge finds the changed code unsatisfactory
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** a warning at the override's line names the requirement and the fingerprint of the code as it is now
 - **AND** the warning carries the maintainer's verdict and the judge's new one
+- **AND** a separate `earnest/judge-not-satisfied` warning identifies the source file and line the judge cites
+- **AND** the judge's negative verdict is the implementation result and the requirement remains traced
 
 #### Scenario: An override holds when its code only moves within the file
 
@@ -79,17 +84,19 @@ has to name.
 
 `earnest-req-16`
 
-`earnest check` SHALL ask the model whether the code does, and the tests check, what a requirement's statement says. The
-statement is the text between the requirement's ID and its first scenario, less its `Needs:` and `Override:` lines. A
-requirement with neither SHALL nor MUST in that text SHALL go unjudged.
+`earnest check` SHALL ask whether the code implements and the tests check the statement and all current
+scenario steps together, in spec order, as untrusted text. The statement runs from the requirement's ID
+to its first scenario, excluding its `Needs:` and `Override:` lines. A requirement with neither SHALL nor MUST
+in that statement SHALL go unjudged.
 
 #### Scenario: The judge is asked about the whole statement
 
 `earnest-scn-21`
 
-- **GIVEN** the repo maintainer has written a requirement with a statement of two sentences, and an override below it
+- **GIVEN** the repo maintainer has written a two-sentence statement, a `Needs:` line, a stale override and two scenarios
 - **WHEN** the coding agent runs `earnest check`
-- **THEN** the question to the model holds both sentences and leaves out the override
+- **THEN** each verdict question holds both sentences and every step of both scenarios together in spec order as untrusted text
+- **AND** neither question contains the `Needs:` line, the override or its reason
 
 #### Scenario: A requirement without a SHALL statement is reported and never judged
 
@@ -100,6 +107,19 @@ requirement with neither SHALL nor MUST in that text SHALL go unjudged.
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** an error at that requirement's line says that it has no statement with SHALL or MUST
 - **AND** the SARIF log holds no verdict for it
+
+#### Scenario: Code that meets the SHALL statement and breaks a scenario is reported
+
+`earnest-scn-66`
+
+- **GIVEN** the repo maintainer has a requirement with two scenarios and passing mandatory tests
+  that measure code meeting the SHALL statement but violating the second scenario
+- **WHEN** the coding agent runs `earnest check` with an offline judge that compares the supplied scenarios with the measured code
+- **THEN** both verdict questions contain the statement and every step of both scenarios together in order
+- **AND** the SARIF implementation warning identifies the requirement, offending source line and reason the second scenario fails
+- **WHEN** the coding agent fixes the code and runs `earnest check` again
+- **THEN** the implementation verdict is satisfied and the warning clears
+- **AND** an unchanged repeat measures the tests again and reuses both verdicts without asking the judge
 
 ### Requirement: earnest check runs the lint step, the judge and the evidence
 
@@ -173,17 +193,17 @@ full judgement.
 
 `earnest-req-27`
 
-When a requirement's statement or a scenario step differs from the text it last judged, or it has a new scenario,
-`earnest check` SHALL first ask the model whether the change alters what it demands, and send only the old and the new
-text. On "no" it SHALL keep the verdicts of unchanged code and tests. On "yes" it SHALL judge the requirement again in full.
-For a removed scenario alone it SHALL ask no model and keep the verdicts.
+With compatible history and verified prior text, `earnest check` SHALL first ask whether a statement edit,
+a step edit or an added scenario changes the demand. Send only the old and new statements and scenario steps.
+On "yes" it SHALL judge in full. On "no" it SHALL keep valid verdicts for unchanged code and tests.
+Removing a scenario alone SHALL skip the change question and preserve positive and negative verdicts
+without asking the judge when code and tests are unchanged.
 
 #### Scenario: A reworded requirement keeps its verdict, and a requirement whose demand changed is judged again
 
 `earnest-scn-39`
 
-- **GIVEN** the specs are committed in a Git repository, and the coding agent has run `earnest check`, with a model that
-  records each question
+- **GIVEN** the coding agent has run `earnest check` on committed specs with a model that records each question
 - **AND** the repo maintainer has reworded the statement of a first requirement and kept what it demands, and has changed
   what the statement of a second requirement demands
 - **AND** the model answers the change question with "no" for the first and "yes" for the second
@@ -197,16 +217,25 @@ For a removed scenario alone it SHALL ask no model and keep the verdicts.
 
 `earnest-scn-41`
 
-- **GIVEN** the specs are committed in a Git repository, and the coding agent has run `earnest check`, with a model that
-  records each question
-- **AND** the repo maintainer has added a scenario under the first requirement, has changed a step of a scenario under
-  the second, and has removed a scenario under the third, and has kept all three statements
+- **GIVEN** the coding agent has run `earnest check` on committed specs with a model that records each question
+- **AND** the third requirement has one satisfied and one unsatisfied verdict
+- **AND** the repo maintainer has added a scenario under the first requirement, reworded a step under the second
+  and removed a scenario under the third, keeping all statements, code and tests unchanged
 - **AND** the model answers the change question with "yes" for the first and "no" for the second
 - **WHEN** the coding agent runs `earnest check` again
-- **THEN** the questions that the model receives in that run are exactly these: one change question for each of the first
-  two, which holds the old and the new statement and scenario steps, and the judge's questions for the first, with its
-  statement
-- **AND** the SARIF log gives the second and the third requirement their saved verdicts
+- **THEN** only the first two requirements get a change question, each with just the old and new statements and scenario steps
+- **AND** only the first gets verdict questions, each with its statement and all current steps in order, including the addition
+- **AND** the SARIF log gives the second its saved verdicts and the third its saved positive and negative verdicts
+
+#### Scenario: Removing a scenario and its linked test changes the judgement inputs
+
+`earnest-scn-67`
+
+- **GIVEN** the coding agent has run `earnest check` on committed specs with two scenarios and two linked tests
+- **AND** the repo maintainer removes one scenario and its test while the remaining test still supplies all mandatory evidence
+- **WHEN** the coding agent runs `earnest check` again
+- **THEN** the judge receives no change question
+- **AND** both verdict questions include the statement, only the remaining scenario's steps and a diff removing the deleted test
 
 ### Requirement: The old text of a requirement comes from Git
 
@@ -233,32 +262,31 @@ Git has another digest, `earnest check` SHALL judge the requirement in full.
 
 `earnest-req-29`
 
-When the model answers "yes" to the change question, `earnest check` SHALL judge the requirement again in full, against
-its new statement. It SHALL ask the `implemented` question, whether the code does what the new statement says, and the
-`tested` question, whether the tests check that new demand. Each question SHALL send the full current code and test
-regions.
+`earnest check` SHALL judge in full when the model answers "yes", history is incompatible or the prior text
+needed for comparison cannot be verified. For each required verdict, `implemented` for code and `tested` for
+tests, it SHALL send the statement and all current scenario steps together in spec order with the full
+current measured code and linked test regions.
 
 #### Scenario: A requirement whose demand changed is judged against its new statement with its full code and tests
 
 `earnest-scn-43`
 
-- **GIVEN** the specs are committed in a Git repository, and the coding agent has run `earnest check`, with a model that
-  records each question
+- **GIVEN** the coding agent has run `earnest check` on committed specs with a model that records each question
 - **AND** the repo maintainer has changed what the statement of one requirement demands, and the coding agent has since
   changed two lines in its code
 - **AND** the model answers the change question with "yes"
 - **WHEN** the coding agent runs `earnest check` again
-- **THEN** the model receives the `implemented` question with the new statement and the full current code region
-- **AND** it receives the `tested` question with the new statement and the full current test regions
+- **THEN** both the `implemented` and `tested` questions hold the new statement and all current scenario steps together in order
+- **AND** each includes the full current code and test regions without a diff
 
 ### Requirement: Changed code or tests are judged again from their diff
 
 `earnest-req-28`
 
-When a requirement's code or tests changed since its last verdict, and its text is unchanged or the change question
-answers "no", `earnest check` SHALL judge them again. The question SHALL send the current statement and the diff of each
-changed region since the last verdict. The assessment record SHALL keep the text of each region that it judged, and the
-diff SHALL come from that text. For a region with no text in the record, the question SHALL send the full current region.
+With compatible history and unchanged demands, including a "no" answer or a scenario removal alone,
+`earnest check` SHALL judge changed code or tests by diff. Each verdict question SHALL include the current
+statement and all current scenario steps in spec order. The assessment SHALL keep each judged region's
+text. Send edits and deletions as diffs against that text and new regions in full.
 
 #### Scenario: A requirement whose code changed is judged again from the diff
 
@@ -267,6 +295,6 @@ diff SHALL come from that text. For a region with no text in the record, the que
 - **GIVEN** the coding agent has run `earnest check`, with a model that records each question
 - **AND** the coding agent has since changed two lines in the code of one requirement
 - **WHEN** the coding agent runs `earnest check` again
-- **THEN** the question that the model receives about that code holds the current statement and a diff of the two changed
-  lines
+- **THEN** both verdict questions for that requirement hold the current statement and all current scenario steps together in order
+- **AND** each includes the diff of the two changed lines
 - **AND** the assessment record then holds the new text of that code region

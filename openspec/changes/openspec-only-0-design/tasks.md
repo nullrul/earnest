@@ -11,7 +11,7 @@ one delivers and depends on.
 - [x] 1.4 `openspec-only-4-lint-and-check` is archived; exit scenario: A reworded requirement keeps its verdict, and a requirement whose demand changed is judged again
 - [x] 1.9 `openspec-only-9-code-from-coverage` is archived; exit scenario: The code that a requirement's tests run is judged and broken
 - [x] 1.10 `openspec-only-10-current-evidence` is archived; exit scenario: Missing mandatory evidence blocks both fresh and cached judgement
-- [ ] 1.7 `openspec-only-7-judge-scenarios` is archived; exit scenario: Code that meets the SHALL statement and breaks a scenario is reported
+- [x] 1.7 `openspec-only-7-judge-scenarios` is archived; exit scenario: Code that meets the SHALL statement and breaks a scenario is reported
 - [ ] 1.13 `openspec-only-13-subscription-judge` is archived; exit scenario: One valid CLI response supplies both verdicts and an unchanged repeat makes no call
 - [ ] 1.5 `openspec-only-5-open-changes` is archived; exit scenario: Archiving a finished change leaves the findings the same
 - [ ] 1.6 `openspec-only-6-bdd-scenarios` is archived; exit scenario: Every spec scenario and BDD scenario without its match is a finding

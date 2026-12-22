@@ -105,13 +105,15 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c9,c10,c16 archived
+  class c1,c2,c3,c4,c7,c9,c10,c16 archived
 ```
 
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
 shared evidence check for changes 5, 7 and 11. Each required case must pass with current measurements
-before judgement, verdict reuse or mutation. Finish the judge before applying it to the selected asset
-example. Change 14 can use an offline judge.
+before judgement, verdict reuse or mutation. Change 7 added all current scenarios to the judge’s
+questions. When an override expires, the judge’s verdict determines the requirement’s trace level.
+Finish the subscription transport before applying the judge to the selected asset example. Change 14
+can use an offline judge.
 
 Change 16 validated and froze the capacity contract. Change 17 still needs the output validator from 14,
 a checked proof and results from the executable. Change 15 must independently verify remote termination.
