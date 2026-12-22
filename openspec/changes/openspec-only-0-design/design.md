@@ -105,18 +105,18 @@ flowchart TB
   c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
-  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c13,c16 archived
+  class c1,c2,c3,c4,c5,c6,c7,c9,c10,c13,c14,c16 archived
 ```
 
 Change 9 verified coverage discovery and per-requirement mutation checks. Change 10 established the
 shared evidence check for changes 5, 7 and 11. Each required case must pass with current measurements
 before judgement, verdict reuse or mutation. Change 7 added all current scenarios to the judge’s
 questions. When an override expires, the judge’s verdict determines the requirement’s trace level.
-Finish the subscription transport before applying the judge to the selected asset example. Change 14
-can use an offline judge.
+Change 14 checked fresh local attempts against the independent asset validator with an offline judge.
+The repeated correct delivery measured the tests again and made no new judge request.
 
-Change 16 validated and froze the capacity contract. Change 17 still needs the output validator from 14,
-a checked proof and results from the executable. Change 15 must independently verify remote termination.
+Change 16 validated and froze the capacity contract. Change 17 uses the output validator from 14
+to check a proof and results from the executable. Change 15 must independently verify remote termination.
 Recheck the integrated candidate after all branches join and archive this design last.
 
 | Change | Exit scenario | Criteria | Depends on |
@@ -159,6 +159,6 @@ exit command and expected outcome.
 | 11 | Prove original TypeScript attribution before choosing Jest instrumentation. Reject missing measurements, aggregate-only reports and a real wrong branch. A surviving mutation is a finding. Compilation and runner errors cannot count as detected mutations. | `packages/earnest/src/earnest/adapters/typescript.py`, `packages/earnest/src/earnest/coverage.py`, `packages/earnest/tests/integration/test_coverage_regions.py`, `openspec/specs/evidence-check/spec.md` |
 | 12 | Report gaps in both languages, including unloaded files. Remove a scenario and its BDD test in a real delta. Subtract every remaining test’s hits from comparable prior regions. Keep shared lines covered, existing gaps distinct and source unchanged. In this delta, update the change 9 exit scenario and its BDD assertion. Keep the unused function outside the notice judgement and mutation findings. Require a separate [coverage gap](proposal.md#sc13) at its file and line in every affected report. | `packages/earnest/src/earnest/coverage.py`, `packages/earnest/src/earnest/reporter.py`, `openspec/specs/evidence-check/spec.md`, `packages/earnest/tests/integration/test_coverage_regions.py` |
 | 16 | Derive a candidate Lean contract. Independently record permitted, forbidden and boundary cases from the same OpenSpec text before disclosing the candidate, implementation or proof. Refer ambiguity to the maintainer. Review, validate and freeze the corrected version. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/specs.py` |
-| 17 | Generate a proof for the frozen contract. Have Lean check the theorem against the same definition the behavior tests call. Verify [each executable case](design/architecture.md#capacity-counter) and withhold one to show that a checked proof alone cannot pass. Reject missing, invalid, unfinished, unrelated and stale proofs. Record contract validation, checked proof and test execution separately. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/reporter.py`, `packages/earnest/tests/integration/test_check.py`, frozen evidence from 16 and `outputs.py` (new in 14) |
+| 17 | Generate a proof for the frozen contract. Have Lean check the theorem against the same definition the behavior tests call. Verify [each executable case](design/architecture.md#capacity-counter) and withhold one to show that a checked proof alone cannot pass. Reject missing, invalid, unfinished, unrelated and stale proofs. Record contract validation, checked proof and test execution separately. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/reporter.py`, `packages/earnest/tests/integration/test_check.py`, `examples/capacity-counter/frozen-v1/Contract.lean`, `examples/capacity-counter/frozen-v1/validation.json`, `examples/capacity-counter/validate.py` and `packages/earnest/src/earnest/outputs.py` |
 | 8 | Run file-only lint via Make, pre-commit and CI on the repository and a broken copy. For missing, malformed, duplicate or unreadable IDs and unmatched test tags, require nonzero exits with file and line. Align README, agent guidance and the verification skill. Repeat on the final tree. | `Makefile`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `.claude/skills/verify-earnest/SKILL.md` |
-| 15 | Verify authenticated wake, status and idempotent cancellation on an authorized isolated worker. Require an independent terminal receipt for the same run, attempt and worker. Replayed or late events from another attempt cannot decide the result. | `.pi/workflows/milestone.workflow.ts`, `.pi/workflows/milestone.test.mjs`, `packages/earnest/src/earnest/cli.py`, `supervisor.py` and `outputs.py` (new in 14) |
+| 15 | Verify authenticated wake, status and idempotent cancellation on an authorized isolated worker. Require an independent terminal receipt for the same run, attempt and worker. Replayed or late events from another attempt cannot decide the result. | `.pi/workflows/milestone.workflow.ts`, `.pi/workflows/milestone.test.mjs`, `packages/earnest/src/earnest/cli.py`, `packages/earnest/src/earnest/supervisor.py` and `packages/earnest/src/earnest/outputs.py` |

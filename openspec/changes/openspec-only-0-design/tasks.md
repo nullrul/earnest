@@ -15,7 +15,7 @@ one delivers and depends on.
 - [x] 1.13 `openspec-only-13-subscription-judge` is archived; exit scenario: One valid CLI response supplies both verdicts and an unchanged repeat makes no call
 - [x] 1.5 `openspec-only-5-open-changes` is archived; exit scenario: Archiving a finished change leaves the findings the same
 - [x] 1.6 `openspec-only-6-bdd-scenarios` is archived; exit scenario: Every spec scenario and BDD scenario without its match is a finding
-- [ ] 1.14 `openspec-only-14-local-completion` is archived; exit scenario: An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes
+- [x] 1.14 `openspec-only-14-local-completion` is archived; exit scenario: An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes
 - [ ] 1.11 `openspec-only-11-jest-coverage` is archived; exit scenario: Two Jest cases share one original TypeScript line and each owns only its branch
 - [ ] 1.12 `openspec-only-12-coverage-gaps` is archived; exit scenario: Removing a scenario exposes only the lines that lost their final test
 - [x] 1.16 `openspec-only-16-capacity-contract` is archived; exit scenario: Independent checks reject both permissive and overstrict counter contracts
