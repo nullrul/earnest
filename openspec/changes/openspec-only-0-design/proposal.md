@@ -163,8 +163,8 @@ can be reused. Withhold a required behavioral test and verify that a checked pro
 - Report uncovered code and coverage lost after scenario removal for review. Earnest never deletes code in response.
 - The judge and its overrides, and the mutation evidence, working from OpenSpec requirements.
 - The project's own guidance and test fixtures, updated to describe and use OpenSpec.
-- Remote supervision and production cancellation still require separate verification. Local completion checks
-  establish neither.
+- Supervision covers local runs. Remote supervision and production cancellation are out of scope
+  (owner decision, 2026-12-22). They are not verified, and local completion checks establish neither.
 
 ### Lean contract validation and proof generation
 

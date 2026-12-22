@@ -44,8 +44,6 @@ build changes. Each line names a responsibility. Paths start at the project root
 │  │  │  └─ claude_code.py         (new)  Send a bounded request to Claude Code.
 │  │  ├─ reporter.py               (edit) Write reports and compatible assessments.
 │  │  ├─ supervisor.py             (new)  Track attempts, deadlines and completion.
-│  │  ├─ remote.py                 (new)  Enforce a remote deadline and confirm the ending.
-│  │  ├─ github_actions.py         (new)  Start, read and cancel one GitHub Actions run.
 │  │  ├─ outputs.py                (new)  Check fresh artifacts independently.
 │  │  └─ lean.py                   (new)  Check the theorem and evidence versions.
 │  └─ tests/
@@ -88,8 +86,6 @@ build changes. Each line names a responsibility. Paths start at the project root
 | `src/earnest/evidence.py` | Check required passes before judgment, then assess mutations | Evidence |
 | `src/earnest/judge/claude_code.py` (new) | Invoke installed Claude Code once per required pair and reject invalid responses | Judge |
 | `src/earnest/supervisor.py` (new) | Bind attempts to deadlines and decide completion independently | Supervisor |
-| `src/earnest/remote.py` (new) | Launch a remote worker once, keep its deadline across restarts and confirm its ending | Supervisor |
-| `src/earnest/github_actions.py` (new) | Turn GitHub's answers about one fresh run into a status or a refusal | Authorized controller |
 | `src/earnest/outputs.py`, `lean.py` (new) | Verify current artifacts and check a proof against the frozen contract and executable | Output validator |
 | `src/earnest/reporter.py` | Findings and their levels, SARIF, the summary and compatible assessment history | Reporter |
 | `tests/features/spec_lint.feature` | IDs and the match between spec and BDD scenarios | |

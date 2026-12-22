@@ -84,7 +84,6 @@ flowchart LR
     receipts[("Separate run and proof receipts")]
     model["Installed Claude Code or offline stub"]
   end
-  controller["Authorized remote controller"]
   cli --> tree
   cli -- "read, write only on check" --> record
   cli --> copies
@@ -94,7 +93,6 @@ flowchart LR
   supervisor --> cli
   supervisor --> lean
   supervisor --> receipts
-  supervisor --> controller
 ```
 
 ## Components
@@ -127,7 +125,7 @@ owns completion. A runner supplies observations and cannot decide for itself whi
 
 | Layer | Job | May call |
 | --- | --- | --- |
-| Supervisor | Bind attempts to deadlines, collect receipts and decide completion | Command, output validator, authorized controller |
+| Supervisor | Bind attempts to deadlines, collect receipts and decide completion | Command, output validator |
 | Output validator | Verify the expected artifact and evidence independently | Artifact reader, Lean checker |
 | Command surface | Order the operations, set the exit code and write the report | Readers, index, checks, runners, coverage, evidence, judge, reporter |
 | Judge | Compare compatible entries, apply overrides and validate verdicts | Spec reader for old text, measured regions, installed CLI or stub |
@@ -207,9 +205,8 @@ or validation is **Incomplete**. Only timely success with every independent chec
 
 Exercise the atlas and manifest in an isolated copy of the selected asset change. Check missing, incorrect
 and correct frame data against the actual validator. Require new measurements and zero new calls on a
-compatible unchanged rerun. For production, an authorized controller must wake after restart, preserve the
-original deadline, cancel idempotently and independently confirm termination for that attempt and worker.
-A cancellation acknowledgement alone leaves termination unverified. The local proof covers only local runs.
+compatible unchanged rerun. The proof covers only local runs. Remote supervision and production cancellation
+are [out of scope](../proposal.md#scope) and not verified (owner decision, 2026-12-22).
 
 ### Capacity counter
 
@@ -330,7 +327,7 @@ a fresh run.
   and session persistence disabled. Validate the response schema and evidence. Reported model identity is
   optional. Stop on refusal, timeout or malformed output. Never retry automatically, use API keys, switch
   accounts or fall back to an SDK or another provider.
-- The supervisor needs its own run record and an authorized controller for remote operations. The judge has
+- The supervisor runs local workers and needs its own run record. The judge has
   no authority to dispatch, cancel or certify a worker. Source files and the approved counter spec stay intact.
 
 ## Decisions
@@ -507,5 +504,4 @@ and change 12 reports gaps. A failed required BDD case blocks judgment like othe
 | Question | Owner | When to settle |
 | --- | --- | --- |
 | How can the runner reliably attribute each original TypeScript branch? | Runner maintainer | Settled by change 11: a Babel transform counts original statements and arms in each test body |
-| Which controller supplies independent wake, status, cancel and termination evidence? | Integration owner | Before the production exercise in change 15 |
 | Does a challenge reveal a genuine requirement ambiguity? | Maintainer | Before freezing any affected contract in change 16 |

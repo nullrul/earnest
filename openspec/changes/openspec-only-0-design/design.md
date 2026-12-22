@@ -5,6 +5,9 @@ Lint checks files. Check measures each required test before judging, reusing ver
 A separate supervisor requires a timely run and independently validated outputs. The capacity example also
 requires a validated contract, checked proof and passing behavioral tests.
 
+Revised (owner decision, 2026-12-22): change 15 is dropped and its number stays unused. Remote supervision
+and production cancellation are [out of scope](proposal.md#scope).
+
 Revised on 2026-12-07 (user decision): earnest never tags code. A requirement's code is the lines that its tests run, from
 per-test coverage, which restores the decision of PR #41 ([D17](design/architecture.md#d17)). Change 9 becomes
 `openspec-only-9-code-from-coverage` and comes before changes 5 to 8.
@@ -28,10 +31,10 @@ this the same day.
 
 | File | Question it answers | Status |
 | --- | --- | --- |
-| [proposal.md](proposal.md) | What has to work and for whom? | approved (user, 2026-12-20) |
-| [design/architecture.md](design/architecture.md) | Which components make each decision? | approved (user, 2026-12-20) |
+| [proposal.md](proposal.md) | What has to work and for whom? | approved (user, 2026-12-20), revised (owner decision, 2026-12-22) |
+| [design/architecture.md](design/architecture.md) | Which components make each decision? | approved (user, 2026-12-20), revised (owner decision, 2026-12-22) |
 | [design/structure.md](design/structure.md) | Where does each responsibility live? | approved (user, 2026-12-20) |
-| [Change sequence](#change-sequence) | What must each change prove before the next? | approved (Astra under owner delegation, 2026-12-21 UTC) |
+| [Change sequence](#change-sequence) | What must each change prove before the next? | approved (Astra under owner delegation, 2026-12-21 UTC), revised (owner decision, 2026-12-22) |
 
 The first three decisions cover the agreed product and structure. The sequence records a delegated engineering
 decision. Implementation evidence, independent review and release authorization are separate.
@@ -72,7 +75,6 @@ flowchart TB
   c12["12 · Coverage losses"]
   c13["13 · Claude Code"]
   c14["14 · Local completion"]
-  c15["15 · Remote cancellation"]
   c16["16 · Contract validation"]
   c17["17 · Checked proof"]
   finish["Whole-project verification"]
@@ -95,14 +97,12 @@ flowchart TB
   c7 --> c13
   c6 --> c14
   c7 --> c14
-  c14 --> c15
   c4 --> c16
   c16 --> c17
   c14 --> c17
   c8 --> finish
   c12 --> finish
   c13 --> finish
-  c15 --> finish
   c17 --> finish
   classDef archived fill:#dcfce7,stroke:#15803d,color:#14532d
   class c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c16,c17 archived
@@ -123,7 +123,6 @@ The repeated correct delivery measured the tests again and made no new judge req
 
 Change 16 validated and froze the capacity contract. In change 17, Lean checked the actual counter.
 Withholding a required test left completion unverified even with a valid proof.
-Change 15 must independently verify remote termination.
 Recheck the integrated candidate after all branches join and archive this design last.
 
 | Change | Exit scenario | Criteria | Depends on |
@@ -144,7 +143,6 @@ Recheck the integrated candidate after all branches join and archive this design
 | `openspec-only-16-capacity-contract` | Independent checks reject both permissive and overstrict counter contracts | [SC15](proposal.md#sc15) | 4 |
 | `openspec-only-17-capacity-proof` | Lean verifies the actual executable counter while missing behavior evidence still blocks completion | [SC14](proposal.md#sc14), [SC16](proposal.md#sc16) | 16, 14 |
 | `openspec-only-8-lint-itself` | `earnest lint` passes on this repository and fails on a copy with a broken ID | [SC5](proposal.md#sc5), [SC8](proposal.md#sc8), [SC9](proposal.md#sc9), [SC10](proposal.md#sc10) | 2, 6, 9 |
-| `openspec-only-15-production-cancellation` | A restarted supervisor enforces the original deadline and confirms one cancellation | [SC14](proposal.md#sc14) and [production scope](proposal.md#scope) | 14 |
 
 Read the change's own documents, this index, the proposal and both linked designs in a fresh session.
 Paths below start at the repository root. A build proposal names the full prerequisite names, capability,
@@ -168,4 +166,3 @@ exit command and expected outcome.
 | 16 | Derive a candidate Lean contract. Independently record permitted, forbidden and boundary cases from the same OpenSpec text before disclosing the candidate, implementation or proof. Refer ambiguity to the maintainer. Review, validate and freeze the corrected version. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/specs.py` |
 | 17 | Generate a proof for the frozen contract. Have Lean check the theorem against the same definition the behavior tests call. Verify [each executable case](design/architecture.md#capacity-counter) and withhold one to show that a checked proof alone cannot pass. Reject missing, invalid, unfinished, unrelated and stale proofs. Record contract validation, checked proof and test execution separately. | `examples/capacity-counter/openspec/specs/remaining-capacity/spec.md`, `packages/earnest/src/earnest/reporter.py`, `packages/earnest/tests/integration/test_check.py`, `examples/capacity-counter/frozen-v1/Contract.lean`, `examples/capacity-counter/frozen-v1/validation.json`, `examples/capacity-counter/validate.py` and `packages/earnest/src/earnest/outputs.py` |
 | 8 | Run file-only lint via Make, pre-commit and CI on the repository and a broken copy. For missing, malformed, duplicate or unreadable IDs and unmatched test tags, require nonzero exits with file and line. Align README, agent guidance and the verification skill. Repeat on the final tree. | `Makefile`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `.claude/skills/verify-earnest/SKILL.md` |
-| 15 | Verify authenticated wake, status and idempotent cancellation on an authorized isolated worker. Require an independent terminal receipt for the same run, attempt and worker. Replayed or late events from another attempt cannot decide the result. | `.pi/workflows/milestone.workflow.ts`, `.pi/workflows/milestone.test.mjs`, `packages/earnest/src/earnest/cli.py`, `packages/earnest/src/earnest/supervisor.py` and `packages/earnest/src/earnest/outputs.py` |
