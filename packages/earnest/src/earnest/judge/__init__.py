@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from importlib.resources import files
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from earnest import specs
 from earnest.index import Index, Item, Override, Region, digest, line_count
+from earnest.judge import claude_code
 from earnest.judge.change import (
     Comparison,
     Pair,
@@ -29,10 +31,7 @@ from earnest.reporter import VERSION, Finding, Record, canonical, location
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
-
-    import anthropic
-    from anthropic.types import OutputConfigParam
+    from collections.abc import Mapping, Sequence
 
 
 # The questions, and the artifact types whose regions each asks about.
@@ -41,7 +40,7 @@ QUESTIONS = tuple(KINDS)
 _PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()  # the bytes PROMPT_HASH names are the text sent
 _CHANGE = files(__package__).joinpath("change.txt").read_bytes()
 PROMPT_HASH = digest(_PROMPT)
-MAX_TOKENS = 16000  # room for the thinking Opus 5.5 always does, and the verdict after it
+_CLI_SELECTOR = re.compile(r"claude-code:claude-[a-z0-9]+(?:[.-][a-z0-9]+)*")
 _RESULTS = ("satisfied", "not-satisfied")
 
 
@@ -87,7 +86,7 @@ class Question:
 
 
 class Model(Protocol):
-    """A model that answers questions: the stub, or a real model."""
+    """The offline protocol for stubs and recording models."""
 
     @property
     def id(self) -> str:
@@ -98,6 +97,9 @@ class Model(Protocol):
 
     def change(self, old: Item, new: Item, /) -> bool:
         """Return whether the new text of a requirement demands something that its old text did not."""
+
+
+type _Judge = Model | claude_code.ClaudeCode
 
 
 @dataclass(frozen=True)
@@ -159,153 +161,26 @@ def region_bytes(root: Path, region: Region) -> bytes:
     return b"\n".join((root / region.path).read_bytes().split(b"\n")[region.first - 1 : region.last])
 
 
-def _kept(entry: object) -> Verdict | None:
-    """Return an entry's saved verdict, or None when it is not one this release wrote."""
-    try:
-        return _verdict(entry)
-    except (TypeError, KeyError):
-        return None
-
-
-def load_model(value: str | None, root: Path) -> Model:
-    """Return the model `EARNEST_JUDGE` names: `stub:<path>` or `anthropic:<model>`.
-
-    A stub's path is absolute or relative to the working directory, whatever root is. Root is the directory whose
-    files the questions' regions name, which a real model reads into each question.
+def load_model(value: str | None, root: Path) -> _Judge:  # noqa: ARG001 - preserve the public call signature
+    """Select the configured judge without launching a process. Stub paths are relative to the working directory.
 
     Raises:
-        JudgeError: the value is unset or names no known model, the file cannot be read or is not the object of
-            canned verdicts, or the SDK's client cannot start.
+        JudgeError: the selector is missing or invalid, or the stub file is unreadable or malformed.
     """
-    if not value:
-        msg = "earnest needs a model: set EARNEST_JUDGE to anthropic:<model> or stub:<path of a canned-verdict file>"
-        raise JudgeError(msg)
-    kind, _, path = value.partition(":")
-    if kind == "anthropic" and path:
-        return _claude(value, root)
-    if kind != "stub" or not path:
-        msg = f"EARNEST_JUDGE names no model Earnest knows: {value!r}; use anthropic:<model> or stub:<path>"
-        raise JudgeError(msg)
-    return _read_stub(Path(path))
+    if value and _CLI_SELECTOR.fullmatch(value):
+        return claude_code.ClaudeCode(value)
+    kind, _, path = (value or "").partition(":")
+    if kind == "stub" and path:
+        return _read_stub(Path(path))
+    msg = "set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>"
+    raise JudgeError(msg)
 
 
-def _claude(value: str, root: Path) -> Claude:
-    """Return the `anthropic:` model; the SDK resolves its own credentials, and earnest reads no key.
-
-    Raises:
-        JudgeError: the SDK's client cannot start.
-    """
-    import anthropic  # noqa: PLC0415  # only an `anthropic:` value loads the SDK, so stub runs never import it
-
-    try:
-        client = anthropic.Anthropic()
-    except anthropic.AnthropicError as error:
-        msg = f"the model {value} cannot start: {error}"
-        raise JudgeError(msg) from error
-    return Claude(value, root, client)
-
-
-# The verdict object the model is asked for through structured outputs: the stub's canned-verdict answer.
-_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {
-        "result": {"type": "string", "enum": list(_RESULTS)},
-        "reasoning": {"type": "string"},
-        "location": {
-            "type": "object",
-            "properties": {"file": {"type": "string"}, "line": {"type": "integer"}},
-            "required": ["file", "line"],
-            "additionalProperties": False,
-        },
-    },
-    "required": ["result", "reasoning", "location"],
-    "additionalProperties": False,
-}
-
-
-# The change question's answer, through structured outputs: yes or no and a reasoning; the stub's `change` key holds
-# the yes or no alone.
-_CHANGE_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {"answer": {"type": "string", "enum": ["yes", "no"]}, "reasoning": {"type": "string"}},
-    "required": ["answer", "reasoning"],
-    "additionalProperties": False,
-}
-
-
-SCHEMA_HASH = digest(canonical({"questions": list(QUESTIONS), "verdict": _SCHEMA, "change": _CHANGE_SCHEMA}).encode())
-# Version 3 always used main specs and this exact protocol. A later schema must never inherit its answers.
 _LEGACY_VERSION = 3
 _LEGACY_SCHEMA = "sha256:67a07a2758603e802bfb48e7d7263547fbe87d9b84de7b152f5335e066542f16"
-
-
-@dataclass(frozen=True)
-class Claude:
-    """A Claude model through the `anthropic` SDK; its id is the `EARNEST_JUDGE` value, verbatim."""
-
-    id: str
-    root: Path
-    client: anthropic.Anthropic
-
-    def ask(self, question: Question) -> Verdict:
-        """Send the question's text and return the model's structured verdict.
-
-        Raises:
-            JudgeError: the API fails, the model refuses or stops early, or its reply is not a verdict.
-        """
-        text = question_text(self.root, question)  # built outside the try: earnest's own errors are not the model's
-        asked = f"`{question.subject}` {question.kind}"
-        return self._answer(asked, text, _SCHEMA, lambda data: _verdict(_from_line_one(data)))
-
-    def change(self, old: Item, new: Item, /) -> bool:
-        """Send the old and the new text of a requirement and return whether the model says its demand changed.
-
-        Raises:
-            JudgeError: the API fails, the model refuses or stops early, or its reply is not yes or no with a reasoning.
-        """
-        return self._answer(f"`{new.id}` change", change_text(old, new), _CHANGE_SCHEMA, _changed)
-
-    def _answer[T](self, asked: str, text: str, schema: dict[str, object], read: Callable[[object], T]) -> T:
-        """Send text with a schema for its answer, and return what `read` makes of the reply's JSON."""
-        import anthropic  # noqa: PLC0415  # loaded already by load_model; named here for its error class
-
-        # gating answer 3: effort is pinned in code, the answer comes through structured outputs, and no sampling
-        # parameter is sent
-        config: OutputConfigParam = {"effort": "high", "format": {"type": "json_schema", "schema": schema}}
-        name = self.id.partition(":")[2]
-        try:
-            reply = self.client.messages.create(
-                model=name,
-                max_tokens=MAX_TOKENS,
-                messages=[{"role": "user", "content": text}],
-                output_config=config,
-            )
-        except (anthropic.AnthropicError, TypeError, ValueError) as error:
-            # the SDK rejects a request unsent with a TypeError (no credentials) or a ValueError (max_tokens over the
-            # non-streaming limit); its wording is not a contract, so every one of them cannot run
-            msg = f"the model {self.id} cannot answer {asked}: {error}"
-            raise JudgeError(msg) from error
-        if reply.model != name:  # an alias: bind the entry to the model that answers
-            msg = f"the model {self.id} answered {asked} as {reply.model}: set EARNEST_JUDGE=anthropic:{reply.model}"
-            raise JudgeError(msg)
-        if reply.stop_reason != "end_turn":  # a refusal, or a reply cut off at max_tokens
-            msg = f"the model {self.id} stopped on {asked} with {reply.stop_reason}"
-            raise JudgeError(msg)
-        answered = "".join(block.text for block in reply.content if block.type == "text")
-        try:
-            return read(json.loads(answered))
-        except (ValueError, TypeError, KeyError, RecursionError) as error:
-            msg = f"the model {self.id} gave a malformed answer to {asked}: {error}"
-            raise JudgeError(msg) from error
-
-
-def _from_line_one(answer: object) -> object:
-    """Return the reply with a line below 1 read as line 1: structured outputs cannot hold the model to a minimum."""
-    if isinstance(answer, dict) and isinstance(where := answer.get("location"), dict):
-        line = where.get("line")
-        if isinstance(line, int) and not isinstance(line, bool) and line < 1:
-            return {**answer, "location": {**where, "line": 1}}
-    return answer
+# Pin the stub's unchanged single-answer protocol independently of revisions to the CLI batch format.
+SCHEMA_HASH = _LEGACY_SCHEMA
+CLI_SCHEMA_HASH = digest(canonical(claude_code.protocol(QUESTIONS, digest(_CHANGE))).encode())
 
 
 def question_text(root: Path, question: Question) -> str:
@@ -406,13 +281,6 @@ def _yes(answer: object) -> bool:
     return answer == "yes"
 
 
-def _changed(answer: object) -> bool:
-    if not isinstance(answer, dict) or not isinstance(answer["reasoning"], str):
-        msg = f"an answer to the change question is an object with an answer and a reasoning, not {answer!r}"
-        raise TypeError(msg)
-    return _yes(answer["answer"])
-
-
 def _verdict(answer: object) -> Verdict:
     if not isinstance(answer, dict):
         msg = f"an answer is an object, not {answer!r}"
@@ -508,7 +376,7 @@ class _Plan:
         return commit if self.compared.text != "unusable" and isinstance(commit, str) else None
 
 
-def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, record: Record) -> Judgement:
+def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, record: Record) -> Judgement:
     """Ask each question that no standing override answers and no saved verdict answers; return what the run adds.
 
     The record's `judge` slot keeps one entry per requirement. A requirement whose text and regions are as its entry
@@ -529,19 +397,21 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
     requirements: dict[str, object] = {}
     for plan in plans:
         before = _item_at(old, plan.commit, plan.item) if plan.needs_history else None
-        full = _in_full(plan, before, model)
+        try:
+            full = _in_full(plan, before, model)
+            cases = [(q, fingerprint(root, q.regions), standing.get((q.subject, q.kind))) for q in plan.questions]
+            needed = [q for q, now, override in cases if override is None or override.fingerprint != now]
+            verdicts = _verdicts(root, model, plan, full, needed)
+        except claude_code.CLIError as error:
+            raise JudgeError(str(error)) from error
         # A removed scenario can leave both verdicts valid while invalidating a scenario-bound extension.
         keep_extensions = not full and (before is None or set(before.scenario_ids) == set(plan.item.scenario_ids))
-        verdicts: dict[str, Verdict] = {}
-        for question in plan.questions:
-            override = standing.get((question.subject, question.kind))
-            now = fingerprint(root, question.regions)
+        for question, now, override in cases:
             if override is not None:
                 observed = observation(
                     question, "maintainer", Verdict("satisfied", override.reason, override.path, override.line)
                 )
-            if override is None or override.fingerprint != now:
-                verdicts[question.kind] = _settle(plan, question, full, model)
+            if override is None or question.kind in verdicts:
                 verdict = located(root, question, verdicts[question.kind])
                 current = observation(question, "judge", verdict)
                 if override is not None:
@@ -554,7 +424,7 @@ def judge(index: Index, levels: Mapping[str, str], model: Model, root: Path, rec
         requirements[str(plan.item.id)] = {
             **(plan.entry if keep_extensions else {}),
             "scope": "main",
-            "schema": SCHEMA_HASH,
+            "schema": CLI_SCHEMA_HASH if isinstance(model, claude_code.ClaudeCode) else SCHEMA_HASH,
             "scenario_ids": list(plan.item.scenario_ids),
             "commit": _commit(plan, head, old),
             "text": text_digest(plan.item),
@@ -572,23 +442,30 @@ def compatible(entry: Mapping[str, object], version: int | None, item: Item) -> 
     """Check protocol fields before interpreting the entry. Only version 3 had implicit keys."""
     if not identified(item) or entry.get("prompt") != PROMPT_HASH:
         return False
+    model = entry.get("model")
+    stub = isinstance(model, str) and model.startswith("stub:")
     if version is None:
-        return SCHEMA_HASH == _LEGACY_SCHEMA and entry.keys().isdisjoint({"scope", "schema", "scenario_ids"})
+        # A raw legacy measurement can omit its model. It never supplies live verdicts.
+        return (
+            ("model" not in entry or stub)
+            and SCHEMA_HASH == _LEGACY_SCHEMA
+            and entry.keys().isdisjoint({"scope", "schema", "scenario_ids"})
+        )
     if version == _LEGACY_VERSION:
         return (
-            SCHEMA_HASH == _LEGACY_SCHEMA
+            stub
+            and SCHEMA_HASH == _LEGACY_SCHEMA
             and entry.get("scope", "main") == "main"
             and entry.get("schema", _LEGACY_SCHEMA) == _LEGACY_SCHEMA
         )
-    return (
-        version == VERSION
-        and entry.get("scope") == "main"
-        and entry.get("schema") == SCHEMA_HASH
-        and isinstance(entry.get("scenario_ids"), list)
-    )
+    if version != VERSION or entry.get("scope") != "main" or not isinstance(entry.get("scenario_ids"), list):
+        return False
+    if isinstance(model, str) and _CLI_SELECTOR.fullmatch(model):
+        return entry.get("schema") == CLI_SCHEMA_HASH
+    return stub and entry.get("schema") == SCHEMA_HASH
 
 
-def _plan(root: Path, index: Index, model: Model, record: Record, group: Sequence[Question]) -> _Plan:
+def _plan(root: Path, index: Index, model: _Judge, record: Record, group: Sequence[Question]) -> _Plan:
     """Return one requirement's questions and the comparison with its compatible entry, if any."""
     item = group[0].item
     saved = record.judge.get("requirements")
@@ -623,45 +500,104 @@ def _item_at(old: _Old, commit: str | None, item: Item) -> Item | None:
     return matches[0] if len(matches) == 1 and identified(matches[0]) else None
 
 
-def _in_full(plan: _Plan, before: Item | None, model: Model) -> bool:
+def _in_full(plan: _Plan, before: Item | None, model: _Judge) -> bool:
     """Return whether the requirement is judged in full: it has no usable entry or no old text, or its demand changed.
 
     The change question is asked here, when the text changed and more than scenarios were removed.
     """
     if not plan.needs_history:
         return plan.compared.text == "unusable"
-    if before is None or text_digest(before) != plan.entry.get("text"):
-        return True
-    if not matches_scenario_ids(plan.entry, before):
+    if before is None or text_digest(before) != plan.entry.get("text") or not matches_scenario_ids(plan.entry, before):
         return True
     if plan.compared.text == "same":
         return before.scenario_ids != plan.item.scenario_ids
     if scenarios_reassigned(before, plan.item):
         return True
-    return not scenarios_removed(before, plan.item) and model.change(before, plan.item)
+    if scenarios_removed(before, plan.item):
+        return False
+    return (
+        model.change(change_text(before, plan.item))
+        if isinstance(model, claude_code.ClaudeCode)
+        else model.change(before, plan.item)
+    )
 
 
-def _settle(plan: _Plan, question: Question, full: bool, model: Model) -> Verdict:
-    """Return the verdict of a question: the saved one while every region is the same, else the model's answer.
+def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequence[Question]) -> dict[str, Verdict]:
+    """Resolve each kind before asking for the pending answers to this requirement together."""
+    settled = {q.kind: _settle(plan, q, full) for q in needed}
+    if not isinstance(model, claude_code.ClaudeCode):
+        return {kind: model.ask(value) if isinstance(value, Question) else value for kind, value in settled.items()}
+    rendered = {
+        kind: (question_text(root, value), value.regions)
+        for kind, value in settled.items()
+        if isinstance(value, Question)
+    }
+    answers = model.verdicts(rendered) if rendered else {}
+    return {kind: value if isinstance(value, Verdict) else Verdict(*answers[kind]) for kind, value in settled.items()}
 
-    The model gets the changed regions as diffs when the entry holds a verdict for the question, and every region in
-    full when it holds none, or when the requirement is judged in full.
-    """
+
+def _valid_part(part: Part) -> bool:
+    """Validate a saved project region without opening its possibly deleted file."""
+    if not any(part.type in kinds for kinds in KINDS.values()):
+        return False
+    # Splitting the recorded POSIX path preserves empty components and explicit dots.
+    if "\0" in part.path or any(component in {"", ".", "..", ".git"} for component in part.path.split("/")):
+        return False
+    try:
+        part.path.encode()
+        part.text.encode()
+    except UnicodeEncodeError:
+        return False
+    return (
+        type(part.first) is int
+        and type(part.last) is int
+        and 0 < part.first <= part.last
+        and part.last - part.first + 1 == part.text.count("\n") + 1
+    )
+
+
+def _kept(entry: object, pairs: Sequence[Pair], *, live: bool) -> Verdict | None:
+    """Check a saved answer against its original protocol and, for Claude Code, its original regions."""
+    if live:
+        parts = tuple(pair.old for pair in pairs if pair.old is not None)
+        if not all(_valid_part(part) for part in parts):
+            return None
+        fields = claude_code.validated_verdict(entry, parts)
+        return Verdict(*fields) if fields is not None else None
+    try:
+        return _verdict(entry)
+    except (TypeError, KeyError):
+        return None
+
+
+def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
+    """Keep a valid answer, ask from diffs for changed inputs or ask in full without a usable answer."""
     verdicts = plan.entry.get("verdicts")
-    saved = _kept(verdicts.get(question.kind)) if isinstance(verdicts, dict) and not full else None
-    if saved is None:
-        return model.ask(question)
+    live = plan.entry.get("schema") == CLI_SCHEMA_HASH
+    if full or not isinstance(verdicts, dict) or (live and not verdicts.keys() <= KINDS.keys()):
+        return question
     pairs = plan.compared.pairs
-    if all(pair.state == "same" for pair in pairs):
-        return _moved(saved, pairs)
-    return model.ask(replace(question, diffs=_diffs(pairs, "changed"), gone=_diffs(pairs, "removed")))
+    own = tuple(pair for pair in pairs if pair.old and pair.old.type in KINDS[question.kind])
+    saved = _kept(verdicts.get(question.kind), own, live=live)
+    if saved is None:
+        return question
+    if any(pair.state != "same" for pair in pairs):
+        # Both questions show every edit and deletion, even those outside the cited kind.
+        if live and not all(_valid_part(pair.old) for pair in pairs if pair.old and pair.state != "same"):
+            return question
+        return replace(question, diffs=_diffs(pairs, "changed"), gone=_diffs(pairs, "removed"))
+    moved = _moved(saved, own)
+    if moved is None or (live and claude_code.validated_verdict(_saved(moved), question.regions) is None):
+        return question
+    return moved
 
 
-def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict:
-    """Return the verdict with its line moved with its region: the same lines below the region's first line."""
+def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict | None:
+    """Translate a citation by its offset, keeping it inside the corresponding current region."""
     for pair in pairs:
         if pair.old and pair.new and pair.old.path == verdict.path and pair.old.first <= verdict.line <= pair.old.last:
-            return replace(verdict, line=verdict.line - pair.old.first + pair.new.first)
+            line = verdict.line - pair.old.first + pair.new.first
+            return replace(verdict, line=line) if line <= pair.new.last else None
     return verdict
 
 

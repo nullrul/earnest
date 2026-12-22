@@ -292,3 +292,61 @@ Feature: Judge check
     And the model answers the change question for "checkout-req-1" with "yes"
     When the coding agent runs earnest check again
     Then both verdict questions for "checkout-req-1" hold the current statement and all steps with full code and tests
+
+  @earnest-scn-68
+  Scenario: One valid CLI response supplies both verdicts and an unchanged repeat makes no call
+    Given a table requirement with passing tests and an offline Claude Code returning both verdicts without a model ID
+    When the coding agent runs earnest check with the requested Claude Code model
+    Then one status check precedes one bounded print request with the statement, both scenarios, measured code and tests
+    And the report gives the two distinct verdicts from that response
+    When the coding agent repeats the Claude Code check unchanged
+    Then the tests are measured again and both observations stay the same without any new Claude Code process
+
+  @earnest-scn-69
+  Scenario: A different reported model ID preserves a valid negative verdict
+    Given an offline Claude Code reporting a different model and a negative implementation verdict for the large table
+    When the coding agent runs earnest check with the requested Claude Code model
+    Then the report warns at the cited code line with the reason and keeps the satisfied test verdict and requested model
+
+  @earnest-scn-70
+  Scenario: A change of judge selector requires a fresh Claude Code pair
+    Given one table project with saved stub verdicts and a copy with saved verdicts from the retired SDK
+    When the coding agent checks each project with one Claude Code model, changes the model and repeats unchanged
+    Then each project sends a full pair for each model and only remeasures the tests on the third check
+
+  @earnest-scn-71
+  Scenario: A separate change request leaves a matching override in force
+    Given an edited table requirement with verified prior text and a matching implementation override
+    When the coding agent runs earnest check with the requested Claude Code model
+    Then the comparison asks only about the old and new statements and steps
+    And after a yes only the test question is sent and the maintainer gets credit for implementation
+
+  @earnest-scn-72
+  Scenario: An invalid or retired selector starts no judge process
+    Given a table project ready to check with an offline Claude Code fixture
+    When the CI pipeline checks with the retired SDK selector and then an empty Claude Code selector
+    Then each check exits 2 naming both supported selectors without starting a judge
+
+  @earnest-scn-73
+  Scenario: An unconfirmed subscription login stops before a model request
+    Given an offline Claude Code that cannot confirm a subscription for a fresh table judgement
+    When the coding agent runs earnest check with the requested Claude Code model
+    Then the check exits 2 after status alone with a private login diagnostic and no fallback
+
+  @earnest-scn-74
+  Scenario: A failed required case prevents even a Claude Code status check
+    Given a saved Claude Code pair and a required table test that now fails
+    When the coding agent runs earnest check with the requested Claude Code model
+    Then the failed test blocks reuse and mutation without starting Claude Code
+
+  @earnest-scn-75
+  Scenario: A failed Claude Code request stops after one attempt
+    Given an edit to the table code that needs a fresh verdict pair after a saved judgement
+    When separate requests time out, refuse, exit unsuccessfully, return malformed output or omit a verdict
+    Then each check exits 2 with a private diagnostic after one request without fallback, mutation or a record change
+
+  @earnest-scn-76
+  Scenario: A verdict citing the wrong current region invalidates the pair
+    Given an edit to the table code that needs a fresh verdict pair after a saved judgement
+    When the implementation verdict cites the code and the test verdict cites that same code line
+    Then the check exits 2 after one request without accepting either verdict or replacing the assessment

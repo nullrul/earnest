@@ -13,10 +13,10 @@ make          # full build: install + build + lint + test
 
 ```bash
 uv run --project packages/earnest earnest lint
-uv run --project packages/earnest earnest check
+EARNEST_JUDGE=stub:/path/to/verdicts.json uv run --project packages/earnest earnest check
 ```
 
-Run a command in the project's top folder. It checks that folder.
+Run from the project root containing `openspec/`. Replace `/path/to/verdicts.json` with the path to your offline verdicts.
 
 earnest reads the requirements and scenarios of every `spec.md` below `openspec/specs/`. Each has an ID on the line under
 its heading, such as `shop-req-12` for a requirement and `shop-scn-3` for a scenario. A requirement has a statement with
@@ -30,27 +30,50 @@ def test_lock_out(): ...
 A requirement needs a unit test (`utest`) by default. For a requirement covered by an integration test, write `Needs: itest`.
 A finding for a missing ID gives the ID to write. A folder with no main spec and no open change exits 2.
 
-`earnest lint` checks the files. It needs no model and writes no file. Set `EARNEST_JUDGE` to `stub:<path>` or `anthropic:<model>` for `earnest check`.
-The check runs tests with per-test coverage and supplies the code each requirement's tests exercise to the judge and mutation checks.
+Both commands report SARIF 2.1.0 on stdout and a summary on stderr. Exit 0 means no errors, 1 means an error
+finding and 2 means the command could not run. `earnest lint` only reads files. It needs no judge or test run.
 
-The judge asks only about what changed. `earnest check` keeps one entry for each requirement in the record,
-`.earnest/assessment.json`: its commit, a digest of its text, the code and test regions it judged, and its verdicts. Then:
+### Choosing a judge
 
-- A requirement with the same text, code and tests keeps its verdicts. The judge asks nothing.
-- When code or a test changed, the judge asks `implemented` and `tested` again. It shows each changed region as a diff.
-- When the text changed, the change question comes first: did the demand of the requirement change? "no" keeps the
-  verdicts of the regions that did not change. "yes" judges the requirement in full.
-- A requirement with no usable entry is judged in full. So is a requirement whose old text Git cannot give.
+`earnest check` requires an explicit `EARNEST_JUDGE` even when verdicts are saved.
 
-The old text of a spec comes from Git, at the commit of the entry. Code and tests never come from Git. A folder that is
-not a Git repository has no commit to keep, so each requirement whose text changed is judged in full.
+- `stub:<path>` reads [canned verdicts](.claude/skills/verify-earnest/features/judge.md#the-canned-file) offline.
+- `claude-code:<full-id>` uses the installed `claude` on your path. Supply the full model ID starting with
+  `claude-`. Earnest passes it unchanged. Before each fresh request, `claude auth status` must confirm the
+  existing subscription login. When set, `HOME` and `CLAUDE_CONFIG_DIR` must each be an absolute path.
+  Claude Code manages authentication, policy and plan selection. Earnest never uses an API key, switches
+  accounts or falls back to another provider, the SDK or the stub.
 
-Commit the record with the specs. A CI run then keeps the committed verdicts and asks only about what changed. earnest
-writes no `.earnest/.gitignore`. Delete by hand a `.earnest/.gitignore` that an earlier release wrote, or Git ignores the
-record.
+Without a selector, the check exits 2 and prints `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
 
-Both commands write SARIF 2.1.0 to stdout and a summary to stderr. They exit 0 when no finding is error-level, 1 when
-one is, and 2 when they cannot run. `earnest check` also exits 2 when `EARNEST_JUDGE` is not set.
+### What a check sends and saves
+
+Each configured check measures the tests again. Every required case must run and pass with current evidence
+before any login check, judgement, verdict reuse or mutation testing. A matching override settles its own
+verdict question.
+
+With Claude Code selected, Earnest sends one request per requirement needing fresh verdicts. It includes
+the statement, all current scenario steps, measured code and linked tests. The request is time-limited and
+noninteractive, with tools and session persistence disabled. Each requested verdict (`implemented` or `tested`)
+needs a result, reasoning and a citation in the corresponding code or tests. A valid negative verdict
+produces a warning.
+
+If login cannot be confirmed, the CLI fails, refuses or times out, or any answer is invalid, Earnest exits 2
+without retrying or replacing the assessment. A missing or different reported model ID alone has no effect.
+
+After judgement and mutation checks, Earnest writes `.earnest/assessment.json` (version 4). Each judged
+requirement has an entry with its text digest, scenario IDs, measured code, linked tests and verdicts.
+
+- With unchanged inputs, scope, requested judge, prompt and schema, valid verdicts are reused. Neither
+  a status check nor a model request runs.
+- With compatible history, editing a statement or step or adding a scenario triggers a separate question
+  about whether the obligation changed. That request contains only the verified prior and current statements
+  and steps. A wording edit alone preserves compatible verdicts. Removing a scenario alone can also preserve them.
+- When the obligation stays the same but code or tests change, the judge sees the changed regions as diffs.
+  A new obligation, incompatible history or missing prior text needed for comparison requires full judgement.
+
+Git supplies only the old spec text at the entry's recorded commit, when available. Code and tests always come
+from the working files. Commit the assessment with the specs so other checks can reuse compatible verdicts.
 
 ## Upgrading
 
@@ -63,8 +86,10 @@ one is, and 2 when they cannot run. `earnest check` also exits 2 when `EARNEST_J
 - ID lines in other Markdown files have no effect: delete them.
 - Remove `~N` from every ID, test tag and override. For example, `[utest->shop-req-12~1]` becomes `[utest->shop-req-12]`.
 - Delete a `.earnest/.gitignore` that an earlier release wrote, and commit the record (see [Usage](#usage)).
-- The first `earnest check` after the upgrade asks every question again. It reads no answer of an earlier record, and it
-  writes the record again in the new form.
+- Replace the retired `anthropic:<model>` selector with `claude-code:<full-id>` or select `stub:<path>` explicitly.
+  Neither SDK nor stub verdicts satisfy a Claude Code request. Changing the requested model also requires fresh verdicts.
+- Keep the existing record. A completed check migrates compatible version 3 stub history to version 4.
+  File-only lint leaves the record untouched.
 
 ## Structure
 

@@ -41,11 +41,13 @@ Any warning fails a test (`filterwarnings = error`). Coverage runs only under `m
 `uv run --project packages/earnest earnest lint` and `uv run --project packages/earnest earnest check` check the folder
 they run in, so run them in the project's top folder. Both write SARIF to stdout and a summary to stderr. They exit 1 when any finding is
 error-level, and 2 when they cannot run, among others in a folder with no `openspec/specs/` and no open change.
-`earnest lint` is the checks of the files: it needs no model, writes no file and runs no test. `earnest check` loads the
-model `EARNEST_JUDGE` names first, and exits 2 with a message that names `EARNEST_JUDGE` when it has none. It then runs
-lint, per-test coverage, the judge and mutation checks each time, and writes the record. In `cli.py`, `_read` reads (specs, adapters, record)
-and analyses (index → trace levels → structural checks). `_lint` adds the evidence levels from the record, and `_check`
-discovers code through coverage, runs the judge and mutation checks, and writes the record. Each then reports.
+`earnest lint` reads files and compatible history only. It writes nothing and runs neither tests nor a judge.
+`earnest check` validates the judge selector first. Without one it exits 2 with
+`earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
+In `cli.py`, `_read` reads the specs, adapters and record and builds the index, trace levels and structural findings.
+`_lint` adds recorded evidence levels. `_check` remeasures the current tests and requires passing mandatory evidence
+before any judge process, verdict reuse, override or mutation check. After judgement and mutation checks it writes
+the version 4 assessment. Both commands report their findings.
 
 Non-obvious rules:
 
@@ -56,12 +58,19 @@ Non-obvious rules:
   Each requirement also needs a statement with SHALL or MUST and a scenario.
 - An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
-- `EARNEST_JUDGE` is `stub:<path>` or `anthropic:<model>`; tests fake the `anthropic:` client and never call a real model. The record keeps one
-  entry per requirement, and the judge asks again, from diffs, only about what changed since its entry.
-- A live judge run uses the Claude subscription login that Claude Code uses, never an API key. Never add, require or
-  fall back to an API key, and never look for one. Earnest has no subscription judge yet: `anthropic:` goes through the
-  Messages API, and `stub:` calls no model. Propose a subscription backend as an OpenSpec change and get approval before
-  you build it.
+- Choose `EARNEST_JUDGE=stub:<path>` offline or `claude-code:<full-id>` live. The `anthropic:` selector is retired.
+  Repository tests and automated verification use only offline fixtures (canned verdicts, recording doubles or an isolated fake CLI).
+- Live requests require the installed Claude Code's existing subscription login. Confirm it with read-only
+  `claude auth status` only when a request is needed. Leave login, policy and plan selection to Claude Code.
+  Never look for, add, require or use an API key, switch accounts or fall back to another provider, the SDK or the stub.
+- Send only the unresolved verdict questions for one requirement together in a bounded noninteractive call.
+  Include its statement, all scenario steps, measured code and linked tests. Disable tools and session persistence.
+  Validate all answers and their current citations together. On failure, stop without retry or assessment replacement.
+  Keep the requested full model ID unchanged. Reported model identity is optional diagnostic information.
+- Reuse valid verdicts for unchanged inputs, scope, selector, prompt and schema with no status or model call.
+  SDK and stub verdicts cannot satisfy Claude Code requests. A separate change question compares verified old
+  and current spec text when needed. A changed obligation requires full judgement. For the same obligation,
+  show changed code and tests as diffs. A matching override suppresses its verdict question.
 - A test fixture is a folder copied into `tmp_path`, with an overlay copied over it. `.claude/skills/verify-earnest/scripts/build-fixture.sh` mirrors that, so keep its exclude list and `_BESIDE` in `tests/conftest.py` in step.
 
 ## Planning

@@ -1,12 +1,13 @@
 """Unit tests for the judge: the entry of each requirement in the record and what changed since it was written."""
 
+import json
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from earnest import judge, specs
+from earnest import cli, evidence, judge, reporter, specs
 from earnest.judge.change import Part, text_digest
 from earnest.reporter import Record
 from tests.judge_support import (
@@ -21,6 +22,8 @@ from tests.judge_support import (
     answer,
     ask,
     at,
+    cli_result,
+    fake_claude,
     files_index,
     index,
     one,
@@ -29,6 +32,7 @@ from tests.judge_support import (
     stub,
     write_code,
 )
+from tests.sarif import sarif_run
 
 
 BOTH = [("shop-req-1", "implemented"), ("shop-req-1", "tested")]
@@ -40,6 +44,9 @@ SCENARIO_IDS = ("shop-scn-3", "shop-scn-1")
 STATEMENT_ONLY_PROMPT = "sha256:f4c650a3cecf976ad0e78dc9f873b9ed6b33b653e8199a6639cf9315208c6d10"
 EDITED_CODE = "line 1\nline 2\nchanged\nline 4\nline 5\n"
 CODE_DIFF = "@@ -1,5 +1,5 @@\n line 1\n line 2\n-line 3\n+changed\n line 4\n line 5"
+SELECTOR = "claude-code:claude-sonnet-4-5-20250929"
+OTHER_SELECTOR = "claude-code:claude-haiku-4-5-20251001"
+SDK_SELECTOR = "anthropic:claude-sonnet-4-5-20250929"
 
 
 @pytest.fixture
@@ -164,7 +171,7 @@ def version_three(tmp_path):
         "commit": OLD,
         "text": judge.digest(f"{STATEMENT}\n\na\n\nb".encode()),
         "model": model.id,
-        "prompt": judge.PROMPT_HASH,
+        "prompt": "sha256:668751f9f5b601ac28b0d1f46457972a6e1b63ef0ba828dc0d90638387388f53",
         "regions": [
             {"type": kind, "path": path, "first": 1, "last": last, "text": (tmp_path / path).read_text().rstrip("\n")}
             for kind, path, last in (("impl", "src/a.py", 5), ("utest", "tests/a.py", 4))
@@ -178,6 +185,7 @@ def version_three(tmp_path):
 def test_version_three_verifies_ids_at_the_saved_commit_and_version_four_then_needs_no_git(
     tmp_path, git, scenarios, version_three
 ):
+    assert judge.SCHEMA_HASH == "sha256:67a07a2758603e802bfb48e7d7263547fbe87d9b84de7b152f5335e066542f16"
     counted, record = version_three
     entry_of(record.judge)["review"] = {"scenario": SCENARIO_IDS[0]}
     git.head, git.files = OLD, {(OLD, SPEC): (scenarios,)}
@@ -747,3 +755,399 @@ def test_a_region_with_no_old_text_is_sent_in_full_and_counts_as_a_change(tmp_pa
     for question in counted.questions:
         text = judge.question_text(tmp_path, question)
         assert " tests/a.py:1-4\nline 1\nline 2\nline 3\nline 4\nEND " in text
+
+
+@pytest.fixture
+def offline_cli(tmp_path, monkeypatch, git):
+    fake = fake_claude(tmp_path, monkeypatch)
+    root = tmp_path / "project"
+    root.mkdir()
+    model = judge.load_model(SELECTOR, root)
+    assert fake.calls == []
+    yield fake, root, model
+    fake.sdk.assert_not_called()
+
+
+def single_request(calls, *keys):
+    assert [call["kind"] for call in calls] == ["status", "print"]
+    request = calls[1]
+    args = request["argv"]
+    schema = json.loads(args[args.index("--json-schema") + 1])
+    assert set(schema["required"]) == schema["properties"].keys() == set(keys)
+    for kind in GREET:
+        assert request["stdin"].count(f"\nQuestion: {kind}\n") == int(kind in keys)
+    return request["stdin"]
+
+
+@pytest.fixture
+def cli_history(offline_cli, git, scenarios):
+    fake, root, model = offline_cli
+    git.head, git.files = HEAD, {(HEAD, SPEC): (scenarios, PROSE_ITEM)}
+    fake.configure(cli_result(GREET))
+    run = ask(index(items=(scenarios, PROSE_ITEM)), model, root)
+    single_request(fake.calls, "implemented", "tested")
+    entry = entry_of(run.slot)
+    assert entry["model"] == SELECTOR
+    assert entry["schema"] == judge.CLI_SCHEMA_HASH != judge.SCHEMA_HASH
+    assert entry["verdicts"] == GREET
+    return run
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"model": OTHER_SELECTOR}, id="different requested model"),
+        pytest.param({"model": SDK_SELECTOR, "schema": judge.SCHEMA_HASH}, id="retired SDK"),
+        pytest.param({"model": "stub:sha256:" + "a" * 64, "schema": judge.SCHEMA_HASH}, id="stub"),
+        pytest.param({"schema": judge.SCHEMA_HASH}, id="offline schema on a CLI entry"),
+        pytest.param({"prompt": STATEMENT_ONLY_PROMPT}, id="old prompt"),
+        pytest.param({"scope": "another-change"}, id="different scope"),
+        pytest.param({"scenario_ids": list(reversed(SCENARIO_IDS))}, id="exchanged IDs"),
+    ],
+)
+def test_incompatible_cli_history_requires_one_full_pair_even_when_a_diff_exists(
+    offline_cli, cli_history, scenarios, changes
+):
+    fake, root, model = offline_cli
+    found = index(items=(scenarios, PROSE_ITEM))
+    (root / "src/a.py").write_text(EDITED_CODE)
+    slot = edited_slot(cli_history, review={"untrusted": True}, **changes)
+    run = ask(found, model, root, slot)
+    prompt = single_request(fake.calls[2:], "implemented", "tested")
+    for question in judge.questions(found, LEVELS):
+        assert judge.question_text(root, question) in prompt
+    assert CODE_DIFF not in prompt
+    entry = entry_of(run.slot)
+    assert "review" not in entry
+    assert entry["model"] == SELECTOR
+    assert entry["schema"] == judge.CLI_SCHEMA_HASH
+    assert entry["scenario_ids"] == list(SCENARIO_IDS)
+    assert ask(found, model, root, run.slot).observations == run.observations
+    assert len(fake.calls) == 4
+
+
+# [utest->earnest-req-35]
+def test_verified_version_three_text_cannot_supply_cli_verdicts_even_with_the_requested_selector(
+    offline_cli, git, scenarios, version_three
+):
+    fake, root, model = offline_cli
+    _, record = version_three
+    entry_of(record.judge)["model"] = SELECTOR
+    git.head, git.files = OLD, {(OLD, SPEC): (scenarios,)}
+    write_code(root)
+    fake.configure(cli_result(GREET))
+    found = index(items=(scenarios, PROSE_ITEM))
+    run = judge.judge(found, LEVELS, model, root, record)
+    prompt = single_request(fake.calls, "implemented", "tested")
+    for question in judge.questions(found, LEVELS):
+        assert judge.question_text(root, question) in prompt
+    assert entry_of(run.slot)["schema"] == judge.CLI_SCHEMA_HASH
+
+
+# [utest->earnest-req-5]
+def test_read_only_lint_credits_version_four_cli_history_only_with_the_matching_route_marker(
+    offline_cli, monkeypatch, capsys
+):
+    fake, root, model = offline_cli
+    found = files_index(root, {**TAGGED, SPEC: TAGGED[SPEC].partition("### Requirement: Prose")[0]})
+    fake.configure(cli_result({"implemented": answer(line=5), "tested": answer(file="tests/a.py", line=2)}))
+    run = ask(found, model, root)
+    single_request(fake.calls, "implemented", "tested")
+    key = evidence.key(root, found, found.defined[GREET_ITEM.id.key], evidence.tool())
+    held = {"shop-req-1": {"result": "passed", "key": key}}
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(judge, "load_model", lambda *_: pytest.fail("lint loaded a model"))
+    for changes, expected in (
+        ({}, "evidenced"),
+        ({"schema": judge.SCHEMA_HASH}, "traced"),
+        ({"model": SDK_SELECTOR}, "traced"),
+        ({"model": "stub:sha256:" + "a" * 64}, "traced"),
+        ({"prompt": STATEMENT_ONLY_PROMPT}, "traced"),
+        ({"scope": "another-change"}, "traced"),
+        ({"scenario_ids": ["shop-scn-99"]}, "traced"),
+    ):
+        reporter.write_record(root, Record(judge=edited_slot(run, **changes), evidence=held))
+        path = root / reporter.RECORD
+        before = path.read_bytes()
+        assert reporter.read_record(root).version == 4
+        status = cli.main(["lint"])
+        output = capsys.readouterr()
+        assert status == 0, output.err
+        assert sarif_run(output.out)["properties"]["traceLevels"]["shop-req-1"] == expected, changes
+        assert path.read_bytes() == before
+        assert len(fake.calls) == 2
+
+
+# [utest->earnest-req-35]
+def test_cli_negative_citations_move_with_their_own_regions_without_a_request(offline_cli):
+    fake, root, model = offline_cli
+    found = files_index(root, TAGGED)
+    negative = {
+        "implemented": answer("not-satisfied", line=5, reasoning="returns a number"),
+        "tested": answer("not-satisfied", file="tests/a.py", line=2, reasoning="no assertion"),
+    }
+    fake.configure(cli_result(negative))
+    run = ask(found, model, root)
+    single_request(fake.calls, "implemented", "tested")
+    moved = files_index(
+        root,
+        {"src/a.py": "\n\n" + TAGGED["src/a.py"], "tests/a.py": "\n" * 7 + TAGGED["tests/a.py"]},
+        [("src/a.py", 6, 7), ("src/b.py", 1, 2)],
+    )
+    second = ask(moved, model, root, run.slot)
+    assert len(fake.calls) == 2
+    assert second.levels["shop-req-1"] == "traced"
+    assert {(f.path, f.line) for f in second.findings} == {("src/a.py", 7), ("tests/a.py", 9)}
+    for kind, line in (("implemented", 7), ("tested", 9)):
+        saved = negative[kind]
+        assert entry_of(second.slot)["verdicts"][kind] == {**saved, "location": {**saved["location"], "line": line}}
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize("kind", ["implemented", "tested"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "blank reason",
+        "extra field",
+        "extra location field",
+        "wrong kind",
+        "Boolean line",
+        "outside old",
+        "outside current",
+        "zero first",
+        "zero first with correct width",
+        "Boolean first",
+        "inconsistent width",
+    ],
+)
+def test_only_the_unusable_cli_verdict_needs_a_full_question(offline_cli, cli_history, scenarios, kind, fault):
+    fake, root, model = offline_cli
+    slot = edited_slot(cli_history)
+    entry = entry_of(slot)
+    saved = entry["verdicts"][kind]
+    location = saved["location"]
+    region = next(part for part in entry["regions"] if part["path"] == location["file"])
+    if fault == "blank reason":
+        saved["reasoning"] = " \t\n"
+    elif fault == "extra field":
+        saved["extra"] = True
+    elif fault == "extra location field":
+        location["extra"] = True
+    elif fault == "wrong kind":
+        location["file"] = "tests/a.py" if kind == "implemented" else "src/a.py"
+    elif fault == "Boolean line":
+        location["line"] = True
+    elif fault == "outside old":
+        # A citation inside the current region cannot justify a line outside the original.
+        region["first"] += 10
+        region["last"] += 10
+    elif fault == "outside current":
+        # The saved span claims an extra line. Its last line cannot translate to a current line.
+        region["first"] += 10
+        region["last"] += 11
+        location["line"] = region["last"]
+    else:
+        # Line 3 remains in the saved span and its translation still lands inside the current one.
+        bad_bounds = {
+            "zero first": {"first": 0},
+            "zero first with correct width": {"first": 0, "last": region["last"] - 1},
+            "Boolean first": {"first": True},
+            "inconsistent width": {"first": 2},
+        }
+        region.update(bad_bounds[fault])
+    updated = {kind: {**GREET[kind], "reasoning": "checked again"}}
+    fake.configure(cli_result(updated))
+    found = index(items=(scenarios, PROSE_ITEM))
+    run = ask(found, model, root, slot)
+    prompt = single_request(fake.calls[2:], kind)
+    question = next(q for q in judge.questions(found, LEVELS) if q.kind == kind)
+    assert judge.question_text(root, question) in prompt
+    assert {o["question"]: o["location"]["region"]["startLine"] for o in run.observations} == {
+        "implemented": 3,
+        "tested": 3,
+    }
+    assert entry_of(run.slot)["regions"] == entry_of(cli_history.slot)["regions"]
+    assert entry_of(run.slot)["verdicts"] == {**GREET, **updated}
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize("invalid", ["implemented", "tested"])
+def test_one_cli_request_can_include_a_full_question_beside_a_diff(offline_cli, cli_history, scenarios, invalid):
+    fake, root, model = offline_cli
+    slot = edited_slot(cli_history)
+    entry_of(slot)["verdicts"][invalid]["reasoning"] = " "
+    (root / "src/a.py").write_text(EDITED_CODE)
+    found = index(items=(scenarios, PROSE_ITEM))
+    run = ask(found, model, root, slot)
+    prompt = single_request(fake.calls[2:], "implemented", "tested")
+    for question in judge.questions(found, LEVELS):
+        diffs = () if question.kind == invalid else (Part("impl", "src/a.py", 1, 5, CODE_DIFF),)
+        assert judge.question_text(root, replace(question, diffs=diffs)) in prompt
+    assert entry_of(run.slot)["verdicts"] == GREET
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize(
+    ("state", "damage"),
+    [
+        pytest.param("changed", {"first": 0, "last": 4}, id="changed-zero-start"),
+        pytest.param("changed", {"first": True}, id="changed-boolean-start"),
+        pytest.param("changed", {"last": 6}, id="changed-wrong-width"),
+        pytest.param("changed", {"text": "old\ud800\n2\n3\n4\n5"}, id="changed-invalid-text"),
+        pytest.param("removed", {"first": 0, "last": 4}, id="removed-zero-start"),
+        pytest.param("removed", {"text": "old\ud800\n2\n3\n4\n5"}, id="removed-invalid-text"),
+        pytest.param("removed", {"path": "src/retired\ud800.py"}, id="removed-invalid-path"),
+        pytest.param("removed", {"path": ""}, id="removed-empty-path"),
+        pytest.param("removed", {"path": "/src/retired.py"}, id="removed-absolute-path"),
+        pytest.param("removed", {"path": "src/../retired.py"}, id="removed-parent-component"),
+        pytest.param("removed", {"type": "unknown"}, id="removed-unknown-type"),
+    ],
+)
+def test_malformed_cli_history_during_a_code_edit_requires_both_questions_in_full(
+    offline_cli, cli_history, scenarios, state, damage
+):
+    fake, root, model = offline_cli
+    slot = edited_slot(cli_history)
+    regions = entry_of(slot)["regions"]
+    old = next(part for part in regions if part["path"] == "src/a.py")
+    if state == "removed":
+        # Leave a valid edit alongside a malformed deletion that neither verdict cites.
+        old = {**old, "path": "src/retired.py"}
+        regions.append(old)
+    old.update(damage)
+    (root / "src/a.py").write_text(EDITED_CODE)
+    found = index(items=(scenarios, PROSE_ITEM))
+    refreshed = {kind: {**saved, "reasoning": f"rechecked {kind}"} for kind, saved in GREET.items()}
+    fake.configure(cli_result(refreshed))
+
+    run = ask(found, model, root, slot)
+    prompt = single_request(fake.calls[2:], "implemented", "tested")
+    for question in judge.questions(found, LEVELS):
+        assert judge.question_text(root, question) in prompt
+    assert " diff\n" not in prompt
+    assert "src/retired" not in prompt
+    assert entry_of(run.slot)["verdicts"] == refreshed
+    assert ask(found, model, root, run.slot).observations == run.observations
+    assert len(fake.calls) == 4
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize("edited", [False, True], ids=["unchanged", "diff available"])
+def test_unexpected_cli_verdict_key_requires_a_fresh_full_pair(offline_cli, cli_history, scenarios, edited):
+    fake, root, model = offline_cli
+    slot = edited_slot(cli_history)
+    entry_of(slot)["verdicts"]["change"] = answer()
+    if edited:
+        (root / "src/a.py").write_text(EDITED_CODE)
+    found = index(items=(scenarios, PROSE_ITEM))
+    refreshed = {kind: {**saved, "reasoning": f"rechecked {kind}"} for kind, saved in GREET.items()}
+    fake.configure(cli_result(refreshed))
+
+    run = ask(found, model, root, slot)
+    prompt = single_request(fake.calls[2:], "implemented", "tested")
+    for question in judge.questions(found, LEVELS):
+        assert judge.question_text(root, question) in prompt
+    assert " diff\n" not in prompt
+    assert entry_of(run.slot)["verdicts"] == refreshed
+    assert ask(found, model, root, run.slot).observations == run.observations
+    assert len(fake.calls) == 4
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize(("missing", "kept"), [("implemented", "tested"), ("tested", "implemented")])
+def test_single_cli_verdict_survives_a_matching_override_and_its_removal(
+    offline_cli, cli_history, scenarios, missing, kept
+):
+    fake, root, model = offline_cli
+    fingerprint = at(root) if missing == "implemented" else at(root, "tests/a.py", 4)
+    approved = replace(scenarios, overrides=(over(missing, fingerprint, "checked by maintainer"),))
+    found = index(items=(approved, PROSE_ITEM))
+    run = ask(found, model, root, cli_history.slot)
+    assert entry_of(run.slot)["verdicts"] == {kept: GREET[kept]}
+    repeat = ask(found, model, root, run.slot)
+    assert repeat.observations == run.observations
+    assert entry_of(repeat.slot)["verdicts"] == {kept: GREET[kept]}
+    assert len(fake.calls) == 2
+
+    current = index(items=(scenarios, PROSE_ITEM))
+    refreshed = {missing: {**GREET[missing], "reasoning": "override removed"}}
+    fake.configure(cli_result(refreshed))
+    restored = ask(current, model, root, repeat.slot)
+    prompt = single_request(fake.calls[2:], missing)
+    question = next(q for q in judge.questions(current, LEVELS) if q.kind == missing)
+    assert judge.question_text(root, question) in prompt
+    assert entry_of(restored.slot)["verdicts"] == {**GREET, **refreshed}
+    assert ask(current, model, root, restored.slot).observations == restored.observations
+    assert len(fake.calls) == 4
+
+
+def matching_overrides(root, item):
+    overrides = (
+        over("implemented", at(root), "gateway greets"),
+        over("tested", at(root, "tests/a.py", 4), "gateway checks", 15),
+    )
+    return index(items=(replace(item, overrides=overrides), PROSE_ITEM))
+
+
+def assert_only_maintainer(run):
+    assert [(o["question"], o["author"], o["reasoning"]) for o in run.observations] == [
+        ("implemented", "maintainer", "gateway greets"),
+        ("tested", "maintainer", "gateway checks"),
+    ]
+    assert entry_of(run.slot)["verdicts"] == {}
+
+
+# [utest->earnest-req-35]
+def test_a_matching_override_settles_an_invalid_saved_answer_and_keeps_only_the_other_judge_answer(
+    offline_cli, cli_history, scenarios
+):
+    fake, root, model = offline_cli
+    slot = edited_slot(cli_history)
+    entry_of(slot)["verdicts"]["implemented"]["reasoning"] = " "
+    approved = replace(scenarios, overrides=(over("implemented", at(root), "gateway greets"),))
+    run = ask(index(items=(approved, PROSE_ITEM)), model, root, slot)
+    assert len(fake.calls) == 2
+    assert [(o["question"], o["author"]) for o in run.observations] == [
+        ("implemented", "maintainer"),
+        ("tested", "judge"),
+    ]
+    assert entry_of(run.slot)["verdicts"] == {"tested": GREET["tested"]}
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize(
+    "edit", [{"statement": REWORDED}, {"steps": (("a",), ("new step",))}], ids=["statement", "step"]
+)
+def test_matching_overrides_keep_the_verified_comparison_but_suppress_both_verdict_requests(
+    offline_cli, cli_history, git, scenarios, edit
+):
+    fake, root, model = offline_cli
+    current = replace(scenarios, **edit)
+    git.reads.clear()
+    fake.configure(cli_result({"answer": "yes", "reasoning": "The demand changed."}))
+    run = ask(matching_overrides(root, current), model, root, cli_history.slot)
+    assert git.reads == [[(HEAD, SPEC)]]
+    assert single_request(fake.calls[2:], "answer", "reasoning") == judge.change_text(scenarios, current)
+    assert_only_maintainer(run)
+    assert entry_of(run.slot)["text"] == text_digest(current)
+
+
+# [utest->earnest-req-35]
+@pytest.mark.parametrize("changes", [{}, {"model": OTHER_SELECTOR}, {"schema": judge.SCHEMA_HASH}, {"scope": "other"}])
+def test_matching_overrides_need_no_verdicts_and_cannot_preserve_incompatible_extensions(
+    offline_cli, cli_history, scenarios, changes
+):
+    fake, root, model = offline_cli
+    review = {"scenario": SCENARIO_IDS[0]}
+    slot = edited_slot(cli_history, review=review, **changes)
+    current = replace(scenarios, statement=REWORDED) if changes else scenarios
+    run = ask(matching_overrides(root, current), model, root, slot)
+    assert len(fake.calls) == 2
+    assert_only_maintainer(run)
+    entry = entry_of(run.slot)
+    if changes:
+        assert "review" not in entry
+    else:
+        assert entry["review"] == review

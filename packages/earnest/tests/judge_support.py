@@ -1,7 +1,15 @@
 """Shared setup of the judge tests: a spec of two requirements, their code, and the stub model."""
 
 import json
-from dataclasses import replace
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from earnest import adapters, judge, specs
 from earnest.index import Id, Item, Line, Link, Override, Region, Source, build_index
@@ -159,3 +167,119 @@ def first_model_id(tmp_path):
 
 def rules(result):
     return [each.rule for each in result.findings]
+
+
+def cli_result(payload, **metadata):
+    """Wrap a structured answer in the CLI's noninteractive success envelope."""
+    return {"type": "result", "subtype": "success", "is_error": False, "structured_output": payload, **metadata}
+
+
+# The fake reads only its own response script and synthetic stdin. Record the attempt before a simulated timeout.
+_FAKE_CLAUDE = r"""
+import json, os, sys, time
+from pathlib import Path
+
+root = Path(__file__).parent.parent
+script = root / "script.json"
+data = json.loads(script.read_text())
+args = sys.argv[1:]
+status = args == ["auth", "status"]
+cwd = Path.cwd()
+with (root / "calls.jsonl").open("a") as log:
+    print(json.dumps({
+        "kind": "status" if status else "print",
+        "argv": args, "stdin": sys.stdin.read(),
+        "cwd": str(cwd), "empty": cwd.is_relative_to(root) and not any(cwd.iterdir()),
+        "home": os.environ.get("HOME"), "config": os.environ.get("CLAUDE_CONFIG_DIR"),
+        "env": sorted(os.environ), "executable": sys.argv[0],
+    }), file=log)
+if data["stderr"]:
+    print(data["stderr"], file=sys.stderr, flush=True)
+if status:
+    print(data["status"])
+    sys.exit(data["status_code"])
+time.sleep(data["delay"])
+if not data["responses"]:
+    sys.exit(97)
+print(data["responses"][0])
+if len(data["responses"]) > 1:
+    data["responses"].pop(0)
+    script.write_text(json.dumps(data))
+sys.exit(data["code"])
+"""
+_LOGIN = {"loggedIn": True, "authMethod": "claude.ai"}
+
+
+@dataclass
+class FakeClaude:
+    """Control the child processes without sharing a project directory or a login."""
+
+    home: Path
+    executable: Path
+    sdk: Mock
+
+    def configure(self, *responses, status=_LOGIN, status_code=0, code=0, delay=0, stderr=""):
+        """Supply full envelopes or raw output. Repeat the last response without clearing the process log."""
+
+        def encoded(data):
+            return data if isinstance(data, str) else json.dumps(data)
+
+        script = {
+            "responses": [encoded(value) for value in responses],
+            "status": encoded(status),
+            "status_code": status_code,
+            "code": code,
+            "delay": delay,
+            "stderr": stderr,
+        }
+        write(self.home.parent, "script.json", json.dumps(script))
+
+    @property
+    def calls(self):
+        log = self.home.parent / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def fake_claude(tmp_path, monkeypatch):
+    """Confine the real entry point to a new home, local test tools and one synthetic executable."""
+    root = tmp_path / "offline-cli"
+    home, tools, work = root / "home", root / "bin", root / "tmp"
+    for folder in (home, tools, work):
+        folder.mkdir(parents=True)
+    interpreter = Path(sys.executable)
+    executable = tools / "claude"
+    with os.fdopen(os.open(executable, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o700), "w") as script:
+        script.write(f"#!{interpreter.resolve()} -IS\n{_FAKE_CLAUDE}")
+    git = shutil.which("git", path=os.defpath)
+    if git:
+        (tools / "git").symlink_to(git)
+    (tools / "mutmut").symlink_to(interpreter.with_name("mutmut"))
+    env = {"HOME": str(home), "PATH": str(tools), "TMPDIR": str(work), "LANG": "C.UTF-8"}
+    monkeypatch.setattr(os, "environ", env)
+    monkeypatch.setattr(tempfile, "tempdir", str(work))
+    assert shutil.which("claude") == str(executable)
+
+    # Popen(env=None) would still inherit the real OS environment. Never supply a missing judge environment.
+    start = subprocess.Popen.__init__
+
+    def guarded_start(process, args, **kwargs):
+        program = Path(os.fsdecode(args[0]))
+        if program.name == "claude":
+            if program != executable or kwargs.get("executable") or (kwargs.get("env") or {}).get("PATH") != str(tools):
+                msg = "the judge must use the offline executable and an explicit, closed search path"
+                raise AssertionError(msg)
+            status = list(args[1:]) == ["auth", "status"]
+            expected = subprocess.DEVNULL if status else subprocess.PIPE
+            if kwargs.get("stdin") != expected:
+                msg = "offline Claude Code needs closed status input and a dedicated prompt pipe"
+                raise AssertionError(msg)
+        elif kwargs.get("env") is None:
+            kwargs["env"] = env.copy()
+        start(process, args, **kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_start)
+    sdk = Mock(side_effect=RuntimeError("unexpected SDK call"))
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=sdk, AnthropicError=RuntimeError))
+    fake = FakeClaude(home, executable, sdk)
+    fake.configure()
+    return fake

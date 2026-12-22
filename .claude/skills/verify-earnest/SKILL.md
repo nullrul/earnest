@@ -7,7 +7,9 @@ description: "Drive the earnest CLI (`earnest lint` and `earnest check`) against
 
 earnest is a CLI with no server. A verification run copies a fixture into a throwaway folder, runs `earnest` inside it, and keeps the output as evidence. Every run gets its own folder, so runs can go side by side.
 
-The judge's only model is the stub: `EARNEST_JUDGE=stub:<verdicts.json>`. Never set `anthropic:...`.
+Keep verification offline. Unset `EARNEST_JUDGE` before launch. For each manual `check`, explicitly select
+`stub:<path>` with the fixture's JSON file, except when testing a missing selector. Never use an inherited
+selector or live Claude Code. The [process example](features/judge.md#offline-process-example) uses a fake executable inside pytest.
 
 Paths below use `$SK` for this skill directory (`.claude/skills/verify-earnest`) and `$PKG` for `<repo root>/packages/earnest`. Run from the repo root or worktree root.
 
@@ -16,6 +18,7 @@ Paths below use `$SK` for this skill directory (`.claude/skills/verify-earnest`)
 Launch means build one fixture folder; the CLI starts per command. `uv` installs the package on first use (`uv run --project`).
 
 ```bash
+unset EARNEST_JUDGE
 SK=.claude/skills/verify-earnest
 REPO=$($SK/scripts/build-fixture.sh)
 ```
@@ -52,16 +55,29 @@ $SK/scripts/run-earnest.sh "$REPO" "$EV" <label> <earnest args...>
 
 It runs `uv run --quiet --project $PKG earnest <args>` inside `$REPO` and writes `<label>.cmd`, `.stdout` (SARIF 2.1.0), `.stderr` (summary), `.exit`, and, only when `.earnest/assessment.json` exists after the run, `.record.json` (a copy of it, which may come from an earlier run). It exits with earnest's own code.
 
-Exit codes: `0` clean; `1` an error-level finding; `2` earnest could not run (`check` with no judge model, a folder it cannot read). Features, one file each:
+Expect exit `0` with no errors, `1` for an error-level finding and `2` when Earnest cannot run, for example when `check` has no judge selector.
 
 - [lint](features/check.md): `earnest lint`, no model.
 - [judge](features/judge.md): `earnest check` with the stub model.
 
-`earnest check` runs tests and mutmut each time: heavy, and the evidence has no feature file. Build `evidence`, set `EARNEST_JUDGE=stub:<packages/earnest/tests/fixtures/seeded-change/evidence-verdicts.json>`, and run `check`. It exits `1`, and stderr starts `traced 100%, judged 66%, evidenced 33%`.
+A configured check measures the fixture's tests again even when it reuses verdicts. Mandatory evidence
+must pass before judgement, reuse or mutation testing. For the separate mutation example, build `evidence`
+and run the following from the repository root with that fixture as `$REPO`.
+
+```bash
+EARNEST_JUDGE="stub:$PWD/packages/earnest/tests/fixtures/seeded-change/evidence-verdicts.json" \
+  "$SK/scripts/run-earnest.sh" "$REPO" "$EV" evidence check
+```
+
+Expect exit `1` and stderr starting with `traced 100%, judged 66%, evidenced 33%`.
 
 ## Evidence
 
-A proof is: the real CLI path (`earnest ...` inside a fixture folder, not a Python call or a test-only hook), the exact command (`.cmd`), the exit code captured directly with `$?` by the helper (never through `rtk`, which can mask exit codes; if you run earnest by hand, use `rtk proxy` and `echo $?`), the SARIF on stdout, the summary on stderr, and the record file `.earnest/assessment.json` as a side effect (of the mapped features, only `earnest check` writes it, keeping one entry per requirement in `judge.requirements` and its entries in `evidence`; `earnest lint` writes none). Assert on ruleIds and levels in `runs[0].results`, not on prose. Where a feature says the run must leave no record, verify the absence in the repo.
+For CLI evidence, run `earnest` inside the fixture. Keep the helper's exact command (`.cmd`), exit code from
+`$?`, SARIF and stderr. If driving the CLI by hand, use `rtk proxy` and `echo $?` to preserve the exit code.
+Check `ruleId` and `level` in `runs[0].results`. Only `check` writes `.earnest/assessment.json` (version 4),
+with judged requirements in `judge.requirements` and mutation evidence in `evidence`. Verify absence in
+the fixture when a recipe expects no record. Keep the fake process test result separate from the CLI captures.
 
 Evidence goes to `${TMPDIR:-/tmp}/verify-earnest/evidence/<timestamp>.XXXXXX/` (one directory per drive, made by `mktemp -d`, so side-by-side drives never share one). Cleanup never touches it.
 

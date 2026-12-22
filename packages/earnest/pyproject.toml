@@ -7,7 +7,6 @@ name = "earnest"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "anthropic>=2.3.0",
     "pytest>=9,<10",
     "pytest-cov>=7,<8",
     "mutmut>=3.8,<4",

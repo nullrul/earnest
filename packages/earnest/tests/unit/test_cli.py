@@ -5,22 +5,21 @@ import json
 import signal
 import subprocess
 import sys
-from types import SimpleNamespace
 from unittest.mock import Mock
 
-import anthropic
 import pytest
 
 from earnest import adapters, cli, evidence, judge, reporter, specs
-from tests.conftest import lay_over, verdicts_file
+from tests.conftest import lay_over, location_cell, verdicts_file
+from tests.judge_support import answer, cli_result, fake_claude
 from tests.sarif import REQUIREMENTS, located, sarif_run, write
 from tests.spec_text import block, code, spec
-from tests.unit.test_judge_anthropic import MODEL, Messages, reply
 
 
 LINT = [sys.executable, "-c", "import sys; from earnest.cli import main; sys.exit(main(['lint']))"]
 A_SPEC = {"openspec/specs/a/spec.md": spec(block("A", "shop-req-1", "shop-scn-1"))}
 COMMANDS = ["lint", "check"]
+SELECTOR = "claude-code:claude-opus-5-5"
 
 
 def test_a_command_is_required(capsys):
@@ -137,21 +136,20 @@ def test_corrupt_record_exits_two_with_empty_stdout(command, fixture_repo, monke
     assert ".earnest/assessment.json" in err
 
 
-@pytest.mark.parametrize("value", [None, "foo:x", "stub:no-such-file.json", "stub:{list}"])
+@pytest.mark.parametrize("value", ["stub:no-such-file.json", "stub:{list}"])
 def test_check_without_a_model_that_can_run_exits_two_with_one_line(fixture_repo, monkeypatch, capsys, tmp_path, value):
+    fake = fake_claude(tmp_path, monkeypatch)
     if value == "stub:{list}":
         (tmp_path / "list.json").write_text("[]")
         value = f"stub:{tmp_path / 'list.json'}"
-    if value is None:
-        monkeypatch.delenv("EARNEST_JUDGE", raising=False)
-    else:
-        monkeypatch.setenv("EARNEST_JUDGE", value)
+    monkeypatch.setenv("EARNEST_JUDGE", value)
     code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
     assert (code, out) == (2, "")
     assert len(err.splitlines()) == 1
     assert err.startswith("earnest: ")
-    if value is None:
-        assert "EARNEST_JUDGE" in err
+    assert "stub" in err
+    assert fake.calls == []
+    fake.sdk.assert_not_called()
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -181,17 +179,130 @@ def canned_model(monkeypatch, tmp_path, canned=CANNED):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{path}")
 
 
-def test_check_shows_claude_the_project_s_code(fixture_repo, monkeypatch, capsys):
-    recording(monkeypatch)
-    messages = Messages(reply(json.dumps(VERDICT)))
-    monkeypatch.setattr(anthropic, "Anthropic", lambda: SimpleNamespace(messages=messages))
-    monkeypatch.setenv("EARNEST_JUDGE", MODEL)
+# Each return and its linked assertion happen to share a line number in these two files.
+CHECKOUT_LINES = {"checkout-req-1": 6, "checkout-req-2": 11, "checkout-req-3": 16}
+CHECKOUT_PATHS = {"implemented": "src/checkout/auth.py", "tested": "tests/test_auth.py"}
+
+
+def judged_checkout(fixture_repo, monkeypatch, capsys, tmp_path):
+    fake = fake_claude(tmp_path, monkeypatch)
+    pairs = [
+        {kind: answer(file=path, line=line, reasoning="private-reason") for kind, path in CHECKOUT_PATHS.items()}
+        for line in CHECKOUT_LINES.values()
+    ]
+    fake.configure(*map(cli_result, pairs))
+    processes = recording(monkeypatch)
+    monkeypatch.setenv("EARNEST_JUDGE", SELECTOR)
     repo = fixture_repo("seeded-change")
-    code, _, err = run(repo, monkeypatch, capsys, "check")
-    assert code in (0, 1), err
-    asked = "".join(request["messages"][0]["content"] for request in messages.requests)
-    source = (repo / "src/checkout/auth.py").read_text(encoding="utf-8").splitlines()
-    assert any(line.strip() and line in asked for line in source if not line.lstrip().startswith("#"))
+    code, out, err = run(repo, monkeypatch, capsys, "check")
+    assert code == 0, err
+    fake.sdk.assert_not_called()
+    assert [call["kind"] for call in fake.calls] == ["status", "print"] * len(CHECKOUT_LINES)
+    return repo, fake, processes, out
+
+
+# [utest->earnest-req-35]
+def test_check_shows_claude_the_project_s_code(fixture_repo, monkeypatch, capsys, tmp_path):
+    repo, fake, _, out = judged_checkout(fixture_repo, monkeypatch, capsys, tmp_path)
+    calls = fake.calls
+    for request, (subject, line) in zip(calls[1::2], CHECKOUT_LINES.items(), strict=True):
+        prompt = request["stdin"]
+        assert [req for req in CHECKOUT_LINES if f"[utest->{req}]" in prompt] == [subject]
+        for kind, path in CHECKOUT_PATHS.items():
+            assert prompt.count(f"Question: {kind}\n") == 1
+            assert (repo / path).read_text(encoding="utf-8").splitlines()[line - 1] in prompt
+    observed = sarif_run(out)["properties"]["observations"]
+    assert sorted((item["subject"], item["question"], location_cell(item["location"])) for item in observed) == [
+        (subject, kind, f"{path}:{line}")
+        for subject, line in CHECKOUT_LINES.items()
+        for kind, path in CHECKOUT_PATHS.items()
+    ]
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("duplicate", ["extension", "verdict"])
+def test_duplicate_assessment_keys_stop_lint_and_check_before_execution(
+    fixture_repo, monkeypatch, capsys, tmp_path, *, command, duplicate
+):
+    repo, fake, processes, _ = judged_checkout(fixture_repo, monkeypatch, capsys, tmp_path)
+    path = repo / ASSESSMENT
+    saved = json.loads(path.read_bytes())
+    original = json.dumps(saved).encode()
+    assert saved["version"] == 4
+    entry = saved["judge"]["requirements"]["checkout-req-1"]
+    assert entry["model"] == SELECTOR
+    if duplicate == "extension":
+        broken = b'{"private-key":"private-first","private-key":"private-last",' + original[1:]
+    else:
+        verdict = entry["verdicts"]["implemented"]
+        assert verdict["result"] == "satisfied"
+        target = json.dumps(verdict).encode()
+        broken = original.replace(target, b'{"result":"not-satisfied",' + target[1:], 1)
+    assert broken != original
+    # A default decoder discards the first value, leaving apparently reusable verdicts.
+    assert json.loads(broken)["judge"] == saved["judge"]
+    path.write_bytes(broken)
+    previous = fake.calls
+    processes.clear()
+    forbid_after_measurement(monkeypatch)
+    monkeypatch.setattr(subprocess, "Popen", Mock(side_effect=AssertionError("unexpected process")))
+    code, out, err = run(repo, monkeypatch, capsys, command)
+    assert (code, out) == (2, "")
+    assert len(err.splitlines()) == 1
+    assert ASSESSMENT in err
+    assert "private-" not in err
+    assert "satisfied" not in err
+    assert processes == []
+    assert fake.calls == previous
+    fake.sdk.assert_not_called()
+    assert path.read_bytes() == broken
+
+
+@pytest.fixture
+def unavailable_claude(tmp_path, monkeypatch):
+    fake = fake_claude(tmp_path, monkeypatch)
+    # Leave only the test tools on the closed PATH.
+    fake.executable.rename(fake.home / "claude")
+    return fake
+
+
+def stopped_before_login(fixture_repo, monkeypatch, capsys, fake):
+    """Measure once and stop before either judge process, mutation or assessment replacement."""
+    repo = fixture_repo("seeded-change")
+    before = tree(repo)
+    calls = recording(monkeypatch)
+    for owner, name in ((evidence, "gather"), (reporter, "write_record")):
+        monkeypatch.setattr(owner, name, Mock(side_effect=AssertionError(f"unexpected call to {name}")))
+    monkeypatch.setenv("EARNEST_JUDGE", SELECTOR)
+    code, out, err = run(repo, monkeypatch, capsys, "check")
+    assert (code, out) == (2, "")
+    assert len(err.splitlines()) == 1
+    (suite,) = calls
+    assert suite[1:3] == ["-m", "pytest"]
+    assert fake.calls == []
+    fake.sdk.assert_not_called()
+    assert tree(repo) == before
+    return err
+
+
+# [utest->earnest-req-37]
+def test_check_reports_unavailable_claude_code_after_measurement(fixture_repo, monkeypatch, capsys, unavailable_claude):
+    err = stopped_before_login(fixture_repo, monkeypatch, capsys, unavailable_claude)
+    assert "Claude Code is unavailable" in err
+
+
+# [utest->earnest-req-36]
+@pytest.mark.parametrize("variable", ["CLAUDE_CONFIG_DIR", "HOME"])
+@pytest.mark.parametrize("value", ["", "relative-private-profile"])
+def test_check_rejects_nonabsolute_profile_paths_before_login(
+    fixture_repo, monkeypatch, capsys, tmp_path, *, variable, value
+):
+    fake = fake_claude(tmp_path, monkeypatch)
+    monkeypatch.setenv(variable, value)
+    err = stopped_before_login(fixture_repo, monkeypatch, capsys, fake)
+    assert "Claude Code configuration" in err
+    assert "relative-private-profile" not in err
+    assert str(tmp_path) not in err
 
 
 def test_check_names_its_layers_model_and_prompt_in_the_invocation(fixture_repo, monkeypatch, capsys, tmp_path):
@@ -705,20 +816,24 @@ def test_a_folder_without_openspec_exits_two_with_one_line(command, files_repo, 
     assert len(err.splitlines()) == 1
 
 
-# [utest->earnest-req-23]
-@pytest.mark.parametrize("with_record", [False, True])
-def test_lint_needs_no_model_and_writes_no_file(fixture_repo, monkeypatch, capsys, *, with_record):
+def forbid_lint_side_effects(monkeypatch):
     def unexpected(*_args, **_kwargs):
         pytest.fail("lint tried to load a judge or launch a process")
 
+    monkeypatch.setattr(judge, "load_model", unexpected)
+    monkeypatch.setattr(subprocess, "Popen", unexpected)
+
+
+# [utest->earnest-req-23]
+@pytest.mark.parametrize("with_record", [False, True])
+def test_lint_needs_no_model_and_writes_no_file(fixture_repo, monkeypatch, capsys, *, with_record):
     monkeypatch.delenv("EARNEST_JUDGE", raising=False)
     repo = fixture_repo("seeded-change")
     if with_record:
         lay_over(repo, "seeded-change", "override")
         seed_evidence(repo, {"checkout-req-1": STALE})
     before = tree(repo)
-    monkeypatch.setattr(judge, "load_model", unexpected)
-    monkeypatch.setattr(subprocess, "Popen", unexpected)
+    forbid_lint_side_effects(monkeypatch)
     code, out, err = run(repo, monkeypatch, capsys, "lint")
     assert code == (1 if with_record else 0), err
     assert tree(repo) == before
@@ -731,25 +846,64 @@ def test_lint_needs_no_model_and_writes_no_file(fixture_repo, monkeypatch, capsy
     assert "observations" not in shown["properties"]
 
 
-def test_lint_does_not_load_the_model_that_EARNEST_JUDGE_names(fixture_repo, monkeypatch, capsys):  # noqa: N802
-    monkeypatch.setenv("EARNEST_JUDGE", "foo:x")  # a value that load_model refuses
-    code, _, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "lint")
-    assert code in (0, 1), err
+@pytest.mark.parametrize("value", ["foo:x", "anthropic:claude-opus-5-5", SELECTOR])
+def test_lint_does_not_load_the_model_that_EARNEST_JUDGE_names(  # noqa: N802
+    fixture_repo, monkeypatch, capsys, unavailable_claude, value
+):
+    repo = fixture_repo("seeded-change")
+    before = tree(repo)
+    monkeypatch.setenv("EARNEST_JUDGE", value)
+    forbid_lint_side_effects(monkeypatch)
+    code, out, err = run(repo, monkeypatch, capsys, "lint")
+    assert code == 0, err
+    assert sarif_run(out)["properties"]["traceLevels"] == dict.fromkeys(CANNED, "traced")
+    assert tree(repo) == before
+    assert unavailable_claude.calls == []
+    unavailable_claude.sdk.assert_not_called()
 
 
 # [utest->earnest-req-25]
-def test_check_without_a_model_exits_two_naming_the_variable_before_it_reads_a_file(fixture_repo, monkeypatch, capsys):
+# [utest->earnest-req-36]
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",
+        "foo:x",
+        "stub:",
+        "claude-code",
+        "claude-code:",
+        "claude-code:--help",
+        "claude-code:sonnet",
+        "claude-code:claude-opus-5-5 --help",
+        "claude-code:claude-opus-5-5:extra",
+        "anthropic:claude-opus-5-5",
+    ],
+)
+def test_check_without_a_model_exits_two_naming_the_variable_before_it_reads_a_file(
+    fixture_repo, monkeypatch, capsys, tmp_path, value
+):
+    fake = fake_claude(tmp_path, monkeypatch)
+
     def read(*_):
         message = "a file was read before the model was loaded"
         raise AssertionError(message)
 
     for module, name in ((specs, "read"), (adapters, "scan"), (reporter, "read_record")):
         monkeypatch.setattr(module, name, read)
-    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
+    if value is None:
+        monkeypatch.delenv("EARNEST_JUDGE", raising=False)
+    else:
+        monkeypatch.setenv("EARNEST_JUDGE", value)
     code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
     assert (code, out) == (2, "")
+    assert err.startswith("earnest: ")
     assert "EARNEST_JUDGE" in err
+    assert "stub:<path>" in err
+    assert "claude-code:<full-id>" in err
     assert len(err.splitlines()) == 1
+    assert fake.calls == []
+    fake.sdk.assert_not_called()
 
 
 def test_check_runs_the_layers_in_order_and_reports_their_findings_together(fixture_repo, monkeypatch, capsys):

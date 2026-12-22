@@ -23,7 +23,8 @@ uses a fake executable. `earnest lint` reads history without loading a judge. Pa
 | `compare`, `diff`, `judged_text` | `src/earnest/judge/change.py` (reuse) | Entry, current item and parts | Pairs, edits and ordered text | Memory only |
 | `question_text`, `change_text` | `src/earnest/judge/__init__.py`, `prompt.txt` and `change.txt` beside it (reuse) | One question or two versions | Fenced untrusted blocks | Read templates and current regions |
 | `ClaudeCode.verdicts`, `ClaudeCode.change`, `_request` (new) | `src/earnest/judge/claude_code.py` (new) | Rendered questions and current spans by kind, or comparison text | Validated answers by kind or one Boolean | Run status and print in a disposable directory |
-| `_check`, `write_record` | `src/earnest/cli.py`, `src/earnest/reporter.py` (reuse) | Completed checks | SARIF, summary and assessment | Replace the record atomically |
+| `read_record`, `write_record` | `src/earnest/reporter.py` (edit) | Assessment bytes or completed checks | Validated record or saved assessment | Reject duplicate JSON keys before reading history. Replace a completed record atomically. |
+| `_read`, `_check` | `src/earnest/cli.py` (reuse) | Project, selector and record | SARIF and summary | Report a corrupt record before starting tests or consulting the judge. |
 
 The adapter never imports its parent. It returns validated fields for `Verdict` or raises `CLIError` (new),
 which `judge` maps to `JudgeError`. Keep the offline `Model` protocol with `id`, `ask` and `change`.
@@ -50,6 +51,7 @@ sequenceDiagram
   participant C as cli
   participant J as judge
   participant E as evidence
+  participant R as reporter
   C->>C: main → _main → _check
   C->>J: load_model
   break Missing, retired or invalid selector
@@ -58,6 +60,11 @@ sequenceDiagram
   end
   C->>E: input_version
   C->>C: _read
+  C->>R: read_record
+  break Ambiguous or corrupt assessment
+    R-->>C: RecordError
+    C->>C: _say, exit 2 without a write
+  end
   C->>E: evidence.required_cases
   C->>C: coverage.attempt_binding and coverage.discover
   C->>E: validate
@@ -153,7 +160,8 @@ store the exact requested selector in `model` and a distinct `CLI_SCHEMA_HASH` (
 versioned batch instructions, comparison prompt and answer schemas. Check the marker for the recorded route in `compatible`
 even for lint. `compare` also matches the configured ID. Never reuse SDK, stub or legacy entries for CLI
 requests. Apply the same exact shape and field checks to saved CLI verdicts as to new answers. Reject
-extra keys and blank reasoning. Check each citation against that kind’s original region and its translated
+extra keys and blank reasoning. Require positive integer bounds and a saved span length matching its text.
+Check each citation against that kind’s original region and its translated
 line against the corresponding current region before reuse. Request an invalid saved kind in full unless
 a matching override settles it. Never carry extension fields from an incompatible entry into the new
 record, even when both overrides match.
@@ -171,7 +179,7 @@ sequenceDiagram
   participant A as claude_code
   participant P as Installed Claude Code
   J->>A: ClaudeCode.change or ClaudeCode.verdicts
-  A->>A: _request checks CLAUDE_CONFIG_DIR before changing directory
+  A->>A: _request checks HOME and CLAUDE_CONFIG_DIR before changing directory
   break Empty or relative setting
     A-->>J: CLIError
     J-->>C: JudgeError → _say configuration error, exit 2
@@ -195,7 +203,8 @@ sequenceDiagram
 Use the same absolute executable, empty temporary working directory and minimal normal environment for
 both commands. Keep the normal home, search path, temporary directory and locale variables. Preserve an
 existing absolute [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/env-vars) unchanged for both processes.
-Leave it unset when absent. Never read its files or substitute another path. A relative path could select
+Keep either home or profile setting unset when absent. Never read the profile or substitute another path.
+An empty or relative `HOME` or profile setting could select
 another login after the working directory changes. Reject empty and relative values before either process
 with a configuration error that omits the value. Never inspect credentials or pass provider or credential
 overrides. Preserve managed policy. Use argument lists, no shell, separate finite timeouts and captured output.
@@ -228,7 +237,7 @@ Approved (Astra under owner delegation, 2026-12-22)
 
 | Runtime path | Layers and their work |
 | --- | --- |
-| Selection | Command orders checks and returns the exit code. Judge parses configuration. Evidence establishes eligibility. |
+| Selection | Command orders checks and returns the exit code. Judge parses configuration. Reporter rejects ambiguous records. Evidence establishes eligibility. |
 | Comparison | Spec reader supplies verified history. Judge checks for a change in demand before applying override fingerprints. The adapter obtains a separate comparison when needed. |
 | Settlement | Judge selects full, diff or reuse per kind and derives observations. Evidence checks mutations. Reporter persists the completed assessment. |
 | Request | The judge renders domain inputs. The adapter bounds the process, checks login and validates all answers before returning. Command reports sanitized errors. |
@@ -237,7 +246,10 @@ Approved (Astra under owner delegation, 2026-12-22)
 
 - Batch after planning. Sending both questions unconditionally would discard override and reuse decisions.
 - Verify login on demand. Checking at startup would run Claude Code on a warm check or failed evidence.
-- Keep the CLI schema distinct. Changing the shared stub hash would invalidate compatible offline history.
+- Keep the CLI schema distinct. The adapter exposes its protocol through `protocol` (new). Keep the original
+  offline marker independent so changing the live protocol leaves compatible stub history usable.
+- Reject duplicate keys in `read_record` before decoding discards one value. A conflicting saved verdict
+  cannot be treated as an ordinary cache miss. Both commands exit 2 without disclosing the values or writing.
 
 ## Risks
 
@@ -245,7 +257,8 @@ Approved (Astra under owner delegation, 2026-12-22)
   a disposable project, synthetic `HOME` and no ambient credentials. Check argv, stdin and isolation.
   Count measurements, status processes, requests and observations separately. No test contacts a live judge.
   Verify file-only lint credits compatible version 4 CLI history without starting any process.
-- Check both fake processes see the same synthetic absolute `CLAUDE_CONFIG_DIR` or both see it unset.
+- Check both fake processes see the same absolute `HOME` and the same absolute `CLAUDE_CONFIG_DIR`
+  when present. Keep an absent profile setting unset.
   Empty and relative values must give exit 2, no path disclosure and zero status or model processes.
 - With two matching overrides, require one comparison and zero verdict questions for a verified statement
   edit. Require zero calls for unchanged inputs or incompatible history. Check incompatible extensions vanish.

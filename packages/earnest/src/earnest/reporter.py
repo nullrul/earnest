@@ -205,6 +205,16 @@ def _refuse_symlink(root: Path) -> None:
             raise OSError(msg)
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            msg = "duplicate JSON key"
+            raise ValueError(msg)
+        result[key] = value
+    return result
+
+
 def read_record(root: Path) -> Record:
     """Return the assessment record under root; a missing file is the empty record.
 
@@ -214,7 +224,7 @@ def read_record(root: Path) -> Record:
     """
     _refuse_symlink(root)
     try:
-        record = _record(json.loads((root / RECORD).read_text(encoding="utf-8")))
+        record = _record(json.loads((root / RECORD).read_text(encoding="utf-8"), object_pairs_hook=_unique_object))
     except FileNotFoundError:
         return Record()
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
