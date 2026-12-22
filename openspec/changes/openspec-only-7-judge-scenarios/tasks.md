@@ -61,11 +61,11 @@ test collection and evidence flow unchanged.
 
 - [x] 3.1 Run all ten behavior scenarios and the [exit command](proposal.md#exit-scenario) on the final
   change. Show the commands, passing output and exit codes.
-- [ ] 3.2 Confirm all tests, lint and type checks pass through normal CI on the exact candidate.
-- [ ] 3.3 Match every [spec scenario](specs/judge-check/spec.md#modified-requirements) by ID and title
+- [x] 3.2 Confirm all tests, lint and type checks pass through normal CI on the exact candidate.
+- [x] 3.3 Match every [spec scenario](specs/judge-check/spec.md#modified-requirements) by ID and title
   to a passing test.
 - [x] 3.4 Get an independent review of the diff, simplify it, fix every finding and recheck the revised diff.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve every critical issue
   and warning, check unverified items by hand and compare the linked [design files](design.md#maps-to)
   and [runtime paths](design.md#runtime) with the implementation. Confirm no gaps or pass-through layers remain.
 - [x] 3.6 Record recurring lessons or explicitly record none under the [project rules](/openspec/config.yaml).
@@ -139,6 +139,35 @@ change and passed afterward.
 The reusable lesson is captured in the tests. Change just the implementation under a deliberately
 weak test. Verify the repaired implementation, the remaining test warning and the unchanged repeat
 separately. A saved answer or a missing measurement cannot masquerade as a fresh model question.
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/50931659507) and [PR CI](https://github.com/nullrul/earnest/actions/runs/50931669116) at [`526c938`](https://github.com/nullrul/earnest/commit/526c938cac03fe9ee63defbd629cc2588c73a379) each passed 1001 tests with 98% reported coverage, Python and documentation lint, and the package build.
+
+All 54 main and proposed scenarios match BDD cases by ID and title. Both CI logs confirm
+that all 60 BDD tests passed. Change 6 tracks the 6 additional cases that need stable IDs.
+
+The wheel and source distribution matched all 17 tracked package files. The unpacked wheel
+and checkout agreed on exit codes, findings, levels and assessment digests for seven independent
+offline CLI checks. The same offline stub kept an unchanged assessment. Changing the stub produced a fresh result.
+
+### OpenSpec verification
+
+| Dimension | Evidence |
+| --- | --- |
+| Completeness | All five modified requirements retain their IDs and all eight original scenario links. Two new cases exercise a scenario-only violation and removal with a test. All ten scenarios passed. |
+| Correctness | The requirement block now contains all ordered steps, excludes statement metadata and accompanies full and diff requests. A stale override exposes both decisions and only the effective verdict determines credit. |
+| Coherence | Compared the four [runtime paths](design.md#runtime) with the [architecture](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run) and [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries). No added forwarding layer. |
+
+Under `packages/earnest/src/earnest/`, `cli._check` requires fresh measurement before invoking the judge.
+In `judge/__init__.py`, `questions` filters statements. `_plan`, `compatible`, `_old_texts` and `_in_full`
+compare the saved inputs. `_settle` and `_diffs` choose full regions, diffs or reuse. `question_text`
+frames `judge.change.judged_text` with `_block`. `judge` applies fingerprints, `drift` and `not_satisfied`
+to current observations and levels. The reporter writes the assessment after input verification.
+
+The final pass found no open critical issues, warnings or unverified items in this change. The
+verification checkbox itself was the last open task at the first final review. The live transport,
+whole-project completion and release reviews remain separate.
 
 ## Scope paths
 
