@@ -19,6 +19,7 @@ from earnest.index import (
     Id,
     Item,
     Line,
+    Mark,
     NearMiss,
     Override,
     Problem,
@@ -47,18 +48,24 @@ _ID_LINE = re.compile(r"`([^`]*)`")
 # The number an ID line takes, with or without a leftover `~N`, in any case and after any zeros: its fix keeps it.
 _NUMBERED = re.compile(r"-(req|scn)-0*([1-9][0-9]{0,8})(?:~|$)", re.IGNORECASE | re.ASCII)
 _SHALL = re.compile(r"\b(?:SHALL|MUST)\b")
-_KEY_NAME = "(Needs|Override)"
+_KEY_NAME = "(Needs|Override|Equivalent)"
 # A key line as written, or decorated: indentation, list and quote markers and emphasis may come before its key. Its
 # letters fold case in ASCII alone, so a letter such as the long s, which Unicode folds to `s`, stands in for none.
 _KEY = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|>[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII)
 _KEY_LINE = re.compile(rf"{_KEY_NAME}:(?: (\S.*))?")
 _OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
+# The reason is no placeholder, so that a line copied as printed still asks for one.
+_MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{12}),\s*(?!<reason>\s*$)(\S.*)")
 _KEY_FIX = "write the key exactly as `{}: `, with a capital, no formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
 _NEEDS_FIX = f"write the types separated by `, `, each one of {_TYPE_LIST}"
 _OVERRIDE_FIX = (
     "rewrite it as `<project>-<req|scn>-<number> implemented at <fingerprint>, <reason>`, or `tested` for"
     " tests, with the 12 hex digits that the judge's finding prints"
+)
+_MARK_FIX = (
+    "rewrite it as `<project>-req-<number> at <fingerprint>, <reason>`, with the 12 hex digits that the error of the"
+    " one surviving mutant prints and your own reason why it behaves like the original"
 )
 _KIND_FIX = "a requirement's ID has `req`, and a scenario's has `scn`"
 _MISPLACED_FIX = "move it into the requirement's text, above its first scenario"
@@ -751,7 +758,7 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
     head = heads[index]
     name = _name(head.title, "Requirement")
     found, rest = _identify(file, "req", head, _body(file, heads, index), name)
-    needs, overrides, kept = _keys(file, found, rest)
+    needs, overrides, marks, kept = _keys(file, found, rest)
     shall = any(_SHALL.search(line.text) for line in kept if line.number not in file.fenced)
     scenarios = [
         child
@@ -770,7 +777,19 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
         scenario_ids = tuple(str(block.id) if block.id else "" for block in blocks)
         file.items.insert(
             slot,
-            Item(found, file.path, head.number, needs, _statement(kept), overrides, shall, name, steps, scenario_ids),
+            Item(
+                found,
+                file.path,
+                head.number,
+                needs,
+                _statement(kept),
+                overrides,
+                shall,
+                name,
+                steps,
+                scenario_ids,
+                marks,
+            ),
         )
     return Block("req", name, file.path, head.number, found, blocks)
 
@@ -850,10 +869,11 @@ def _suggest_ids(found: Specs, free: dict[str, int]) -> Specs:
 
 def _keys(
     file: _File, owner: Id | None, rest: Sequence[Line]
-) -> tuple[tuple[str, ...] | None, tuple[Override, ...], list[Line]]:
-    """Read a requirement's key lines: its needs and overrides, and the lines that are its statement."""
+) -> tuple[tuple[str, ...] | None, tuple[Override, ...], tuple[Mark, ...], list[Line]]:
+    """Read a requirement's key lines: its needs, overrides and marks, and the lines that are its statement."""
     needs: tuple[str, ...] | None = None
     overrides: list[Override] = []
+    marks: list[Mark] = []
     kept: list[Line] = []
     for line in rest:
         key = None if line.number in file.fenced else _KEY.match(line.text.rstrip())
@@ -863,13 +883,15 @@ def _keys(
         found = _key(file, owner, line, key)
         if isinstance(found, Override):
             overrides.append(found)
+        elif isinstance(found, Mark):
+            marks.append(found)
         elif found is not None:
             needs = found
-    return needs, tuple(overrides), kept
+    return needs, tuple(overrides), tuple(marks), kept
 
 
-def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple[str, ...] | Override | None:
-    """Read one key line: its types or its override, or None after reporting it as a near-miss."""
+def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple[str, ...] | Override | Mark | None:
+    """Read one key line: its types, its override or its mark, or None after reporting it as a near-miss."""
     text = line.text.rstrip()
     exact = _KEY_LINE.fullmatch(text)
     if exact is None:
@@ -881,9 +903,9 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
         if types is None:
             file.misses.append(NearMiss(file.path, line.number, text, _NEEDS_FIX))
         return types
-    if owner is None:  # the block has no ID yet, and the override has nothing to stand under
+    if owner is None:  # the block has no ID yet, and the line has nothing to stand under
         return None
-    read = _override(file, line.number, owner, value or text)
+    read = (_override if exact.group(1) == "Override" else _mark)(file, line.number, owner, value or text)
     if isinstance(read, NearMiss):
         file.misses.append(read)
         return None
@@ -902,15 +924,32 @@ def _override(file: _File, number: int, owner: Id, value: str) -> Override | Nea
     if parsed is None:
         return NearMiss(file.path, number, value, _OVERRIDE_FIX)
     target = to_id(parsed)
-    if (target.project, target.key) != (owner.project, owner.key):  # an override sits under the item it names
-        fixed = owner.of(file.project)
-        if (target.project, target.key) == (fixed.project, fixed.key):  # the override is right, and its item is not
-            fix = f"the item it sits under, `{owner}`, has another project name: write `{fixed}` there"
-        else:
-            fix = f"name the item the override sits under, `{fixed}`, or move it under `{target}`"
+    if fix := _misplaced(file, owner, target, "override"):
         return NearMiss(file.path, number, value, fix)
     kind, fingerprint, reason = parsed.group(4, 5, 6)
     return Override(target, kind, fingerprint, reason.strip(), file.path, number)
+
+
+def _mark(file: _File, number: int, owner: Id, value: str) -> Mark | NearMiss:
+    """Read an `Equivalent:` value under owner: a mark of one mutant of owner, or a near-miss."""
+    parsed = _MARK.fullmatch(value)
+    if parsed is None:
+        return NearMiss(file.path, number, value, _MARK_FIX)
+    target = to_id(parsed)
+    if fix := _misplaced(file, owner, target, "mark"):
+        return NearMiss(file.path, number, value, fix)
+    fingerprint, reason = parsed.group(4, 5)
+    return Mark(target, fingerprint, reason.strip(), file.path, number)
+
+
+def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:
+    """Return how to fix an override or mark that names another item than the one it sits under, or an empty text."""
+    if (target.project, target.key) == (owner.project, owner.key):
+        return ""
+    fixed = owner.of(file.project)
+    if (target.project, target.key) == (fixed.project, fixed.key):  # the line is right, and its item is not
+        return f"the item it sits under, `{owner}`, has another project name: write `{fixed}` there"
+    return f"name the item the {what} sits under, `{fixed}`, or move it under `{target}`"
 
 
 def _statement(lines: Sequence[Line]) -> str:

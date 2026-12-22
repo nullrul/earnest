@@ -58,6 +58,16 @@ _CHANGE_SCHEMA: dict[str, object] = {
 }
 
 
+EQUIVALENT = "equivalent"
+_EQUIVALENCE = (EQUIVALENT, "not-equivalent")
+EQUIVALENT_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {"result": {"type": "string", "enum": list(_EQUIVALENCE)}, "reasoning": {"type": "string"}},
+    "required": ["result", "reasoning"],
+    "additionalProperties": False,
+}
+
+
 type _Fields = tuple[str, str, str, int]
 
 
@@ -114,6 +124,14 @@ def validated_verdict(answer: object, regions: Iterable[Region | Part]) -> _Fiel
     return result, reasoning, path, line
 
 
+def validated_equivalence(answer: object) -> tuple[str, str] | None:
+    """Read a fresh or recorded answer to the equivalence question, or None if it is malformed."""
+    if not isinstance(answer, dict) or answer.keys() != {"result", "reasoning"}:
+        return None
+    result, reasoning = answer["result"], answer["reasoning"]
+    return (result, reasoning) if result in _EQUIVALENCE and _reasoned(reasoning) else None
+
+
 @dataclass(frozen=True)
 class ClaudeCode:
     """Ask the installed CLI only when the judge has an unresolved question."""
@@ -144,6 +162,13 @@ class ClaudeCode:
         if data["answer"] not in ("yes", "no"):
             raise CLIError(_INVALID)
         return data["answer"] == "yes"
+
+    def equivalent(self, text: str) -> tuple[str, str]:
+        """Ask whether one mutant behaves like the original code, and return the result and its reasoning."""
+        fields = validated_equivalence(_request(self.id.removeprefix("claude-code:"), text, EQUIVALENT_SCHEMA))
+        if fields is None:
+            raise CLIError(_INVALID)
+        return fields
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

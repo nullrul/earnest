@@ -355,6 +355,38 @@ def test_a_survivor_is_reported_at_its_original_line_for_its_owner_only(project,
     assert {req: entry["result"] for req, entry in saved(project).items()} == {REQ: "failed", REST: "passed"}
 
 
+# [utest->earnest-req-61]
+# [utest->earnest-req-62]
+def test_a_typescript_survivor_is_marked_confirmed_and_shown_like_a_python_one(project, node, capsys):
+    node.changed = lambda each, _: each if each["node"] in (NEGATIVE, FIRST) else detected(each, _)
+    text = invoke(project, capsys, "check").results[0]["message"]["text"]
+    assert "turns `if (value < 0) {` into `if (value >= 0) {`" in text
+    fingerprint = re.search(rf"`Equivalent: {REQ} at ([0-9a-f]{{12}}), <reason>`", text)[1]
+    write(
+        project,
+        SPEC,
+        FILES[SPEC].replace("`shop-req-1`\n", f"`shop-req-1`\n\nEquivalent: {REQ} at {fingerprint}, same\n"),
+    )
+    answers = json.loads((project / "stub.json").read_text())
+    answers[REQ]["equivalent"] = {fingerprint: {"result": "equivalent", "reasoning": "It is."}}
+    write(project, "stub.json", json.dumps(answers))
+    with patch.object(judge.Stub, "equivalent", autospec=True, side_effect=judge.Stub.equivalent) as asked:
+        run = invoke(project, capsys, "check")
+    ((_, subject, name, question),) = [call.args for call in asked.call_args_list]
+    assert (subject, name) == (REQ, fingerprint)
+    assert SOURCE in question
+    assert SOURCE.replace("value < 0", "value >= 0").rstrip() in question
+    assert run.code == 0, run.err
+    (note,) = run.results
+    assert note["ruleId"] == "earnest/equivalent"
+    assert f"{SIGN}:3" in note["message"]["text"]
+    assert run.levels == {REQ: "judged", REST: "evidenced"}  # no test detected any change for REQ
+    write(project, SIGN, SOURCE + "// edited\n")
+    run = invoke(project, capsys, "check")
+    assert run.code == 1
+    assert {row["ruleId"] for row in run.results} == {"earnest/evidence-failed", "earnest/equivalent-drift"}
+
+
 # [utest->earnest-req-4]
 def test_a_later_error_keeps_only_a_finished_owners_survivor(project, node, capsys):
     def change(each, _):

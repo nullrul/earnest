@@ -705,8 +705,22 @@ def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidenc
         except evidence.EvidenceError as error:
             reason = str(error).removeprefix("jest: ")
             _stop(f"the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}")
-        found.append(evidence.Mutant(site.path, site.line, site.key, int(detected), owner))
+        change = _change(original.inputs.project, site)
+        found.append(evidence.Mutant(site.path, site.line, site.key, int(detected), owner, change=change))
     return found
+
+
+def _change(project: Path, site: Site) -> evidence.Change:
+    """Return the whole file before and after one replacement. No reader here knows where a TypeScript function ends."""
+    lines = _source_lines(project / site.path)
+    start = 2 * (site.column - 1)
+    line = lines[site.line - 1]
+    changed = line[:start] + site.replacement.encode("utf-16-le") + line[start + 2 * len(site.operator) :]
+    before, after = (
+        "\n".join(each.decode("utf-16-le", errors="replace") for each in rows)
+        for rows in (lines, (*lines[: site.line - 1], changed, *lines[site.line :]))
+    )
+    return evidence.Change("", 1, before, after)
 
 
 def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:

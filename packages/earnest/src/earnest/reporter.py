@@ -14,6 +14,8 @@ from urllib.parse import quote
 RuleId = Literal[
     "earnest/delta",
     "earnest/duplicate",
+    "earnest/equivalent",
+    "earnest/equivalent-drift",
     "earnest/evidence-failed",
     "earnest/gap",
     "earnest/judge-not-satisfied",
@@ -33,6 +35,8 @@ RuleId = Literal[
 RULES: dict[RuleId, str] = {
     "earnest/delta": "error",
     "earnest/duplicate": "error",
+    "earnest/equivalent": "note",
+    "earnest/equivalent-drift": "warning",
     "earnest/evidence-failed": "error",
     "earnest/gap": "error",
     "earnest/judge-not-satisfied": "warning",
@@ -123,8 +127,10 @@ def uri(path: str) -> str:
     return quote(path, errors="surrogateescape")  # the file system hands over names that are not UTF-8 as surrogates
 
 
-def _pending(findings: Sequence[Finding]) -> int:
-    return sum(finding.rule == "earnest/pending" for finding in findings)
+def _counts(findings: Sequence[Finding]) -> dict[str, int]:
+    """Count the notes that tell what a result leaves open or rests on, each only when there is one."""
+    names = ("pending", "equivalent")
+    return {name: count for name in names if (count := sum(f.rule == f"earnest/{name}" for f in findings))}
 
 
 def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> str:
@@ -132,8 +138,7 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
     properties: dict[str, object] = {"traceLevels": dict(levels), "percentages": percentages(levels)}
     if run.scope != "main":
         properties |= {"scope": run.scope, "requirements": list(run.requirements)}
-    if pending := _pending(findings):
-        properties["pending"] = pending
+    properties |= _counts(findings)
     if run.comparison:
         properties["coverageComparison"] = asdict(run.comparison)
     invocation: dict[str, object] = {"layers": layers(run)}
@@ -171,8 +176,7 @@ def summary(findings: Sequence[Finding], levels: Mapping[str, str], comparison: 
         lines.append(f"coverage comparison: {comparison.status}: {'; '.join(comparison.reasons)}")
     errors = sum(1 for finding in findings if finding.level == "error")
     lines.append(f"findings: {len(findings)}, errors: {errors}")
-    if pending := _pending(findings):
-        lines[-1] += f", pending: {pending}"
+    lines[-1] += "".join(f", {name}: {count}" for name, count in _counts(findings).items())
     return "\n".join(lines) + "\n"
 
 

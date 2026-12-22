@@ -539,7 +539,56 @@ def test_an_override_under_an_item_with_a_mistyped_project_is_told_the_projects_
     assert miss.fix == fix
 
 
-@pytest.mark.parametrize("line", ["Needs: utest", OVERRIDE])
+MARK = "Equivalent: shop-req-1 at 3f9a1c07be42, both branches return ten"
+
+
+# [utest->earnest-req-61]
+def test_a_mark_is_kept_with_its_place_and_is_no_part_of_the_statement(files_repo):
+    found = read(files_repo, keyed(MARK, OVERRIDE))
+    (mark,) = found.items[0].marks
+    assert (str(mark.target), mark.fingerprint, mark.reason) == (
+        "shop-req-1",
+        "3f9a1c07be42",
+        "both branches return ten",
+    )
+    assert (mark.path, mark.line) == (SPEC, 15)
+    assert len(found.items[0].overrides) == 1
+    assert found.near_misses == ()
+    assert found.items[0].statement == "The system SHALL work."
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "value",
+    [
+        "shop-req-1 at *, why",
+        "shop-req-1 at 3f9a1c07be42 3f9a1c07be43, why",
+        "shop-req-1 at 3f9a1c07be4, why",
+        "shop-req-1 at 3F9A1C07BE42, why",
+        "shop-req-1 implemented at 3f9a1c07be42, why",
+        "shop-req-1 at 3f9a1c07be42",
+        "shop-req-1 at 3f9a1c07be42, <reason>",
+        "shop-req-*  at 3f9a1c07be42, why",
+    ],
+)
+def test_a_mark_that_names_no_single_mutant_or_gives_no_reason_is_a_near_miss(files_repo, value):
+    found = read(files_repo, keyed(f"Equivalent: {value}"))
+    (miss,) = found.near_misses
+    assert (miss.line, miss.text) == (15, value)
+    assert "one surviving mutant" in miss.fix
+    assert found.items[0].marks == ()
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("target", ["shop-req-2", "zz-req-1", "shop-scn-1"])
+def test_a_mark_naming_another_item_is_a_near_miss(files_repo, target):
+    found = read(files_repo, keyed(MARK.replace("shop-req-1", target)))
+    (miss,) = found.near_misses
+    assert miss.fix == f"name the item the mark sits under, `shop-req-1`, or move it under `{target}`"
+    assert found.items[0].marks == ()
+
+
+@pytest.mark.parametrize("line", ["Needs: utest", OVERRIDE, MARK])
 def test_a_key_line_under_a_scenario_is_a_near_miss_that_says_to_move_it_up(files_repo, line):
     body = requirement() + f"{line}\n"
     found = read(files_repo, body)

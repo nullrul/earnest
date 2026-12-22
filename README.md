@@ -124,6 +124,45 @@ cannot change, or TypeScript without the [operators Earnest changes](#check-type
 code without asserting anything then passes `earnest check` with exit 0, and the requirement shows as judged, not
 evidenced, when the judge accepts it.
 
+### Mark an equivalent mutant
+
+Some mutants behave exactly like the original code, so no test can kill them. The error of a surviving mutant shows what
+it changes and prints the line that marks it:
+
+```text
+src/shop/limit.py:2: error earnest/evidence-failed: ... x_limit__mutmut_1 turns `if n > 10:` into `if n >= 10:`: ...
+`Equivalent: shop-req-1 at 91c17f915f4e, <reason>`
+```
+
+First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text, above its
+first scenario, and replace `<reason>` with yours:
+
+```text
+Equivalent: shop-req-1 at 91c17f915f4e, at exactly 10 both branches return 10
+```
+
+The next `earnest check` asks the judge one question for this mark: are the two versions functionally equivalent? The
+judge sees the whole file and both versions, but not your reason. Only the answer `equivalent` stops the mutant from
+counting.
+
+| What happened | Result |
+| --- | --- |
+| The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. |
+| The judge rejects it, fails or gives a malformed answer | The mutant still counts, the check exits 1 and the error says why. Earnest does not retry. After a failed Claude Code request it asks no further equivalence question in that run. |
+| No surviving mutant has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
+
+- One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on.
+- The fingerprint covers the path, the function with its name, the changed line's place in it and the mutated function.
+  Any edit to the function voids the mark. Moving the function within its file does not. In TypeScript the whole file
+  takes the function's place, so any edit to the file voids the mark.
+- The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
+  another `EARNEST_JUDGE`, asks again. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only
+  while the mark, the saved answer and the file are unchanged.
+- A requirement still needs one detected mutation to be evidenced. Marks alone leave it judged.
+
+The judge can be wrong. It can miss the input that tells both versions apart, or misjudge code in other files, which it does
+not see. Earnest also cannot tell who wrote a mark. Review each `Equivalent:` line like any other change to the specs.
+
 ### Check TypeScript with Jest
 
 Earnest measures each Jest test on its own, as it does with pytest. The project supplies the tools in its root
@@ -301,7 +340,9 @@ noninteractive, with tools and session persistence disabled. Each requested verd
 needs a result, reasoning and a citation in the corresponding code or tests. A valid negative verdict
 produces a warning.
 
-If login cannot be confirmed, the CLI fails, refuses or times out, or any answer is invalid, Earnest exits 2
+A [marked equivalent mutant](#mark-an-equivalent-mutant) adds one request of its own after the mutation checks. If that
+request fails, the mutant counts and the check completes. For every other question,
+if login cannot be confirmed, the CLI fails, refuses or times out, or any answer is invalid, Earnest exits 2
 without retrying or replacing the assessment. A missing or different reported model ID alone has no effect.
 
 After judgement and mutation checks, Earnest writes `.earnest/assessment.json` (version 4). Each judged

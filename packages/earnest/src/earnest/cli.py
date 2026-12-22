@@ -12,6 +12,7 @@ from typing import TypedDict
 
 from earnest import adapters, coverage, evidence, judge, reporter, specs, structural
 from earnest.index import TYPES, Id, Index, build_index
+from earnest.judge import equivalent
 from earnest.reporter import Finding, Record, Run
 
 
@@ -58,11 +59,12 @@ class _Observation(TypedDict):
     outcomes: tuple[evidence.CaseOutcome, ...]
     verdicts: list[dict[str, object]]
     mutations: dict[str, object]
+    equivalents: list[str]
 
 
 def observe_check(correlation: str, change: str | None = None) -> int:
     """Run one private check from the project root and emit only its correlated observations."""
-    facts = _Observation(plan=None, binding="", pending=False, outcomes=(), verdicts=[], mutations={})
+    facts = _Observation(plan=None, binding="", pending=False, outcomes=(), verdicts=[], mutations={}, equivalents=[])
     args = ["check"] if change is None else ["check", f"--change={change}"]
     pairs = judge.completed_pairs.set(facts["verdicts"])
     survivors = evidence.verified_survivors.set(facts["mutations"])
@@ -229,6 +231,7 @@ def _lint(root: Path, change: str | None = None) -> _Result:
     if levels and not index.invalid:
         current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
         levels = evidence.evidenced(levels, record.evidence, current, judged=False)
+        findings += equivalent.recorded(index, levels, record.judge)
     return _report(index, levels, findings)
 
 
@@ -289,6 +292,21 @@ def plan_check(root: Path, change: str | None = None) -> CheckPlan:
     return plan
 
 
+def _settled(
+    root: Path,
+    index: Index,
+    proof: evidence.Evidence,
+    model: judge.Model | judge.claude_code.ClaudeCode,
+    record: Record,
+) -> tuple[evidence.Evidence, equivalent.Settled]:
+    """Settle the marks of equivalent mutants, and take the saved answers that this check replaces out of the record."""
+    saved = record.judge.pop(equivalent.SLOT, None)
+    if proof.failing:  # no mutation ran, so no mark can be told stale
+        return proof, equivalent.Settled()
+    marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, {equivalent.SLOT: saved})
+    return evidence.settled(proof, marks), marks
+
+
 def _check(root: Path, change: str | None = None, observation: _Observation | None = None) -> _Result:
     """Require current test passes before judgement or reuse, then save the completed mutation check."""
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
@@ -325,15 +343,18 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     evidence.verify_inputs(root, version, scope)
     evidence.verify_tools(root, measured)
     proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest)
+    proof, marks = _settled(root, index, proof, model, record)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
     if observation is not None and proof.mutants:
         observation["mutations"] = {req: entry["result"] for req, entry in kept.items()}
+        observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
-    current = evidence.keys(root, index, entries)  # a held key counts only when the tree still gives it
+    # a held key counts only when the tree still gives it
+    current = evidence.keys(root, index, entries, equivalents=proof.equivalents)
     levels = evidence.evidenced(judged.levels, entries, current, judged=True)
-    findings = [*findings, *judged.findings, *failed]
-    record.judge.update(judged.slot)
+    findings = [*findings, *judged.findings, *marks.findings, *failed]
+    record.judge.update({**judged.slot, **marks.slot})
     if change is None:
         coverage.keep_unjudged(root, index, record)
     record.evidence = entries

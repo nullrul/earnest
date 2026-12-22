@@ -3,6 +3,7 @@
 import ast
 import configparser
 import contextlib
+import difflib
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from typing import Literal, NamedTuple, NoReturn, TypedDict
 
 from earnest import adapters, jest_runner, judge, specs, structural
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
+from earnest.judge import equivalent
 from earnest.judge.change import entry_parts, matches_scenario_ids
 from earnest.reporter import Finding, canonical, evidence_message
 
@@ -542,6 +544,16 @@ def validate(
 
 
 @dataclass(frozen=True)
+class Change:
+    """Both versions of what a mutant changes: a Python function by its name and first line, or a whole TypeScript file."""
+
+    name: str
+    first: int
+    original: str
+    mutated: str
+
+
+@dataclass(frozen=True)
 class Mutant:
     """One mutation outcome from the linked tests of a single requirement. None means unchecked.
 
@@ -554,6 +566,26 @@ class Mutant:
     code: int | None
     subject: str
     body: tuple[int, int] | None = None
+    change: Change | None = field(default=None, compare=False)
+
+    @property
+    def fingerprint(self) -> str:
+        """Return the 12 hex digits that a mark names, which hold while the function only moves within its file."""
+        if self.change is None:
+            return ""
+        place = [self.path, self.change.name, self.line - self.change.first]
+        text = canonical([*place, self.change.original, self.change.mutated])
+        return digest(text.encode()).removeprefix("sha256:")[:12]
+
+    @property
+    def edit(self) -> tuple[str, str]:
+        """Return the changed lines before and after, without the space around them."""
+        if self.change is None:
+            return "", ""
+        before, after = (text.split("\n") for text in (self.change.original, self.change.mutated))
+        rows = list(difflib.unified_diff(before, after, n=0, lineterm=""))[2:]  # the first two name the files
+        old, new = ("\n".join(row[1:] for row in rows if row[0] == sign).strip() for sign in "-+")
+        return old, new
 
 
 @dataclass(frozen=True)
@@ -561,13 +593,28 @@ class Evidence:
     """What `earnest check` found: the mutmut that ran, the failing tagged tests, and every mutant of either runner.
 
     With a failing tagged test no mutation runs, so `mutants` is empty. Without Python code to mutate mutmut is not
-    needed, and `tool` is None.
+    needed, and `tool` is None. `equivalents` holds the path of each mutant that `settled` took out, by requirement and
+    fingerprint, and `doubts` says why another marked mutant still counts.
     """
 
     tool: str | None
     failing: tuple[str, ...]
     mutants: tuple[Mutant, ...]
     inputs: dict[str, dict[str, object]] = field(default_factory=dict)
+    equivalents: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    doubts: Mapping[tuple[str, str], str] = field(default_factory=dict)
+
+
+def settled(found: Evidence, marks: equivalent.Settled) -> Evidence:
+    """Take the confirmed equivalent mutants out of the evidence, so that no later rule counts them."""
+    mutants = []
+    equivalents: dict[str, dict[str, str]] = {}
+    for mutant in found.mutants:
+        if mutant.code in _SURVIVING and (mutant.subject, mutant.fingerprint) in marks.confirmed:
+            equivalents.setdefault(mutant.subject, {})[mutant.fingerprint] = mutant.path
+        else:
+            mutants.append(mutant)
+    return replace(found, mutants=tuple(mutants), equivalents=equivalents, doubts=marks.doubts)
 
 
 def tool() -> str | None:
@@ -655,8 +702,9 @@ def gather(  # noqa: PLR0913 - the two facts of the original run are optional an
             *_jest_campaign(index, item, jest),
         ]
         mutants.extend(campaign)
+        marked = {mark.fingerprint for mark in item.marks}  # these stay open until the judge has answered
         if survivors is not None and any(
-            finding.subject == req for finding in _mutant_findings(index, _surviving(campaign))
+            mutant.subject == req and mutant.fingerprint not in marked for mutant in counted(index, campaign)
         ):
             _verified_key(_KeyInputs(root, index, name), item, inputs[req])
             survivors[req] = "failed"
@@ -1041,8 +1089,10 @@ def _mutants(copy: Path, path: str, req: str) -> list[Mutant]:
             raise EvidenceError(msg)
         found = []
         for key, code in codes.items():
-            line = _line(original, variants, lines, key)
-            found.append(Mutant(path, line, key, _code(code), req, _body_below(original[_function(key)[0]], line)))
+            change = _change(original, variants, lines, key)
+            line = _line(change)
+            body = _body_below(original[change.name], line)
+            found.append(Mutant(path, line, key, _code(code), req, body, change))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError) as error:
         msg = f"evidence: mutmut gave no readable result for {path}"
         raise EvidenceError(msg) from error
@@ -1085,39 +1135,46 @@ def _function(key: str) -> tuple[str, str]:
     return base.removeprefix("x_"), ""
 
 
-def _line(
+def _change(
     original: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
     variants: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
     lines: Sequence[str],
     key: str,
-) -> int:
-    """Return the line a mutant changes, from the `def` line of its function in the unmutated file.
-
-    The offset is that of the first line where its variant differs from `__mutmut_orig`, so comments above a `def`
-    never shift it.
-    """
+) -> Change:
+    """Return a mutant's function as mutmut copied it, `__mutmut_orig`, and as it changed it, both under its own name."""
     name = key.rpartition(".")[2]
     base = name.rpartition("__mutmut_")[0]
     qualified, prefix = _function(key)
-    variant, orig = variants[prefix + name], variants[f"{prefix}{base}__mutmut_orig"]
-    changed = list(lines[variant.lineno - 1 : variant.end_lineno or variant.lineno])
-    unchanged = lines[orig.lineno - 1 : orig.end_lineno or orig.lineno]
-    changed[0] = changed[0].replace(variant.name, orig.name, 1)
+
+    def text(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+        head, *rest = lines[node.lineno - 1 : node.end_lineno or node.lineno]
+        return "\n".join([head.replace(node.name, original[qualified].name, 1), *rest])
+
+    unchanged, changed = text(variants[f"{prefix}{base}__mutmut_orig"]), text(variants[prefix + name])
+    return Change(qualified, original[qualified].lineno, unchanged, changed)
+
+
+def _line(change: Change) -> int:
+    """Return the line a mutant changes, counted from the `def` line of its function in the unmutated file.
+
+    The offset is that of the first line where both versions differ, so comments above a `def` never shift it.
+    """
+    unchanged, changed = change.original.split("\n"), change.mutated.split("\n")
     pairs = zip(changed, unchanged, strict=False)
     offset = next((at for at, (one, other) in enumerate(pairs) if one != other), min(len(changed), len(unchanged)))
-    return original[qualified].lineno + offset
+    return change.first + offset
 
 
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
     """Return the `evidence-failed` findings of an evidence result, by the Region rule and mutmut's statuses.
 
     Report one survivor finding per line within the measured code of the requirement whose linked tests
-    missed it. A failing tagged test raises a finding at its tag against the requirement the tag names.
+    missed it, with the line that marks each as equivalent, or why its mark does not count. A failing tagged test raises a finding at its tag against the requirement the tag names.
 
     Raises:
         EvidenceError: a mutant's status says the mutmut run is incomplete, or mutmut gave a code it does not list.
     """
-    return [*_mutant_findings(index, _surviving(found.mutants)), *_test_findings(root, index, found.failing)]
+    return [*_mutant_findings(counted(index, found.mutants), found.doubts), *_test_findings(root, index, found.failing)]
 
 
 def entries(
@@ -1147,7 +1204,7 @@ def entries(
             result = "passed"
         else:
             continue
-        kept[req] = {"key": tested or source.key(item), "result": result}
+        kept[req] = {"key": source.marked(tested or source.key(item), found.equivalents.get(req, {})), "result": result}
     return kept
 
 
@@ -1333,6 +1390,13 @@ class _KeyInputs:
             result["jest"] = jest
         return result
 
+    def marked(self, key: dict[str, object], equivalents: Mapping[str, str]) -> dict[str, object]:
+        """Bind a key to the marks its result rests on and to the whole file that the judge saw for each."""
+        rows = [
+            {"mark": mark, "path": path, "digest": self._source(path)} for mark, path in sorted(equivalents.items())
+        ]
+        return {**key, "equivalents": rows} if rows else key
+
 
 def key(root: Path, index: Index, item: Item, name: str, code: Sequence[Region] | None = None) -> dict[str, object]:
     """Hash current code, tagged tests and each linked BDD execution from the measurement."""
@@ -1357,15 +1421,19 @@ def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int |
     return code
 
 
-def keys(
+def keys(  # noqa: PLR0913 - what the record or the check adds is optional and passed by name
     root: Path,
     index: Index,
     held: Collection[str],
     *,
     recorded: Mapping[str, object] | None = None,
     version: int | None = None,
+    equivalents: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, dict[str, object]]:
-    """Rehash current files at measured locations. Only a raw version 3 slot can omit the record version."""
+    """Rehash current files at measured locations. Only a raw version 3 slot can omit the record version.
+
+    A check gives the equivalents that it confirmed. For lint a recorded one stands while its mark and answer do.
+    """
     if not held:
         return {}
     entries = recorded.get("requirements") if recorded is not None else None
@@ -1377,15 +1445,39 @@ def keys(
             continue
         if recorded is None:
             if source.name is not None or _owned_jest_nodes(index, item):
-                current[req] = source.key(item)
+                current[req] = source.marked(source.key(item), (equivalents or {}).get(req, {}))
         elif isinstance(entries, dict):
             entry = held.get(req) if isinstance(held, Mapping) else None
             previous = entry.get("key") if isinstance(entry, dict) else None
             # A stale saved claim affects this owner only. Never fall back to a live measurement in lint.
             with contextlib.suppress(EvidenceError, OSError):
                 if code := _recorded_code(source, item, entries.get(req), version):
-                    current[req] = source.key(item, code, saved=_saved_bindings(previous))
+                    bound = source.key(item, code, saved=_saved_bindings(previous))
+                    current[req] = source.marked(bound, _standing(item, previous, recorded))
     return current
+
+
+def _saved_equivalents(key: object) -> dict[str, str]:
+    """Return the path of each mark that a recorded result rests on."""
+    rows = key.get("equivalents", []) if isinstance(key, dict) else []
+    shape = {"mark", "path", "digest"}
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict) and row.keys() == shape and all(isinstance(value, str) for value in row.values())
+        for row in rows
+    ):
+        msg = "evidence: malformed equivalent mutants in the assessment"
+        raise EvidenceError(msg)
+    return {row["mark"]: row["path"] for row in rows}
+
+
+def _standing(item: Item, key: object, recorded: Mapping[str, object]) -> dict[str, str]:
+    """Keep the recorded marks that the spec still holds and whose saved answer still confirms them."""
+    marks = {mark.fingerprint for mark in item.marks}
+    return {
+        mark: path
+        for mark, path in _saved_equivalents(key).items()
+        if mark in marks and equivalent.confirmed(recorded, str(item.id), mark)
+    }
 
 
 def _current_key(index: Index, item: Item, value: object) -> bool:
@@ -1395,11 +1487,12 @@ def _current_key(index: Index, item: Item, value: object) -> bool:
     fields = {"regions", "tests", "tool", "detection"}
     if index.scope != "main":
         fields.add("scope")
-    fields.update(value.keys() & {"bdd", "jest"})
+    fields.update(value.keys() & {"bdd", "jest", "equivalents"})
     if value.keys() != fields or value.get("scope", "main") != index.scope:
         return False
     try:
         _bindings(index, item, _saved_bindings(value))
+        _saved_equivalents(value)
     except EvidenceError:
         return False
     return (
@@ -1519,22 +1612,51 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
     return kept
 
 
-def _mutant_findings(index: Index, mutants: Iterable[Mutant]) -> list[Finding]:
+def counted(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
+    """Return the survivors that count against their requirement: those within its measured code.
+
+    Raises:
+        EvidenceError: a mutant's status says that the campaign is incomplete.
+    """
     regions: dict[tuple[str, str], list[Region]] = {}
     for item, region in _impl_regions(index):
         regions.setdefault((str(item.id), region.path), []).append(region)
-    lines: dict[tuple[str, int, str], list[str]] = {}
-    for mutant in mutants:
+    found = []
+    for mutant in _surviving(mutants):
         code = regions.get((mutant.subject, mutant.path), [])
-        if _only_loaded(mutant, code):
-            continue
-        if any(region.first <= mutant.line <= region.last for region in code):
-            key = mutant.path, mutant.line, mutant.subject
-            lines.setdefault(key, []).append(mutant.key.rpartition(".")[2])
+        if not _only_loaded(mutant, code) and any(region.first <= mutant.line <= region.last for region in code):
+            found.append(mutant)
+    return found
+
+
+def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str], str]) -> list[Finding]:
+    lines: dict[tuple[str, int, str], list[Mutant]] = {}
+    for mutant in survivors:
+        lines.setdefault((mutant.path, mutant.line, mutant.subject), []).append(mutant)
     return [
-        _failed(path, line, req, f"the mutant {', '.join(names)} survives the tests: add a test that kills it")
-        for (path, line, req), names in sorted(lines.items())
+        _failed(
+            path,
+            line,
+            req,
+            f"the mutant {', '.join(map(_short, found))} survives the tests: add a test that kills it"
+            + "".join(_shown(mutant, doubts.get((req, mutant.fingerprint))) for mutant in found if mutant.change),
+        )
+        for (path, line, req), found in sorted(lines.items(), key=lambda pair: pair[0])
     ]
+
+
+def _short(mutant: Mutant) -> str:
+    return mutant.key.rpartition(".")[2]
+
+
+def _shown(mutant: Mutant, doubt: str | None) -> str:
+    """Show what a survivor changes, and the exact line that marks it or why its mark does not count."""
+    before, after = map(judge.escaped, mutant.edit)
+    advice = doubt or (
+        "if both always behave the same, put this line with your reason into the requirement's text and the judge checks"
+        f" it: `Equivalent: {mutant.subject} at {mutant.fingerprint}, <reason>`"
+    )
+    return f"; {_short(mutant)} turns `{before}` into `{after}`: {advice}"
 
 
 def _only_loaded(mutant: Mutant, code: Iterable[Region]) -> bool:

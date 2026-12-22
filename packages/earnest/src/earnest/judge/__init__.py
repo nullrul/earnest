@@ -102,6 +102,9 @@ class Model(Protocol):
     def change(self, old: Item, new: Item, /) -> bool:
         """Return whether the new text of a requirement demands something that its old text did not."""
 
+    def equivalent(self, subject: str, fingerprint: str, text: str, /) -> tuple[str, str]:
+        """Return the result and reasoning about one marked mutant of a requirement."""
+
 
 type _Judge = Model | claude_code.ClaudeCode
 
@@ -110,12 +113,14 @@ type _Judge = Model | claude_code.ClaudeCode
 class Stub:
     """The stub model: canned verdicts keyed by requirement id, then by question, and canned answers to the change question.
 
+    Its answers about marked mutants are keyed by requirement id, then by fingerprint, and are checked when asked for.
     It reads no prompt.
     """
 
     id: str
     answers: Mapping[str, Mapping[str, Verdict]]
     changes: Mapping[str, bool] = field(default_factory=dict)
+    equivalents: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
 
     def ask(self, question: Question) -> Verdict:
         """Return the canned verdict of a question.
@@ -140,6 +145,22 @@ class Stub:
             msg = f"the stub model's file holds no answer to `{new.id}` change"
             raise JudgeError(msg)
         return answer
+
+    def equivalent(self, subject: str, fingerprint: str, _text: str, /) -> tuple[str, str]:
+        """Return the canned answer about one marked mutant.
+
+        Raises:
+            JudgeError: the file holds no answer to it, or a malformed one.
+        """
+        held = self.equivalents.get(subject, {})
+        if fingerprint not in held:
+            msg = f"the stub model's file holds no answer to `{subject}` equivalent {fingerprint}"
+            raise JudgeError(msg)
+        fields = claude_code.validated_equivalence(held[fingerprint])
+        if fields is None:
+            msg = f"the stub model's file holds a malformed answer to `{subject}` equivalent {fingerprint}"
+            raise JudgeError(msg)
+        return fields
 
 
 @dataclass(frozen=True)
@@ -244,8 +265,7 @@ def _read_stub(path: Path) -> Stub:
     """
     try:
         data = path.read_bytes()
-        answers, changes = _answers(json.loads(data, object_pairs_hook=_unique))
-        return Stub("stub:" + digest(data), answers, changes)
+        return Stub("stub:" + digest(data), *_answers(json.loads(data, object_pairs_hook=_unique)))
     except OSError as error:
         msg = f"the stub model's file cannot be read: {error}"
         raise JudgeError(msg) from error
@@ -262,20 +282,26 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
-def _answers(data: object) -> tuple[dict[str, dict[str, Verdict]], dict[str, bool]]:
+def _answers(data: object) -> tuple[dict[str, dict[str, Verdict]], dict[str, bool], dict[str, dict[str, object]]]:
     if not isinstance(data, dict):
         msg = "the file is not a JSON object"
         raise TypeError(msg)
     answers: dict[str, dict[str, Verdict]] = {}
     changes: dict[str, bool] = {}
+    equivalents: dict[str, dict[str, object]] = {}
     for subject, asked in data.items():
-        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change"}:
-            msg = f"each requirement maps {', '.join(QUESTIONS)} or change to an answer, not {asked!r}"
+        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent"}:
+            msg = f"each requirement maps {', '.join(QUESTIONS)}, change or equivalent to an answer, not {asked!r}"
             raise TypeError(msg)
-        answers[str(subject)] = {kind: _verdict(answer) for kind, answer in asked.items() if kind != "change"}
+        answers[str(subject)] = {kind: _verdict(answer) for kind, answer in asked.items() if kind in KINDS}
         if "change" in asked:
             changes[str(subject)] = _yes(asked["change"])
-    return answers, changes
+        if "equivalent" in asked:
+            if not isinstance(asked["equivalent"], dict):
+                msg = f"equivalent maps fingerprints to answers, not {asked['equivalent']!r}"
+                raise TypeError(msg)
+            equivalents[str(subject)] = asked["equivalent"]
+    return answers, changes, equivalents
 
 
 def _yes(answer: object) -> bool:

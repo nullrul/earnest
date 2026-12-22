@@ -43,6 +43,7 @@ def _passing_check(plan):
             for question in ("implemented", "tested")
         ],
         "mutations": {REQ: "passed"},
+        "equivalents": [],
     }
 
 

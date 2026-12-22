@@ -29,10 +29,12 @@ An unchanged judge verdict alone cannot restore that evidence.
 
 ### The canned file
 
-Use one JSON object keyed by requirement ID. Each entry takes up to three fields.
+Use one JSON object keyed by requirement ID. Each entry takes up to four fields.
 
 - `implemented` and `tested` each hold a verdict with `location`, `reasoning` and `result` (`satisfied` or `not-satisfied`).
 - `change` takes the string `"yes"` or `"no"`. Omit it only if no comparison is needed.
+- `equivalent` maps the fingerprint of a [marked mutant](../../../../README.md#mark-an-equivalent-mutant) to an object with
+  `result` (`equivalent` or `not-equivalent`) and `reasoning`. Without a usable answer the mutant still counts, exit 1.
 
 ```json
 {

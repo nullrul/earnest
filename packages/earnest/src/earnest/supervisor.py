@@ -225,6 +225,7 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
         "outcomes": list,
         "verdicts": list,
         "mutations": dict,
+        "equivalents": list,
     }
     outcome: dict[str, type] = {"case": int, "node": str, "status": str, "hits": int}
     verdict: dict[str, type] = {"subject": str, "question": str, "result": str, "author": str}
@@ -236,6 +237,7 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
         and all(_shape(row, outcome) for row in check["outcomes"])
         and all(_shape(row, verdict) for row in check["verdicts"])
         and all(value in ("passed", "failed") for value in check["mutations"].values())
+        and all(type(note) is str for note in check["equivalents"])
     )
 
 

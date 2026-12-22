@@ -22,6 +22,8 @@ def test_each_rule_has_its_sarif_level():
     assert reporter.RULES == {
         "earnest/delta": "error",
         "earnest/duplicate": "error",
+        "earnest/equivalent": "note",
+        "earnest/equivalent-drift": "warning",
         "earnest/gap": "error",
         "earnest/near-miss": "error",
         "earnest/no-id": "error",

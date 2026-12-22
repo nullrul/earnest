@@ -88,6 +88,10 @@ Non-obvious rules:
   binding or step invalidates its saved detection credit even if the judge can reuse the verdicts.
 - An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
+- A mark of an equivalent mutant is an `Equivalent: <req-id> at <fingerprint>, <reason>` line in the same place. The error of a
+  surviving mutant prints it. `judge/equivalent.py` asks one question for each marked survivor, and only a confirmed answer
+  takes that mutant out of the evidence. A failed or malformed answer leaves it counting and never stops the check.
+  Never add a mark on your own: a person decides on each one.
 - Choose `EARNEST_JUDGE=stub:<path>` offline or `claude-code:<full-id>` live. The `anthropic:` selector is retired.
   Repository tests and automated verification use only offline fixtures (canned verdicts, recording doubles or an isolated fake CLI).
 - Live requests require the installed Claude Code's existing subscription login. Confirm it with read-only

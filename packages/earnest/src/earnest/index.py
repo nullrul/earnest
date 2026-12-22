@@ -133,10 +133,21 @@ class Override:
 
 
 @dataclass(frozen=True)
-class Item:
-    """A requirement or scenario with an ID: where its heading sits, its `Needs:` types, its statement and overrides.
+class Mark:
+    """An `Equivalent:` line: the requirement and fingerprint of one surviving mutant, the reason, and its place."""
 
-    The statement, the overrides, `shall`, the heading's name and the steps derive from the lines, so they take no part
+    target: Id
+    fingerprint: str
+    reason: str
+    path: str
+    line: int
+
+
+@dataclass(frozen=True)
+class Item:
+    """A requirement or scenario with an ID: where its heading sits, its `Needs:` types, its statement, overrides and marks.
+
+    The statement, the overrides, the marks, `shall`, the heading's name and the steps derive from the lines, so they take no part
     in equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
     MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
     scenario's body after its ID line, as written, blank lines left out. Its `scenario_ids` follow the same order,
@@ -153,6 +164,7 @@ class Item:
     name: str = field(default="", compare=False)
     steps: tuple[tuple[str, ...], ...] = field(default=(), compare=False)
     scenario_ids: tuple[str, ...] = field(default=(), compare=False)
+    marks: tuple[Mark, ...] = field(default=(), compare=False)
     retained: bool = field(default=False, compare=False)  # A modified body kept this ID from its main owner.
 
     @property
