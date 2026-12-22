@@ -7,6 +7,7 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Any
 from unicodedata import normalize
 
 
@@ -122,3 +123,114 @@ def verify(folder: Path, expected: tuple[Output, ...], launch: _Launch) -> dict[
         if before is not None and _current(folder / name) != before:
             results[name]["status"] = "unavailable"
     return results
+
+
+COUNTER_INPUTS = frozenset(
+    {
+        "spec",
+        "challenges",
+        "contract",
+        "review",
+        "counter",
+        "feature",
+        "tests",
+        "validate",
+        "generator",
+        "lean",
+        "checker",
+    }
+)
+PROOF_FIELDS = frozenset({"source", "theorem", "proofModule", "counterModule", "driver", "toolchain", "build"})
+_COUNTER_VERSIONS = COUNTER_INPUTS | PROOF_FIELDS | {"validation"}
+
+
+def stale_fields(
+    prior: dict[str, str | None], current: dict[str, str | None], *, required: frozenset[str] = _COUNTER_VERSIONS
+) -> list[str]:
+    """Compare complete receipts by default, including required versions absent from both."""
+    keys = prior.keys() | current.keys() | required
+    return sorted(key for key in keys if prior.get(key) is None or prior[key] != current.get(key))
+
+
+_CASE_IDS = {"capacity-req-1", "capacity-scn-1", "capacity-scn-2", "capacity-scn-3", "capacity-scn-4"}
+_IDENTITY = {"node", "id", "binding", "build"}
+_PHASES = {"setup", "call", "teardown"}
+
+
+def _optional_skip(row: object, plan: dict[str, Any], build: str) -> bool:
+    return (
+        isinstance(row, dict)
+        and row.keys() == _IDENTITY | _PHASES
+        and row["binding"] == plan["binding"]
+        and row["build"] == build
+        and row["id"] == ""
+        and isinstance(row["node"], str)
+        and re.fullmatch(r".+::.+", row["node"]) is not None
+        and all(row["node"] != case["node"] for case in plan["cases"])
+        and (row["setup"], row["call"], row["teardown"])
+        in (("skipped", "missing", "passed"), ("passed", "skipped", "passed"), ("passed", "passed", "skipped"))
+    )
+
+
+def _counter_result(case: dict[str, Any], row: dict[str, Any], kind: str) -> str:
+    if kind == "tests":
+        if row.keys() != _IDENTITY | _PHASES:
+            return "incomplete"
+        phases = [row[key] for key in _PHASES]
+        if any(phase not in ("passed", "failed", "skipped", "missing") for phase in phases):
+            return "incomplete"
+        if "failed" in phases:
+            return "failed"
+        return "passed" if all(phase == "passed" for phase in phases) else "incomplete"
+    if (
+        row.keys() != _IDENTITY | {"args", "exit", "output"}
+        or row["args"] != case["args"]
+        or not all(type(arg) is int for arg in row["args"])
+        or type(row["exit"]) is not int
+        or not isinstance(row["output"], str)
+    ):
+        return "incomplete"
+    return "passed" if row["exit"] == 0 and row["output"] == f"{case['expected']}\n" else "failed"
+
+
+def assess_counter(
+    plan: dict[str, Any], proof: dict[str, Any], behavior: dict[str, Any]
+) -> tuple[list[str], list[str]]:
+    """Compare actual test phases and driver calls separately against the five predeclared cases."""
+    cases = plan.get("cases", [])
+    if (
+        proof.get("status") != "checked"
+        or not proof.get("build")
+        or not plan.get("binding")
+        or len(cases) != len(_CASE_IDS)
+        or {case["id"] for case in cases} != _CASE_IDS
+        or len({case["node"] for case in cases}) != len(cases)
+    ):
+        return [], ["Missing counter plan or checked build"]
+    failures: list[str] = []
+    gaps: list[str] = []
+    if type(behavior.get("exit")) is not int or behavior["exit"] != 0:
+        gaps.append("No successful pytest exit")
+    for kind in ("tests", "calls"):
+        rows = behavior.get(kind)
+        if not isinstance(rows, list):
+            rows = []
+        if kind == "tests":
+            rows = [row for row in rows if not _optional_skip(row, plan, proof["build"])]
+        if len(rows) != len(cases):
+            gaps.append(f"Unexpected number of counter {kind}")
+        for case in cases:
+            current = [
+                _counter_result(case, row, kind)
+                for row in rows
+                if isinstance(row, dict)
+                and row.get("binding") == plan["binding"]
+                and row.get("build") == proof["build"]
+                and row.get("id") == case["id"]
+                and row.get("node") == case["node"]
+            ]
+            if len(current) != 1 or "incomplete" in current:
+                gaps.append(f"{case['id']}: expected one complete current result for {kind}")
+            if "failed" in current:
+                failures.append(f"{case['id']}: counter {kind} failed")
+    return failures, gaps

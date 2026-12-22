@@ -10,16 +10,22 @@ import signal
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import current_thread, main_thread
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
+
+import pytest
 
 from earnest import cli, evidence, outputs, reporter, specs
 from earnest.index import digest
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 _Status = Literal["Incomplete", "Failed", "Complete"]
@@ -163,7 +169,9 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
     child.wait()
 
 
-def _run(argv: _Argv, plan: _Plan, *, check: bool = False, capture: bool = True) -> tuple[int | None, bytes]:
+def _run(
+    argv: _Argv, plan: _Plan | _CounterAttempt, *, check: bool = False, capture: bool = True
+) -> tuple[int | None, bytes]:
     if plan.remaining() <= 0:
         return None, b""
     try:
@@ -394,6 +402,21 @@ def _decide(plan: _Plan, observed: _Observed) -> Completion:
     return Completion(status, reasons, receipt)
 
 
+@contextmanager
+def _interrupts(stops: list[str]) -> Iterator[None]:
+    signals = (signal.SIGTERM, signal.SIGHUP) if current_thread() is main_thread() else ()
+    changed = [sig for sig in signals if signal.getsignal(sig) is signal.SIG_DFL]
+    for sig in changed:
+        signal.signal(sig, signal.default_int_handler)
+    try:
+        yield
+    except KeyboardInterrupt:
+        stops.append("Attempt interrupted")
+    finally:
+        for sig in changed:
+            signal.signal(sig, signal.SIG_DFL)
+
+
 def supervise(project: Path, attempt: Attempt, records: Path, change: str | None = None) -> Completion:
     """Supervise one new local worker and independently check its artifacts and project.
 
@@ -403,15 +426,233 @@ def supervise(project: Path, attempt: Attempt, records: Path, change: str | None
     """
     plan = _reserve(project.resolve(), attempt, records.resolve(), change)
     observed = _Observed()
-    signals = (signal.SIGTERM, signal.SIGHUP) if current_thread() is main_thread() else ()
-    changed = [sig for sig in signals if signal.getsignal(sig) is signal.SIG_DFL]
-    for sig in changed:
-        signal.signal(sig, signal.default_int_handler)
-    try:
+    with _interrupts(observed.stops):
         _execute(plan, observed)
-    except KeyboardInterrupt:
-        observed.stops.append("Attempt interrupted")
-    finally:
-        for sig in changed:
-            signal.signal(sig, signal.SIG_DFL)
     return _decide(plan, observed)
+
+
+def _versioned(section: _Check, fields: set[str] | frozenset[str]) -> bool:
+    return section.keys() == fields | {"status"} and all(
+        isinstance(section[key], str) and re.fullmatch(r"sha256:[0-9a-f]{64}", section[key]) for key in fields
+    )
+
+
+def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
+    schema: dict[str, type] = {"binding": str, "proof": dict, section: dict, "reasons": list}
+    try:
+        reply: _Check = json.loads(data, object_pairs_hook=_unique)
+        json.dumps(reply, allow_nan=False)
+    except (ValueError, RecursionError):
+        return None
+    if (
+        not _shape(reply, schema)
+        or reply["binding"] != binding
+        or not all(isinstance(s, str) for s in reply["reasons"])
+    ):
+        return None
+    return reply
+
+
+@dataclass
+class _CounterAttempt:
+    """Keep the plan and the independent checker observations outside the generator's output directory."""
+
+    project: Path
+    folder: Path
+    job: Attempt
+    end: float
+    plan: _Check
+    plan_version: str | None
+    validation: _Check = field(default_factory=lambda: {"status": "unavailable"})
+    proof: _Check = field(default_factory=lambda: {"status": "unavailable"})
+    behavior: _Check = field(default_factory=lambda: {"status": "incomplete", "tests": [], "calls": [], "exit": None})
+    reasons: list[str] = field(default_factory=list)
+    stops: list[str] = field(default_factory=list)
+
+    def remaining(self) -> float:
+        return min(self.job.deadline - time.time(), self.end - time.monotonic())
+
+    def current(self) -> bool:
+        inputs = {key: outputs.fingerprint(Path(path)) for key, path in self.plan["inputs"].items()}
+        changed = outputs.stale_fields(self.plan["versions"], inputs, required=outputs.COUNTER_INPUTS)
+        if not self.plan_version or outputs.fingerprint(self.folder / "plan.json") != self.plan_version:
+            changed.append("plan.json")
+        candidate = self.plan["candidate"]
+        if candidate is not None and outputs.fingerprint(Path(candidate)) != self.plan["candidateDigest"]:
+            changed.append("submitted proof")
+        if (
+            "source" in self.proof
+            and outputs.fingerprint(self.folder / "out" / self.plan["output"]) != self.proof["source"]
+        ):
+            changed.append(self.plan["output"])
+        if changed:
+            self.stops.append(f"Changed or unavailable versions: {', '.join(changed)}")
+        if self.remaining() <= 0:
+            self.stops.append("Attempt deadline expired")
+        return not self.stops
+
+    def request(self, argv: _Argv, section: str) -> _Check | None:
+        if not self.current():
+            return None
+        code, data = _run(argv, self)
+        reply = _counter_reply(data, self.plan["binding"], section) if code == 0 else None
+        if reply is None:
+            self.reasons.append(f"Missing or invalid {section} response")
+        else:
+            self.reasons.extend(reply["reasons"])
+        return reply
+
+    def generate(self) -> bool:
+        reply = self.request(self.job.command, "validation")
+        if reply is None:
+            return False
+        validation, proof = reply["validation"], reply["proof"]
+        if validation in ({"status": "failed"}, {"status": "unavailable"}) and proof == {"status": "unavailable"}:
+            self.validation = validation
+            return False
+        if validation.get("status") != "verified" or not _versioned(validation, {"fingerprint"}):
+            self.reasons.append("Invalid contract validation metadata")
+            return False
+        self.validation = validation
+        if proof.keys() == {"status"} and proof["status"] in ("missing", "stale", "rejected", "unavailable"):
+            self.proof = proof
+        elif proof.get("status") != "generated" or not _versioned(proof, {"source"}):
+            self.reasons.append("Invalid generated proof metadata")
+        elif self.plan["candidate"] is not None and self.plan["candidateDigest"] != proof["source"]:
+            self.reasons.append("Generated proof differs from submission")
+        else:
+            self.proof["source"] = proof["source"]
+            return True
+        return False
+
+    def decision(self) -> str:
+        if self.proof["status"] == "rejected" or self.behavior["status"] == "failed":
+            return "rejected"
+        return "accepted" if self.behavior["status"] == "passed" else "unavailable"
+
+    def check(self, argv: _Argv) -> tuple[int | None, bytes]:
+        reply = self.request(argv, "behavior")
+        if reply is None:
+            return None, b""
+        proof, behavior = reply["proof"], reply["behavior"]
+        source = self.proof["source"]
+        if (
+            proof.get("status") in ("rejected", "stale", "unavailable")
+            and proof.keys() <= {"status", "source"}
+            and proof.get("source", source) == source
+        ):
+            self.proof.update(proof)
+        elif proof.get("status") == "checked" and _versioned(proof, outputs.PROOF_FIELDS) and proof["source"] == source:
+            if proof["toolchain"] != self.plan["versions"]["lean"]:
+                self.reasons.append("Checked proof toolchain differs from the planned Lean executable")
+                return None, b""
+            self.proof = proof
+            failures, gaps = outputs.assess_counter(self.plan, proof, behavior)
+            if behavior.keys() - {"tests", "calls", "exit"}:
+                gaps.append("Unexpected behavior metadata")
+            self.reasons.extend([*failures, *gaps])
+            self.behavior = {**behavior, "status": "failed" if failures else "incomplete" if gaps else "passed"}
+            if type(behavior.get("exit")) is int and behavior["exit"] == pytest.ExitCode.INTERRUPTED:
+                self.reasons.append("pytest interrupted after proof checking")
+                self.behavior["status"] = "incomplete"
+        else:
+            self.reasons.append("Invalid or mismatched checked proof metadata")
+        decision = self.decision()
+        return (0, decision.encode()) if decision != "unavailable" else (None, b"")
+
+    def execute(self) -> None:
+        if not self.generate():
+            return
+        result = outputs.verify(self.folder / "out", self.job.outputs, self.check)[self.plan["output"]]
+        if result["version"] != self.proof["source"] or result["status"] != self.decision():
+            self.stops.append("Changed or unavailable proof artifact")
+
+    def finish(self) -> _Check:
+        status = "Incomplete"
+        if not self.current():
+            if self.proof["status"] == "checked":
+                self.proof["status"] = "stale"
+            self.behavior["status"] = "incomplete"
+        elif self.validation["status"] == "failed" or self.decision() == "rejected":
+            status = "Failed"
+        elif self.decision() == "accepted" and not self.reasons:
+            status = "Verified"
+        if status != "Verified" and not self.reasons:
+            self.reasons.append(
+                f"Validation {self.validation['status']}, proof {self.proof['status']}, behavior {self.behavior['status']}"
+            )
+        result = {
+            "attempt": self.job.attempt,
+            "worker": self.job.worker,
+            "binding": self.plan["binding"],
+            "status": status,
+            "reasons": list(dict.fromkeys([*self.stops, *self.reasons])),
+            "versions": {
+                **self.plan["versions"],
+                "validation": self.validation.get("fingerprint"),
+                **{key: self.proof.get(key) for key in outputs.PROOF_FIELDS},
+            },
+            "validation": self.validation,
+            "proof": self.proof,
+            "behavior": self.behavior,
+        }
+        _publish(self.folder / "result.json", result)
+        return result
+
+
+def supervise_counter(  # noqa: PLR0913
+    project: Path,
+    folder: Path,
+    *,
+    command: _Argv,
+    inputs: dict[str, Path],
+    cases: list[_Check],
+    deadline: float,
+    candidate: Path | None = None,
+) -> _Check:
+    """Check one counter proof and its declared executions in a fresh external attempt directory."""
+    project = project.resolve()
+    if folder.is_symlink() or folder.resolve().is_relative_to(project):
+        message = "Expected a new independent directory outside the counter project"
+        raise ValueError(message)
+    folder = folder.resolve()
+    if inputs.keys() != outputs.COUNTER_INPUTS or not command:
+        message = "Expected the counter inputs and trusted command"
+        raise ValueError(message)
+    plan_path = folder / "plan.json"
+    proof = outputs.Output("Proof.lean", (*command, "check", str(plan_path)))
+    paths = tuple(inputs.values())
+    job = Attempt(
+        "capacity-counter",
+        uuid4().hex,
+        "proof-generator",
+        deadline,
+        (*command, "generate", str(plan_path)),
+        paths if candidate is None else (*paths, candidate),
+        (proof,),
+    )
+    _validate(job)
+    end = time.monotonic() + (deadline - time.time())
+    folder.mkdir()
+    (folder / "out").mkdir()
+    plan: _Check = {
+        "run": job.run,
+        "attempt": job.attempt,
+        "worker": job.worker,
+        "deadline": deadline,
+        "project": str(project),
+        "command": _command(job.command),
+        "validator": _command(proof.validator),
+        "inputs": {name: str(path) for name, path in inputs.items()},
+        "versions": {name: outputs.fingerprint(path) for name, path in inputs.items()},
+        "cases": cases,
+        "output": proof.path,
+        "candidate": str(candidate) if candidate is not None else None,
+        "candidateDigest": outputs.fingerprint(candidate) if candidate is not None else None,
+    }
+    plan["binding"] = digest(json.dumps(plan, sort_keys=True, allow_nan=False).encode())
+    _publish(plan_path, plan)
+    attempt = _CounterAttempt(project, folder, job, end, plan, outputs.fingerprint(plan_path))
+    with _interrupts(attempt.stops):
+        attempt.execute()
+    return attempt.finish()

@@ -170,6 +170,37 @@ def freeze(contract: bytes, evidence: dict[str, object], reviewed: str) -> None:
         target.write(record)
 
 
+def _measure(executable: Path | None) -> tuple[lean.Inputs, dict[str, object]]:
+    spec = SPEC.read_bytes()
+    contract, requirement, scenarios = derive(specs.read(ROOT))
+    cases = CASES.read_bytes()
+    triples, expected = _cases(cases, requirement)
+    inputs = lean.Inputs(spec, cases, contract, requirement, scenarios)
+    decisions = lean.run_lean(
+        challenge(contract, triples), len(triples), executable=executable
+    )
+    if SPEC.read_bytes() != spec or CASES.read_bytes() != cases:
+        raise lean.ValidationError(
+            "The specification or independent cases changed during validation"
+        )
+    return inputs, lean.validate(inputs, expected, decisions)
+
+
+def verified_inputs(
+    executable: Path | None = None,
+) -> tuple[lean.Inputs, dict[str, object]]:
+    """Repeat the independent challenge and verify both frozen files against the review."""
+    inputs, evidence = _measure(executable)
+    lean.verify(
+        inputs,
+        evidence,
+        REVIEWED_V1,
+        (FROZEN / "Contract.lean").read_bytes(),
+        (FROZEN / "validation.json").read_bytes(),
+    )
+    return inputs, evidence
+
+
 def main(argv: list[str] | None = None) -> int:
     """Validate from fresh inputs and issue a report only when the requested operation succeeds."""
     args = sys.argv[1:] if argv is None else argv
@@ -182,34 +213,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        spec = SPEC.read_bytes()
-        contract, requirement, scenarios = derive(specs.read(ROOT))
-        cases = CASES.read_bytes()
-        triples, expected = _cases(cases, requirement)
-        inputs = lean.Inputs(spec, cases, contract, requirement, scenarios)
-        decisions = lean.run_lean(challenge(contract, triples), len(triples))
-        if SPEC.read_bytes() != spec or CASES.read_bytes() != cases:
-            raise lean.ValidationError(
-                "The specification or independent cases changed during validation"
-            )
-        evidence = lean.validate(inputs, expected, decisions)
-        if args[0] == "freeze":
-            freeze(contract, evidence, args[2])
-        elif args[0] == "verify":
-            lean.verify(
-                inputs,
-                evidence,
-                REVIEWED_V1,
-                (FROZEN / "Contract.lean").read_bytes(),
-                (FROZEN / "validation.json").read_bytes(),
-            )
+        if args[0] == "verify":
+            inputs, evidence = verified_inputs()
+        else:
+            inputs, evidence = _measure(None)
+            if args[0] == "freeze":
+                freeze(inputs.contract, evidence, args[2])
     except (OSError, ValueError, RecursionError, specs.SpecsError) as error:
         print(f"Capacity validation failed: {error}", file=sys.stderr)
         return 1
     print(
         json.dumps(
             {
-                "contract": contract.decode(),
+                "contract": inputs.contract.decode(),
                 "evidence": evidence,
                 "fingerprint": lean.fingerprint(evidence),
             }

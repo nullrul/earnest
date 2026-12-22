@@ -237,6 +237,53 @@ is **Incomplete**, even after an earlier rejection. A timely attempt is **Failed
 a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a surviving
 mutation. Otherwise, missing output, validation or evidence leaves it **Incomplete**.
 
+### Verify the capacity counter with Lean
+
+Run this offline example from the repository root with `uv`, the development environment
+(including pytest-bdd) and the Lean 4.19.0 release binary (commit `6caaee842e94`) on `PATH`.
+Use a fresh directory outside the project for each attempt.
+
+```bash
+parent=$(mktemp -d) &&
+uv run --project packages/earnest python examples/capacity-counter/prove.py run "$parent/run"
+```
+
+Earnest saves the five planned cases in `plan.json` before launch. Look for **Verified** (exit 0)
+in the printed receipt and `$parent/run/result.json`. All three sections must succeed.
+
+- `validation` rechecks the [frozen contract](examples/capacity-counter/frozen-v1/Contract.lean)
+  against its review and 26 independent cases, including challenges to weak and overstrict alternatives.
+- `proof` records Lean's check that [the counter](examples/capacity-counter/Counter.lean) satisfies
+  the contract for all natural inputs. Lean must report no axioms or exactly `[propext]`, the
+  [standard axiom](https://lean-lang.org/doc/reference/latest/Axioms) used by the two natural
+  subtraction lemmas. Earnest rejects `sorry` and extra assumptions.
+- `behavior` requires one test pass and one correct call per case on the same compiled module
+  the proof imports. The unit test checks that 17 slots with 16 occupied leave one. The other
+  four tests run the [OpenSpec scenarios](examples/capacity-counter/openspec/specs/remaining-capacity/spec.md).
+
+Optionally resubmit the proof in a new attempt. Earnest only compares the file byte for byte
+with the current generated proof. Lean checks the regenerated source.
+
+```bash
+uv run --project packages/earnest python examples/capacity-counter/prove.py run "${parent:?}/again" --candidate "$parent/run/out/Proof.lean"
+```
+
+Changes to the spec, challenges, contract, review, implementation, tests, proof, build or toolchain
+invalidate earlier evidence. A stopped or expired run is **Incomplete** (2). In a finished run,
+a rejected contract or proof, failed test or wrong result gives **Failed** (1), even alongside
+missing evidence. Otherwise missing or stale evidence gives **Incomplete** (2).
+
+To see why a proof alone cannot pass, run the real Lean exit test. Expect one passing test
+(exit 0). It verifies the full run, then withholds the over-capacity BDD test in a copy.
+The proof still checks and that attempt returns **Incomplete** (2).
+
+```bash
+EARNEST_TEST_REAL_LEAN=1 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_capacity_proof.py -k lean_verifies_the_actual_executable_counter_while_missing_behavior_evidence_still_blocks_completion
+```
+
+This command supports only the capacity example. It runs no judge, leaves the assessment
+unchanged and grants no project completion credit. Proving arbitrary applications is outside its scope.
+
 ## Upgrading
 
 - Put the requirements in `openspec/specs/<capability>/spec.md`.
