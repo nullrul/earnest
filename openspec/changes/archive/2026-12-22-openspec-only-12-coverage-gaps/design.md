@@ -2,11 +2,11 @@
 
 ## Maps to
 
-The [coverage module](/openspec/changes/openspec-only-0-design/design/structure.md#l5) takes on the comparison that
-[the measured-lines decision](/openspec/changes/openspec-only-0-design/design/architecture.md#d17) plans, and the
-[layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers) stay as they are. This plan settles two
+The [coverage module](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#l5) takes on the comparison that
+[the measured-lines decision](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d17) plans, and the
+[layers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers) stay as they are. This plan settles two
 points there: the levels of the three findings, and a baseline kept per requirement, not per scenario. The
-[architecture](/openspec/changes/openspec-only-0-design/design/architecture.md#findings-of-the-lint-step) states both.
+[architecture](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#findings-of-the-lint-step) states both.
 
 ## Structure
 
@@ -153,7 +153,7 @@ A line counts when a pytest or Jest case is credited with it, linked or not, wha
 decides evidence. Module and class statements that ran on load also count, and so does a Python definition whose body a
 case ran, even if pytest loaded it before the measurement began. A function body that ran only on load, or
 only in a Jest hook, has no credit and is a gap. This beat coverage's own total, which
-[SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12) rules out as proof that a test ran a line.
+[SC12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc12) rules out as proof that a test ran a line.
 
 ### Unmeasured is its own rule
 
@@ -166,7 +166,7 @@ package, which coverage.py refuses.
 ### Levels
 
 An uncovered region and an unmeasured file are notes, and a loss is a warning. None of them fails the run, because
-[SC13](/openspec/changes/openspec-only-0-design/proposal.md#sc13) asks for a report to review. An error would fail
+[SC13](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc13) asks for a report to review. An error would fail
 every project with untested code on upgrade. A note for both would hide the loss among old gaps.
 
 ### The baseline is the main record

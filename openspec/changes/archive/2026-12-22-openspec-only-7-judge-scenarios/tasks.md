@@ -157,7 +157,7 @@ offline CLI checks. The same offline stub kept an unchanged assessment. Changing
 | --- | --- |
 | Completeness | All five modified requirements retain their IDs and all eight original scenario links. Two new cases exercise a scenario-only violation and removal with a test. All ten scenarios passed. |
 | Correctness | The requirement block now contains all ordered steps, excludes statement metadata and accompanies full and diff requests. A stale override exposes both decisions and only the effective verdict determines credit. |
-| Coherence | Compared the four [runtime paths](design.md#runtime) with the [architecture](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run) and [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries). No added forwarding layer. |
+| Coherence | Compared the four [runtime paths](design.md#runtime) with the [architecture](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run) and [module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries). No added forwarding layer. |
 
 Under `packages/earnest/src/earnest/`, `cli._check` requires fresh measurement before invoking the judge.
 In `judge/__init__.py`, `questions` filters statements. `_plan`, `compatible`, `_old_texts` and `_in_full`

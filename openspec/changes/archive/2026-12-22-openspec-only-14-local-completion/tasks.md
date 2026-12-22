@@ -24,7 +24,7 @@
 - [x] 2.2 Unit — Add `test_outputs.py` for safe paths, fresh versions, conclusive decisions,
   rejected files, broken validators and mixed availability. Confirm the missing module.
 - [x] 2.3 Unit — Add `test_supervisor.py` for plan identity, attempts, matching evidence,
-  deadlines and [decision precedence](/openspec/changes/openspec-only-0-design/design/architecture.md#independent-completion).
+  deadlines and [decision precedence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#independent-completion).
   Check that an expired attempt cannot launch and a reused identity cannot write.
 - [x] 2.4 Integration — Add `test_local_completion.py` under `tests/integration/`.
   Exercise bounded local commands and a trusted check in the selected and main scopes.
@@ -204,7 +204,7 @@ while a negative first pair yielded Failed. Both checks exited 2 with no assessm
 A second review confirmed the fixes to pairing, process cleanup, partial evidence,
 file validation, absolute reference paths, deadlines and final version checks. The
 interruption correction was reviewed separately. Comparing the final dependency paths
-with the [layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers)
+with the [layers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers)
 then found a direct call from supervision to evidence for interpreting a node. That
 finding reopened the exit and review checks.
 

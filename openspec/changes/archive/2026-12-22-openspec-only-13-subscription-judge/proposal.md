@@ -36,23 +36,23 @@ verdicts in one request. A repeat check should measure the tests again without a
 
 ## Who it is for
 
-See the [actors](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
+See the [actors](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
 
 ## Success criteria
 
-This change serves [SC3](/openspec/changes/openspec-only-0-design/proposal.md#sc3) for scenario-aware judgement,
-[SC11](/openspec/changes/openspec-only-0-design/proposal.md#sc11) for changed obligations and
-[SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14) for fresh evidence and zero new calls on a compatible repeat.
+This change serves [SC3](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc3) for scenario-aware judgement,
+[SC11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc11) for changed obligations and
+[SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14) for fresh evidence and zero new calls on a compatible repeat.
 
 ## Scope
 
-Exercise the [judge boundary](/openspec/changes/openspec-only-0-design/design/architecture.md#runtime-and-permissions)
+Exercise the [judge boundary](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#runtime-and-permissions)
 through `earnest check` with an offline CLI process fixture (new). Count status processes, model requests and
 recorded observations separately. Keep `earnest lint` read-only and independent of the judge.
 
 ## Future directions
 
-The [build sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) assigns independent
+The [build sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) assigns independent
 checks of completion and output correctness to change 14 and production cancellation to change 15.
 
 ## Exit scenario

@@ -2,10 +2,10 @@
 
 ## Maps to
 
-[Lint as the linter](/openspec/changes/openspec-only-0-design/design/architecture.md#d3) and
-[lint from the top folder](/openspec/changes/openspec-only-0-design/design/structure.md#l4). This change adds one
+[Lint as the linter](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d3) and
+[lint from the top folder](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#l4). This change adds one
 point to the first: the repository lints [an open change applied to main](#decisions). It adds the script to the
-[file tree](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree). An editor hook stays a future
+[file tree](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree). An editor hook stays a future
 direction.
 
 ## Structure

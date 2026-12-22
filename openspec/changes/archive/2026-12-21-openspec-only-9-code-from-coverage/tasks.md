@@ -35,7 +35,7 @@
 - [x] 2.23 Unit. Remove one file’s variants from both outputs of a completed two-file fixture. Show that a real kill in the other file cannot establish detection.
 - [x] 2.24 Unit. Test a mismatched isolated tool version under the default interpreter. Include earlier keys in the stale controls.
 - [x] 2.25 Bind each campaign to its original inputs. Check the isolated version and independent per-file inventory. Verify all three regressions and update the runtime diagram.
-- [x] 2.26 Review. Match the proposal’s description of a gap to the [required links](specs/spec-lint/spec.md#requirement-a-requirement-needs-a-tagged-test). Check the scope against the CLI scenario and the later [per-case checks](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+- [x] 2.26 Review. Match the proposal’s description of a gap to the [required links](specs/spec-lint/spec.md#requirement-a-requirement-needs-a-tagged-test). Check the scope against the CLI scenario and the later [per-case checks](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).
 
 ## 3. Definition of done
 

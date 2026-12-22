@@ -206,8 +206,8 @@ Starts when groups 2 and 3 are done. Owns `src/earnest/judge/`, `src/earnest/rep
 - [x] 6.4 The diff has been reviewed for defects and simplified, and every finding is fixed
 - [x] 6.5 The `openspec-verify-change` skill has been run on the final diff, its report shown, and every critical issue
   and warning fixed; the checks it lists as not verified are done by hand. The implementation matches
-  [architecture.md](/openspec/changes/openspec-only-0-design/design/architecture.md) and
-  [structure.md](/openspec/changes/openspec-only-0-design/design/structure.md), and the call paths match
+  [architecture.md](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md) and
+  [structure.md](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md), and the call paths match
   [Runtime](design.md#runtime), with no gap and no added pass-through layer
 - [x] 6.6 Learnings are recorded
 

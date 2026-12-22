@@ -25,13 +25,13 @@ test passed against the files being checked now.
 
 ## Who it is for
 
-See the [actors](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
+See the [actors](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
 
 ## Success criteria
 
-This change serves [SC1](/openspec/changes/openspec-only-0-design/proposal.md#sc1),
-the pytest portion of [SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12)
-and the current evidence and reuse rules of [SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14).
+This change serves [SC1](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc1),
+the pytest portion of [SC12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc12)
+and the current evidence and reuse rules of [SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14).
 
 ## Scope
 
@@ -41,7 +41,7 @@ can still report a surviving mutation and exit 1.
 
 ## Future directions
 
-The [build sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) separately covers
+The [build sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) separately covers
 BDD scenario links, Jest attribution, coverage history and the subscription judge. Local supervision and
 verified remote cancellation require their own evidence.
 

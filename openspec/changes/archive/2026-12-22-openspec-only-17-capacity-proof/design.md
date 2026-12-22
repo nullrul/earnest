@@ -2,10 +2,10 @@
 
 ## Maps to
 
-Implement the [capacity counter](/openspec/changes/openspec-only-0-design/design/architecture.md#capacity-counter)
-with the [supervisor and output validator](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries)
-and the [example files](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree).
-Apply the [independent completion rules](/openspec/changes/openspec-only-0-design/design/architecture.md#independent-completion)
+Implement the [capacity counter](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#capacity-counter)
+with the [supervisor and output validator](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries)
+and the [example files](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree).
+Apply the [independent completion rules](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#independent-completion)
 to this evidence. The [scope](proposal.md#scope) keeps project completion with `supervise`.
 The example leaves both Earnest commands and the assessment unchanged.
 

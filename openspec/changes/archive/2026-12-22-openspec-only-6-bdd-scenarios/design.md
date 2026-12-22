@@ -2,11 +2,11 @@
 
 ## Maps to
 
-Use the [scanner, index and ID checks](/openspec/changes/openspec-only-0-design/design/architecture.md#components)
-for [one-to-one links](/openspec/changes/openspec-only-0-design/design/architecture.md#invariants).
-The [existing modules](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries)
-retain the [runner and evidence boundary](/openspec/changes/openspec-only-0-design/design/structure.md#l5).
-Only [the selected unfinished work](/openspec/changes/openspec-only-0-design/design/architecture.md#d4)
+Use the [scanner, index and ID checks](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components)
+for [one-to-one links](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#invariants).
+The [existing modules](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries)
+retain the [runner and evidence boundary](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#l5).
+Only [the selected unfinished work](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d4)
 can have pending links. This change adds the Python execution of BDD scenarios within the approved layout.
 
 ## Structure
@@ -34,7 +34,7 @@ judge, CLI and evidence controls. Preserve original source lines, overrides and 
 Add `fixtures/seeded-change/tests/test_lockout_bdd.py` and `fixtures/broken-links/tests/sessions.feature`.
 Update `README.md`, `CLAUDE.md` and `.claude/skills/verify-earnest/{SKILL,features/check,features/judge}.md`
 with the actual binding inventory and offline examples.
-Keep the [existing scope and record format](/openspec/changes/openspec-only-0-design/design/architecture.md#assessment-record).
+Keep the [existing scope and record format](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#assessment-record).
 
 ## Runtime
 
@@ -266,7 +266,7 @@ Approved (Astra under owner delegation, 2026-12-22)
   Add no dependency. Keep the existing test selection.
   Match each expected row by project-relative feature path, heading line, ID and rendered title and steps.
   Require one completed execution with all steps successful and its own full node ID, passed phases and
-  [individual production hits](/openspec/changes/openspec-only-0-design/design/architecture.md#d17).
+  [individual production hits](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d17).
   Keep feature row locations and per-node hits available for verification. Record the step's source before
   it runs so that a skipped or failing helper also stays out of production coverage. Only completed steps count.
   Include the file registering the scenario and its underlying callback, including an imported binding.
@@ -279,8 +279,8 @@ Approved (Astra under owner delegation, 2026-12-22)
   checks this join before `gather` selects nodes by owner. Keep the executable source paths and their
   fingerprints in the owner's detection key. Lint requires the same pairings and recomputes fingerprints
   within the current project inventory. Absent or incompatible binding evidence earns no saved credit.
-- Give the [judge](/openspec/changes/openspec-only-0-design/design/architecture.md#d8) measured code and
-  tagged test regions. Keep [reused verdicts](/openspec/changes/openspec-only-0-design/design/architecture.md#d14)
+- Give the [judge](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d8) measured code and
+  tagged test regions. Keep [reused verdicts](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14)
   separate from mutation history. Include the owner's exact executed BDD nodes in its mutation campaign,
   preserve example suffixes and confirm actual selection. Bind detection credit to linked features,
   executable bindings and step sources as well as existing code and tagged regions. Never read arbitrary

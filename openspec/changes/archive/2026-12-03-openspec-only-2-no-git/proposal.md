@@ -1,7 +1,7 @@
 # Proposal
 
-Part of [openspec-only-0-design](/openspec/changes/openspec-only-0-design/design.md), as change 2 of its
-[Change sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+Part of [openspec-only-0-design](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md), as change 2 of its
+[Change sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).
 
 Depends on: openspec-only-1-remove-ai-dlc
 
@@ -23,7 +23,7 @@ commit first. The files on disk answer all of this.
 ## Who it is for
 
 The repo maintainer, the coding agent and the CI pipeline, as the
-[design change](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) defines them.
+[design change](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) defines them.
 
 ## Success criteria
 

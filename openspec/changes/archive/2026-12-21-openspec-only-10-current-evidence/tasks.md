@@ -200,7 +200,7 @@ BDD cases that still need a scenario ID.
 | --- | --- |
 | Completeness | Six changed requirements, all 20 matching scenario tests and all 66 tasks verified. The last unchecked item during the first final review was this verification step. |
 | Correctness | Current measurements precede every verdict. Missing evidence, contradictory reports and mid-run input edits block replacement. Optional skips, shared declarations and compatible history have passing controls. |
-| Coherence | The three runtime diagrams match the command paths, the [architecture](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run) and the [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries). No redundant forwarding layer was found. |
+| Coherence | The three runtime diagrams match the command paths, the [architecture](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run) and the [module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries). No redundant forwarding layer was found. |
 
 The implementation is under `packages/earnest/src/earnest/`.
 

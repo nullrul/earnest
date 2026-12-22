@@ -2,9 +2,9 @@
 
 ## Maps to
 
-This builds [change 9](/openspec/changes/openspec-only-0-design/design.md#change-sequence) against the
-[coverage decision](/openspec/changes/openspec-only-0-design/design/architecture.md#d17) and
-[module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries).
+This builds [change 9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) against the
+[coverage decision](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d17) and
+[module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries).
 The merged coverage path stays in place. The outstanding work exercises both consumers and corrects the
 meaning of a passed mutation result. Read the [proposal](proposal.md) and both of its deltas first.
 
@@ -216,7 +216,7 @@ The existing layers suffice. A shared line needs separate detection results with
   aggregate kills would incorrectly promote untested code.
 - The evidence key uses `linked-test-failure-v3`. At the start of mutation testing, after coverage and
   judgement, capture the contents of the measured lines and their linked tests. Check them against
-  each working copy and again when building the record. [Change 10](/openspec/changes/openspec-only-0-design/design.md#change-sequence)
+  each working copy and again when building the record. [Change 10](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence)
   owns continuity with the earlier phases.
   Reject a mismatch before writing. Earlier passes could miss a whole file or attach results to edited
   contents. Invalidate those passes while retaining unrelated verdicts.

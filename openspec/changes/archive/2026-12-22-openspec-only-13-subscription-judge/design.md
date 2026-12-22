@@ -2,13 +2,13 @@
 
 ## Maps to
 
-The [command, evidence, judge and reporter](/openspec/changes/openspec-only-0-design/design/architecture.md#components)
-keep their [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries).
-The existing `judge-check` capability replaces its SDK path with the planned [subscription boundary](/openspec/changes/openspec-only-0-design/design/architecture.md#runtime-and-permissions).
-Keep [override fingerprints](/openspec/changes/openspec-only-0-design/design/architecture.md#d10),
-[compatible history](/openspec/changes/openspec-only-0-design/design/architecture.md#d13) and
-[obligation comparison](/openspec/changes/openspec-only-0-design/design/architecture.md#d14).
-The [check order](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run) stays the same.
+The [command, evidence, judge and reporter](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components)
+keep their [module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries).
+The existing `judge-check` capability replaces its SDK path with the planned [subscription boundary](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#runtime-and-permissions).
+Keep [override fingerprints](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d10),
+[compatible history](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d13) and
+[obligation comparison](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14).
+The [check order](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run) stays the same.
 
 ## Structure
 
@@ -154,7 +154,7 @@ while the other uses diffs. Both include the ordered statement and scenarios, me
 Keep only judge answers in `verdicts`. A stale override produces drift with both observations. A valid
 negative produces a warning at its citation and leaves the requirement traced.
 
-Keep the [version 4 assessment](/openspec/changes/openspec-only-0-design/design/architecture.md#assessment-record).
+Keep the [version 4 assessment](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#assessment-record).
 Keep `PROMPT_HASH`, `SCHEMA_HASH` and verified version 3 migration for compatible stubs. For Claude Code,
 store the exact requested selector in `model` and a distinct `CLI_SCHEMA_HASH` (new) in `schema` covering the
 versioned batch instructions, comparison prompt and answer schemas. Check the marker for the recorded route in `compatible`

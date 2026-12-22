@@ -33,12 +33,12 @@ can therefore get a positive verdict for code that breaks a stated example.
 
 ## Who it is for
 
-See the [actors](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
+See the [actors](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
 
 ## Success criteria
 
-This change serves [SC3](/openspec/changes/openspec-only-0-design/proposal.md#sc3) for scenario violations
-and [SC11](/openspec/changes/openspec-only-0-design/proposal.md#sc11) for wording edits and changed demands.
+This change serves [SC3](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc3) for scenario violations
+and [SC11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc11) for wording edits and changed demands.
 
 ## Scope
 
@@ -48,7 +48,7 @@ override. Keep `earnest lint` read-only.
 
 ## Future directions
 
-The [build sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) assigns the Claude Code
+The [build sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) assigns the Claude Code
 subscription transport and one invocation per verdict pair to change 13. Change 14 independently verifies
 local completion and output correctness.
 

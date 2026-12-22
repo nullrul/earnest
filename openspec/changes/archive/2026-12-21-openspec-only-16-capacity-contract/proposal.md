@@ -18,13 +18,13 @@ to know whether the contract admits a wrong answer or rules out a correct one.
 
 ## Who it is for
 
-The [repo maintainer and coding agent](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer and coding agent](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 review a single translation before it can become a proof target.
 
 ## Success criteria
 
-This change serves [SC15](/openspec/changes/openspec-only-0-design/proposal.md#sc15)
-in [`openspec-only-0-design`](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+This change serves [SC15](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc15)
+in [`openspec-only-0-design`](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).
 
 ## Scope
 
@@ -34,7 +34,7 @@ The ordinary lint and check commands need no Lean installation.
 
 ## Future directions
 
-[Change 17](/openspec/changes/openspec-only-0-design/design.md#change-sequence) checks the theorem against
+[Change 17](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) checks the theorem against
 the executable counter and requires separate behavioral evidence. This change establishes only contract validity
 against the reviewed cases.
 

@@ -2,13 +2,13 @@
 
 ## Maps to
 
-The [judge and command surface](/openspec/changes/openspec-only-0-design/design/architecture.md#components)
-keep their [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries).
-Each verdict question covers the [whole requirement](/openspec/changes/openspec-only-0-design/design/architecture.md#d7).
-Keep [fingerprint overrides](/openspec/changes/openspec-only-0-design/design/architecture.md#d10),
-[compatible history](/openspec/changes/openspec-only-0-design/design/architecture.md#d13) and
-[obligation comparison](/openspec/changes/openspec-only-0-design/design/architecture.md#d14).
-The [check flow](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run) stays the same.
+The [judge and command surface](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components)
+keep their [module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries).
+Each verdict question covers the [whole requirement](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d7).
+Keep [fingerprint overrides](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d10),
+[compatible history](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d13) and
+[obligation comparison](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14).
+The [check flow](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run) stays the same.
 Change 7 adds no provider, transport or evidence stage.
 
 ## Structure

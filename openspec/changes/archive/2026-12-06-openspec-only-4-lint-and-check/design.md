@@ -7,34 +7,34 @@ record.
 
 ## Maps to
 
-- [Components](/openspec/changes/openspec-only-0-design/design/architecture.md#components): Command surface, Spec reader,
+- [Components](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components): Command surface, Spec reader,
   Index, ID checks, Judge, Evidence and Reporter.
-- [Module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries): `cli.py`,
+- [Module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries): `cli.py`,
   `specs.py`, `index.py`, `structural.py`, `judge/`, `reporter.py` and the fixtures.
-- [D3](/openspec/changes/openspec-only-0-design/design/architecture.md#d3),
-  [D5](/openspec/changes/openspec-only-0-design/design/architecture.md#d5),
-  [D11](/openspec/changes/openspec-only-0-design/design/architecture.md#d11),
-  [D13](/openspec/changes/openspec-only-0-design/design/architecture.md#d13),
-  [D14](/openspec/changes/openspec-only-0-design/design/architecture.md#d14) for the main specs, and
-  [D15](/openspec/changes/openspec-only-0-design/design/architecture.md#d15) are carried out here.
+- [D3](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d3),
+  [D5](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d5),
+  [D11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d11),
+  [D13](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d13),
+  [D14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14) for the main specs, and
+  [D15](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d15) are carried out here.
 
 This change departs from the high-level design in four points. The user approved them at the
 [Layer review](#layer-review) on 2026-12-06, and the high-level design is updated to match:
 
 1. The Judge calls the Spec reader, to read the old text of a requirement at a commit ([C6](#c6)). The
-   [Layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers) table lets the Judge call the Index,
+   [Layers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers) table lets the Judge call the Index,
    the Reporter's types and the Scanner only. Its Judge row gains "Spec reader".
 2. The Git call sits in `specs.py` ([C6](#c6)). The proposal's Impact puts it in `judge/` and names `git show`. This
    design places it in the Spec reader and uses one `git cat-file --batch` process.
 3. `judge/change.py` (new) and `judge/change.txt` (new) join the `judge/` folder in the
-   [File tree](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree).
-4. The [check-run flow chart](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run)
+   [File tree](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree).
+4. The [check-run flow chart](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run)
    sends a "no" answer straight to "keep the verdicts". With changed code, the judge asks again from the diff
    ([earnest-req-28](specs/judge-check/spec.md#requirement-changed-code-or-tests-are-judged-again-from-their-diff)). The
    chart gets that edge, as the table in [Runtime](#runtime) shows.
 
 The record is committed, as the
-[Containers](/openspec/changes/openspec-only-0-design/design/architecture.md#containers) diagram shows ([C11](#c11)).
+[Containers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#containers) diagram shows ([C11](#c11)).
 
 ## Structure
 

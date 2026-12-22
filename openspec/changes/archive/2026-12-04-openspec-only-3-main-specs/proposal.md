@@ -1,7 +1,7 @@
 # Proposal
 
-Part of [openspec-only-0-design](/openspec/changes/openspec-only-0-design/design.md), as change 3 of its
-[Change sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+Part of [openspec-only-0-design](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md), as change 3 of its
+[Change sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).
 
 Depends on: openspec-only-1-remove-ai-dlc
 
@@ -27,20 +27,20 @@ requirements, and every broken ID and every missing piece of code or test is rep
 ## Who it is for
 
 The repo maintainer, the coding agent and the CI pipeline, as the
-[design change](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) defines them.
+[design change](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) defines them.
 
 ## Success criteria
 
 This change serves these criteria of the design change, for the main specs:
-[SC1](/openspec/changes/openspec-only-0-design/proposal.md#sc1),
-[SC4](/openspec/changes/openspec-only-0-design/proposal.md#sc4),
-[SC5](/openspec/changes/openspec-only-0-design/proposal.md#sc5),
-[SC6](/openspec/changes/openspec-only-0-design/proposal.md#sc6) and
-[SC8](/openspec/changes/openspec-only-0-design/proposal.md#sc8).
+[SC1](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc1),
+[SC4](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc4),
+[SC5](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc5),
+[SC6](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc6) and
+[SC8](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc8).
 
 The existing scenario
 [earnest-scn-6](/openspec/specs/evidence-check/spec.md#scenario-against-the-stub-model-the-evidence-check-reports-a-surviving-mutant-in-code-its-tagged-test-executes)
-proves [SC4](/openspec/changes/openspec-only-0-design/proposal.md#sc4) once its project keeps its requirements in OpenSpec.
+proves [SC4](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc4) once its project keeps its requirements in OpenSpec.
 
 ## Scope
 

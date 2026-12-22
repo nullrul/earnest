@@ -2,10 +2,10 @@
 
 ## Maps to
 
-Use the approved [completion order](/openspec/changes/openspec-only-0-design/design/architecture.md#independent-completion)
-and [layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers). The Python API implements the planned
-[supervisor and output validator](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries).
-Keep both [commands](/openspec/changes/openspec-only-0-design/design/architecture.md#command-line) intact.
+Use the approved [completion order](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#independent-completion)
+and [layers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers). The Python API implements the planned
+[supervisor and output validator](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries).
+Keep both [commands](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#command-line) intact.
 The milestone workflow still reports a candidate for review. It cannot certify completion.
 
 ## Structure
@@ -217,4 +217,4 @@ Local commands are trusted project tools. This boundary detects stale or incorre
 It provides no operating system sandbox or proof of remote termination. A broken validator
 must signal unavailability separately from an invalid artifact. If evidence cannot be
 read or matched, withhold completion. Production cancellation and proof validation retain
-their own [acceptance steps](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+their own [acceptance steps](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).

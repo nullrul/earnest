@@ -10,7 +10,7 @@ gets and loses.
 
 ## 2. Reading the project
 
-- [x] 2.1 Unit: in `test_adapters.py`, `walk` gives sorted paths, honours what it is told to leave out, and raises on a folder it cannot read; `scan` leaves out what [D9](/openspec/changes/openspec-only-0-design/design/architecture.md#d9) and the trace-check spec name. See them fail
+- [x] 2.1 Unit: in `test_adapters.py`, `walk` gives sorted paths, honours what it is told to leave out, and raises on a folder it cannot read; `scan` leaves out what [D9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d9) and the trace-check spec name. See them fail
 - [x] 2.2 Add `walk`, have `scan` call it, and fold `_read` and `_World` into `_check`. Check with `test_adapters.py`, `test_cli.py` and `earnest-scn-11`
 
 ## 3. Overrides

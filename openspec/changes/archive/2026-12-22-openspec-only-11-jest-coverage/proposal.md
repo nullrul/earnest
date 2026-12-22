@@ -22,14 +22,14 @@ whether a different requirement caught the mistake.
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 in `openspec-only-0-design`.
 
 ## Success criteria
 
-[SC4](/openspec/changes/openspec-only-0-design/proposal.md#sc4) identifies broken code the linked tests missed.
-[SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12) requires per-case attribution to original lines.
-[SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14) requires current, passing mandatory evidence.
+[SC4](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc4) identifies broken code the linked tests missed.
+[SC12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc12) requires per-case attribution to original lines.
+[SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14) requires current, passing mandatory evidence.
 
 ## Scope
 
@@ -45,7 +45,7 @@ with stable IDs and an unrelated test that also exercises the boundary.
 
 ## Future directions
 
-[Change 12](/openspec/changes/openspec-only-0-design/design.md#change-sequence) reports
+[Change 12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) reports
 uncovered lines and the loss of the last test for a region.
 
 ## Exit scenario

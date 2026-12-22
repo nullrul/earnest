@@ -273,8 +273,8 @@ per kind. The adapter checks the selected login only for pending work, bounds bo
 the entire response before the reporter can replace the record.
 
 The three proposed requirements have nine matching scenarios. The four runtime diagrams cover all nine.
-The [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries)
-and [runtime permissions](/openspec/changes/openspec-only-0-design/design/architecture.md#runtime-and-permissions)
+The [module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries)
+and [runtime permissions](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#runtime-and-permissions)
 match the implementation. Independent defect and simplification reviews closed the recorded findings.
 No critical issue, warning, unverified scenario or pass-through layer remains in this change.
 The separate verification fixture builder and a new live request were outside the exit checks.

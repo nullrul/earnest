@@ -23,3 +23,21 @@ one delivers and depends on.
 - [x] 1.8 `openspec-only-8-lint-itself` is archived; exit scenario: `earnest lint` passes on this repository and fails on a copy with a broken ID
 
 Change 15 is dropped and number 1.15 stays unused (owner decision, 2026-12-22).
+
+## Verification record
+
+Recorded 2026-12-22 for candidate `b8621a7`, from the whole-project verification run before this archive.
+
+- The gates exited 0.
+- The exit scenario of each archived change passed. Change 11 used a real Jest 30.2.0.
+- The verification with a real Lean 4.19.0 and the exit scenario of change 17 passed.
+- Change 15 is dropped by owner decision.
+
+Known limits:
+
+- A requirement with nothing to mutate passes silently.
+- Project-defined pytest hooks can earn credit.
+- The self-trial passes only on part of
+  [`earnest-req-48`](/openspec/specs/capacity-proof/spec.md#requirement-bind-proof-evidence-to-exact-versions).
+  The full requirement exits 1 with 358 surviving mutants.
+- No live judge was used on this candidate.

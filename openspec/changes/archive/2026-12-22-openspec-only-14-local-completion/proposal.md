@@ -19,13 +19,13 @@ what it produced and whether independent checks support accepting that output.
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 in `openspec-only-0-design`.
 
 ## Success criteria
 
-[SC2](/openspec/changes/openspec-only-0-design/proposal.md#sc2) selects the asset change.
-[SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14) requires current evidence and a timely, correct result.
+[SC2](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc2) selects the asset change.
+[SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14) requires current evidence and a timely, correct result.
 
 ## Scope
 
@@ -36,7 +36,7 @@ synthetic inputs and an offline judge.
 
 ## Future directions
 
-The [build sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) assigns authenticated remote
+The [build sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) assigns authenticated remote
 supervision and production cancellation to change 15 and the executable proof to change 17.
 These remain separate release requirements.
 

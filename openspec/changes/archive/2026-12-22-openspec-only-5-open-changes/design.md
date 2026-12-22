@@ -2,11 +2,11 @@
 
 ## Maps to
 
-The [spec reader and resolver](/openspec/changes/openspec-only-0-design/design/architecture.md#components)
-apply [one selected change](/openspec/changes/openspec-only-0-design/design/architecture.md#d16).
-The [existing modules](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries)
-use the resulting index for [lint](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-lint-run)
-and [check](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run).
+The [spec reader and resolver](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components)
+apply [one selected change](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d16).
+The [existing modules](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries)
+use the resulting index for [lint](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-lint-run)
+and [check](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run).
 The [proposal](proposal.md#scope) keeps BDD matching, lost coverage and completion in later changes.
 The selected report and assessment below extend the existing formats within those boundaries.
 
@@ -95,7 +95,7 @@ sequenceDiagram
 ```
 
 - Match the whole relative capability path, including nested directories. Keep main parsing intact.
-  Other proposals and archived deltas contribute only to [allocation](/openspec/changes/openspec-only-0-design/design/architecture.md#d11).
+  Other proposals and archived deltas contribute only to [allocation](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d11).
   Prefer the main project name, then the selected IDs when starting from an addition.
 - Ignore fenced examples and front matter without renumbering lines. Combine repeated level-two sections
   case-insensitively in file order within each operation. Trim headings and strip closing hashes.
@@ -230,9 +230,9 @@ sequenceDiagram
 
 - For edited text, use one Git batch on trusted paths derived from the current capability and selection.
   Read prior main bodies or selected `ADDED` and `MODIFIED` bodies through the same parser. Verify a unique
-  ID, scenario IDs and digest before [comparison](/openspec/changes/openspec-only-0-design/design/architecture.md#d14).
+  ID, scenario IDs and digest before [comparison](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14).
   Unavailable or ambiguous prior text needed for comparison requires full judgement. Never take a spec path from the record.
-- Keep the [version 4 record](/openspec/changes/openspec-only-0-design/design/architecture.md#assessment-record)
+- Keep the [version 4 record](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#assessment-record)
   with top-level `judge` and `evidence` for main. Add `changeScopes` (new) only for selected runs, keyed by
   `change:<name>`, each value holding its own `judge` and `evidence` maps. Validate the map, names, slots and
   entry shapes before selecting a view. A missing view starts empty. Preserve siblings and compatible extensions.

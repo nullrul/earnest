@@ -2,10 +2,10 @@
 
 ## Maps to
 
-Use the [runner boundary](/openspec/changes/openspec-only-0-design/design/structure.md#l5),
-[shared evidence rule](/openspec/changes/openspec-only-0-design/design/architecture.md#components)
-and [original source regions](/openspec/changes/openspec-only-0-design/design/architecture.md#d17).
-Keep the existing [layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers).
+Use the [runner boundary](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#l5),
+[shared evidence rule](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components)
+and [original source regions](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d17).
+Keep the existing [layers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers).
 The Node files below are private parts of the planned Jest runner. The TypeScript reader
 still scans comments from files. It also locates ordinary test declarations for preflight.
 Evidence and the Jest runner call each other: evidence starts runs and campaigns, and the

@@ -196,7 +196,7 @@ The code was compared with the [runtime paths](design.md#runtime). Lint computes
 Check binds the obligations, runs each applicable runner once, validates, and only then judges and changes code. Tool versions
 are checked again before judgement, before the campaign and before the record is written. Each crossing in the
 [layer review](design.md#layer-review) still makes a decision or a conversion, and no pass-through layer was added. The design and
-the [architecture](/openspec/changes/openspec-only-0-design/design/architecture.md) name the two-way call between
+the [architecture](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md) name the two-way call between
 evidence and the Jest runner. Every path changed since the plan is in the list below.
 
 No critical issue or warning remains.

@@ -2,13 +2,13 @@
 
 ## Maps to
 
-Change 16 implements the [capacity counter](/openspec/changes/openspec-only-0-design/design/architecture.md#capacity-counter)
-part of the [output validator](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries)
-for [SC15](/openspec/changes/openspec-only-0-design/proposal.md#sc15). It follows the
-[planned layout](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree).
+Change 16 implements the [capacity counter](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#capacity-counter)
+part of the [output validator](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries)
+for [SC15](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc15). It follows the
+[planned layout](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree).
 The [example requirement](/examples/capacity-counter/openspec/specs/remaining-capacity/spec.md#requirement-return-the-number-of-unoccupied-slots)
 and its four scenarios remain the sole authority in their own project. Proof and executable behavior belong to
-[change 17](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+[change 17](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).
 
 ## Structure
 
@@ -155,7 +155,7 @@ Approved (Astra under owner delegation, 2026-12-21 UTC)
 
 The delegated review covers the unchanged layer boundaries. The contract has a separate technical review.
 
-- The [reader](/openspec/changes/openspec-only-0-design/design/architecture.md#layers) supplies the OpenSpec
+- The [reader](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers) supplies the OpenSpec
   structure. `derive` translates the reviewed form. Before Lean runs, `_cases` checks ambiguity, IDs, links
   and both witnesses for each scenario. The exact inputs must have the specified permitted result and a
   forbidden alternative. Only the contract and numeric triples enter `challenge`.

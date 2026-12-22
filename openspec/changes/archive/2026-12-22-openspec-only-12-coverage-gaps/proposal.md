@@ -19,13 +19,13 @@ also says nothing about code that no test runs, or about a file that no test loa
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 in `openspec-only-0-design`.
 
 ## Success criteria
 
-[SC13](/openspec/changes/openspec-only-0-design/proposal.md#sc13) reports uncovered code and coverage lost with a
-scenario. [SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12) supplies the original lines of each case.
+[SC13](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc13) reports uncovered code and coverage lost with a
+scenario. [SC12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc12) supplies the original lines of each case.
 
 ## Scope
 

@@ -22,13 +22,13 @@ the four required examples ran against that program.
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 in `openspec-only-0-design`.
 
 ## Success criteria
 
-[SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14) requires current passing evidence.
-[SC16](/openspec/changes/openspec-only-0-design/proposal.md#sc16) requires a checked proof for the
+[SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14) requires current passing evidence.
+[SC16](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc16) requires a checked proof for the
 same implementation and a demonstration that the proof alone cannot complete a run.
 
 ## Scope
@@ -44,7 +44,7 @@ The example requires the previously pinned Lean 4.19.0 release build on the path
 ## Future directions
 
 Other programs and proof strategies would require their own plans. The
-[remaining changes](/openspec/changes/openspec-only-0-design/design.md#change-sequence)
+[remaining changes](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence)
 include production cancellation, which requires its own independent evidence.
 
 ## Exit scenario

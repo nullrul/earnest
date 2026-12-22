@@ -13,14 +13,14 @@ target or credit the wrong tests.
 - From the project root, use `earnest lint --change <name>` (new) or `earnest check --change <name>` (new)
   to apply one open change to the main specs in memory. Both commands default to the main specs alone.
   A selected addition works before the first main spec exists. Other open changes and archived deltas
-  contribute only to [ID allocation](/openspec/changes/openspec-only-0-design/design/architecture.md#d11).
+  contribute only to [ID allocation](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d11).
 - Match the capability path and exact trimmed heading. Apply paired `FROM:` and `TO:` renames, removals
   by heading or list item, modifications and additions in that order. Modify a renamed requirement by
   its new heading. Preserve stable IDs and unaffected blocks. Removed requirements leave the selection.
 - Reject repeated or invalid selections with a diagnostic and a nonzero exit. Locate missing targets,
   conflicting edits, lost or invalid IDs and malformed scenarios at their file and line.
 - Only an explicit unticked task in the selected change's `tasks.md` permits
-  [pending links](/openspec/changes/openspec-only-0-design/design/architecture.md#d4) on affected work.
+  [pending links](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d4) on affected work.
   Count these SARIF notes separately. ID and delta errors remain errors. A missing task list, a list
   without checkboxes or a fully ticked list gets the usual checks.
 - Keep lint read-only. Pending notes supply no evidence. Missing or failing
@@ -30,15 +30,15 @@ target or credit the wrong tests.
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 defined in `openspec-only-0-design`.
 
 ## Success criteria
 
-This change serves [SC2](/openspec/changes/openspec-only-0-design/proposal.md#sc2) for selection and archive parity,
-[SC5](/openspec/changes/openspec-only-0-design/proposal.md#sc5) for ID diagnostics,
-[SC6](/openspec/changes/openspec-only-0-design/proposal.md#sc6) for missing inputs and
-[SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14) for current evidence and verdict reuse.
+This change serves [SC2](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc2) for selection and archive parity,
+[SC5](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc5) for ID diagnostics,
+[SC6](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc6) for missing inputs and
+[SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14) for current evidence and verdict reuse.
 
 ## Scope
 
@@ -49,7 +49,7 @@ checks in force.
 
 ## Future directions
 
-The [build sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) assigns BDD links
+The [build sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) assigns BDD links
 to change 6, lost coverage to change 12 and independent completion checks to change 14.
 
 ## Exit scenario

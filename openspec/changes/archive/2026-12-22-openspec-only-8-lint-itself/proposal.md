@@ -18,16 +18,16 @@ stays unnoticed until someone runs the command by hand.
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 in `openspec-only-0-design`.
 
 ## Success criteria
 
-[SC10](/openspec/changes/openspec-only-0-design/proposal.md#sc10) asks for the command in Make, pre-commit and CI, a
+[SC10](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc10) asks for the command in Make, pre-commit and CI, a
 passing repository and a failing broken copy. The copies break what
-[SC5](/openspec/changes/openspec-only-0-design/proposal.md#sc5),
-[SC8](/openspec/changes/openspec-only-0-design/proposal.md#sc8) and
-[SC9](/openspec/changes/openspec-only-0-design/proposal.md#sc9) report.
+[SC5](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc5),
+[SC8](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc8) and
+[SC9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc9) report.
 
 ## Scope
 

@@ -2,12 +2,12 @@
 
 ## Maps to
 
-Change 10 follows the [check flow](/openspec/changes/openspec-only-0-design/design/architecture.md#data-flow-one-check-run)
-and [assessment rules](/openspec/changes/openspec-only-0-design/design/architecture.md#assessment-record).
-The [command, runner, coverage, evidence, judge and reporter](/openspec/changes/openspec-only-0-design/design/architecture.md#components)
-keep their [module boundaries](/openspec/changes/openspec-only-0-design/design/structure.md#module-boundaries).
+Change 10 follows the [check flow](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#data-flow-one-check-run)
+and [assessment rules](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#assessment-record).
+The [command, runner, coverage, evidence, judge and reporter](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components)
+keep their [module boundaries](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#module-boundaries).
 This slice uses main specs, existing named pytest links and an offline judge. The
-[sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) assigns selected scope to change 5,
+[sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) assigns selected scope to change 5,
 BDD links to 6, scenario judgement to 7 and Claude Code to 13. No new dependency or layer is needed.
 
 ## Structure
@@ -375,7 +375,7 @@ Approved (Astra under owner delegation, 2026-12-21)
   Lint can show compatible history without reading Git. Before reusing a verdict with scenarios, check the
   requirement ID, path, text digest and scenario identities at the saved commit. Inferring IDs from today's
   text would hide renumbering. Unverified identity or a missing current key forces fresh judgement.
-- Preserve [the existing text comparison](/openspec/changes/openspec-only-0-design/design/architecture.md#d14).
+- Preserve [the existing text comparison](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14).
   Replacing IDs or moving an intact body between surviving IDs whose steps changed requires full judgement,
   even when an unchanged scenario shares those steps or another edit changes the wording. Reordering or
   removing intact ID and step pairs alone preserves the obligation. Other edits keep the change question.

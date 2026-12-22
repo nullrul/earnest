@@ -13,24 +13,24 @@ to find both mistakes before trusting a test result.
 - `earnest lint` and `earnest check` pair every effective spec scenario with one BDD scenario
   in a project `.feature` file. Require one matching stable scenario ID and the same title.
   Report each missing, ambiguous or incorrect link with its file, line and repair.
-- Keep the [authoring exception](/openspec/changes/openspec-only-0-design/design/architecture.md#d4) specific to unfinished work
+- Keep the [authoring exception](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d4) specific to unfinished work
   in the selected change. A pending link cannot supply evidence.
 - Keep lint read-only. Check requires a fresh passing execution of each paired case, including
   each example in an outline. Credit the lines the case executes to the parent requirement.
   Unit and integration obligations still apply independently.
 - Include the paired cases when checking mutations in their requirement's code. Keep the
-  [judge's test evidence](/openspec/changes/openspec-only-0-design/design/architecture.md#d8) tied to the tagged unit and
+  [judge's test evidence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d8) tied to the tagged unit and
   integration tests. A feature file on its own cannot establish behavior.
 
 ## Who it is for
 
-The [repo maintainer, coding agent and CI pipeline](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for)
+The [repo maintainer, coding agent and CI pipeline](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for)
 in `openspec-only-0-design`.
 
 ## Success criteria
 
-This change serves [SC8](/openspec/changes/openspec-only-0-design/proposal.md#sc8) for unknown IDs, [SC9](/openspec/changes/openspec-only-0-design/proposal.md#sc9) for links in both directions,
-[SC12](/openspec/changes/openspec-only-0-design/proposal.md#sc12) for per-test attribution in Python and [SC14](/openspec/changes/openspec-only-0-design/proposal.md#sc14) for mandatory evidence.
+This change serves [SC8](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc8) for unknown IDs, [SC9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc9) for links in both directions,
+[SC12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc12) for per-test attribution in Python and [SC14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc14) for mandatory evidence.
 
 ## Scope
 
@@ -41,7 +41,7 @@ behavior cases that lack IDs and give each its own spec counterpart.
 
 ## Future directions
 
-The [build sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) assigns Jest coverage to change 11,
+The [build sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) assigns Jest coverage to change 11,
 lost coverage to change 12, completion to change 14 and repository-wide lint hooks to change 8.
 
 ## Exit scenario

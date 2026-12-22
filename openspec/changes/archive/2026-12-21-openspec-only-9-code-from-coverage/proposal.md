@@ -4,7 +4,7 @@ Depends on: openspec-only-4-lint-and-check
 
 ## Why
 
-The [OpenSpec design](/openspec/changes/openspec-only-0-design/design.md#change-sequence) still requires a demonstration that the judge and mutation
+The [OpenSpec design](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) still requires a demonstration that the judge and mutation
 checks use the same production lines. PR #49 restored measurement. Current mutation accounting can nevertheless
 treat a tool timeout, internal error or type-check rejection as a test detecting a fault. A strong test can also hide a weak one on shared code.
 
@@ -19,11 +19,11 @@ treat a tool timeout, internal error or type-check rejection as a test detecting
 
 ## Who it is for
 
-See the [actors](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
+See the [actors](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) in `openspec-only-0-design`.
 
 ## Success criteria
 
-This change serves [SC1](/openspec/changes/openspec-only-0-design/proposal.md#sc1) and [SC4](/openspec/changes/openspec-only-0-design/proposal.md#sc4).
+This change serves [SC1](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc1) and [SC4](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc4).
 
 ## Scope
 
@@ -33,7 +33,7 @@ The existing assessment format stays readable. A new key identifies evidence bas
 
 ## Future directions
 
-The [sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) separately addresses mandatory-case freshness, the
+The [sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) separately addresses mandatory-case freshness, the
 subscription adapter, TypeScript attribution, historical coverage, independent completion and Lean.
 
 ## Exit scenario
