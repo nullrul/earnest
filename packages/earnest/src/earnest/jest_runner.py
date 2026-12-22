@@ -127,6 +127,7 @@ class Result:
     inputs: Inputs
     versions: dict[str, str]
     cases: tuple[Case, ...]
+    sources: Mapping[str, evidence.Source]  # every production file, from the original run alone
 
 
 def _stop(message: str) -> NoReturn:
@@ -209,6 +210,11 @@ def _owns_fit(file: Path) -> bool:
     return typescript.owns_fit(file.read_text(encoding="utf-8-sig", errors="replace"))
 
 
+def production(root: Path) -> tuple[str, ...]:
+    """List the TypeScript that a test could load, for a project in which nothing makes Jest run."""
+    return _files(root, ())[1]
+
+
 def _files(root: Path, bound: Collection[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Part the project's TypeScript into Jest's own test files and production. Helpers and typings are neither."""
     tests, production = [], []
@@ -275,7 +281,7 @@ def run(
         cases = reader.read(output)
     if identity(inputs.project) != versions:
         _stop("the installed packages changed during the run")
-    return Result(inputs, versions, cases)
+    return Result(inputs, versions, cases, reader.sources)
 
 
 def _launch(command: list[str], root: Path) -> None:
@@ -291,6 +297,7 @@ def _launch(command: list[str], root: Path) -> None:
 
 
 _RESULT = frozenset({"binding", "mutation", "versions", "failures", "inventory", "cases"})
+_SOURCE = frozenset({"loaded", "lines", "mixed"})
 _CASE = frozenset(
     {"node", "file", "line", "column", "origin", "title", "status", "phase", "assertion", "message"}
     | {"hits", "context", "excluded", "sites", "feature", "loaded"}
@@ -365,6 +372,7 @@ class _Reader:
         self.copy, self.inputs, self.request, self.versions = copy.resolve(), inputs, request, versions
         self.lines = {path: _source_lines(copy / path) for path in (*inputs.tests, *inputs.production)}
         self.inventory: dict[str, frozenset[int]] = {}
+        self.sources: dict[str, evidence.Source] = {}
 
     def read(self, output: Path) -> tuple[Case, ...]:
         try:
@@ -388,7 +396,8 @@ class _Reader:
                 isinstance(row, dict) and not isinstance(row.get("hits"), dict) for row in rows
             ):
                 _stop(_UNMEASURED)
-        found = _object(data, _RESULT, "result")
+        original = self.request["selected"] is None and self.request["mutation"] is None
+        found = _object(data, _RESULT | {"sources"} if original else _RESULT, "result")
         if found["mutation"] != self.request["mutation"]:
             _stop("the result belongs to another change")
         self.tools(found["versions"])
@@ -398,6 +407,9 @@ class _Reader:
         self.inventory = self.measured(found["inventory"], "inventory")
         cases = tuple(self.case(row) for row in _list(found["cases"], "cases"))
         self.registrations(cases)
+        if original:
+            rows = _object(found["sources"], frozenset(self.inputs.production), "sources")
+            self.sources = {path: self.source(path, row) for path, row in rows.items()}
         return cases
 
     def tools(self, value: object) -> None:
@@ -442,6 +454,22 @@ class _Reader:
                 raise ValueError(msg)
             found[path] = lines
         return found
+
+    def source(self, path: str, value: object) -> evidence.Source:
+        """Read the executable lines of one production file, which must fit the inventory if a test loaded it."""
+        measured = self.inventory.get(path)
+        if isinstance(value, dict) and value.keys() == {"error"} and measured is None:
+            return evidence.Source(
+                reason=f"no test loads it, and Babel refuses it: {_text(value['error'], 'error')[:300]}"
+            )
+        row = _object(value, _SOURCE, "source")
+        ran = None if row["loaded"] is None else self.measured({path: row["loaded"]}, "source")[path]
+        lines, mixed = (self.measured({path: row[key]}, "source")[path] for key in ("lines", "mixed"))
+        expected = lines if ran is None or measured is None else ran | measured
+        if (ran is None) != (measured is None) or expected != lines or not mixed <= lines:
+            msg = f"the source {path} does not fit the inventory"
+            raise ValueError(msg)
+        return evidence.Source(lines, ran or frozenset(), mixed)
 
     def case(self, value: object) -> Case:
         row = _object(value, _CASE, "case")

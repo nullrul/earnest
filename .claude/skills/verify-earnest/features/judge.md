@@ -106,6 +106,8 @@ EARNEST_JUDGE="stub:$PKG/tests/fixtures/seeded-change/evidence-verdicts.json" \
 Expect lint to exit `0` because all three IDs and titles match. Expect check to exit `1` and name
 each missing execution at `tests/lockout.feature` lines 4, 10 and 16. Look for only the `trace` layer
 in `unbound.stdout`, zero judged and evidenced credit, and no `.earnest/assessment.json` in `$UNBOUND`.
+The only other finding is the `earnest/uncovered` note at `src/checkout/auth.py:28`. Its comparison is unavailable
+because mandatory evidence is unmet.
 Follow [Cleanup](../SKILL.md#cleanup) for `$UNBOUND`.
 
 ## Measurements and reuse

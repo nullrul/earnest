@@ -254,6 +254,16 @@ class Phase:
 
 
 @dataclass(frozen=True)
+class Source:
+    """The executable lines of one production file, or the reason why it is unmeasured."""
+
+    lines: frozenset[int] = frozenset()
+    ran: frozenset[int] = frozenset()  # those known to have run without a hit at the line, such as on load
+    mixed: frozenset[int] = frozenset()  # those that also hold a declaration, which a saved region keeps too
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class Measurement:
     """The original run, distinguishing a measured empty set from no observation."""
 
@@ -265,6 +275,7 @@ class Measurement:
     incomplete: Mapping[tuple[Id, Id, int], str] = field(default_factory=dict)
     jest: "jest_runner.Result | None" = None  # The original Jest run, which each TypeScript change repeats.
     unresolved: tuple[str, ...] = ()  # Lines of a passing owner that also hold an arm none of its cases ran.
+    sources: Mapping[str, Source] = field(default_factory=dict)  # Every production file, loaded or not.
 
 
 class CaseOutcome(TypedDict):

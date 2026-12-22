@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -18,6 +18,7 @@ RuleId = Literal[
     "earnest/gap",
     "earnest/judge-not-satisfied",
     "earnest/near-miss",
+    "earnest/newly-uncovered",
     "earnest/no-id",
     "earnest/no-scenario",
     "earnest/no-statement",
@@ -25,6 +26,8 @@ RuleId = Literal[
     "earnest/other-project",
     "earnest/override-drift",
     "earnest/pending",
+    "earnest/uncovered",
+    "earnest/unmeasured",
     "earnest/unwanted",
 ]
 RULES: dict[RuleId, str] = {
@@ -34,6 +37,7 @@ RULES: dict[RuleId, str] = {
     "earnest/gap": "error",
     "earnest/judge-not-satisfied": "warning",
     "earnest/near-miss": "error",
+    "earnest/newly-uncovered": "warning",
     "earnest/no-id": "error",
     "earnest/no-scenario": "error",
     "earnest/no-statement": "error",
@@ -41,6 +45,8 @@ RULES: dict[RuleId, str] = {
     "earnest/other-project": "error",
     "earnest/override-drift": "warning",
     "earnest/pending": "note",
+    "earnest/uncovered": "note",
+    "earnest/unmeasured": "note",
     "earnest/unwanted": "error",
 }
 LEVELS = ("untraced", "traced", "judged", "evidenced")
@@ -72,6 +78,17 @@ def evidence_message(requirement: str, path: str, line: int, cause: str) -> str:
     return f"`{requirement}` is not evidenced at {path}:{line}: {cause}"
 
 
+type ComparisonStatus = Literal["available", "partial", "unavailable"]
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """How far the uncovered code could be compared with the main assessment, and what stood in the way."""
+
+    status: ComparisonStatus
+    reasons: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class Run:
     """What one run adds to its log besides the findings: the layers it ran, and what they observed."""
@@ -82,6 +99,7 @@ class Run:
     evidence: bool = False  # whether the evidence layer ran
     scope: str = "main"
     requirements: tuple[Mapping[str, object], ...] = ()
+    comparison: Comparison | None = None  # only with uncovered code
 
 
 def layers(run: Run) -> list[str]:
@@ -116,6 +134,8 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
         properties |= {"scope": run.scope, "requirements": list(run.requirements)}
     if pending := _pending(findings):
         properties["pending"] = pending
+    if run.comparison:
+        properties["coverageComparison"] = asdict(run.comparison)
     invocation: dict[str, object] = {"layers": layers(run)}
     if run.observations is not None:
         properties["observations"] = list(run.observations)
@@ -135,8 +155,8 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
     return json.dumps(log, sort_keys=True, separators=(",", ":")) + "\n"
 
 
-def summary(findings: Sequence[Finding], levels: Mapping[str, str]) -> str:
-    """Return the human summary: the percentages, each level, then each finding."""
+def summary(findings: Sequence[Finding], levels: Mapping[str, str], comparison: Comparison | None = None) -> str:
+    """Return the human summary: the percentages, each level, each finding, then any limit of the comparison."""
     shares = percentages(levels)
     head = (
         f"traced {shares['traced']}%, judged {shares['judged']}%, evidenced {shares['evidenced']}%;"
@@ -147,6 +167,8 @@ def summary(findings: Sequence[Finding], levels: Mapping[str, str]) -> str:
         *(f"  {req}: {level}" for req, level in sorted(levels.items())),
         *(f"{f.path}:{f.line}: {f.level} {f.rule}: {f.message}" for f in sorted(findings)),
     ]
+    if comparison and comparison.status != "available":
+        lines.append(f"coverage comparison: {comparison.status}: {'; '.join(comparison.reasons)}")
     errors = sum(1 for finding in findings if finding.level == "error")
     lines.append(f"findings: {len(findings)}, errors: {errors}")
     if pending := _pending(findings):

@@ -113,13 +113,18 @@ async function main(file) {
   if (request.tests.length) results = await execute(request);
   if (run.fatal.length) throw new Error(run.fatal[0]);
   const { cases, failures } = reconcile(request, results);
-  const { mutation } = request;
+  const { mutation, selected } = request;
   if (mutation && !run.mutated) throw new Error(`no test loaded ${mutation.path}, so the mutation never ran`);
   const inventory = run.files.filter((each) => each.source).map((each) => [each.path, each.source.inventory]);
   const result = {
     binding: request.binding, mutation, versions: found, failures,
     inventory: Object.fromEntries(inventory.sort()), cases,
   };
+  if (!mutation && !selected) {
+    result.sources = Object.fromEntries(
+      source.survey().map(([name, { error, ...lines }]) => [name, error ? { error: reason(request, error) } : lines]),
+    );
+  }
   fs.writeFileSync(request.output, `${JSON.stringify(result)}\n`, { flag: "wx" });
 }
 

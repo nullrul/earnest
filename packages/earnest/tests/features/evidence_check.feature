@@ -15,6 +15,7 @@ Feature: Evidence check
       | earnest/evidence-failed     | src/checkout/auth.py | 10   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py | 15   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py | 19   | error   |
+      | earnest/uncovered           | src/checkout/auth.py | 28   | note    |
     And the check exits with code 1
 
   @earnest-scn-44
@@ -22,7 +23,7 @@ Feature: Evidence check
     Given the repo maintainer's "seeded-change" repository, with a test too weak for its code
     And the judge is the stub model with the canned evidence verdicts of "seeded-change"
     When the coding agent runs earnest check
-    Then the SARIF log holds no finding at "src/checkout/auth.py" line 28
+    Then the only finding at "src/checkout/auth.py" line 28 is an earnest/uncovered note
     And the SARIF log holds an earnest/evidence-failed finding at "src/checkout/auth.py" line 19
     And both notice verdicts are based on the notice and duration bodies only
     And the only surviving mutations attributed to the notice are on lines 15 and 19

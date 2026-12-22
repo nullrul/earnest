@@ -111,6 +111,9 @@ def cases():
     ]
 
 
+SOURCE = {"loaded": [], "lines": [1, 2, 3, 5], "mixed": []}
+
+
 class Node:
     """Answer each launch in place of the bridge, keeping its request and environment."""
 
@@ -146,6 +149,8 @@ class Node:
             "inventory": {SIGN: [1, 2, 3, 5]},
             "cases": rows,
         }
+        if request["selected"] is None and request["mutation"] is None:
+            data["sources"] = {SIGN: dict(SOURCE)}
         data = self.edit(data, request)
         if data is None:
             pass
@@ -303,6 +308,15 @@ def on_feature(**changes):
     return edit
 
 
+def on_source(**changes):
+    return on_data(sources={SIGN: {**SOURCE, **changes}})
+
+
+def without_sources(data, _):
+    del data["sources"]
+    return data
+
+
 def without_hits(data, _):
     del data["cases"][1]["hits"]
     return data
@@ -374,6 +388,17 @@ INVALID = {
     "loaded outside": (on_case(loaded=["../outside.ts"]), "outside.ts"),
     "loaded absolute": (on_case(loaded=["/etc/passwd"]), "/etc/passwd"),
     "loaded absent": (on_case(loaded=["tests/absent.ts"]), "absent.ts"),
+    "no sources": (without_sources, "sources"),
+    "foreign source": (on_data(sources={SIGN: SOURCE, "src/b.ts": SOURCE}), "src/b.ts"),
+    "missing source": (on_data(sources={}), SIGN),
+    "source key": (on_source(extra=1), "extra"),
+    "source without lines": (on_data(sources={SIGN: {"loaded": []}}), "lines"),
+    "source outside the file": (on_source(lines=[1, 9999]), "9999"),
+    "source beyond the inventory": (on_source(lines=[1, 2, 3, 4, 5]), "inventory"),
+    "source short of the inventory": (on_source(lines=[1]), "inventory"),
+    "source not loaded but measured": (on_source(loaded=None), "inventory"),
+    "source refused but measured": (on_data(sources={SIGN: {"error": "no"}}), "loaded"),
+    "mixed line without code": (on_source(mixed=[4]), "inventory"),
     "two registrations": (repeated, "more than once"),
     "loop at a tagged location": (looped, "more than once"),
     "registration the source does not declare": (undeclared, "3:27"),
@@ -387,6 +412,39 @@ def test_a_result_that_does_not_fit_its_request_is_no_evidence(project, node, in
     with pytest.raises(evidence.EvidenceError, match=message) as error:
         execute(project)
     assert str(error.value).startswith("jest: ")
+
+
+def of_sources(row, inventory):
+    return lambda data, _: {**data, "sources": {SIGN: row}, "inventory": inventory, "cases": []}
+
+
+# [utest->earnest-req-51]
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (on_source(), evidence.Source(frozenset({1, 2, 3, 5}))),
+        (
+            on_source(loaded=[2, 4], lines=[1, 2, 3, 4, 5], mixed=[1]),
+            evidence.Source(frozenset({1, 2, 3, 4, 5}), frozenset({2, 4}), frozenset({1})),
+        ),
+        (of_sources({"loaded": None, "lines": [1], "mixed": []}, {}), evidence.Source(frozenset({1}))),
+        (
+            of_sources({"error": "src/sign.ts holds JSX"}, {}),
+            evidence.Source(reason="no test loads it, and Babel refuses it: src/sign.ts holds JSX"),
+        ),
+    ],
+    ids=["loaded", "run on load", "unloaded", "refused"],
+)
+def test_the_original_run_states_the_executable_lines_of_each_production_file(project, node, edit, expected):
+    node.edit = edit
+    assert execute(project).sources == {SIGN: expected}
+
+
+# [utest->earnest-req-51]
+def test_a_change_states_no_sources(project, node):
+    node.edit = lambda data, request: {**data, "sources": {SIGN: SOURCE}} if request["selected"] else data
+    with pytest.raises(evidence.EvidenceError, match="sources"):
+        challenge(project, NEGATIVE)
 
 
 # [utest->earnest-req-33]
@@ -447,7 +505,11 @@ def test_columns_count_utf16_units_after_the_byte_order_mark_and_crlf_are_read_a
     source = 'export const face = (n: number) =>\r\n  "\U0001f600" + n;\r\n'
     (project / SIGN).write_bytes(b"\xef\xbb\xbf" + source.encode())
     plus = {"path": SIGN, "line": 2, "column": 8, "operator": "+", "replacement": "-"}
-    node.edit = lambda data, _: {**data, "inventory": {SIGN: [1, 2]}}
+    node.edit = lambda data, _: {
+        **data,
+        "inventory": {SIGN: [1, 2]},
+        "sources": {SIGN: {**SOURCE, "lines": [1, 2]}},
+    }
     node.original = [case(NEGATIVE, [1, 2], sites=[plus])]
     assert execute(project).cases[0].sites == (jest_runner.Site(**plus),)
 

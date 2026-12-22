@@ -56,9 +56,10 @@ def edit_test(repo, req):
 # What the log holds.
 
 
-@then(parsers.parse('the SARIF log holds no finding at "{path}" line {line:d}'))
-def no_finding_at(run, path, line):
-    assert (path, line) not in [located(result) for result in results(run)]
+@then(parsers.parse('the only finding at "{path}" line {line:d} is an earnest/uncovered note'))
+def only_uncovered_at(run, path, line):
+    found = [(result["ruleId"], result["level"]) for result in results(run) if located(result) == (path, line)]
+    assert found == [("earnest/uncovered", "note")]
 
 
 @then(parsers.re(r'the SARIF log holds an (?P<rule>earnest/\S+) finding at "(?P<path>[^"]+)" line (?P<line>\d+)'))

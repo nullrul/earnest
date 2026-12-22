@@ -164,6 +164,22 @@ class Fault:
     when: str = "original"
 
 
+@dataclass(frozen=True)
+class Source:
+    """What the bridge reads in one production file. Without a load `loaded` is None."""
+
+    lines: tuple[int, ...] = ()
+    loaded: tuple[int, ...] | None = ()
+    mixed: tuple[int, ...] = ()
+    error: str = ""
+
+    def record(self) -> dict[str, object]:
+        if self.error:
+            return {"error": self.error}
+        loaded = None if self.loaded is None else list(self.loaded)
+        return {"loaded": loaded, "lines": list(self.lines), "mixed": list(self.mixed)}
+
+
 def at(site: Site) -> str:
     return f"{site.path}:{site.line}:{site.operator}"
 
@@ -285,19 +301,32 @@ class JestProject:
         assert text.count(old) == 1, (path, old)
         write(self.root, path, text.replace(old, new))
 
-    def script(self, *cases: Case, faults: tuple[Fault, ...] = (), fake: bool = False) -> None:
-        """State what the files now do. A fault or `fake` keeps the scripted node, since no real tool gives it."""
+    def script(
+        self,
+        *cases: Case,
+        faults: tuple[Fault, ...] = (),
+        fake: bool = False,
+        sources: Mapping[str, Source] | None = None,
+    ) -> None:
+        """State what the files now do. A fault or `fake` keeps the scripted node, since no real tool gives it.
+
+        `sources` states the files that hold more than the lines that the cases run.
+        """
         self.cases = cases
         inventory: dict[str, set[int]] = {}
         for case in cases:
             for path, lines in case.hits.items():
                 inventory.setdefault(path, set()).update(lines)
+        for path, source in (sources or {}).items():
+            if source.loaded is not None and not source.error:
+                inventory.setdefault(path, set()).update(set(source.lines) - set(source.loaded))
         real = shutil.which("node") if REAL and not faults and not fake else None
         script = {
             "real": real,
             "versions": self.versions(),
             "faults": [{"kind": fault.kind, "when": fault.when} for fault in faults],
             "inventory": {path: sorted(lines) for path, lines in inventory.items()},
+            "sources": {path: source.record() for path, source in (sources or {}).items()},
             "cases": [case.record(self.root) for case in cases],
         }
         write(self.tools, "script.json", json.dumps(script))

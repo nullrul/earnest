@@ -137,7 +137,8 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
         "check",
         allow_abbrev=False,
         help="lint, measure the code each tagged test runs, ask the model named by EARNEST_JUDGE, and change that "
-        "code: pytest and mutmut run Python tests, and the project's own Jest 30 runs TypeScript tests",
+        "code: pytest and mutmut run Python tests, and the project's own Jest 30 runs TypeScript tests; also report the "
+        "code that no test runs, and warn where it lost its last test since the main assessment",
     )
     for command in (lint, check):
         command.add_argument(
@@ -210,7 +211,7 @@ def _report(
     run = run or Run()
     if index.scope != "main":
         run = replace(run, scope=index.scope, requirements=_requirements(index))
-    summary = reporter.summary(findings, levels)
+    summary = reporter.summary(findings, levels, run.comparison)
     code = int(index.invalid or any(f.level == "error" for f in findings))
     if blocked and not code:
         if levels:
@@ -294,6 +295,7 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     scope = "main" if change is None else f"change:{change}"
     version = evidence.input_version(root, scope)
     index, levels, findings, record = _read(root, change)
+    main = record if change is None else reporter.read_record(root)
     required = _expected(root, index, levels)
     ordered = required
     if observation is not None:
@@ -312,8 +314,10 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     gaps = structural.measured(index, levels, validation.empty)
     findings.extend(validation.findings)
     findings.extend(gaps)
+    uncovered, comparison = coverage.compare(root, measured, main, blocked=validation.blocked)
+    findings.extend(uncovered)
     if validation.blocked:
-        return _report(index, levels, findings, blocked=True)
+        return _report(index, levels, findings, Run(comparison=comparison), blocked=True)
 
     evidence.verify_tools(root, measured)
     judged = judge.judge(index, levels, model, root, record)
@@ -333,5 +337,11 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     evidence.verify_inputs(root, version, scope)
     evidence.verify_tools(root, measured)
     reporter.write_record(root, record)
-    run = Run(model=model.id, prompt=judge.PROMPT_HASH, observations=tuple(judged.observations), evidence=True)
+    run = Run(
+        model=model.id,
+        prompt=judge.PROMPT_HASH,
+        observations=tuple(judged.observations),
+        evidence=True,
+        comparison=comparison,
+    )
     return _report(index, levels, findings, run)

@@ -1,4 +1,4 @@
-"""Measure the production lines executed by each requirement's linked pytest and Jest cases."""
+"""Measure the production lines that each requirement's linked cases execute, and report those that no case runs."""
 
 import argparse
 import inspect
@@ -8,8 +8,9 @@ import tokenize
 import warnings
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import replace
+from fnmatch import fnmatch
 from io import BytesIO
 from itertools import groupby
 from pathlib import Path
@@ -18,13 +19,18 @@ from uuid import uuid4
 
 import pytest
 from _pytest.config.findpaths import locate_config
+from coverage import Coverage, CoverageException
 
-from earnest import adapters, evidence, jest_runner, pytest_runner
+from earnest import adapters, evidence, jest_runner, judge, pytest_runner
+from earnest.evidence import Source
 from earnest.index import BddNode, Id, Index, Link, Region, digest, has_marks
-from earnest.reporter import canonical
+from earnest.judge.change import Part, entry_parts
+from earnest.reporter import VERSION, Comparison, ComparisonStatus, Finding, Record, canonical
 
 
 _JAVASCRIPT = frozenset({".js", ".jsx", ".mjs", ".cjs"})  # code that no adapter reads
+_NO_JEST = Source(reason="no tag or feature binding names a Jest test, so Jest did not run")
+_BLOCKED = "mandatory evidence is unmet, so a line can lack a test only until that is fixed"
 
 
 def _project_options(copy: Path) -> list[str]:
@@ -110,9 +116,11 @@ def discover(
         # Both runners' executions count before one is matched, so a second claim in either language is ambiguous.
         bdd_nodes, incomplete = _bdd_nodes(required, replace(result, bdd=result.bdd + _jest_executions(jest)))
         regions, hits = _read_regions(copy, result, nodes, bdd_nodes)
+        sources = _python_sources(root, copy, result)
     if jest is None:
         measured = _with_regions(index, regions, bdd_nodes)
-        return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete)
+        sources.update(dict.fromkeys(jest_runner.production(root), _NO_JEST))
+        return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete, sources=sources)
     cases = _owned_cases(jest, nodes, bdd_nodes)
     phases = jest_runner.phases(jest)
     return evidence.Measurement(
@@ -123,6 +131,7 @@ def discover(
         incomplete,
         jest,
         tuple(_unresolved(cases)),
+        {**sources, **jest.sources},
     )
 
 
@@ -262,13 +271,7 @@ def _read_regions(
             for node in cases:
                 observed.setdefault(node, set())
             # The copy can contain generated files that the input version does not bind.
-            if (
-                not cases
-                or not evidence._input(project_path)
-                or relative in result.tests
-                or path.name == "conftest.py"
-                or {"test", "tests"}.intersection(project_path.parts[:-1])
-            ):
+            if not cases or not _is_production(project_path, result.tests):
                 continue
             # Contexts name physical lines. A multiline statement can execute on a continuation line.
             source = path.read_bytes()
@@ -297,6 +300,168 @@ def _read_regions(
     return regions, {node: frozenset(lines) for node, lines in observed.items()}
 
 
+def _is_production(path: Path, tests: set[str]) -> bool:
+    return (
+        evidence._input(path)
+        and path.as_posix() not in tests
+        and path.name != "conftest.py"
+        and not {"test", "tests"}.intersection(path.parts[:-1])
+    )
+
+
+def _python_sources(root: Path, copy: Path, result: pytest_runner.RunnerResult) -> dict[str, Source]:
+    """Read the statements of each production file, from the pytest report or, for a file outside it, by parsing."""
+    copy = copy.resolve()
+    reported = {(copy / name).resolve(): data for name, data in result.files.items()}
+    parser = Coverage(data_file=None, config_file=False)
+    sources = {}
+    for name in adapters.source_paths(root):
+        path, file = Path(name), copy / name
+        test = fnmatch(path.name, "test_*.py") or path.name.endswith("_test.py")
+        if path.suffix != ".py" or test or not _is_production(path, result.tests) or not file.is_file():
+            continue
+        data = reported.get(file)
+        sources[name] = _parsed_source(parser, file, name) if data is None else _measured_source(file, name, data)
+    return sources
+
+
+def _parsed_source(parser: Coverage, file: Path, name: str) -> Source:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            return Source(frozenset(parser.analysis2(str(file))[1]))
+    except (CoverageException, SyntaxError, ValueError) as error:
+        return Source(reason=f"no test loads it, and Python refuses it: {str(error).replace(str(file), name)}")
+
+
+def _measured_source(file: Path, name: str, data: pytest_runner.FileCoverage) -> Source:
+    """Take a statement as run if a case ran any of its lines, or if it is a module or class statement that loaded."""
+    lines = frozenset(data.statements)
+    if not data.executed:
+        return Source(lines)
+    try:
+        source = file.read_bytes()
+        ends, declarations = _logical_ends(source, name, data.statements), _declarations(source, name)
+    except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
+        msg = f"coverage: cannot read measured source: {error}"
+        raise evidence.EvidenceError(msg) from error
+    ran = {
+        _statement_line(line, data.statements, ends)
+        for line, names in ((int(number), names) for number, names in data.contexts.items())
+        if line in declarations or any(names)
+    }
+    return Source(lines, data.executed & ran)
+
+
+def gaps(measured: evidence.Measurement) -> dict[str, frozenset[int]]:
+    """Return the executable lines of each file that no case ran and that did not run on load."""
+    hits = frozenset[tuple[str, int]]().union(*measured.hits.values())
+    found = {
+        path: frozenset(line for line in source.lines - source.ran if (path, line) not in hits)
+        for path, source in measured.sources.items()
+    }
+    return {path: lines for path, lines in found.items() if lines}
+
+
+def compare(
+    root: Path, measured: evidence.Measurement, main: Record, *, blocked: bool
+) -> tuple[list[Finding], Comparison | None]:
+    """Report each gap, and tell the code that lost its last test since the main assessment from the other gaps.
+
+    Without a gap there is no comparison.
+    """
+    findings = [
+        Finding(path, 1, "earnest/unmeasured", path, f"this file has no coverage measurement: {source.reason}")
+        for path, source in measured.sources.items()
+        if source.reason
+    ]
+    uncovered = gaps(measured)
+    if not uncovered:
+        return findings, None
+    parts, unavailable = ([], _BLOCKED) if blocked else _saved_parts(main)
+    places = _places(root, parts, measured.sources)
+    gone = min((part.path for _, part in parts if part.path not in measured.sources), default=None)
+    reasons = {unavailable} if unavailable else set()
+    for path, lines in sorted(uncovered.items()):
+        source = measured.sources[path]
+        outcomes = {
+            line: ((), unavailable) if unavailable else _history(line, places.get(path, []), source.mixed, gone)
+            for line in lines
+        }
+        for outcome, group in groupby(sorted(source.lines), key=outcomes.get):
+            if outcome is not None:
+                region = list(group)
+                findings.append(_gap(path, region[0], region[-1], *outcome))
+                reasons.add(outcome[1])
+    reasons.discard("")
+    status: ComparisonStatus = "unavailable" if unavailable else "partial" if reasons else "available"
+    return findings, Comparison(status, tuple(sorted(reasons)))
+
+
+def _saved_parts(main: Record) -> tuple[list[tuple[str, Part]], str]:
+    """Return the measured code of each requirement in the main assessment, or the reason why it is of no use."""
+    if main.version < VERSION:
+        return [], f"the main assessment has version {main.version}, and a comparison needs version {VERSION}"
+    entries = main.judge.get("requirements")
+    if not isinstance(entries, dict) or not entries:
+        return [], "there is no main assessment"
+    found: list[tuple[str, Part]] = []
+    for owner, entry in sorted(entries.items()):
+        parts = entry_parts(entry.get("regions"))
+        if parts is None or not all(judge._valid_part(part) for part in parts):
+            return [], f"the main assessment holds malformed regions of `{owner}`"
+        found.extend((owner, part) for part in parts if part.type == "impl")
+    return found, ""
+
+
+# Where the saved regions of one file stand now, each with its owner, or None for one whose text has no single place.
+type _Places = list[tuple[str, range] | None]
+
+
+def _places(root: Path, parts: Iterable[tuple[str, Part]], sources: Collection[str]) -> dict[str, _Places]:
+    """Find each saved region at its saved lines, or else at the only other place in its file that holds its text."""
+    texts: dict[str, list[str]] = {}
+    places: dict[str, _Places] = defaultdict(list)
+    for owner, part in parts:
+        if part.path not in sources:
+            continue
+        if part.path not in texts:
+            texts[part.path] = (root / part.path).read_bytes().decode(errors="replace").split("\n")
+        text, wanted = texts[part.path], part.text.split("\n")
+        firsts = [part.first]
+        if text[part.first - 1 : part.last] != wanted:
+            firsts = [at + 1 for at in range(len(text)) if text[at : at + len(wanted)] == wanted]
+        place = (owner, range(firsts[0], firsts[0] + len(wanted))) if len(firsts) == 1 else None
+        places[part.path].append(place)
+    return places
+
+
+def _history(line: int, places: _Places, mixed: Collection[int], gone: str | None) -> tuple[tuple[str, ...], str]:
+    """Return the requirements whose tests ran an uncovered line, or why nobody can tell, or neither for an old gap."""
+    owners = tuple(sorted({place[0] for place in places if place and line in place[1]}))
+    if owners and line in mixed:
+        return (), "the line also holds a declaration, and the main assessment does not tell the two apart"
+    if owners:
+        return owners, ""
+    if None in places:
+        return (), "the code that the main assessment measured in this file has changed"
+    if not places and gone:
+        return (), f"{gone} of the main assessment is gone, and this file may be its new name"
+    return (), ""
+
+
+def _gap(path: str, first: int, last: int, owners: tuple[str, ...], reason: str) -> Finding:
+    lines = f"line {first}" if first == last else f"lines {first} to {last}"
+    if owners:
+        names = ", ".join(f"`{owner}`" for owner in owners)
+        message = f"no measured test runs {lines} of this file any more: in the main assessment, tests of {names} did"
+        return Finding(path, first, "earnest/newly-uncovered", path, message)
+    message = f"no measured test runs {lines} of this file"
+    if reason:
+        message += f"; its comparison is unavailable: {reason}"
+    return Finding(path, first, "earnest/uncovered", path, message)
+
+
 def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict[int, int]:
     """Map physical lines to the end of their Python statement or compound header, never to the end of its suite."""
     ends: dict[int, int] = {}
@@ -315,10 +480,7 @@ def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict
 
 def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]], executed: dict[int, int]) -> set[int]:
     """Share only module and class statements common to every observed load context."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
-        module = compile(source, path, "exec", dont_inherit=True)
-    declarations = set(_import_lines(module))
+    declarations = _declarations(source, path)
     loads: dict[str, set[int]] = defaultdict(set)
     for number, names in contexts.items():
         line = int(number)
@@ -327,6 +489,12 @@ def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]],
                 loads[name].add(executed[line])
     # A lazy import may have just one loader. Separate loads can take different branches.
     return set.intersection(*loads.values()) if loads else set()
+
+
+def _declarations(source: bytes, path: str) -> set[int]:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        return set(_import_lines(compile(source, path, "exec", dont_inherit=True)))
 
 
 def _regions(
@@ -374,5 +542,8 @@ def _import_lines(code: CodeType) -> Iterator[int]:
     """Yield statement lines of the module and its class bodies, including method definitions but excluding calls."""
     yield from (line for _, _, line in code.co_lines() if line is not None)
     for constant in code.co_consts:
-        if isinstance(constant, CodeType) and not constant.co_flags & inspect.CO_NEWLOCALS:
+        # The body of `class A[T]` lies in the scope of its parameters, which runs on load too.
+        if isinstance(constant, CodeType) and (
+            not constant.co_flags & inspect.CO_NEWLOCALS or constant.co_name.startswith("<generic parameters")
+        ):
             yield from _import_lines(constant)

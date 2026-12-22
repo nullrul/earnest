@@ -176,6 +176,7 @@ Feature: Judge check
       | earnest/evidence-failed     | src/checkout/auth.py           | 10   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py           | 15   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py           | 19   | error   |
+      | earnest/uncovered           | src/checkout/auth.py           | 28   | note    |
     And the check exits with code 1
 
   @earnest-scn-36

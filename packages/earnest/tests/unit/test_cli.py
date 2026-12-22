@@ -967,6 +967,7 @@ def test_check_runs_the_layers_in_order_and_reports_their_findings_together(fixt
         ("earnest/no-statement", "error"),
         ("earnest/judge-not-satisfied", "warning"),
         ("earnest/evidence-failed", "error"),
+        ("earnest/uncovered", "note"),  # clear_failures, which no test calls
     }
     assert ("src/checkout/auth.py", 19) in [
         located(f) for f in shown["results"] if f["ruleId"] == "earnest/evidence-failed"

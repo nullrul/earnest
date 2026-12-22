@@ -95,6 +95,9 @@ def test_the_script_states_what_the_real_packages_observe(tmp_path, capsys, name
     with patch.object(jest_runner, "run", observe_run):
         project.check(capsys)
     observed = {case.node: case for case in results[0].cases}
+    script = json.loads(read(project.tools, "script.json"))
+    needing = {path: source.lines - source.ran for path, source in results[0].sources.items()}
+    assert needing == {path: set(lines) for path, lines in script["inventory"].items()}
     assert observed.keys() == {case.node(project.root) for case in project.cases}
     for case in project.cases:
         real, stated = observed[case.node(project.root)], case.record(project.root)

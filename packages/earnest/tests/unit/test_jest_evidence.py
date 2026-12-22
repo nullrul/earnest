@@ -90,13 +90,20 @@ def detected(each, _):
     return {**each, **failure()}
 
 
+def measured_lines(data, _):
+    """State the lines of SOURCE, which only an original run also gives as the file's executable lines."""
+    lines = [2, 3, 4, 6]
+    sources = {"sources": {SIGN: {**data["sources"][SIGN], "lines": lines}}} if "sources" in data else {}
+    return {**data, "inventory": {SIGN: lines}, **sources}
+
+
 @pytest.fixture
 def node(monkeypatch):
     """Answer the bridge alone. pytest and mutmut stay real processes."""
     fake, real = Node(), evidence._process
     fake.original = cases()
     fake.changed = detected
-    fake.edit = lambda data, _: {**data, "inventory": {SIGN: [2, 3, 4, 6]}}
+    fake.edit = measured_lines
     fake.programs = []
 
     def process(command, root, env):

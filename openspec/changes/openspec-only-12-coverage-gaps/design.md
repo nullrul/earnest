@@ -25,15 +25,15 @@ Production paths start at `packages/earnest/src/earnest/`.
 | `RULES`, `Run`, `sarif`, `summary` | `reporter.py` | Three rules and the comparison state | SARIF and summary, no record change |
 
 Tests, all under `packages/earnest/tests/`: `features/coverage_gaps.feature`, `steps/test_coverage_gaps.py`,
-`unit/test_coverage_gaps.py` and `integration/test_coverage_gaps.py` (all new). Edit `features/evidence_check.feature`,
+`unit/test_coverage_gaps.py`, `integration/test_coverage_gaps.py` and `coverage_gaps_support.py` (all new). Edit `features/evidence_check.feature`,
 the scripted Node runtime and existing tests whose exact finding lists gain a note.
 
 ### Data
 
 | Record | Fields |
 | --- | --- |
-| Source, in `Measurement.sources` by path | `lines`: executable lines that need a test. `mixed`: those that also hold a declaration. `reason`: why the file is unmeasured, else empty |
-| Bridge `sources`, by path | `loaded`, `lines` and `mixed`, or `error` |
+| Source, in `Measurement.sources` by path | `lines`: executable lines. `ran`: those that ran on load, or that a case ran on a continuation line. `mixed`: those that also hold a declaration. `reason`: why the file is unmeasured, else empty |
+| Bridge `sources`, by path | `loaded` (the lines that ran on load, or null without a load), `lines` and `mixed`, or `error` |
 | `earnest/uncovered` (new, note) | First line of a region. The message gives its last line, and the reason if its comparison is unavailable |
 | `earnest/newly-uncovered` (new, warning) | The same, with the requirements whose saved code held it |
 | `earnest/unmeasured` (new, note) | Line 1 of the file, with the reason |

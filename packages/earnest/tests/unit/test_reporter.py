@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from earnest import reporter
-from earnest.reporter import Finding, Record, RecordError, Run
+from earnest.reporter import Comparison, Finding, Record, RecordError, Run
 from tests.sarif import sarif_run
 
 
@@ -30,6 +30,9 @@ def test_each_rule_has_its_sarif_level():
         "earnest/orphaned": "error",
         "earnest/other-project": "error",
         "earnest/pending": "note",
+        "earnest/uncovered": "note",
+        "earnest/unmeasured": "note",
+        "earnest/newly-uncovered": "warning",
         "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",
         "earnest/override-drift": "warning",
@@ -102,6 +105,29 @@ def test_pending_links_are_counted_separately_from_delta_errors():
 def test_reports_without_pending_links_omit_the_count():
     assert "pending" not in sarif_run(reporter.sarif(FINDINGS, LEVELS, Run()))["properties"]
     assert "pending:" not in reporter.summary(FINDINGS, LEVELS)
+
+
+# [utest->earnest-req-52]
+@pytest.mark.parametrize(
+    ("comparison", "line"),
+    [
+        (Comparison("unavailable", ("no record",)), "coverage comparison: unavailable: no record\n"),
+        (Comparison("partial", ("edited", "gone")), "coverage comparison: partial: edited; gone\n"),
+        (Comparison("available"), None),
+        (None, None),
+    ],
+)
+def test_the_report_states_how_far_the_gaps_could_be_compared(comparison, line):
+    properties = sarif_run(reporter.sarif(FINDINGS, LEVELS, Run(comparison=comparison)))["properties"]
+    summary = reporter.summary(FINDINGS, LEVELS, comparison)
+    if comparison is None:
+        assert "coverageComparison" not in properties
+    else:
+        assert properties["coverageComparison"] == {
+            "status": comparison.status,
+            "reasons": list(comparison.reasons),
+        }
+    assert line in summary if line else "coverage comparison" not in summary
 
 
 def test_each_result_sits_at_its_percent_encoded_file_with_its_message_over_its_observation():

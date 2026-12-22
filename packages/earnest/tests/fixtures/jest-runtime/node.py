@@ -66,7 +66,7 @@ def result(script, request):
         for case in script["cases"]
         if case["file"] in request["tests"] and (request["selected"] is None or case["node"] in request["selected"])
     ]
-    return {
+    data = {
         "binding": request["binding"],
         "mutation": request["mutation"],
         "versions": script["versions"],
@@ -74,6 +74,16 @@ def result(script, request):
         "inventory": script["inventory"],
         "cases": cases,
     }
+    if request["selected"] is None and request["mutation"] is None:
+        data["sources"] = {path: source(script, path) for path in request["production"]}
+    return data
+
+
+def source(script, path):
+    """Return the stated source, or by default one that holds just the lines that the cases ran."""
+    ran = script["inventory"].get(path)
+    default = {"loaded": None if ran is None else [], "lines": ran or [], "mixed": []}
+    return script["sources"].get(path, default)
 
 
 def spoil(kind, data, request):

@@ -196,6 +196,36 @@ Both commands exit 2 for an invalid or repeated selection or when the project ha
 an open change. Each selected `spec.md` must be readable and contain a delta operation. A valid removal
 can leave zero requirements. With zero requirements and no errors, `lint` exits 0 and `check` exits 2.
 
+### Find code that no test runs
+
+`earnest check` also reports the Python and TypeScript production code that no measured pytest or Jest case runs, linked
+or not. These findings never change the exit code, a trace level or your files. Lint does not report them.
+
+| Rule | Level | Meaning |
+| --- | --- | --- |
+| `earnest/uncovered` | note | No test runs these lines. This includes a file that no test loads, which Earnest reads without running it. |
+| `earnest/newly-uncovered` | warning | The same, but tests of the named requirements ran them in the last main assessment. Code can stay behind like this when a scenario is removed. |
+| `earnest/unmeasured` | note | The file has no measurement, for the reason given: it does not parse, it holds JSX, or no tag or binding makes Jest run. |
+
+The baseline is always the last completed check of the main specs, also with `--change NAME`. So a loss stays a warning
+on every check of the change and on the first main check after archiving. That check becomes the new baseline, and the
+next one reports an ordinary gap. Moved code is still compared if its text is unchanged and stands only once in its file.
+
+`coverageComparison` in the SARIF run properties holds a `status` and its `reasons` whenever there is uncovered code. It is
+`unavailable` without a version 4 main assessment, with a malformed one, or while mandatory evidence is unmet. It is
+`partial` if some lines cannot be compared, for example because the measured code of their file was edited. The summary
+repeats both states, and the notes on those lines give the reason. An unavailable comparison does not mean that nothing was lost.
+
+Know these limits:
+
+- One line is the unit. A line counts as run when some code on it ran, even if another branch on it did not.
+- Python module and class statements that ran on import count as run. A function body that ran only on import or in a Jest hook
+  does not. In a TypeScript file that a test loads, all module-level code counts as run, also a branch that was not taken.
+- Code that a test runs in another process shows as a gap.
+- Python follows coverage.py's default exclusions, such as `# pragma: no cover`. TypeScript types, enums, imports and
+  re-exports are never a gap.
+- Test files, helpers, typings, generated folders and nested projects are left out.
+
 ### Choosing a judge
 
 `earnest check` requires an explicit `EARNEST_JUDGE` even when verdicts are saved.

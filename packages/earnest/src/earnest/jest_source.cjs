@@ -7,6 +7,7 @@
  */
 "use strict";
 
+const fs = require("node:fs");
 const path = require("node:path");
 
 // Alone on a line these show no executed code. The operators that join the arms are here because such a line belongs
@@ -35,18 +36,20 @@ const MODULE_CONTEXT = new Set([
 
 /** What the bridge configures once and the three modules share. `fatal` holds the reasons to reject the whole run. */
 const run = { request: null, load: null, files: [], suites: [], suite: null, mutated: false, fatal: [] };
+let options;
 let transformer;
 
 function configure(request, load) {
   Object.assign(run, { request, load });
-  transformer = load("babel-jest").default.createTransformer({
+  options = {
     babelrc: false,
     configFile: false,
     parserOpts: { tokens: true },
     presets: [load.resolve("@babel/preset-typescript")],
     plugins: [plugin, load.resolve("@babel/plugin-transform-modules-commonjs")],
     overrides: [{ test: /\.[cm]?jsx?$/, sourceType: "unambiguous" }],
-  });
+  };
+  transformer = load("babel-jest").default.createTransformer(options);
 }
 
 function relative(filename) {
@@ -59,15 +62,19 @@ function note(suite, name) {
   if (name !== suite.file && !run.request.production.includes(name)) suite.loaded.add(name);
 }
 
+/** Return a text without its byte order mark and with one newline for each CRLF. */
+function normal(text) {
+  return text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
+}
+
 /** Transform one file for Jest. */
-function transform(original, filename, options) {
+function transform(original, filename, jest) {
   const name = relative(filename);
   // JSON cannot tell that it was loaded, as code does, but Jest passes it here each time. It also passes this package's
   // own environment module, which is outside the project.
   if (name?.endsWith(".json")) note(run.suite, name);
   if (name === null || !/\.[cm]?[jt]sx?$/.test(filename)) return { code: original };
-  const text = original.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
-  const { code, map } = transformer.process(text, filename, options);
+  const { code, map } = transformer.process(normal(original), filename, jest);
   // Everything runs inside `load`, so that it also learns when the module throws. An arrow function keeps the `this`,
   // the `arguments` and the scoping of the module, and the prefix adds no line for the source map to miss.
   const id = run.files.findIndex((known) => known.path === name);
@@ -177,7 +184,7 @@ function locate(t, program, at, call, ownFit) {
  * A unit is a stretch of the original text that runs or does not run as a whole: a function, a statement, an arm of a
  * condition or an operator. A nested unit takes its text from the one around it, so each token has one innermost unit
  * that decides whether the token ran. The kinds are "code", "operator", "context" (never a hit, but of use to a
- * judge) and "load" (runs as the module loads).
+ * judge) and "load" (runs as the module loads). A unit with `loads` runs with its module, whatever its kind.
  */
 class Instrumenter {
   constructor(t, file, name, at, hit) {
@@ -250,8 +257,11 @@ class Instrumenter {
         this.bound(node, statement, ctx, "context");
       } else if (node.type === "ClassDeclaration") {
         this.classes(node, statement, ctx);
+      } else if (node.type === "TSModuleDeclaration" || node.type === "ExportNamedDeclaration") {
+        return this.visit(statement, ctx); // a namespace holds statements, and a list of exports runs nothing
       } else {
-        return this.visit(statement, ctx);
+        const unit = this.unit("load", statement, ctx.unit, { loads: true });
+        return this.visit(statement, { ...ctx, unit });
       }
       return statement;
     });
@@ -263,7 +273,7 @@ class Instrumenter {
     const inner = uncast(value);
     if (FUNCTIONS.has(inner.type)) this.callable(inner, ctx, span);
     else if (/^Class/.test(inner.type)) this.classes(inner, span, ctx);
-    else this.visit(value, { ...ctx, unit: this.unit(kind, span, ctx.unit) });
+    else this.visit(value, { ...ctx, unit: this.unit(kind, span, ctx.unit, { loads: true }) });
   }
 
   callable(node, ctx, span = node) {
@@ -474,14 +484,14 @@ class Instrumenter {
   /** Visit a class. What it declares is context once one of its members ran. */
   classes(node, span, ctx) {
     const members = [];
-    const header = ctx.runs ? ctx.unit : this.unit("context", span, ctx.unit, { needs: members });
+    const header = ctx.runs ? ctx.unit : this.unit("context", span, ctx.unit, { needs: members, loads: true });
     if (node.superClass) node.superClass = this.visit(node.superClass, { ...ctx, unit: header });
     const inside = { ...ctx, unit: header, members };
     for (const member of node.body.body) {
       if (FUNCTIONS.has(member.type)) this.callable(member, inside);
       else if (PROPERTIES.has(member.type) && member.value) this.property(member, inside);
       else if (member.type === "StaticBlock") {
-        this.visit(member, { ...ctx, unit: ctx.runs ? header : this.unit("load", member, header) });
+        this.visit(member, { ...ctx, unit: ctx.runs ? header : this.unit("load", member, header, { loads: true }) });
       } else this.unit("context", member, header, { needs: ctx.runs ? [ctx.unit] : members });
     }
     return node;
@@ -527,7 +537,13 @@ class Instrumenter {
     }
     for (const unit of this.units) if (unit.site) unit.lines.add(unit.site.line);
     const inventory = this.units.filter((unit) => unit.kind === "code").flatMap((unit) => [...unit.lines]);
-    return { units: this.units, inventory: sorted(inventory) };
+    const context = this.units.filter((unit) => unit.kind === "context" && !unit.loads);
+    return {
+      units: this.units,
+      inventory: sorted(inventory),
+      loads: sorted(this.units.filter((unit) => unit.loads).flatMap((unit) => [...unit.lines])),
+      declared: new Set(context.flatMap((unit) => [...unit.lines])),
+    };
   }
 }
 
@@ -581,4 +597,25 @@ function attribute(seen) {
   return found;
 }
 
-module.exports = { attribute, configure, note, process: transform, relative, run };
+/** Return the executable lines of each production file. Transform a file that no test loaded, but never run it. */
+function survey() {
+  const { root, production } = run.request;
+  const find = (name) => run.files.find((file) => file.path === name && file.source)?.source;
+  return production.map((name) => {
+    const loaded = find(name);
+    try {
+      const filename = path.join(root, name);
+      if (!loaded) {
+        const text = normal(fs.readFileSync(filename, "utf8"));
+        run.load("@babel/core").transformSync(text, { ...options, filename, code: false });
+      }
+      const { inventory, loads, declared } = loaded ?? find(name);
+      const lines = sorted([...inventory, ...loads]);
+      return [name, { loaded: loaded ? loads : null, lines, mixed: lines.filter((line) => declared.has(line)) }];
+    } catch (error) {
+      return [name, { error }];
+    }
+  });
+}
+
+module.exports = { attribute, configure, note, process: transform, relative, run, survey };
