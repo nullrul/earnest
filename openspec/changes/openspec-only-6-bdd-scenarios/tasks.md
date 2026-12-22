@@ -68,12 +68,12 @@ Run from the root with disposable projects under `packages/earnest/tests/`. Call
   test selection before accepting a result. Run both mutation scenarios and the seeded checks.
 - [x] 2.16 Bind detection keys to current BDD inputs and withhold stale credit. Check file-only lint, edits,
   unchanged repeats, independent scopes and compatible extensions. Preserve the existing judge fingerprints.
-- [ ] 2.17 Check the project migration. Compare all main and selected IDs, existing overrides and saved
+- [x] 2.17 Check the project migration. Compare all main and selected IDs, existing overrides and saved
   verdict compatibility in disposable copies. Verify the selected and projected inventories each give
   34 requirements and 95 matched scenarios. Keep real assessments unchanged.
 - [x] 2.18 Update the root guidance, verification recipes and exact fixture inventory. Verify the examples
   offline, including the pytest-bdd prerequisite, missing hooks and an unchanged repeat with zero new calls.
-- [ ] 2.19 Exercise the CLI and an isolated wheel with real passing tests, a broken case and a warm repeat.
+- [x] 2.19 Exercise the CLI and an isolated wheel with real passing tests, a broken case and a warm repeat.
   Compare reports, exits, assessment writes and offline judge calls. Run strict active and archived OpenSpec checks.
 
 - [x] 2.20 Runner review — Require the complete sequence of attempted and successful steps for credit. Test partial event streams and remove the unused callback argument flagged by Vulture. Repeat runner, CLI and Python checks.
@@ -98,19 +98,21 @@ Run from the root with disposable projects under `packages/earnest/tests/`. Call
 
 - [x] 2.32 Removal control — Inspect saved detection rows after removing a scenario. The surviving owner must retain only its current scenario, feature and bound node even while the removed tag remains pending.
 
+- [x] 2.33 Diagram review — Show the complete and incomplete matches returned by `_bdd_nodes`, the fourth argument to `_read_regions` and the separate selection of exact BDD nodes. Compare the updated runtime paths to the implementation.
+
 ## 3. Definition of done
 
 - [x] 3.1 Run all 49 delta scenarios and the [exit command](proposal.md#exit-scenario) on the final diff.
   Show commands, output and exits. Both commands must locate all three gaps and exit 1 in the exit fixture.
-- [ ] 3.2 Confirm the full suite, Python and documentation lint, type checks and build in
+- [x] 3.2 Confirm the full suite, Python and documentation lint, type checks and build in
   [ordinary CI](/.github/workflows/ci.yml) at the verified candidate. Use only focused local checks.
-- [ ] 3.3 Map every effective spec scenario by ID and title to one passing behaviour test. Verify current
+- [x] 3.3 Map every effective spec scenario by ID and title to one passing behaviour test. Verify current
   unit and integration links separately and compare each claimed location to its source.
-- [ ] 3.4 Review the diff independently for defects and simplification. Add a task for each finding,
+- [x] 3.4 Review the diff independently for defects and simplification. Add a task for each finding,
   fix it and repeat all five verification points on the corrected diff, including normal CI.
-- [ ] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve critical issues and
+- [x] 3.5 Run `openspec-verify-change` on the final diff and show the report. Resolve critical issues and
   warnings and check unverified items by hand. Compare all linked designs, call paths and layers.
-- [ ] 3.6 Record recurring lessons and where the controls live, or record none. Verify all tasks are ticked.
+- [x] 3.6 Record recurring lessons and where the controls live, or record none. Verify all tasks are ticked.
 
 ## Behaviour before implementation
 
@@ -281,6 +283,96 @@ override fingerprints and mutations matched. Removing the feature produced gaps 
 45. Removing only its binding kept lint green and blocked check at feature lines 4, 10 and 16 without
 writing an assessment. These checks used pytest-bdd 8.1.0. The copies were staged from the file inventory.
 The separate fixture builder was unverified because `rsync` was unavailable.
+
+### Migration and installed commands
+
+At [the implementation revision](https://github.com/nullrul/earnest/commit/ad58abe7275bcf37a563cb3945a44e61d35739e3), a disposable
+copy of the main specs still showed exactly 18 orphaned IDs before sync. These were the new
+`earnest-req-43` and `earnest-scn-92` through `earnest-scn-108`. Projecting the five deltas into that
+copy gave 34 traced requirements and zero findings. The selected preview had the same requirements
+and all 95 pairs. Existing overrides and compatible saved answers were checked on isolated fixtures.
+
+Both installations ran the same twelve console checks on two first additions with no main spec.
+The judge executable was an isolated recording double. The counts below are per installation.
+Each fresh call answered two questions. Observations from a prior verdict are not new calls.
+
+| Check | Exit | Unit runs | BDD runs | New requests | Observations | Saved bytes unchanged |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lint-A` | 0 | 0 | 0 | 0 | 0 | yes |
+| `A` | 0 | 1 | 1 | 1 | 2 | no |
+| `lint-B` | 0 | 0 | 0 | 0 | 0 | yes |
+| `B` | 0 | 1 | 1 | 1 | 2 | no |
+| `warm-B` | 0 | 1 | 1 | 0 | 2 | yes |
+| `lint-warm-B` | 0 | 0 | 0 | 0 | 0 | yes |
+| `broken-B` | 1 | 1 | 1 | 0 | 0 | yes |
+| `broken-bdd-B` | 1 | 1 | 1 | 0 | 0 | yes |
+| `missing-bdd-B` | 1 | 1 | 0 | 0 | 0 | yes |
+| `restored-A` | 0 | 1 | 1 | 0 | 2 | yes |
+| `invalid-lint` | 2 | 0 | 0 | 0 | 0 | yes |
+| `invalid-check` | 2 | 0 | 0 | 0 | 0 | yes |
+
+The wrong implementation, wrong BDD assertion and absent binding each blocked both reuse and new
+judgement. The restored selection measured both tests and reused the saved answers. The checkout and
+wheel produced identical assessment hashes after each operation. No live model was used.
+
+### Runtime check
+
+The implementation passes complete BDD matches as a fourth input to `_read_regions`. The updated
+[diagram](design.md#require-fresh-executable-evidence) shows that call and the separate diagnostic
+path for interrupted steps. It also distinguishes exact BDD selections from ordinary parameter
+groups. Independent review confirmed the five paths against the implementation and linked design.
+A source comparison matched 50 calls and the implementation references for all 11 requirements.
+
+After this documentation correction, the eight behaviour commands above again passed 49 cases
+in total. The exit command gave `1 passed, 12 deselected` with exit 0. Python lint, type checks and strict
+OpenSpec checks passed again. Production and test inputs were byte-identical to the checked revision.
+
+### Candidate checks
+
+- [Branch CI](https://github.com/nullrul/earnest/actions/runs/50984497218) and [PR CI](https://github.com/nullrul/earnest/actions/runs/50984504554) at [`ad58abe`](https://github.com/nullrul/earnest/commit/ad58abe7275bcf37a563cb3945a44e61d35739e3) each passed 1507 tests with 96% reported coverage, Python and documentation lint, and the package build.
+
+All 95 main and proposed scenarios match BDD cases by ID and title. Both CI logs confirm
+that all 95 BDD tests passed.
+
+The wheel and source distribution matched all 20 tracked package files. The unpacked wheel
+and checkout agreed on exit codes, findings, levels and assessment digests for 9 independent
+offline CLI checks. The additional twelve checks per installation and exact request counts are listed in
+[Migration and installed commands](#migration-and-installed-commands).
+
+### OpenSpec verification
+
+**Completeness.** All 11 requirements have implementation evidence. All 49 delta scenarios passed
+and had one matching ID and title. The first verification report left only this verification task
+open. The final task count includes the review corrections.
+
+**Correctness.** These locations are pinned to the tested revision. The scenario counts refer to
+the [focused runs](#verification-record), including distinct detections on one shared line,
+a case reaching no production code, a broken outline row and a retired link that supplied no credit.
+
+| Requirement | Implementation | Passing scenarios |
+| --- | --- | --- |
+| `earnest-req-1` | [`traced`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/structural.py#L55-L66), [`_bdd_links`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/structural.py#L191-L207) | 4 |
+| `earnest-req-2` | [`questions`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/judge/__init__.py#L299-L306), [`not_satisfied`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/judge/__init__.py#L703-L711) | 3 |
+| `earnest-req-4` | [`_campaign_nodes`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L487-L493), [`_check_campaign`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L550-L563) | 6 |
+| `earnest-req-5` | [`_bindings`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L969-L997), [`keys`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L1084-L1111) | 3 |
+| `earnest-req-6` | [`_holds`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/judge/__init__.py#L719-L720), [`overrides`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/judge/__init__.py#L672-L687) | 4 |
+| `earnest-req-27` | [`_plan`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/judge/__init__.py#L471-L481), [`_diffs`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/judge/__init__.py#L620-L629) | 3 |
+| `earnest-req-33` | [`_execution`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/pytest_runner.py#L248-L272), [`validate`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L341-L378) | 10 |
+| `earnest-req-38` | [`_main`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/cli.py#L72-L112), [`_requirements`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/cli.py#L124-L139) | 4 |
+| `earnest-req-41` | [`_bdd_links`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/structural.py#L191-L207), [`_bdd_cases`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L263-L273) | 4 |
+| `earnest-req-42` | [`_check`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/cli.py#L175-L208), [`verify_inputs`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/evidence.py#L673-L682) | 4 |
+| `earnest-req-43` | [`scan`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/adapters/gherkin.py#L144-L163), [`Index`](https://github.com/nullrul/earnest/blob/ad58abe7275bcf37a563cb3945a44e61d35739e3/packages/earnest/src/earnest/index.py#L246-L351) | 4 |
+
+**Coherence.** The five [runtime paths](design.md#runtime) match the linked architecture and
+structure. The index owns pairing. Pytest supplies attempt-bound facts. Coverage assigns complete
+nodes to the parent requirement. Validation blocks missing evidence before the judge, including
+before reuse. Detection checks the selected tests and saves current source fingerprints. Lint
+rehashes the eligible files without running tests. No extra forwarding layer was needed.
+
+Manual checks compared the CLI and wheel, exact callback and source locations, all 95 BDD mappings,
+the selected and projected inventories and both CI logs. The separate fixture builder limitation
+is recorded in [guide checks](#guide-checks). The final report has no unresolved critical issue or
+warning for this change.
 
 ## Scope paths
 

@@ -22,7 +22,7 @@ Use an offline judge for verification. Paths in the table start at `packages/ear
 | `_read`, `_requirements`, `_lint`, `_check` | `cli.py` | Selected scope, links, history and outcomes | Eligibility, preview and exit | Order existing commands and report only valid links |
 | `required_cases`, `validate` | `evidence.py` | Required kinds, static pairings, run and input version | Obligations before a run, then eligibility or failures | Read the current inventory |
 | `run`, `pytest_bdd_before_scenario`, `pytest_bdd_before_step`, `pytest_bdd_after_step`, `pytest_bdd_after_scenario` (hooks new) | `pytest_runner.py` | Disposable project and fresh binding | Existing phase and context results plus bound BDD executions | Run pytest once, write and validate private results |
-| `discover`, `_read_regions` | `coverage.py` | Obligations, executions and exact node contexts | Per-case `Measurement`, implementation regions and ownership | Original lines from the checked copy |
+| `discover`, `_bdd_nodes`, `_read_regions` | `coverage.py` | Obligations, executions and exact node contexts | Per-case `Measurement`, implementation regions and ownership | Original lines from the checked copy |
 | `gather`, `_campaign`, `_check_campaign`, `key`, `keys` | `evidence.py` | Verified nodes, regions and saved inputs | Per-owner mutation results and compatible evidence keys | Separate temporary copy per campaign, file-only lint comparison |
 
 Under `packages/earnest/tests/` edit the matching `features/*.feature` and `steps/test_*.py` pairs for
@@ -132,8 +132,9 @@ sequenceDiagram
   P->>R: pytest_runtest_logreport per phase
   R-->>V: RunnerResult including bound executions
   V->>E: verify_inputs(copy, version, index.scope)
-  V->>V: _read_regions(copy, result, nodes)
-  V-->>C: Measurement with independent hits and BDD nodes on measured.index
+  V->>V: _bdd_nodes(required, result) splits complete bindings from unfinished attempts
+  V->>V: _read_regions(copy, result, nodes, bdd_nodes)
+  V-->>C: Measurement with hits, complete BDD nodes on measured.index and separate diagnostics
   C->>E: validate(root, version, required, measured, scope)
   C->>C: structural.measured(index, levels, empty)
   alt mandatory evidence unavailable
@@ -205,8 +206,9 @@ sequenceDiagram
   C->>E: gather(root, index, judged.levels, failing=measured.failing)
   loop each eligible requirement
     E->>E: key with feature and binding inputs
-    E->>E: _campaign with this owner's linked nodes
-    E->>E: _check_campaign against observed test keys
+    E->>E: _campaign_nodes selects ordinary groups and exact BDD nodes
+    E->>E: _campaign with this owner's selection
+    E->>E: _check_campaign confirms exact BDD nodes before grouping ordinary results
   end
   alt incomplete results or changed inputs
     E-->>C: EvidenceError, preserve assessment
