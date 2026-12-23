@@ -830,7 +830,6 @@ def test_one_pass_and_one_current_call_for_each_case_are_matched_independently_o
     assert outputs.assess_counter(*evidence) == ([], [])
 
 
-# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("kind", ["tests", "calls"])
 @pytest.mark.parametrize("problem", ["absent", "duplicate", "other-zero", "node", "id", "binding", "build"])
@@ -851,7 +850,7 @@ def test_missing_duplicate_unrelated_and_stale_observations_do_not_count(evidenc
     assert outputs.assess_counter(*evidence) == ([], gaps)
 
 
-# [utest->earnest-req-48]
+# [utest->earnest-req-49]
 @pytest.mark.parametrize("kind", ["tests", "calls"])
 @pytest.mark.parametrize("rows", [None, {}, ["passed"] * 5], ids=["absent", "no-list", "no-records"])
 def test_observations_without_records_bind_no_result_to_any_case(evidence, kind, rows):
@@ -861,7 +860,7 @@ def test_observations_without_records_bind_no_result_to_any_case(evidence, kind,
 
 
 # Results count only for a checked build and the five planned cases, each with a test of its own.
-# [utest->earnest-req-48]
+# [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "problem",
     ["unchecked", "no-build", "no-binding", "no-cases", "missing-case", "other-case", "repeated-case", "shared-test"],
@@ -889,7 +888,8 @@ def test_results_without_a_checked_build_or_a_complete_plan_are_bound_to_nothing
 
 
 # A failure counts as one only for the attempt and the build that it was observed on.
-# [utest->earnest-req-48]
+# [utest->earnest-req-49]
+# [utest->earnest-req-50]
 @pytest.mark.parametrize("stale", [None, "binding", "build"])
 @pytest.mark.parametrize(
     ("kind", "change"),
@@ -919,7 +919,6 @@ def _with_optional_test(evidence, **change):
     return outputs.assess_counter(*evidence)
 
 
-# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "phases",
@@ -931,7 +930,6 @@ def test_an_optional_test_that_skips_on_the_checked_build_leaves_its_evidence_co
 
 
 # A skip is set aside only if its record names this attempt, the checked build and a test that the plan does not bind.
-# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "change",
@@ -963,7 +961,6 @@ def test_a_test_outside_the_plan_that_did_not_simply_skip_leaves_a_gap(evidence,
     assert _with_optional_test(evidence, **change) == ([], ["Unexpected number of counter tests"])
 
 
-# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
 @pytest.mark.parametrize("outcome", ["skipped", "missing", None])
@@ -976,7 +973,6 @@ def test_the_unit_call_alone_cannot_cover_an_incomplete_test_phase(evidence, pha
     _gap(evidence, "tests", "capacity-req-1")
 
 
-# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "change", [{"args": [5, 6]}, {"args": [False, 0]}, {"exit": False}, {"output": None}, {"note": "unplanned"}]
@@ -1737,7 +1733,6 @@ def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_comp
 
 # The plan names no environment, terminal or standard input, so a command that saw them could depend on something that
 # no version binds. Its own messages must not mix with the receipt either.
-# [utest->earnest-req-48]
 def test_a_launched_command_sees_nothing_of_the_caller_that_the_plan_does_not_bind(tmp_path, monkeypatch, capfd):
     project, inputs, command = _declared(tmp_path)
     inputs["generator"].write_text("""import json, os, sys
@@ -1771,7 +1766,7 @@ print("a message of the generator", file=sys.stderr)
     assert capfd.readouterr().err == ""
 
 
-# [utest->earnest-req-48]
+# [utest->earnest-req-50]
 @pytest.mark.parametrize(
     ("before", "after", "data", "result"),
     [
@@ -1782,7 +1777,7 @@ print("a message of the generator", file=sys.stderr)
     ],
     ids=["in-time", "silent", "expired-before", "expired-after"],
 )
-def test_a_reply_is_bound_to_the_plan_only_before_its_deadline(tmp_path, monkeypatch, *, before, after, data, result):
+def test_a_reply_counts_only_before_the_deadline(tmp_path, monkeypatch, *, before, after, data, result):
     # No process stands behind this one. A mock's own pid counts as 1, and a stop would signal the group of init.
     process = MagicMock(returncode=0, pid=None)
     monkeypatch.setattr(supervisor, "_stop", Mock(side_effect=AssertionError("must not signal a process")))
@@ -1812,7 +1807,7 @@ def _failed_test(behavior):
 
 
 # The receipt keeps the proof of the checked build, but verifies the attempt only with results of that very build.
-# [utest->earnest-req-48]
+# [utest->earnest-req-49]
 # [utest->earnest-req-50]
 @pytest.mark.parametrize(
     ("edit", "status", "behavior_status", "reasons"),
