@@ -87,6 +87,14 @@ Feature: Evidence check
     And the requirement stays judged
     And the check exits with code 1
 
+  @earnest-scn-194
+  Scenario: A no cover pragma on code that the tests run fails the check
+    Given the coding agent has a project whose exact test runs a line under a no cover pragma
+    When the coding agent runs earnest check
+    Then the log holds an earnest/evidence-failed error at line 2 of the code that says "pragma: no cover"
+    And the requirement stays judged
+    And the check exits with code 1
+
   @earnest-scn-191
   Scenario: A decorated function is reported and keeps the requirement judged
     Given the coding agent has a project whose test runs a plain function and a decorated one

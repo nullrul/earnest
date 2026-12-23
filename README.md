@@ -153,12 +153,16 @@ A mutation check only says something about code that gets mutated. Earnest repor
 | What the measured code holds | Result |
 | --- | --- |
 | A `# pragma: no mutate` comment, in any form, that hides a mutant | An `earnest/evidence-failed` error at each hidden line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
+| A `# pragma: no cover` comment over code that the tests run and that holds a mutant | An `earnest/evidence-failed` error at each such line, exit 1. Move the pragma to lines that no test runs, or remove it and add tests or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
 | A decorated function with code that mutmut would change without the decorator | An `earnest/unmutated` warning. The requirement stays judged, never evidenced, and the exit code does not change. |
 | Nothing at all to mutate, in Python and TypeScript together | An `earnest/unmutated` warning: nothing shows that the tests check anything. The requirement stays judged, never evidenced, and the exit code does not change. It names the decorated functions when they are why. |
 
 mutmut 3.8 skips every decorated function, with the functions nested in it, except one whose only decorator is
-`staticmethod` or `classmethod`. A pragma that hides nothing is no finding. A check with a failing test runs no mutation
-and reports none of this.
+`staticmethod` or `classmethod`. A pragma that hides nothing is no finding, and neither is a `no cover` pragma over code
+that no test runs. To find the code to mutate, Earnest excludes nothing: it also measures what coverage excludes by
+default, under `no cover`, in a `...` body or in an `if TYPE_CHECKING:` block, so a surviving mutant there is an error
+too. Only the [uncovered-code report](#find-code-that-no-test-runs) honours those exclusions. A check with a failing test
+runs no mutation and reports none of this.
 
 Other code that mutmut or Earnest does not change raises no finding of its own, as long as the requirement has some other
 mutant. Its requirement can then be evidenced although no test checks that code:
@@ -168,8 +172,6 @@ mutant. Its requirement can then be evidenced although no test checks that code:
 - Calls to `len` and `isinstance` with their arguments, type annotations, and default values that are not a name, a number
   or a string.
 - TypeScript without the [operators Earnest changes](#check-typescript-with-jest).
-- Lines that coverage excludes, by default those under `# pragma: no cover`. Earnest does not measure them, so no test
-  has to run or check them.
 
 One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
 requirement with another killed mutant completes although `earnest check` does not count it as evidenced.
@@ -184,9 +186,9 @@ src/shop/limit.py:2: error earnest/evidence-failed: ... x_limit__mutmut_1 turns 
 `**Equivalent**: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, <reason>`
 ```
 
-A `# pragma: no mutate` comment is no substitute: a mutant that it hides in measured code is an error.
-First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text, above its
-first scenario, and replace `<reason>` with yours. It needs at least one letter or digit:
+A `# pragma: no mutate` or `# pragma: no cover` comment is no substitute: a mutant that it hides in measured code is an
+error. First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text,
+above its first scenario, and replace `<reason>` with yours. It needs at least one letter or digit:
 
 ```text
 **Equivalent**: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, at exactly 10 both branches return 10
