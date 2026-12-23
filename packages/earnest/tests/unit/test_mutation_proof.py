@@ -1,14 +1,19 @@
 """Only a failed test of a mutation run detects its mutant, under real pytest and mutmut."""
 
+import tempfile
+from pathlib import Path
+
 import pytest
 
 from earnest import evidence
 from tests.mutation_proof_support import (
+    DEEP_TREE,
     KEEP,
     LEFTOVER,
     NO_FAILURE,
     TEARDOWN,
     UNIT,
+    deep_tree,
     ended_without_failure,
     failing_fixture,
     remove_leftover,
@@ -109,3 +114,30 @@ def test_a_leftover_of_another_pytest_run_changes_no_result(tmp_path, monkeypatc
         remove_leftover(shared)
     assert done.returncode == 1, done.stderr
     assert {each["ruleId"] for each in results(done)} == {"earnest/evidence-failed"}
+
+
+# [utest->earnest-req-73]
+@pytest.mark.parametrize("when", DEEP_TREE.values(), ids=DEEP_TREE)
+def test_a_tree_that_cleanup_cannot_delete_changes_no_result(tmp_path, monkeypatch, when):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(shared))  # what stays behind lands where this test removes it
+    try:
+        _evidenced(deep_tree(tmp_path / "project", when))
+    finally:
+        remove_leftover(shared)
+
+
+# [utest->earnest-req-73]
+@pytest.mark.parametrize("error", [PermissionError, RecursionError])
+def test_a_failed_cleanup_neither_raises_nor_hides_an_error_of_the_body(tmp_path, monkeypatch, error):
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "_rmtree", fail)  # what every Python version deletes with
+    with evidence.private_folder("x-") as folder:
+        assert Path(folder).is_dir()
+    body = OSError("body")
+    with pytest.raises(OSError, match="body"), evidence.private_folder("x-"):
+        raise body

@@ -118,6 +118,20 @@ def _environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not name.startswith(_INHERITED)}
 
 
+@contextlib.contextmanager
+def private_folder(prefix: str) -> Iterator[str]:
+    """Make a temporary folder for the block, and then delete as much of it as Python can.
+
+    What the tests leave in it can make the deletion raise, despite `ignore_cleanup_errors`. That changes no result.
+    """
+    folder = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
+    try:
+        yield folder.name
+    finally:
+        with contextlib.suppress(OSError, RecursionError):
+            folder.cleanup()
+
+
 def _refuse_setting(reason: str) -> NoReturn:
     msg = f"evidence: {adapters.SETTINGS}: {reason}"
     raise EvidenceError(msg)
@@ -1025,7 +1039,7 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     env["PYTHONPATH"] = os.pathsep.join((str(observer), *selection.pythonpath))
     command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
     # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one can fail.
-    with tempfile.TemporaryDirectory(prefix="earnest-tmp-", ignore_cleanup_errors=True) as temporary:
+    with private_folder("m-") as temporary:  # a short name, for the Unix sockets that a test binds below tmp_path
         status = _run(command, copy, env | {"PYTEST_DEBUG_TEMPROOT": temporary})
     if status is None:
         msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"

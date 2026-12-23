@@ -8,7 +8,6 @@ import posixpath
 import shlex
 import shutil
 import sys
-import tempfile
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -374,7 +373,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
     project is the original of copy, against which `PYTHONPATH` entries resolve.
     """
     copy = copy.resolve()
-    with tempfile.TemporaryDirectory(prefix="earnest-pytest-", ignore_cleanup_errors=True) as temporary:
+    with evidence.private_folder("e-") as temporary:  # a short name, for the Unix sockets below tmp_path
         directory = Path(temporary)
         junit = directory / "junit.xml"
         outcomes = directory / "outcomes.jsonl"

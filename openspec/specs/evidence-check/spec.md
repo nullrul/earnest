@@ -704,6 +704,8 @@ fail.
 temporary files. What another pytest run does or leaves in the shared folder SHALL neither end one of these runs nor
 count as a detected mutation.
 
+**Limit**: this does not cover a project that names its own `--basetemp` or sets `PYTEST_DEBUG_TEMPROOT` itself.
+
 **Reason**: pytest deletes its old temporary folders after the last test. When two runs delete the same one, that can
 raise a warning, and under `filterwarnings = error` the run then ends with exit 1 although every test passed.
 
