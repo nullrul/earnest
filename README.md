@@ -353,6 +353,18 @@ Know these limits:
   Claude Code manages authentication, policy and plan selection. Earnest never uses an API key, switches
   accounts or falls back to another provider, the SDK or the stub.
 
+Earnest starts both Claude Code processes, the login check and each model request, with `--safe-mode` and an empty
+`--setting-sources` list. The installed Claude Code must support `--safe-mode`. The judge ignores personal and project
+customizations and settings files, such as `CLAUDE.md`, hooks and `settings.json`. Administrator-managed settings
+still apply.
+
+Set proxy and certificate variables in the environment of `earnest check`. A value that stands only in `settings.json`
+does not reach the judge. Earnest passes these variables to both processes when they are not empty: `https_proxy`,
+`HTTPS_PROXY`, `http_proxy`, `HTTP_PROXY`, `all_proxy`, `ALL_PROXY`, `no_proxy`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`,
+`SSL_CERT_FILE`, `SSL_CERT_DIR`, `CLAUDE_CODE_CERT_STORE`, `CLAUDE_CODE_CLIENT_CERT`, `CLAUDE_CODE_CLIENT_KEY` and
+`CLAUDE_CODE_CLIENT_KEY_PASSPHRASE`. The paths in `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+`CLAUDE_CODE_CLIENT_CERT` and `CLAUDE_CODE_CLIENT_KEY` must be absolute.
+
 Without a selector, the check exits 2 and prints `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
 
 ### What a check sends and saves
