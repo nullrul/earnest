@@ -364,7 +364,7 @@ def recording(monkeypatch):
         lines = (copy / path).read_text(encoding="utf-8").count("\n") + 1
         return [evidence.Mutant(path, line, f"m.x_f__mutmut_{line}", 1, subject) for line in range(1, lines + 1)]
 
-    def targets(copy, _python, req, regions):
+    def targets(copy, req, regions):
         paths = {region.path for region in regions}
         return {path: {mutant.key for mutant in killed(copy, path, req)} for path in paths}
 

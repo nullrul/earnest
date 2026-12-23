@@ -555,7 +555,7 @@ def test_a_mixed_requirement_needs_both_campaigns(project, node, capsys, monkeyp
     with_python(project, REQ)
     seen = []
 
-    def campaign(copy, _python, req, regions, selection):
+    def campaign(copy, req, regions, selection):
         seen.append((req, [region.path for region in regions], selection.nodes))
         code = python if req == REQ else 1
         return [evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x_allowed__mutmut_1", code, req)]
@@ -583,7 +583,7 @@ def test_an_omitted_typescript_campaign_after_a_python_detection_saves_nothing(p
     monkeypatch.setattr(
         evidence,
         "_campaign",
-        lambda _copy, _python, req, *_: [evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x__mutmut_1", 1, req)],
+        lambda _copy, req, *_: [evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x__mutmut_1", 1, req)],
     )
     node.changed = lambda *_: None
     run = invoke(project, capsys, "check")
@@ -632,7 +632,7 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
             }
         ],
     }
-    assert evidence.key(root, measured.index, item, evidence.tool()) == entry["key"]
+    assert evidence._KeyInputs(root, measured.index, evidence.tool()).key(item) == entry["key"]
     assert run.levels[LIMIT] == "evidenced"
     assert structural.traced(measured.index) == {LIMIT: "traced"}
 

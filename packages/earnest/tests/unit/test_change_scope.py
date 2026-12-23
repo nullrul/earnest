@@ -187,7 +187,7 @@ def test_lint_requires_the_active_scope_on_both_history_slots(previews):
     assert not baseline.failing
     (case,) = baseline.index.bdd_nodes
     assert (case.owner, str(case.scenario), case.example) == (current.id, "shop-scn-1", 4)
-    main_key = evidence.key(previews, baseline.index, current, TOOL, code_regions)
+    main_key = evidence._KeyInputs(previews, baseline.index, TOOL).key(current, code_regions)
     assert main_key.keys() == {"regions", "tests", "tool", "detection", "bdd"}
     (claim,) = main_key["bdd"]
     assert claim["feature"] == "tests/shop_scn_1.feature"

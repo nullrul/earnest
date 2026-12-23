@@ -647,38 +647,32 @@ def _req_keys(index: Index) -> list[tuple[str, int]]:
 verified_survivors: ContextVar[dict[str, object] | None] = ContextVar("earnest_verified_survivors", default=None)
 
 
-def gather(  # noqa: PLR0913 - the two facts of the original run are optional and passed by name
+def gather(
     root: Path,
     index: Index,
     levels: Mapping[str, str],
-    python: str = sys.executable,
     *,
-    failing: Sequence[str] | None = None,
+    failing: Sequence[str],
     jest: "jest_runner.Result | None" = None,
 ) -> Evidence:
     """Measure each requirement with its own linked tests after the original run passes.
 
-    mutmut runs under python, and only when the suite passes on the unmutated copy, since mutmut's own stats run
+    mutmut runs only when failing, the failed tests of the original run, is empty, since mutmut's own stats run
     aborts on any failing test. A failing tagged test gives the result without mutmut. jest is the original Jest run
     of a project with linked TypeScript tests. Each owner's TypeScript code is then changed under its Jest cases, and
     mutmut is needed only for Python code.
 
     Raises:
-        EvidenceError: mutmut is missing, of another major, or of another version under python; the copy's
+        EvidenceError: mutmut is missing, of another major, or of another version in isolated mode; the copy's
             config already defines mutmut settings; an untagged test fails; or a run gives no reliable result.
         OSError: the copy cannot be written.
     """
     files = mutation_files(index, levels)
-    name = _tool(python) if files or jest is None else None
+    name = _tool() if files or jest is None else None
     reached = _mutated(index, _measured_files(index, levels))
     selected = {req: pair for req, pair in reached.items() if levels.get(req, "untraced") != "untraced"}
     source = _KeyInputs(root, index, name)
     inputs = {req: source.key(item) for req, (item, _) in selected.items()}
-    if failing is None:
-        with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-            copy = _copy(root, Path(temporary) / "tree", index.scope)
-            _configure(copy, files)
-            failing = _suite(copy, Path(temporary) / "junit.xml", python)
     if failing:
         untagged = sorted(set(failing).difference(tagged_tests(root, index, _req_keys(index)), jest_nodes(index)))
         if untagged:
@@ -693,7 +687,7 @@ def gather(  # noqa: PLR0913 - the two facts of the original run are optional an
         regions = [region for region in code if region.path in files]
         # Both languages must finish before a survivor in either one counts for this owner.
         campaign = [
-            *(_python_campaign(source, python, item, regions, inputs[req]) if regions else ()),
+            *(_python_campaign(source, item, regions, inputs[req]) if regions else ()),
             *_jest_campaign(index, item, jest),
         ]
         mutants.extend(campaign)
@@ -707,7 +701,7 @@ def gather(  # noqa: PLR0913 - the two facts of the original run are optional an
 
 
 def _python_campaign(
-    source: "_KeyInputs", python: str, item: Item, regions: Sequence[Region], expected: Mapping[str, object]
+    source: "_KeyInputs", item: Item, regions: Sequence[Region], expected: Mapping[str, object]
 ) -> Sequence[Mutant]:
     """Mutate one owner's Python code in a fresh copy that still matches the original inputs."""
     index = source.index
@@ -724,7 +718,7 @@ def _python_campaign(
         selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact)
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
-        found = _campaign(copy / folder, python, str(item.id), local, selection)
+        found = _campaign(copy / folder, str(item.id), local, selection)
         return [replace(mutant, path=(PurePosixPath(folder) / mutant.path).as_posix()) for mutant in found]
 
 
@@ -774,13 +768,13 @@ def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
     return _Selection(tuple(sorted(tagged | examples)), frozenset(examples))
 
 
-def _targets(copy: Path, python: str, req: str, regions: Sequence[Region]) -> dict[str, set[str]]:
+def _targets(copy: Path, req: str, regions: Sequence[Region]) -> dict[str, set[str]]:
     """Predict all variants of the configured files if any measured line can change, or skip the job."""
     ranges: dict[str, list[tuple[int, int]]] = {}
     for region in regions:
         ranges.setdefault(region.path, []).append((region.first, region.last))
     (copy.parent / "regions.json").write_text(json.dumps(ranges), encoding="utf-8")
-    done = _process([python, "-I", "-c", _TARGETS], copy, _environment())
+    done = _process([sys.executable, "-I", "-c", _TARGETS], copy, _environment())
     if done is not None and done.returncode == 0:
         with contextlib.suppress(ValueError):
             data = json.loads(done.stdout)
@@ -799,14 +793,14 @@ def _targets(copy: Path, python: str, req: str, regions: Sequence[Region]) -> di
     raise EvidenceError(msg)
 
 
-def _campaign(copy: Path, python: str, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
+def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
     """Run only this requirement's linked tests against a fresh mutation inventory."""
     files = sorted({region.path for region in regions})
     _configure(copy, files, selection.nodes)
-    expected = _targets(copy, python, req, regions)
+    expected = _targets(copy, req, regions)
     if not expected:
         return []
-    command = [python, "-I", "-m", "mutmut", "run", "--max-children", "1"]
+    command = [sys.executable, "-I", "-m", "mutmut", "run", "--max-children", "1"]
     status = _run(command, copy, _environment())
     if status is None:
         msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"
@@ -844,7 +838,7 @@ def _check_campaign(copy: Path, req: str, tests: Sequence[str], *, exact: frozen
     raise EvidenceError(msg)
 
 
-def _tool(python: str) -> str:
+def _tool() -> str:
     try:
         own = version("mutmut")
     except PackageNotFoundError:
@@ -854,12 +848,12 @@ def _tool(python: str) -> str:
         msg = f"evidence: mutmut {own} is not mutmut {MUTMUT_MAJOR}, whose results Earnest reads"
         raise EvidenceError(msg)
     try:
-        done = _process([python, "-I", "-c", _VERSION], None, _environment())
+        done = _process([sys.executable, "-I", "-c", _VERSION], None, _environment())
     except OSError:
         done = None
     there = done.stdout.decode(errors="replace").strip() if done is not None and done.returncode == 0 else "missing"
     if there != own:
-        msg = f"evidence: mutmut under {python} is {there}, not the {own} that Earnest reads"
+        msg = f"evidence: mutmut under {sys.executable} is {there}, not the {own} that Earnest reads"
         raise EvidenceError(msg)
     return f"mutmut {own}"
 
@@ -984,7 +978,7 @@ class _CaseConfig(configparser.ConfigParser):
         return optionstr
 
 
-def _configure(copy: Path, files: Sequence[str], tests: Sequence[str] = ()) -> None:
+def _configure(copy: Path, files: Sequence[str], tests: Sequence[str]) -> None:
     """Merge mutmut's section into the copy's `setup.cfg`, which mutmut reads only without a `[tool.mutmut]`."""
     try:
         tool = tomllib.loads((copy / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {})
@@ -1018,20 +1012,10 @@ def _configure(copy: Path, files: Sequence[str], tests: Sequence[str] = ()) -> N
     config["mutmut"] = {
         "source_paths": ("\n" + "\n".join(files)).replace("%", "%%"),
         "also_copy": ("\n" + "\n".join(entries)).replace("%", "%%"),
+        "pytest_add_cli_args_test_selection": "".join(f"\n./{node}" for node in tests).replace("%", "%%"),
     }
-    if tests:
-        targets = "".join(f"\n./{node}" for node in tests)
-        config["mutmut"]["pytest_add_cli_args_test_selection"] = targets.replace("%", "%%")
     with (copy / "setup.cfg").open("w", encoding="utf-8") as out:
         config.write(out)
-
-
-def _suite(copy: Path, report: Path, python: str) -> list[str]:
-    command = [python, "-m", "pytest", f"--junitxml={report}", "-o", "junit_family=xunit1", "-p", "no:cacheprovider"]
-    if _run([*command, "-q"], copy, _environment()) is None:
-        msg = f"evidence: the test run timed out after {RUN_TIMEOUT} s"
-        raise EvidenceError(msg)
-    return failures(report)
 
 
 def junit_suite(report: Path) -> ET.Element:
@@ -1047,22 +1031,6 @@ def junit_suite(report: Path) -> ET.Element:
         msg = "evidence: cannot read collected test paths from JUnit report: expected one pytest suite"
         raise EvidenceError(msg)
     return suite
-
-
-def failures(report: Path) -> list[str]:
-    """Return the node ids of the tests an xunit1 JUnit report gives as failed or in error, a case's `[...]` dropped."""
-    cases = junit_suite(report).findall("testcase")
-    return sorted(
-        {_node_id(case) for case in cases if case.find("failure") is not None or case.find("error") is not None}
-    )
-
-
-def _node_id(case: ET.Element) -> str:
-    path, name = case.get("file", ""), case.get("name", "").partition("[")[0]
-    if not path:  # a collection error names its module alone
-        return case.get("classname") or name
-    owner = case.get("classname", "").removeprefix(path.removesuffix(".py").replace("/", "."))
-    return "::".join([path, *(part for part in owner.split(".") if part), name])
 
 
 def _mutants(copy: Path, path: str, req: str) -> list[Mutant]:
@@ -1383,11 +1351,6 @@ class _KeyInputs:
         return {**key, "equivalents": rows} if rows else key
 
 
-def key(root: Path, index: Index, item: Item, name: str, code: Sequence[Region] | None = None) -> dict[str, object]:
-    """Hash current code, tagged tests and each linked BDD execution from the measurement."""
-    return _KeyInputs(root, index, name).key(item, code)
-
-
 def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int | None) -> list[Region]:
     """Read the last check's measured locations, treating a missing or unsafe location as stale."""
     if (
@@ -1666,24 +1629,3 @@ def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[F
 
 def _failed(path: str, line: int, req: str, cause: str) -> Finding:
     return Finding(path, line, "earnest/evidence-failed", req, evidence_message(req, path, line, cause))
-
-
-def stryker_survivors(report: Path) -> list[tuple[str, int]]:
-    """Return the file and line of each `Survived` or `NoCoverage` mutant of a StrykerJS report, sorted, once each.
-
-    Raises:
-        EvidenceError: the report cannot be read or is not of the mutation-testing-report schema.
-    """
-    try:
-        files = json.loads(report.read_text(encoding="utf-8"))["files"]
-        return sorted(
-            {
-                (path, int(mutant["location"]["start"]["line"]))
-                for path, entry in files.items()
-                for mutant in entry["mutants"]
-                if mutant["status"] in {"Survived", "NoCoverage"}  # no test kills it, as mutmut's no tests
-            }
-        )
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        msg = f"evidence: the StrykerJS report {report} cannot be read"
-        raise EvidenceError(msg) from error

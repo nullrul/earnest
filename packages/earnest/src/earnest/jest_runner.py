@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from earnest import adapters, evidence  # evidence imports this module too, so neither may use the other on import
 from earnest.adapters import typescript
-from earnest.index import digest
+from earnest.index import digest, unique
 
 
 if TYPE_CHECKING:
@@ -318,15 +318,6 @@ def _object(value: object, keys: frozenset[str], what: str) -> dict[str, object]
     return value
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """Reject a repeated key, of which json.loads would keep only the last."""
-    found = dict(pairs)
-    if len(found) != len(pairs):
-        msg = "an object names a key more than once"
-        raise ValueError(msg)
-    return found
-
-
 def _list(value: object, what: str) -> list[object]:
     if not isinstance(value, list):
         msg = f"the {what} is no list"
@@ -376,7 +367,10 @@ class _Reader:
 
     def read(self, output: Path) -> tuple[Case, ...]:
         try:
-            data = json.loads(output.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+            text = output.read_text(encoding="utf-8")
+            data = json.loads(
+                text, object_pairs_hook=lambda pairs: unique(pairs, "an object names a key more than once")
+            )
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
             _stop(f"the bridge wrote no readable result: {type(error).__name__}")
         except ValueError as error:

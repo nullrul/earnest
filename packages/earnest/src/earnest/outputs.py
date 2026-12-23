@@ -142,13 +142,12 @@ COUNTER_INPUTS = frozenset(
     }
 )
 PROOF_FIELDS = frozenset({"source", "theorem", "proofModule", "counterModule", "driver", "toolchain", "build"})
-_COUNTER_VERSIONS = COUNTER_INPUTS | PROOF_FIELDS | {"validation"}
 
 
 def stale_fields(
-    prior: dict[str, str | None], current: dict[str, str | None], *, required: frozenset[str] = _COUNTER_VERSIONS
+    prior: dict[str, str | None], current: dict[str, str | None], *, required: frozenset[str]
 ) -> list[str]:
-    """Compare complete receipts by default, including required versions absent from both."""
+    """Name each version that changed or is absent, including a required one absent from both."""
     keys = prior.keys() | current.keys() | required
     return sorted(key for key in keys if prior.get(key) is None or prior[key] != current.get(key))
 

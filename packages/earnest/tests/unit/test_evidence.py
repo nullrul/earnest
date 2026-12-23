@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from earnest import adapters, evidence, judge, reporter, specs
+from earnest import adapters, coverage, evidence, judge, reporter, specs
 from earnest.index import BddNode, Id, Item, Region, build_index
 from earnest.specs import Specs
 from tests.bdd_support import pair
@@ -281,7 +281,7 @@ def test_a_test_file_too_deep_for_the_parser_is_read_by_its_lines(tmp_path):
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::test_ok"]
 
 
-# The evidence layer: the whole suite, then mutmut, on a temporary copy of the work tree.
+# The evidence layer: mutmut on a temporary copy of the work tree, after the original run.
 
 EVIDENCE_SPEC = (
     "# pkg Specification\n\n## Purpose\n\nA package.\n\n## Requirements\n\n"
@@ -355,7 +355,7 @@ def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_project_as
     tests = EVIDENCE[test_file].replace("def test_size()", "# [utest->shop-req-1]\ndef test_size()")
     repo = files_repo({**EVIDENCE, test_file: tests})
     before = tree(repo)
-    found = evidence.gather(repo, scanned(repo), LEVELS)
+    found = evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert tree(repo) == before
     assert found.tool == f"mutmut {evidence.version('mutmut')}"
     assert found.failing == ()
@@ -367,18 +367,12 @@ def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_project_as
     ]
 
 
-JUNIT_PASS = '<testsuites><testsuite><testcase file="tests/test_core.py" classname="tests.test_core" name="test_one"/></testsuite></testsuites>'
-
-
-def stub_run(monkeypatch, junit=JUNIT_PASS, mutmut=None):
-    """Replace `evidence._run`: the suite run writes junit (None: no report), the mutmut run calls mutmut(copy)."""
+def stub_run(monkeypatch, mutmut=None):
+    """Replace `evidence._run`, whose mutmut run calls mutmut(copy)."""
     calls = []
 
     def run(command, root, env):
         calls.append((command, root, {path.relative_to(root).as_posix() for path in root.rglob("*")}))
-        report = next((part.partition("=")[2] for part in command if part.startswith("--junitxml=")), None)
-        if report is not None and junit is not None:
-            Path(report).write_text(junit, encoding="utf-8")
         if command[1:5] == ["-I", "-m", "mutmut", "run"] and mutmut is not None:
             return mutmut(root)
         return 0
@@ -397,10 +391,8 @@ def test_the_copy_holds_the_project_s_files_and_merges_mutmut_s_section_into_set
 
     calls = stub_run(monkeypatch, mutmut=mutmut)
     with pytest.raises(evidence.EvidenceError, match="mutmut run timed out"):
-        evidence.gather(repo, scanned(repo), LEVELS)
-    (suite, _, listed), (run, root, _) = calls
-    assert suite[1:3] == ["-m", "pytest"]
-    assert suite[suite.index("junit_family=xunit1") - 1] == "-o"
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
+    ((run, root, listed),) = calls
     assert run == [sys.executable, "-I", "-m", "mutmut", "run", "--max-children", "1"]
     assert {"notes.txt", "src/pkg/core.py"} <= listed
     assert not str(root).startswith(str(repo))
@@ -426,7 +418,7 @@ def test_a_targetless_file_does_not_hide_a_second_files_mutations(files_repo):
         build_index(specs.read(repo), adapters.scan(repo)),
         [Region(item, source, 2, 2), Region(item, "src/pkg/core.py", 3, 3)],
     )
-    found = evidence.gather(repo, index, LEVELS)
+    found = evidence.gather(repo, index, LEVELS, failing=())
     assert {mutant.path for mutant in found.mutants} == {"src/pkg/core.py"}
     failed = evidence.evidence_failed(repo, index, found)
     assert not failed
@@ -463,7 +455,7 @@ def test_a_kill_in_one_file_cannot_cover_missing_variants_in_another(files_repo,
 
     monkeypatch.setattr(evidence, "_run", incomplete)
     with pytest.raises(evidence.EvidenceError, match=r"other\.py.*incomplete"):
-        evidence.gather(repo, index, LEVELS)
+        evidence.gather(repo, index, LEVELS, failing=())
 
 
 def test_an_excluded_line_and_unmeasured_mutable_lines_give_no_credit(files_repo, monkeypatch):
@@ -549,7 +541,7 @@ def test_the_merged_setup_cfg_keeps_the_case_of_other_sections_keys(files_repo, 
 
     stub_run(monkeypatch, mutmut=mutmut)
     with pytest.raises(evidence.EvidenceError, match="mutmut run timed out"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert "MyPkg = *.json" in seen["setup"]
 
 
@@ -557,7 +549,7 @@ def test_a_malformed_setup_cfg_exits_2_naming_it(files_repo, monkeypatch):
     repo = files_repo({**EVIDENCE, "setup.cfg": "[tool:pytest]\naddopts = -q\naddopts = -x\n"})
     stub_run(monkeypatch)
     with pytest.raises(evidence.EvidenceError, match=r"setup\.cfg"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
 
 
 @pytest.mark.parametrize("git", [".git", ".git/config"])
@@ -606,7 +598,8 @@ def test_a_failing_tagged_test_is_found_after_a_hand_run_left_its_bytecode(files
     repo = files_repo({**EVIDENCE, "src/pkg/core.py": EVIDENCE["src/pkg/core.py"].replace("return 1\n", "return 7\n")})
     subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=repo, env=evidence._environment(), check=False)
     assert list((repo / "tests" / "__pycache__").iterdir())
-    assert evidence.gather(repo, scanned(repo), LEVELS).failing == ("tests/test_core.py::test_one",)
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    assert coverage.discover(repo, index).failing == ("tests/test_core.py::test_one",)
 
 
 @pytest.mark.parametrize("name", ["pyproject.toml", "setup.cfg"])
@@ -615,38 +608,31 @@ def test_a_config_file_that_is_not_utf_8_exits_2_naming_it(files_repo, monkeypat
     (repo / name).write_bytes(b"\xff\xfe\x00bad\n")
     stub_run(monkeypatch)
     with pytest.raises(evidence.EvidenceError, match=name.replace(".", r"\.")):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
 
 
 def test_a_tool_mutmut_section_in_pyproject_exits_2(files_repo, monkeypatch):
     repo = files_repo({**EVIDENCE, "pyproject.toml": "[tool.mutmut]\nsource_paths = ['src']\n"})
     stub_run(monkeypatch)
     with pytest.raises(evidence.EvidenceError, match=r"\[tool.mutmut\]"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
 
 
 def test_a_pyproject_whose_tool_is_not_a_table_exits_2_naming_it(files_repo, monkeypatch):
     repo = files_repo({**EVIDENCE, "pyproject.toml": "tool = 1\n"})
     stub_run(monkeypatch)
     with pytest.raises(evidence.EvidenceError, match=r"pyproject\.toml"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
 
 
 def test_a_mutmut_section_in_setup_cfg_exits_2(files_repo, monkeypatch):
     repo = files_repo({**EVIDENCE, "setup.cfg": "[mutmut]\nsource_paths = src\n"})
     calls = stub_run(monkeypatch)
     with pytest.raises(evidence.EvidenceError, match=r"setup\.cfg has its own \[mutmut\]"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert calls == []
 
 
-FAILING = (
-    "<testsuites><testsuite>"
-    '<testcase file="tests/test_core.py" classname="tests.test_core" name="test_one"><failure message="x"/></testcase>'
-    '<testcase file="tests/test_core.py" classname="tests.test_core.TestBox" name="test_box[2-3]"><error/></testcase>'
-    '<testcase file="tests/test_core.py" classname="tests.test_core" name="test_skip"><skipped/></testcase>'
-    "</testsuite></testsuites>"
-)
 TAGGED = {
     **EVIDENCE,
     "tests/test_core.py": (
@@ -657,49 +643,41 @@ TAGGED = {
 }
 
 
-def test_the_failing_tagged_tests_of_the_junit_report_read_as_node_ids_and_mutmut_does_not_run(files_repo, monkeypatch):
+def test_failing_tagged_tests_are_the_result_and_mutmut_does_not_run(files_repo, monkeypatch):
     repo = files_repo(TAGGED)
-    calls = stub_run(monkeypatch, junit=FAILING)
-    found = evidence.gather(repo, scanned(repo), LEVELS)
-    assert found.failing == ("tests/test_core.py::TestBox::test_box", "tests/test_core.py::test_one")
+    calls = stub_run(monkeypatch)
+    failing = ("tests/test_core.py::TestBox::test_box", "tests/test_core.py::test_one")
+    found = evidence.gather(repo, scanned(repo), LEVELS, failing=failing)
+    assert found.failing == failing
     assert found.mutants == ()
-    assert len(calls) == 1  # the suite run alone
+    assert calls == []
 
 
 def test_a_failing_untagged_test_exits_2_naming_it_and_mutmut_does_not_run(files_repo, monkeypatch):
     repo = files_repo(EVIDENCE)
-    junit = FAILING.replace("test_one", "test_size")
-    calls = stub_run(monkeypatch, junit=junit)
-    with pytest.raises(evidence.EvidenceError, match=r"tests/test_core.py::TestBox::test_box"):
-        evidence.gather(repo, scanned(repo), LEVELS)
-    assert len(calls) == 1
-
-
-FAILING_ONE = JUNIT_PASS.replace('name="test_one"/>', 'name="test_one"><failure/></testcase>')
+    calls = stub_run(monkeypatch)
+    failing = ("tests/test_core.py::TestBox::test_box", "tests/test_core.py::test_one")
+    with pytest.raises(evidence.EvidenceError, match=r"the untagged test tests/test_core.py::TestBox::test_box fails"):
+        evidence.gather(repo, scanned(repo), LEVELS, failing=failing)
+    assert calls == []
 
 
 def test_a_failing_test_tagged_with_an_id_nobody_defines_is_untagged(files_repo, monkeypatch):
     tests = EVIDENCE["tests/test_core.py"].replace("[utest->shop-req-1]", "[utest->shop-req-99]")
     repo = files_repo({**EVIDENCE, "tests/test_core.py": tests})
-    calls = stub_run(monkeypatch, junit=FAILING_ONE)
+    calls = stub_run(monkeypatch)
     with pytest.raises(evidence.EvidenceError, match=r"the untagged test tests/test_core.py::test_one fails"):
-        evidence.gather(repo, scanned(repo), LEVELS)
-    assert len(calls) == 1
+        evidence.gather(repo, scanned(repo), LEVELS, failing=("tests/test_core.py::test_one",))
+    assert calls == []
 
 
 @pytest.mark.parametrize("junit", [None, "<testsuites><testsuite>"])
-def test_a_missing_or_unparsable_junit_report_exits_2(files_repo, monkeypatch, junit):
-    repo = files_repo(EVIDENCE)
-    stub_run(monkeypatch, junit=junit)
+def test_a_missing_or_unparsable_junit_report_exits_2(tmp_path, junit):
+    report = tmp_path / "junit.xml"
+    if junit is not None:
+        report.write_text(junit, encoding="utf-8")
     with pytest.raises(evidence.EvidenceError, match="JUnit report"):
-        evidence.gather(repo, scanned(repo), LEVELS)
-
-
-def test_a_suite_run_that_times_out_exits_2(files_repo, monkeypatch):
-    repo = files_repo(EVIDENCE)
-    monkeypatch.setattr(evidence, "_run", lambda *_: None)
-    with pytest.raises(evidence.EvidenceError, match="test run timed out"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.junit_suite(report)
 
 
 def meta(text):
@@ -719,7 +697,7 @@ def test_an_unreadable_mutmut_result_exits_2(files_repo, monkeypatch, text):
     repo = files_repo(EVIDENCE)
     stub_run(monkeypatch, mutmut=meta(text))  # the last has no mutants file to read its line from
     with pytest.raises(evidence.EvidenceError, match=r"no readable result for src/pkg/core\.py"):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
 
 
 def missing(name):
@@ -734,7 +712,7 @@ def test_mutmut_missing_or_of_another_major_exits_2(files_repo, monkeypatch, ver
     calls = stub_run(monkeypatch)
     monkeypatch.setattr(evidence, "version", version)
     with pytest.raises(evidence.EvidenceError, match=message):
-        evidence.gather(repo, scanned(repo), LEVELS)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert calls == []
 
 
@@ -745,15 +723,16 @@ def test_the_default_python_must_have_the_same_mutmut_in_isolated_mode(monkeypat
 
     monkeypatch.setattr(evidence, "_process", isolated)
     with pytest.raises(evidence.EvidenceError, match=re.escape(f"mutmut under {sys.executable} is 3.0.0")):
-        evidence._tool(sys.executable)
+        evidence._tool()
 
 
 def test_a_python_that_does_not_exist_exits_2_naming_mutmut_missing_under_it(files_repo, monkeypatch, tmp_path):
     repo = files_repo(EVIDENCE)
     calls = stub_run(monkeypatch)
     python = str(tmp_path / "no-such-python")
+    monkeypatch.setattr(sys, "executable", python)
     with pytest.raises(evidence.EvidenceError, match=re.escape(f"mutmut under {python} is missing")):
-        evidence.gather(repo, scanned(repo), LEVELS, python=python)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert calls == []
 
 
@@ -761,8 +740,9 @@ def test_a_mutmut_under_python_of_another_version_exits_2(files_repo, monkeypatc
     repo = files_repo(EVIDENCE)
     calls = stub_run(monkeypatch)
     python = fake_python(tmp_path, "echo 3.0.0")
+    monkeypatch.setattr(sys, "executable", python)
     with pytest.raises(evidence.EvidenceError, match=re.escape(f"mutmut under {python} is 3.0.0")):
-        evidence.gather(repo, scanned(repo), LEVELS, python=python)
+        evidence.gather(repo, scanned(repo), LEVELS, failing=())
     assert calls == []
 
 
@@ -853,16 +833,6 @@ def test_a_failing_tagged_test_raises_evidence_failed_at_its_tag_line(files_repo
     repo = files_repo(TAGGED)
     found = raised(repo, failing=("tests/test_core.py::TestBox::test_box",))
     assert found == [("tests/test_core.py", 6, "earnest/evidence-failed", "shop-req-1")]
-
-
-def test_the_stryker_reader_gives_the_file_and_line_of_each_surviving_mutant_no_coverage_included():
-    report = Path(__file__).with_name("stryker-report.json")
-    assert evidence.stryker_survivors(report) == [
-        ("src/limits.ts", 4),
-        ("src/limits.ts", 9),
-        ("src/notice.ts", 2),
-        ("src/notice.ts", 5),  # NoCoverage: no test reaches it, so it survives
-    ]
 
 
 # The evidenced level and the evidence entries of E1.
@@ -1105,12 +1075,12 @@ def test_each_mutation_campaign_selects_only_its_owners_tagged_tests_and_exact_e
     repo, found = bound_cases
     campaigns = {}
 
-    def capture(copy, python, req, regions, selection):
+    def capture(copy, req, regions, selection):
         assert req not in campaigns
         campaigns[req] = selection
         return ()
 
-    monkeypatch.setattr(evidence, "_tool", lambda _: "mutmut 3.8.0")
+    monkeypatch.setattr(evidence, "_tool", lambda: "mutmut 3.8.0")
     monkeypatch.setattr(evidence, "_campaign", capture)
     evidence.gather(repo, found, JUDGED, failing=())
     assert campaigns == {
@@ -1217,7 +1187,7 @@ def test_file_only_rehash_invalidates_only_the_owner_of_a_changed_binding_or_ste
     assert evidence.evidenced(traced, held, lint(held), judged=False) == dict.fromkeys(held, "evidenced")
     path = repo / source
     path.write_text(path.read_text() + "\n# edit\n")
-    fresh = evidence.key(repo, found, requirement(found, "shop-req-1"), "mutmut 3.8.0")
+    fresh = evidence._KeyInputs(repo, found, "mutmut 3.8.0").key(requirement(found, "shop-req-1"))
     old = held["shop-req-1"]["key"]
     assert fresh["bdd"] != old["bdd"]
     assert {**fresh, "bdd": old["bdd"]} == old

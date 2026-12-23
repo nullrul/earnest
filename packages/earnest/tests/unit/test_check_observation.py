@@ -184,7 +184,7 @@ def test_later_campaign_error_keeps_the_first_verified_survivor(two_requirements
     )
     with patch.object(evidence, "_campaign", side_effect=[first, second]) as campaign:
         facts = observe(two_requirements, capsys, 2 if unavailable else 1)
-    assert [call.args[2] for call in campaign.call_args_list] == [REQ, SECOND]
+    assert [call.args[1] for call in campaign.call_args_list] == [REQ, SECOND]
     assert len(facts["verdicts"]) == 4
     assert {v["result"] for v in facts["verdicts"]} == {"satisfied"}
     if unavailable:

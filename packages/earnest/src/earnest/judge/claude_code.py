@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Never
 
+from earnest.index import unique
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -171,13 +173,6 @@ class ClaudeCode:
         return fields
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError
-    return result
-
-
 def _invalid_constant(_name: str) -> Never:
     raise ValueError
 
@@ -203,7 +198,7 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
         raise CLIError(msg)
     invalid = _LOGIN_ERROR if status else _INVALID
     try:
-        result = json.loads(process.stdout.decode(), object_pairs_hook=_unique, parse_constant=_invalid_constant)
+        result = json.loads(process.stdout.decode(), object_pairs_hook=unique, parse_constant=_invalid_constant)
     except (ValueError, RecursionError):
         raise CLIError(invalid) from None
     if not isinstance(result, dict):

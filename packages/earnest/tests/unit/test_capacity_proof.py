@@ -43,6 +43,7 @@ INPUTS = (
     "checker",
 )
 PROOF_FIELDS = ("source", "theorem", "proofModule", "counterModule", "driver", "toolchain", "build")
+VERSIONS = frozenset((*INPUTS, "validation", *PROOF_FIELDS))
 
 
 def _compiler(tmp_path, mode="ok"):
@@ -547,25 +548,25 @@ def test_a_record_of_another_version_cannot_use_the_checked_build(tmp_path, monk
 # [utest->earnest-req-48]
 def test_each_changed_or_absent_version_is_stale_even_when_missing_from_both_observations():
     prior = {key: digest(key.encode()) for key in (*INPUTS, "validation", *PROOF_FIELDS)}
-    assert outputs.stale_fields(prior, prior.copy()) == []
+    assert outputs.stale_fields(prior, prior.copy(), required=VERSIONS) == []
     for key in prior:
         missing = prior.copy()
         del missing[key]
-        assert outputs.stale_fields(missing, missing.copy()) == [key]
+        assert outputs.stale_fields(missing, missing.copy(), required=VERSIONS) == [key]
         for other in (missing, {**prior, key: None}, {**prior, key: digest(b"edited")}):
-            assert outputs.stale_fields(prior, other) == [key]
-            assert outputs.stale_fields(other, prior) == [key]
+            assert outputs.stale_fields(prior, other, required=VERSIONS) == [key]
+            assert outputs.stale_fields(other, prior, required=VERSIONS) == [key]
     unavailable = {**prior, "spec": None, "validation": None, "counter": None}
-    assert outputs.stale_fields(unavailable, unavailable.copy()) == ["counter", "spec", "validation"]
+    assert outputs.stale_fields(unavailable, unavailable.copy(), required=VERSIONS) == ["counter", "spec", "validation"]
 
 
 # [utest->earnest-req-48]
 def test_a_version_beyond_the_required_ones_is_stale_when_it_is_dropped_added_or_edited():
     prior = {key: digest(key.encode()) for key in (*INPUTS, "validation", *PROOF_FIELDS)}
     bound = {**prior, "appendix": digest(b"appendix")}
-    assert outputs.stale_fields(bound, bound.copy()) == []
+    assert outputs.stale_fields(bound, bound.copy(), required=VERSIONS) == []
     for one, other in ((bound, prior), (prior, bound), (bound, {**bound, "appendix": digest(b"edited")})):
-        assert outputs.stale_fields(one, other) == ["appendix"]
+        assert outputs.stale_fields(one, other, required=VERSIONS) == ["appendix"]
 
 
 # [utest->earnest-req-48]

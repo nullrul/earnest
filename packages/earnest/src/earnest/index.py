@@ -47,6 +47,14 @@ def encode(data: Mapping[str, object]) -> bytes:
     return (json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
+def unique(pairs: list[tuple[str, object]], *message: str) -> dict[str, object]:
+    """Return a JSON object of pairs. A repeated key, of which json.loads keeps the last, raises ValueError(*message)."""
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError(*message)
+    return found
+
+
 @dataclass(frozen=True)
 class BddExample:
     """One expected execution at its scenario or example row, with the rendered title and steps."""

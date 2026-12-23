@@ -22,7 +22,7 @@ from uuid import uuid4
 import pytest
 
 from earnest import cli, evidence, outputs, reporter, specs
-from earnest.index import digest, encode
+from earnest.index import digest, encode, unique
 
 
 if TYPE_CHECKING:
@@ -269,13 +269,6 @@ def _run(
         return process.returncode, stdout or b""
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError  # both callers report any unreadable reply in their own words
-    return result
-
-
 def _shape(value: object, schema: dict[str, type]) -> bool:
     return (
         isinstance(value, dict)
@@ -323,7 +316,7 @@ def _observe(plan: _Plan, observed: _Observed) -> _Check | None:
     if code == cli.OBSERVED_INTERRUPT:
         observed.stops.append("Check interrupted")
     try:
-        check: _Check = json.loads(data, object_pairs_hook=_unique)
+        check: _Check = json.loads(data, object_pairs_hook=unique)
     except (ValueError, RecursionError):
         return None
     return check if _matches(check, plan, code) else None
@@ -523,7 +516,7 @@ def _versioned(section: _Check, fields: set[str] | frozenset[str]) -> bool:
 def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
     schema: dict[str, type] = {"binding": str, "proof": dict, section: dict, "reasons": list}
     try:
-        reply: _Check = json.loads(data, object_pairs_hook=_unique)
+        reply: _Check = json.loads(data, object_pairs_hook=unique)
         encode(reply)  # a receipt repeats the reply, and Python parses deeper nesting than it can write
     except (ValueError, RecursionError):
         return None

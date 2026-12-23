@@ -163,7 +163,7 @@ then(parsers.parse("the {side} reading is correct"))(verify)
     assert measured.hits[east] == {(CODE, 2), (CODE, 3)}
     assert measured.hits[west] == {(CODE, 2), (CODE, 4)}
     owner = measured.index.defined[OWNER.key]
-    key = evidence.key(tmp_path, measured.index, owner, "mutmut 3.8.0")
+    key = evidence._KeyInputs(tmp_path, measured.index, "mutmut 3.8.0").key(owner)
     assert [(row["example"], row["node"], row["feature"], row["paths"]) for row in key["bdd"]] == [
         (9, east, FEATURE, [STEPS, BINDING]),
         (10, west, FEATURE, [STEPS, BINDING]),
@@ -171,7 +171,7 @@ then(parsers.parse("the {side} reading is correct"))(verify)
 
     # Removing only the project registration invalidates both saved rows.
     write(tmp_path, BINDING, steps)
-    changed = evidence.key(tmp_path, measured.index, owner, "mutmut 3.8.0")
+    changed = evidence._KeyInputs(tmp_path, measured.index, "mutmut 3.8.0").key(owner)
     assert all(a["digest"] != b["digest"] for a, b in zip(key["bdd"], changed["bdd"], strict=True))
 
 
@@ -184,7 +184,7 @@ def _check_helper_sources(root, helper, *, uses_meter, steps=IMPORTED, binding=B
         assert not validation.blocked
         assert measured.hits[EAST] == {(CODE, 2), (CODE, 3)}
         assert measured.hits[WEST] == {(CODE, 2), (CODE, 4)}
-        key = evidence.key(root, measured.index, measured.index.defined[OWNER.key], "mutmut 3.8.0")
+        key = evidence._KeyInputs(root, measured.index, "mutmut 3.8.0").key(measured.index.defined[OWNER.key])
         assert [(row["node"], row["feature"], row["paths"]) for row in key["bdd"]] == [
             (node, FEATURE, sorted([BINDING, helper, STEPS])) for node in (EAST, WEST)
         ]
@@ -350,8 +350,8 @@ def test_mutmut_runs_both_exact_outline_nodes_and_only_their_owners_tests(tmp_pa
     campaign = evidence._campaign
     runs = []
 
-    def observe(copy, python, req, regions, tests):
-        found = campaign(copy, python, req, regions, tests)
+    def observe(copy, req, regions, tests):
+        found = campaign(copy, req, regions, tests)
         config = configparser.ConfigParser()
         config.read(copy / "setup.cfg")
         selected = config["mutmut"]["pytest_add_cli_args_test_selection"].strip().splitlines()

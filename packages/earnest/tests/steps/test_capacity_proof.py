@@ -19,6 +19,7 @@ REVIEWED = {
     "contract": "frozen-v1/Contract.lean",
     "review": "frozen-v1/validation.json",
 }
+VERSIONS = outputs.COUNTER_INPUTS | outputs.PROOF_FIELDS | {"validation"}
 
 
 def _inputs(example):
@@ -179,7 +180,7 @@ def edited(example, first):
         assert code != 0
         assert result["proof"]["status"] != "checked"
         assert result["versions"][key] == digest(after)
-        comparisons.append((key, outputs.stale_fields(original, result["versions"])))
+        comparisons.append((key, outputs.stale_fields(original, result["versions"], required=VERSIONS)))
         path.write_bytes(before)
     return comparisons
 
@@ -191,7 +192,7 @@ def stale(first, comparisons):
     original = first["versions"]
     for key in ("theorem", "source", "proofModule", "counterModule", "driver", "build", "toolchain"):
         assert original[key] == first["proof"][key]
-        assert outputs.stale_fields(original, {**original, key: digest(b"changed")}) == [key]
+        assert outputs.stale_fields(original, {**original, key: digest(b"changed")}, required=VERSIONS) == [key]
 
 
 @then("restoring the inputs allows a fresh check and preserves the earlier receipt")

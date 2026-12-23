@@ -866,7 +866,7 @@ def test_read_only_lint_credits_version_four_cli_history_only_with_the_matching_
     fake.configure(cli_result({"implemented": answer(line=5), "tested": answer(file="tests/test_a.py", line=5)}))
     run = ask(found, model, root)
     single_request(fake.calls, "implemented", "tested")
-    key = evidence.key(root, found, found.defined[GREET_ITEM.id.key], evidence.tool())
+    key = evidence._KeyInputs(root, found, evidence.tool()).key(found.defined[GREET_ITEM.id.key])
     held = {"shop-req-1": {"result": "passed", "key": key}}
     monkeypatch.chdir(root)
     monkeypatch.setattr(judge, "load_model", lambda *_: pytest.fail("lint loaded a model"))
