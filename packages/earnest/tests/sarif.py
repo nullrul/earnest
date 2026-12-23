@@ -2,11 +2,12 @@
 
 import json
 import subprocess
-import sys
-from pathlib import Path
+from contextlib import chdir, redirect_stderr, redirect_stdout
+from io import StringIO
+
+from earnest import cli
 
 
-EARNEST = Path(sys.executable).with_name("earnest")
 REQUIREMENTS = "openspec/specs/lockout/spec.md"
 
 
@@ -29,8 +30,18 @@ def rows(datatable):
 
 
 def run_earnest(repo, *args):
-    """Run `earnest` with args in repo, as the coding agent does, and return the finished process."""
-    return subprocess.run([str(EARNEST), *args], cwd=repo, capture_output=True, text=True, check=False)
+    """Run `earnest` with args in repo and return what a finished process holds.
+
+    The command runs in this process: Earnest's own check sees only the lines that run in the pytest process, of the
+    copy that the tests import. A child process would run the installed package, and earn no requirement any code.
+    """
+    out, err = StringIO(), StringIO()
+    with chdir(repo), redirect_stdout(out), redirect_stderr(err):
+        try:
+            code = cli.main([str(arg) for arg in args])
+        except SystemExit as stop:  # argparse ends a bad command line this way
+            code = stop.code
+    return subprocess.CompletedProcess(["earnest", *args], code, out.getvalue(), err.getvalue())
 
 
 def write(repo, path, text):
