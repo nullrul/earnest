@@ -4,6 +4,7 @@ import ast
 import configparser
 import contextlib
 import difflib
+import io
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import tokenize
 import tomllib
 import warnings
 import xml.etree.ElementTree as ET
@@ -39,7 +41,7 @@ _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
-_DETECTION = "linked-test-failure-v3"
+_DETECTION = "linked-test-failure-v4"
 _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (U+01C1)
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 # mutmut reads and caches settings from the current project. Use the campaign's interpreter and copy.
@@ -61,6 +63,28 @@ def inventory(path):
 regions = json.loads(Path("../regions.json").read_text(encoding="utf-8"))
 measured = any(has_target(path, ranges) for path, ranges in regions.items())
 print(json.dumps({path: inventory(path) for path in regions} if measured else False))
+"""
+# Ask mutmut itself which measured lines gain a mutant without the pragma comments, and then without the decorators too.
+# Taking those away never takes a mutant away, so equal counts mean that there is no such line.
+_HIDDEN = """
+import json
+from pathlib import Path
+from mutmut.mutation.file_mutation import mutate_file_contents
+
+def count(source, lines):
+    return len(mutate_file_contents("source.py", source, covered_lines=set(lines)).mutant_names)
+
+def gained(fewer, more, lines):
+    if count(fewer, lines) == count(more, lines):
+        return []
+    if len(lines) == 1:
+        return lines
+    half = len(lines) // 2
+    return gained(fewer, more, lines[:half]) + gained(fewer, more, lines[half:])
+
+files = json.loads(Path("files.json").read_text(encoding="utf-8"))
+print(json.dumps({path: [gained(real, unmarked, lines), gained(unmarked, bare, lines)]
+                  for path, (lines, real, unmarked, bare) in files.items()}))
 """
 # mutmut 3.8's `status_by_exit_code`, read once: no test killed the mutant, or a test or the type check stopped it
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
@@ -142,6 +166,33 @@ def verify_mutable(root: Path, index: Index, levels: Mapping[str, str]) -> None:
     folder = test_folder(root)
     for path in mutation_files(index, levels):
         within(folder, path)
+
+
+def python_path(project: Path, copy: Path) -> list[str]:
+    """Return the `PYTHONPATH` entries for a run in copy, resolving relative ones against project.
+
+    An entry that names a part of project that copy holds moves into copy. Lines of the project itself would never count.
+    """
+    value = os.environ.get("PYTHONPATH")
+    if not value:
+        return []
+    base = project.resolve()
+    entries = []
+    for entry in value.split(os.pathsep):
+        path = base / entry
+        real = path.resolve()
+        if real.is_relative_to(base) and (moved := copy / real.relative_to(base)).exists():
+            path = moved
+        entries.append(str(path))
+    return entries
+
+
+def _in_mutants(tree: Path, entry: str) -> str:
+    """Move a folder of the test folder's copy into the tree that mutmut changes, so that its mutants are imported."""
+    path = Path(entry)
+    if path.is_dir() and path.is_relative_to(tree):
+        return str(tree / "mutants" / path.relative_to(tree))
+    return entry
 
 
 def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
@@ -589,7 +640,8 @@ class Evidence:
 
     With a failing tagged test no mutation runs, so `mutants` is empty. Without Python code to mutate mutmut is not
     needed, and `tool` is None. `equivalents` holds the path of each mutant that `settled` took out, by requirement and
-    fingerprint, and `doubts` says why another marked mutant still counts.
+    fingerprint, and `doubts` says why another marked mutant still counts. `unchecked` holds the errors and warnings
+    about measured code that no mutation could check; a requirement they name is never evidenced.
     """
 
     tool: str | None
@@ -598,6 +650,7 @@ class Evidence:
     inputs: dict[str, dict[str, object]] = field(default_factory=dict)
     equivalents: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     doubts: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    unchecked: tuple[Finding, ...] = ()
 
 
 def settled(found: Evidence, marks: equivalent.Settled) -> Evidence:
@@ -682,6 +735,7 @@ def gather(
         return Evidence(name, tuple(failing), ())
 
     mutants = []
+    unchecked: list[Finding] = []
     survivors = verified_survivors.get()
     for req, (item, code) in selected.items():
         regions = [region for region in code if region.path in files]
@@ -697,7 +751,8 @@ def gather(
         ):
             _verified_key(_KeyInputs(root, index, name), item, inputs[req])
             survivors[req] = "failed"
-    return Evidence(name, (), tuple(mutants), inputs)
+        unchecked.extend(_unchecked(root, req, code, campaign))
+    return Evidence(name, (), tuple(mutants), inputs, unchecked=tuple(unchecked))
 
 
 def _python_campaign(
@@ -706,7 +761,7 @@ def _python_campaign(
     """Mutate one owner's Python code in a fresh copy that still matches the original inputs."""
     index = source.index
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-        copy = _copy(source.root, Path(temporary) / "tree", index.scope)
+        copy = _copy(source.root, Path(temporary).resolve() / "tree", index.scope)
         _verified_key(_KeyInputs(copy, index, source.name, source.root), item, expected)
         selection = _campaign_nodes(copy, index, item.id)
         if not selection.nodes:  # an empty mutmut selection means the entire project
@@ -715,7 +770,8 @@ def _python_campaign(
         folder = test_folder(copy)
         local = [replace(region, path=within(folder, region.path)) for region in regions]
         exact = frozenset(within(folder, node) for node in selection.exact)
-        selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact)
+        paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
+        selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact, paths)
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
         found = _campaign(copy / folder, str(item.id), local, selection)
@@ -757,6 +813,113 @@ class _Selection:
 
     nodes: tuple[str, ...]
     exact: frozenset[str]
+    pythonpath: tuple[str, ...] = field(default=(), compare=False)  # where the mutation run imports from
+
+
+def _hidden(root: Path, regions: Sequence[Region]) -> tuple[list[tuple[str, int]], dict[tuple[str, str], int]]:
+    """Return the measured lines where a pragma hides a mutant, and the first such line of each decorated function.
+
+    Only a function that mutmut skips for its decorators, with a mutant that it would else make there, is returned.
+    """
+    files: dict[str, list[object]] = {}
+    skipped: dict[str, list[tuple[range, str]]] = {}
+    try:
+        for path in sorted({region.path for region in regions}):
+            source = (root / path).read_text(encoding="utf-8-sig")
+            unmarked = _unmarked(source)
+            bare, skipped[path] = _bare(unmarked)
+            if bare != source:
+                spans = (range(each.first, each.last + 1) for each in regions if each.path == path)
+                files[path] = [sorted({line for span in spans for line in span}), source, unmarked, bare]
+    except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
+        msg = f"evidence: cannot look for code that mutmut leaves out: {error}"
+        raise EvidenceError(msg) from error
+    if not files:
+        return [], {}
+    with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
+        (Path(temporary) / "files.json").write_text(json.dumps(files), encoding="utf-8")
+        # mutmut reads its settings on the first use
+        (Path(temporary) / "setup.cfg").write_text("[mutmut]\nsource_paths = .\n", encoding="utf-8")
+        done = _process([sys.executable, "-I", "-c", _HIDDEN], Path(temporary), _environment())
+    if done is None or done.returncode != 0:
+        msg = f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}"
+        raise EvidenceError(msg)
+    pragmas: list[tuple[str, int]] = []
+    decorated: dict[tuple[str, str], int] = {}
+    for path, (marked, undecorated) in json.loads(done.stdout).items():
+        pragmas += [(path, line) for line in marked]
+        for line in undecorated:
+            name = next(name for span, name in skipped[path] if line in span)
+            decorated.setdefault((path, name), line)
+    return pragmas, decorated
+
+
+def _unmarked(source: str) -> str:
+    """Return source with no `no mutate` pragma, by a change to its comments alone, so every line keeps its place."""
+    lines = source.split("\n")
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            row, column = token.start
+            lines[row - 1] = lines[row - 1][:column] + lines[row - 1][column:].replace("no mutate", "no_mutate")
+    return "\n".join(lines)
+
+
+def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
+    """Return source with every decorator blanked, and the lines and name of each function mutmut skips for one."""
+    lines = source.split("\n")
+    skipped = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        tree = ast.parse(source)
+    for node in ast.walk(tree):  # outer definitions come first
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) or not node.decorator_list:
+            continue
+        first = node.decorator_list[0].lineno
+        while not lines[first - 1].lstrip().startswith("@"):
+            first -= 1
+        # mutmut 3.8 still changes a function whose only decorator is `staticmethod` or `classmethod`
+        only = node.decorator_list[0] if len(node.decorator_list) == 1 else None
+        kept = isinstance(only, ast.Name) and only.id in ("staticmethod", "classmethod")
+        if not isinstance(node, ast.ClassDef) and not kept:
+            skipped.append((range(first, (node.end_lineno or node.lineno) + 1), node.name))
+        lines[first - 1 : node.lineno - 1] = [""] * (node.lineno - first)
+    return "\n".join(lines), skipped
+
+
+def _unchecked(root: Path, req: str, code: Sequence[Region], mutants: Sequence[Mutant]) -> list[Finding]:
+    """Return what mutation testing left unchecked in one requirement's measured code.
+
+    An error for each line where a pragma hides a mutant, and else one when no mutant lies in that code at all.
+    Otherwise a warning for each function that mutmut skips for its decorators.
+    """
+    pragmas, decorated = _hidden(root, [region for region in code if region.path.endswith(".py")])
+    cause = (
+        "a `# pragma: no mutate` comment hides a mutant here, so no test has to catch it: remove the pragma and add"
+        " tests, or mark a truly equivalent mutant with an `**Equivalent**` line"
+    )
+    found = [_failed(path, line, req, cause) for path, line in pragmas]
+    if not found and not any(
+        mutant.path == region.path and region.first <= mutant.line <= region.last
+        for mutant in mutants
+        for region in code
+    ):
+        first = min(code, key=lambda region: (region.path, region.first))
+        cause = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check anything"
+        if decorated:
+            names = ", ".join(f"`{name}` at {path}:{line}" for (path, name), line in decorated.items())
+            cause += f": mutmut changes no decorated function, and here that is {names}"
+        return [_failed(first.path, first.first, req, cause)]
+    return found + [
+        Finding(
+            path,
+            line,
+            "earnest/unmutated",
+            req,
+            f"`{req}` stays judged: `{name}` at {path}:{line} is decorated, and mutmut changes no decorated function,"
+            " so no test has to catch a change there",
+        )
+        for (path, name), line in decorated.items()
+    ]
 
 
 def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
@@ -800,8 +963,15 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     expected = _targets(copy, req, regions)
     if not expected:
         return []
-    command = [sys.executable, "-I", "-m", "mutmut", "run", "--max-children", "1"]
-    status = _run(command, copy, _environment())
+    # Not `-I`, which would also ignore `PYTHONPATH`: keep `-P` and `-s`, and drop every other `PYTHON*` variable.
+    env = {name: value for name, value in _environment().items() if not name.startswith("PYTHON")}
+    if selection.pythonpath:
+        for entry in selection.pythonpath:
+            if Path(entry).is_relative_to(copy / "mutants"):
+                Path(entry).mkdir(parents=True, exist_ok=True)  # Python skips for good a path it first finds missing
+        env["PYTHONPATH"] = os.pathsep.join(selection.pythonpath)
+    command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
+    status = _run(command, copy, env)
     if status is None:
         msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"
         raise EvidenceError(msg)
@@ -1145,6 +1315,7 @@ def entries(
     """
     files = set(_measured_files(index, levels))
     against = {each.subject for each in failed}
+    unchecked = {each.subject for each in found.unchecked}
     kept: dict[str, dict[str, object]] = {}
     source = _KeyInputs(root, index, found.tool)
     for req, (item, code) in _mutated(index, files).items():
@@ -1153,7 +1324,7 @@ def entries(
             _verified_key(source, item, tested)
         if req in against:
             result = "failed"
-        elif levels.get(req) == "judged" and _killed(code, found.mutants):  # none with a failing test
+        elif req not in unchecked and levels.get(req) == "judged" and _killed(code, found.mutants):
             result = "passed"
         else:
             continue

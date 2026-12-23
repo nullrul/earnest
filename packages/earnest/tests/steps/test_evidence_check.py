@@ -1,6 +1,7 @@
 """Steps for tests/features/evidence_check.feature: `earnest check` over seeded-change's evidence overlay."""
 
 import json
+import os
 from types import SimpleNamespace
 
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -11,6 +12,11 @@ from tests.conftest import FIXTURES, lay_over
 from tests.judge_support import answer
 from tests.sarif import located, read, record, results, run_earnest, sarif_run, write
 from tests.spec_text import SPEC, block, spec
+from tests.unit.test_pythonpath import STRONG, WEAK
+from tests.unit.test_pythonpath import project as pythonpath_project
+from tests.unit.test_unchecked_mutations import ADD, CODE, DECORATOR, REQ, held
+from tests.unit.test_unchecked_mutations import STRONG as EXACT_LIMIT
+from tests.unit.test_unchecked_mutations import project as unchecked_project
 
 
 scenarios("evidence_check.feature")
@@ -192,3 +198,84 @@ def one_survivor(repo, run):
         "shop-req-1": "failed",
         "shop-req-2": "passed",
     }
+
+
+@given(
+    "the coding agent has a project whose exact test runs a comparison under a no mutate pragma", target_fixture="repo"
+)
+def pragma_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = "def limit(n):\n    if n > 10:  # pragma: no mutate\n        return 10\n    return n\n"
+    return unchecked_project(tmp_path / "repo", source, EXACT_LIMIT, names="limit")
+
+
+@given("the coding agent has a project whose test runs a plain function and a decorated one", target_fixture="repo")
+def decorated_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = DECORATOR + ADD + "@deco\ndef double(a):\n    return a * 2\n"
+    return unchecked_project(tmp_path / "repo", source, "assert add(1) == 2\ndouble(1)", names="add, double")
+
+
+@given(
+    "the coding agent has a project whose test calls a function that only returns its argument", target_fixture="repo"
+)
+def passthrough_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    return unchecked_project(tmp_path / "repo", "def same(value):\n    return value\n", "same(1)", names="same")
+
+
+@then(
+    parsers.re(
+        r'the log holds an (?P<rule>earnest/\S+) (?P<severity>\w+) at line (?P<line>\d+) of the code that says "(?P<text>.+)"'
+    )
+)
+def finding_says(run, rule, severity, line, text):
+    (found,) = [result for result in results(run) if result["ruleId"] == rule]
+    assert (found["level"], located(found)) == (severity, (CODE, int(line)))
+    assert text in found["message"]["text"]
+    assert REQ in found["message"]["text"]
+
+
+@then("the requirement stays judged")
+def stays_judged(repo, run):
+    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {REQ: "judged"}
+    assert held(repo) != "passed"
+
+
+@given(
+    "the coding agent has a project whose package only PYTHONPATH puts on the import path", target_fixture="projects"
+)
+def pythonpath_projects(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    roots = []
+    for name, assertion in (("exact", STRONG), ("none", WEAK)):
+        root, outside = tmp_path / name / "repo", tmp_path / name / "outside"
+        code = pythonpath_project(root, outside, "src/", "", assertion)
+        roots.append((root, os.pathsep.join(["src", str(outside)]), code))
+    return roots
+
+
+@when(
+    "the coding agent runs earnest check with an exact test and then with a test that asserts nothing",
+    target_fixture="runs",
+)
+def check_both(projects, monkeypatch):
+    found = []
+    for root, path, code in projects:
+        monkeypatch.setenv("PYTHONPATH", path)
+        found.append((run_earnest(root, "check"), code))
+    return found
+
+
+@then("the exact test detects the mutations and the requirement is evidenced with exit 0")
+def exact_detects(runs):
+    run, _ = runs[0]
+    assert run.returncode == 0, run.stderr
+    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {REQ: "evidenced"}
+
+
+@then("the other test lets them survive at their line and the check exits 1")
+def survivors_remain(runs):
+    run, code = runs[1]
+    assert run.returncode == 1, run.stderr
+    assert [(found["ruleId"], located(found)) for found in results(run)] == [("earnest/evidence-failed", (code, 5))]

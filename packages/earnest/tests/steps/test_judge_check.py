@@ -247,6 +247,14 @@ def check_here(repo, model, runs, monkeypatch, capsys):
     return run
 
 
+def only_nothing_to_mutate(run):
+    """The two pass-through functions of "seeded-change" give mutmut nothing to change: see that no other error is left."""
+    errors = [each["message"]["text"] for each in results(run) if each["level"] == "error"]
+    assert run.returncode == 1, run.stderr
+    assert len(errors) == 2, errors
+    assert all("mutation testing can check nothing" in text for text in errors), errors
+
+
 def first_check(repo, model, runs, monkeypatch, capsys):
     """Run the first check of a scenario, and see that it asked the model every judge question."""
     run = check_here(repo, model, runs, monkeypatch, capsys)
@@ -788,7 +796,7 @@ def mixed_audit_verdicts(run):
 
 @then("all measured code and tagged test regions remain unchanged")
 def same_regions(repo, run, prior_regions):
-    assert run.returncode == 0, run.stderr
+    only_nothing_to_mutate(run)
     assert run.measured == 1
     assert judged_regions(repo) == prior_regions
 
@@ -807,7 +815,7 @@ def only_unit_test_removed(repo, prior_regions):
 )
 def remaining_scenario_and_test_diff(repo, run):
     assert run.measured == 1
-    assert run.returncode == 0, run.stderr
+    only_nothing_to_mutate(run)
     for asked in run.asked:
         assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), "checkout-req-3")
         assert "test_audit_lockout" in asked.text

@@ -354,7 +354,7 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     # a held key counts only when the tree still gives it
     current = evidence.keys(root, index, entries, equivalents=proof.equivalents)
     levels = evidence.evidenced(judged.levels, entries, current, judged=True)
-    findings = [*findings, *judged.findings, *marks.findings, *failed]
+    findings = [*findings, *judged.findings, *marks.findings, *failed, *proof.unchecked]
     record.judge.update({**judged.slot, **marks.slot})
     if change is None:
         coverage.keep_unjudged(root, index, record)

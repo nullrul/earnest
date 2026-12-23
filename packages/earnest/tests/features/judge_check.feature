@@ -14,6 +14,8 @@ Feature: Judge check
       | rule                        | file                           | line | level   |
       | earnest/no-statement        | openspec/specs/lockout/spec.md | 43   | error   |
       | earnest/judge-not-satisfied | tests/test_auth.py             | 6    | warning |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 5    | error   |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 5    | error   |
     And the check exits with code 1
 
   @earnest-scn-4
@@ -116,6 +118,8 @@ Feature: Judge check
       | earnest/judge-not-satisfied | tests/test_auth.py             | 6    | warning |
       | earnest/override-drift      | openspec/specs/lockout/spec.md | 33   | warning |
       | earnest/judge-not-satisfied | src/checkout/auth.py           | 11   | warning |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 5    | error   |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 5    | error   |
     And the earnest/override-drift finding names "checkout-req-2" and the current fingerprint "5078929c1dbd"
     And the earnest/override-drift finding carries these observations:
       | subject        | question    | author     | result        | location                          |
@@ -145,6 +149,8 @@ Feature: Judge check
       | rule                        | file                           | line | level   |
       | earnest/no-statement        | openspec/specs/lockout/spec.md | 43   | error   |
       | earnest/judge-not-satisfied | tests/test_auth.py             | 6    | warning |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 7    | error   |
+      | earnest/evidence-failed     | src/checkout/auth.py           | 7    | error   |
 
   @earnest-scn-10
   Scenario: An override with the printed fingerprint settles the finding
@@ -156,6 +162,8 @@ Feature: Judge check
     Then the SARIF log holds exactly these findings:
       | rule                 | file                           | line | level |
       | earnest/no-statement | openspec/specs/lockout/spec.md | 44   | error |
+      | earnest/evidence-failed| src/checkout/auth.py           | 5    | error |
+      | earnest/evidence-failed| src/checkout/auth.py           | 5    | error |
     And the SARIF log holds exactly these observations of record:
       | subject        | question    | author     | result    | location                          |
       | checkout-req-1 | implemented | maintainer | satisfied | openspec/specs/lockout/spec.md:16 |

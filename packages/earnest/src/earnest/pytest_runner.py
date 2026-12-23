@@ -347,10 +347,11 @@ def _install_observer(directory: Path) -> str:
     return name
 
 
-def run(copy: Path, options: list[str], binding: str, folder: str = ".") -> RunnerResult:
+def run(copy: Path, options: list[str], binding: str, folder: str = ".", project: Path | None = None) -> RunnerResult:
     """Measure pytest once in the copy's test folder and read its private attempt reports.
 
     pytest names files and cases from that folder. The result names them from the root of the copy.
+    project is the original of copy, against which `PYTHONPATH` entries resolve.
     """
     copy = copy.resolve()
     with tempfile.TemporaryDirectory(prefix="earnest-pytest-") as temporary:
@@ -366,7 +367,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".") -> Runn
         env = evidence._environment()
         env |= {
             # Only the plugin's folder is added, so the project's own path still finds the code under test.
-            "PYTHONPATH": os.pathsep.join(filter(None, (temporary, env.get("PYTHONPATH")))),
+            "PYTHONPATH": os.pathsep.join((temporary, *evidence.python_path(project or copy, copy))),
             "COVERAGE_FILE": str(directory / "coverage.db"),
             "PYTEST_EARNEST_BINDING": binding,
             "PYTEST_EARNEST_OUTCOMES": str(outcomes),
