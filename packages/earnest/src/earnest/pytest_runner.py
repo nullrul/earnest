@@ -373,7 +373,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
     project is the original of copy, against which `PYTHONPATH` entries resolve.
     """
     copy = copy.resolve()
-    with evidence.private_folder("e-") as temporary:  # a short name, for the Unix sockets below tmp_path
+    with evidence.private_folder(evidence.ORIGINAL_PREFIX) as temporary:
         directory = Path(temporary)
         junit = directory / "junit.xml"
         outcomes = directory / "outcomes.jsonl"

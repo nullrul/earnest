@@ -141,3 +141,8 @@ def test_a_failed_cleanup_neither_raises_nor_hides_an_error_of_the_body(tmp_path
     body = OSError("body")
     with pytest.raises(OSError, match="body"), evidence.private_folder("x-"):
         raise body
+
+
+# [utest->earnest-req-73]
+def test_the_campaign_s_folder_name_leaves_room_for_more_digits_of_pytest_s_folders():
+    assert len(evidence.ORIGINAL_PREFIX) - len(evidence.CAMPAIGN_PREFIX) >= 3

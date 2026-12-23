@@ -40,6 +40,11 @@ from earnest.reporter import Finding, canonical, evidence_message
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
+# The names of the runs' temporary folders. A Unix socket below tmp_path has a short limit on its path. A campaign's
+# pytest folders reach `pytest-10` and beyond, so its name stays at least 3 characters shorter than the original run's.
+# Else a path that just fits in the original run fails under a mutation, and counts as a detected mutation.
+ORIGINAL_PREFIX = "earn-"
+CAMPAIGN_PREFIX = "m-"
 RUN_TIMEOUT = 900  # seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate
 _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
@@ -1039,7 +1044,7 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     env["PYTHONPATH"] = os.pathsep.join((str(observer), *selection.pythonpath))
     command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
     # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one can fail.
-    with private_folder("m-") as temporary:  # a short name, for the Unix sockets that a test binds below tmp_path
+    with private_folder(CAMPAIGN_PREFIX) as temporary:
         status = _run(command, copy, env | {"PYTEST_DEBUG_TEMPROOT": temporary})
     if status is None:
         msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"
