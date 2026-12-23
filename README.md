@@ -112,10 +112,22 @@ let pytest find the copy, for example with `pythonpath = ["src"]`.
 
 ### Know the limit of pytest hooks
 
-Earnest credits a test with all project code that runs during it. That includes pytest hooks that your project defines,
-for example in `conftest.py`. A hook that calls production code gives every test those hits, and a hook that fails can
-count as detecting a mutation, even if the test itself checks nothing. Earnest cannot tell the two apart, so keep
-production calls and assertions out of hooks. Earnest's own hooks never count.
+Earnest credits a test with the project code that its body, fixtures and BDD steps run. A pytest hook that your project
+defines, for example in `conftest.py`, could add hits to a test that checks nothing, or fail under a mutation in its place.
+So the check stops with exit 2 before the judge when the project defines a hook that runs outside session start and
+collection, and names the hook and its file. That includes `pytest_runtest_*`, `pytest_pyfunc_call`, `pytest_fixture_setup`,
+the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionfinish` and `pytest_terminal_summary`.
+
+- Move setup, cleanup and assertions into a fixture, also a session-wide one, or into the test.
+- Read an environment variable instead of adding an option.
+- Run async tests with an installed plugin such as pytest-asyncio, or with `asyncio.run` in the test.
+
+Hooks such as `pytest_configure`, `pytest_collection_modifyitems` and `pytest_generate_tests` are fine. Hooks of packages in
+`site-packages` are trusted. An editable install counts as your project.
+
+Earnest does not see a project that patches pytest, replaces a collected test's function or outcome from an allowed hook,
+defines a hook only during mutation, or passes its own callback to an installed plugin. An autouse fixture counts for
+every test that it runs in.
 
 ### Know the limit of mutation checks
 

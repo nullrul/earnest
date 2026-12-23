@@ -24,6 +24,34 @@ if TYPE_CHECKING:
     from pytest_bdd.parser import Feature, Scenario, Step
 
 
+# The hooks that a project may define. pytest calls them between the start of the session and the end of collection, where
+# no case has a coverage context, and an exception there gives a mutation run another exit code than a failed test does.
+_ALLOWED_HOOKS = frozenset(
+    {
+        "pytest_bdd_apply_tag",
+        "pytest_collect_directory",
+        "pytest_collect_file",
+        "pytest_collection",
+        "pytest_collection_finish",
+        "pytest_collection_modifyitems",
+        "pytest_collectreport",
+        "pytest_collectstart",
+        "pytest_configure",
+        "pytest_deselected",
+        "pytest_generate_tests",
+        "pytest_ignore_collect",
+        "pytest_itemcollected",
+        "pytest_make_collect_report",
+        "pytest_make_parametrize_id",
+        "pytest_pycollect_makeitem",
+        "pytest_pycollect_makemodule",
+        "pytest_report_collectionfinish",
+        "pytest_report_header",
+        "pytest_sessionstart",
+    }
+)
+
+
 def _relative(source: str | Path | None) -> str | None:
     """Record only files in this attempt's copy, even when a step changes directory."""
     if source is None:
@@ -135,6 +163,44 @@ def pytest_bdd_after_step(
 def pytest_bdd_after_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> None:
     """Close the execution, including a scenario whose steps did not finish."""
     _bdd_event("end", request, feature, scenario)
+
+
+def _installed(source: str) -> bool:
+    """Tell an installed package from the project, whose own editable install lies outside these folders too."""
+    path = Path(os.path.abspath(source))  # noqa: PTH100 - an installer can link the files from a cache elsewhere
+    root = Path(os.environ["PYTEST_EARNEST_ROOT"])
+    if path.is_relative_to(root) or path.resolve().is_relative_to(root):
+        return False
+    return not {"site-packages", "dist-packages"}.isdisjoint(path.parts) or path.is_relative_to(
+        Path(pytest.__file__).parents[1]
+    )
+
+
+def _hook_sources(plugin: object, function: Callable[..., object]) -> list[str]:
+    """Name the files of a hook, of what it wraps and of the plugin that holds it, which a decorator cannot hide."""
+    codes = [getattr(part, "__code__", None) for part in (function, inspect.unwrap(function))]
+    sources = [code.co_filename for code in codes if code is not None]
+    name = plugin.__name__ if inspect.ismodule(plugin) else type(plugin).__module__
+    if name.partition(".")[0] not in sys.stdlib_module_names:
+        module = plugin if inspect.ismodule(plugin) else sys.modules.get(name)
+        sources.append(getattr(module, "__file__", None) or f"<{name}>")
+    return sources
+
+
+def pytest_plugin_registered(plugin: object, manager: pytest.PytestPluginManager) -> None:
+    """Record each hook of the project that runs outside collection. pytest calls this for every plugin, early or late."""
+    if plugin is sys.modules[__name__]:
+        return
+    with Path(os.environ["PYTEST_EARNEST_HOOKS"]).open("a", encoding="utf-8") as output:
+        for caller in manager.get_hookcallers(plugin) or ():
+            if caller.name in _ALLOWED_HOOKS:
+                continue
+            for implementation in caller.get_hookimpls():
+                if implementation.plugin is not plugin:
+                    continue
+                own = [s for s in _hook_sources(plugin, implementation.function) if not _installed(s)]
+                if own:
+                    output.write(json.dumps([_relative(own[0]) or own[0], caller.name]) + "\n")
 
 
 def pytest_itemcollected(item: pytest.Item) -> None:

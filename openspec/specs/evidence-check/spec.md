@@ -478,8 +478,7 @@ and project files unchanged.
 
 Lines that Earnest's own observation of the run executes SHALL never count as production hits, also when the project under
 test is Earnest itself. A test that calls the observer's code in the project SHALL be credited with the lines that it runs.
-A case's hits SHALL come from its own run: the test, its fixtures, its steps and any pytest hooks that the project itself
-defines. Earnest does not tell the lines of such a hook from those of the test.
+A case's hits SHALL come from its own run: the test, its fixtures and its steps.
 
 #### Scenario: Tests that run nothing are gaps in Earnest's own package below the top folder
 
@@ -528,3 +527,39 @@ stop the check with exit 2 before any test runs.
   or one outside the project
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** each check names `earnest.toml` and the fault, runs no test and exits 2
+
+### Requirement: A project's own pytest hooks earn no credit
+
+`earnest-req-71`
+
+`earnest check` SHALL stop with exit 2 before the judge when the project itself defines a pytest hook that runs outside
+session start and collection. The message SHALL name each hook and its file and say what to do instead. Hooks of
+installed packages, and the project's fixtures, steps and collection hooks, SHALL keep working. No setting SHALL change
+this rule.
+
+#### Scenario: Production code that only a project hook runs earns no credit
+
+`earnest-scn-200`
+
+- **GIVEN** the repo maintainer has a tagged unit test and a linked BDD case that run nothing, and a `conftest.py` whose
+  `pytest_runtest_call` hook runs and checks the production code
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message names the hook and its file, no assessment is saved and the check exits 2
+
+#### Scenario: A project hook that fails under a mutation detects nothing
+
+`earnest-scn-201`
+
+- **GIVEN** the repo maintainer has two linked cases that run the production code without checking it, and a
+  `conftest.py` whose `pytest_runtest_teardown` hook checks the result that they left
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message names the hook and its file, no assessment is saved and the check exits 2
+
+#### Scenario: Fixtures and collection hooks of a project keep working
+
+`earnest-scn-202`
+
+- **GIVEN** the repo maintainer has two linked cases whose result a fixture checks, and a `conftest.py` whose
+  `pytest_collection_modifyitems` hook orders the tests
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the requirement reaches evidenced and the check exits 0
