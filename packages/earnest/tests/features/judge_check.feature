@@ -359,3 +359,16 @@ Feature: Judge check
     Given an edit to the table code that needs a fresh verdict pair after a saved judgement
     When the implementation verdict cites the code and the test verdict cites that same code line
     Then the check exits 2 after one request without accepting either verdict or replacing the assessment
+
+  @earnest-scn-180
+  Scenario: A judge process starts without personal customizations
+    Given a table project ready to check with an offline Claude Code fixture
+    When the coding agent runs earnest check with the requested Claude Code model
+    Then the status process and the model request start with safe mode and an empty list of setting sources
+
+  @earnest-scn-181
+  Scenario: Both judge processes receive the network settings and no credential
+    Given a table project ready to check with an offline Claude Code fixture
+    And the CI pipeline has proxy, certificate authority and API key variables in its environment
+    When the CI pipeline runs earnest check with the requested Claude Code model
+    Then both processes receive the proxy and certificate variables and no key or token
