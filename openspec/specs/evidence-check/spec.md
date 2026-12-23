@@ -528,7 +528,7 @@ stop the check with exit 2 before any test runs.
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** each check names `earnest.toml` and the fault, runs no test and exits 2
 
-### Requirement: A project's own pytest hooks earn no credit
+### Requirement: A project's pytest hooks outside session start and collection are refused
 
 `earnest-req-71`
 
@@ -537,7 +537,11 @@ session start and collection. The message SHALL name each hook and its file and 
 installed packages, and the project's fixtures, steps and collection hooks, SHALL keep working. No setting SHALL change
 this rule.
 
-#### Scenario: Production code that only a project hook runs earns no credit
+**Chosen behaviour**: the check refuses such hooks instead of only documenting them as a limit.
+
+**Limit**: a hook of session start or collection is allowed, although `pytest.exit(returncode=1)`, `pytest.UsageError`, `session.shouldfail` or a failing `config.add_cleanup` from it makes a mutation run exit 1, which counts as a killed mutant although no test failed.
+
+#### Scenario: Production code that only a project's call hook runs earns no credit
 
 `earnest-scn-200`
 
@@ -546,7 +550,7 @@ this rule.
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the message names the hook and its file, no assessment is saved and the check exits 2
 
-#### Scenario: A project hook that fails under a mutation detects nothing
+#### Scenario: A project's teardown hook that fails under a mutation detects nothing
 
 `earnest-scn-201`
 

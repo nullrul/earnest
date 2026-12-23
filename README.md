@@ -122,12 +122,18 @@ the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionf
 - Read an environment variable instead of adding an option.
 - Run async tests with an installed plugin such as pytest-asyncio, or with `asyncio.run` in the test.
 
-Hooks such as `pytest_configure`, `pytest_collection_modifyitems` and `pytest_generate_tests` are fine. Hooks of packages in
-`site-packages` are trusted. An editable install counts as your project.
+The check allows the hooks of session start and collection, such as `pytest_configure`, `pytest_collection_modifyitems`
+and `pytest_generate_tests`. They can still earn credit: `pytest.exit(returncode=1)`, `pytest.UsageError`,
+`session.shouldfail` or a failing `config.add_cleanup` from one of them makes a mutation run exit 1. That counts the
+mutant as detected, although no test failed.
+
+Hooks of packages in `site-packages` are trusted, also when a standard library decorator wraps them. That includes a
+non-editable install of your project's own plugin. An editable install counts as your project.
 
 Earnest does not see a project that patches pytest, replaces a collected test's function or outcome from an allowed hook,
-defines a hook only during mutation, or passes its own callback to an installed plugin. An autouse fixture counts for
-every test that it runs in.
+returns its own item class from one, defines a hook only during mutation, or passes its own callback to an installed
+plugin. A background thread that an allowed hook starts can earn coverage hits for a test that runs meanwhile. An autouse
+fixture counts for every test that it runs in.
 
 ### Know the limit of mutation checks
 

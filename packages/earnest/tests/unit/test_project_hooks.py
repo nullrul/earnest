@@ -63,6 +63,9 @@ def test_an_unreadable_hook_report_is_no_proof_that_the_project_has_none(tmp_pat
 
 # [utest->earnest-req-71]
 @pytest.mark.parametrize(
+    "decorator", ["", "import contextlib\n\n\n@contextlib.contextmanager\n"], ids=["plain", "stdlib decorator"]
+)
+@pytest.mark.parametrize(
     ("folder", "hook", "recorded"),
     [
         ("project", "pytest_runtest_call", [["plug.py", "pytest_runtest_call"]]),
@@ -72,9 +75,9 @@ def test_an_unreadable_hook_report_is_no_proof_that_the_project_has_none(tmp_pat
         ("project/site-packages", "pytest_runtest_call", [["site-packages/plug.py", "pytest_runtest_call"]]),
     ],
 )
-def test_the_folder_and_the_name_of_a_hook_decide(tmp_path, monkeypatch, folder, hook, recorded):
+def test_the_folder_and_the_name_of_a_hook_decide(tmp_path, monkeypatch, folder, hook, recorded, *, decorator):
     file = tmp_path / folder / "plug.py"
-    write(file.parent, file.name, f"def {hook}():\n    pass\n")
+    write(file.parent, file.name, f"{decorator}def {hook}():\n    pass\n")
     report = tmp_path / "hooks.jsonl"
     monkeypatch.setenv("PYTEST_EARNEST_ROOT", str(tmp_path / "project"))
     monkeypatch.setenv("PYTEST_EARNEST_HOOKS", str(report))

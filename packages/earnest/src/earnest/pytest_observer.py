@@ -24,8 +24,10 @@ if TYPE_CHECKING:
     from pytest_bdd.parser import Feature, Scenario, Step
 
 
-# The hooks that a project may define. pytest calls them between the start of the session and the end of collection, where
-# no case has a coverage context, and an exception there gives a mutation run another exit code than a failed test does.
+# The hooks that a project may define. pytest calls them at the start of the session and during collection, where no case
+# has a coverage context. They can still earn credit: `pytest.exit(returncode=1)`, `pytest.UsageError`,
+# `session.shouldfail` or a failing `config.add_cleanup` from one makes a mutation run exit 1, which counts as a killed
+# mutant although no test failed.
 _ALLOWED_HOOKS = frozenset(
     {
         "pytest_bdd_apply_tag",
@@ -166,14 +168,13 @@ def pytest_bdd_after_scenario(request: pytest.FixtureRequest, feature: Feature, 
 
 
 def _installed(source: str) -> bool:
-    """Tell an installed package from the project, whose own editable install lies outside these folders too."""
+    """Tell installed and standard library files from the project, whose editable install lies outside the copy too."""
     path = Path(os.path.abspath(source))  # noqa: PTH100 - an installer can link the files from a cache elsewhere
     root = Path(os.environ["PYTEST_EARNEST_ROOT"])
     if path.is_relative_to(root) or path.resolve().is_relative_to(root):
         return False
-    return not {"site-packages", "dist-packages"}.isdisjoint(path.parts) or path.is_relative_to(
-        Path(pytest.__file__).parents[1]
-    )
+    libraries = (Path(pytest.__file__).parents[1], Path(inspect.__file__).parent)  # the second is the standard library
+    return not {"site-packages", "dist-packages"}.isdisjoint(path.parts) or any(map(path.is_relative_to, libraries))
 
 
 def _hook_sources(plugin: object, function: Callable[..., object]) -> list[str]:
