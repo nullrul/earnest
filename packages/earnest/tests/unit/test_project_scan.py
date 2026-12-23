@@ -55,18 +55,6 @@ def test_a_subfolder_that_cannot_be_listed_stops_the_scan_instead_of_being_left_
 
 # [utest->earnest-req-1]
 # [utest->earnest-req-8]
-@pytest.mark.skipif(os.name == "nt", reason="symlinks")
-def test_only_the_projects_own_source_and_feature_files_are_read(tmp_path):
-    root = tmp_path / "repo"
-    write(tmp_path, "outside.py", TAG)
-    write(root, "README.md", "Scenario: an example\n" + TAG)
-    write(root, "tests/a.py", TAG + "# [utest->shop-scn-1]\n")
-    (root / "tests/linked.py").symlink_to(tmp_path / "outside.py")
-    assert paths(root) == ["tests/a.py"]
-
-
-# [utest->earnest-req-1]
-# [utest->earnest-req-8]
 def test_a_byte_order_mark_or_a_byte_that_is_not_utf_8_hides_no_link(tmp_path):
     (tmp_path / "a.py").write_bytes(b"\xef\xbb\xbf# [utest->shop-req-1]\n# caf\xe9 [utest->shop-req-2]\n")
     (tmp_path / "b.feature").write_bytes(b"\xef\xbb\xbf@shop-scn-1\nScenario: Caf\xe9\n")

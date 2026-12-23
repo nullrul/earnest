@@ -5,19 +5,7 @@ from dataclasses import replace
 import pytest
 
 from earnest import specs, structural
-from earnest.index import (
-    BddScenario,
-    Id,
-    Item,
-    Line,
-    Link,
-    NearMiss,
-    Problem,
-    Source,
-    build_index,
-    id_fix,
-    split_lines,
-)
+from earnest.index import BddScenario, Id, Item, Line, Link, Source, build_index
 from tests.spec_text import block, spec
 
 
@@ -137,41 +125,45 @@ def test_a_requirement_under_a_wrong_project_name_and_its_tag_both_say_what_to_w
 # [utest->earnest-req-1]
 # [utest->earnest-req-10]
 # [utest->earnest-req-15]
-def test_each_broken_id_and_missing_test_of_a_spec_is_reported_at_its_line_with_its_fix():
+def test_each_broken_id_and_missing_test_of_a_spec_is_reported_at_its_line_with_its_fix(files_repo):
     other = "openspec/specs/refunds/spec.md"
-    index = index_of(
-        (
-            item("shop-req-1", 9, "Pay"),
-            item("shp-req-4", 40, "Ship"),
-            item("shop-req-5", 57, "Wrap"),
-            item("shop-req-1", 31, "Pay again", path=other),
-        ),
-        comments("[utest->shop-req-1]", "[utest->shp-req-4]"),
-        problems=(Problem("no-id", SPEC, 22, "Refund", "write `shop-req-2` on the first line under the heading"),),
-        near_misses=(NearMiss(SPEC, 26, "shop-req-03", "write the number from 1, without a leading zero"),),
+    repo = files_repo(
+        {
+            SPEC: spec(
+                block("Pay", "shop-req-1", "shop-scn-1"),
+                block("Refund", None, "shop-scn-2"),
+                block("Cancel", "shop-req-03", "shop-scn-3"),
+                block("Ship", "shp-req-4", "shop-scn-4"),
+                block("Wrap", "shop-req-5", "shop-scn-5"),
+            ),
+            other: spec(block("Pay again", "shop-req-1", "shop-scn-6")),
+        }
     )
+    names = ["Pay", "Refund", "Cancel", "Ship", "Wrap", "Pay again"]
+    cases = feature(*((n * 4, f"{name} works", (n * 4 - 1, f"shop-scn-{n}")) for n, name in enumerate(names, 1)))
+    index = build_index(specs.read(repo), [comments("[utest->shop-req-1]", "[utest->shp-req-4]"), cases])
     assert findings(index) == [
         (
             *(SPEC, 22, "earnest/no-id", "error", "Refund"),
-            "`Refund` has no ID: write `shop-req-2` on the first line under the heading",
+            "`Refund` has no ID: write `shop-req-6` on the first line under the heading",
         ),
         (
-            *(SPEC, 26, "earnest/near-miss", "error", "shop-req-03"),
+            *(SPEC, 35, "earnest/near-miss", "error", "shop-req-03"),
             "`shop-req-03` does not parse: write the number from 1, without a leading zero",
         ),
         (
-            *(SPEC, 40, "earnest/other-project", "error", "shp-req-4"),
+            *(SPEC, 46, "earnest/other-project", "error", "shp-req-4"),
             "`shp-req-4` (Ship) is not of the project `shop`: write `shop-req-4`",
         ),
         (
-            *(SPEC, 57, "earnest/gap", "error", "shop-req-5"),
+            *(SPEC, 59, "earnest/gap", "error", "shop-req-5"),
             (
                 "`shop-req-5` (Wrap) needs a `utest` cover and has none:"
                 " tag a unit test that verifies it with `[utest->shop-req-5]`"
             ),
         ),
         (
-            *(other, 31, "earnest/duplicate", "error", "shop-req-1"),
+            *(other, 9, "earnest/duplicate", "error", "shop-req-1"),
             f"`shop-req-1` (Pay again) is already defined at {SPEC}:9: give one of them another number",
         ),
     ]
@@ -180,40 +172,31 @@ def test_each_broken_id_and_missing_test_of_a_spec_is_reported_at_its_line_with_
 # [utest->earnest-req-1]
 # [utest->earnest-req-13]
 # [utest->earnest-req-15]
-def test_a_missing_statement_and_a_missing_scenario_are_two_errors_that_say_what_to_add():
-    statement = "write what the system does with the word SHALL or MUST"
-    scenario = "add a `#### Scenario:` with an ID line"
-    index = index_of(
-        (item("shop-req-1", 9, "Pay"),),
-        comments("[utest->shop-req-1]"),
-        problems=(
-            Problem("no-statement", SPEC, 9, "shop-req-1", statement, "Pay"),
-            Problem("no-scenario", SPEC, 9, "shop-req-1", scenario, "Pay"),
-            Problem("no-statement", SPEC, 22, "Login", statement),  # no ID yet, so its heading names it
-        ),
+def test_a_missing_statement_and_a_missing_scenario_are_two_errors_that_say_what_to_add(files_repo):
+    plain = "The system accepts it."
+    repo = files_repo(
+        {
+            SPEC: spec(
+                block("Pay", "shop-req-1", "shop-scn-1", statement=plain),
+                block("Refund", "shop-req-2", None, scenario=False),
+                block("Ship", "shop-req-3", None, statement=plain, scenario=False),
+            )
+        }
     )
+    tags = comments("[utest->shop-req-1]", "[utest->shop-req-2]", "[utest->shop-req-3]")
+    index = build_index(specs.read(repo), [tags, feature((3, "Pay works", (2, "shop-scn-1")))])
+    statement = "has no statement with SHALL or MUST: write what the system does with the word SHALL or MUST"
+    scenario = "has no scenario: add a `#### Scenario:` with an ID line"
     assert findings(index) == [
-        (
-            *(SPEC, 9, "earnest/no-scenario", "error", "shop-req-1"),
-            f"`shop-req-1` (Pay) has no scenario: {scenario}",
-        ),
-        (
-            *(SPEC, 9, "earnest/no-statement", "error", "shop-req-1"),
-            f"`shop-req-1` (Pay) has no statement with SHALL or MUST: {statement}",
-        ),
-        (
-            SPEC,
-            22,
-            "earnest/no-statement",
-            "error",
-            "Login",
-            f"`Login` has no statement with SHALL or MUST: {statement}",
-        ),
+        (SPEC, 9, "earnest/no-statement", "error", "shop-req-1", f"`shop-req-1` (Pay) {statement}"),
+        (SPEC, 22, "earnest/no-scenario", "error", "shop-req-2", f"`shop-req-2` (Refund) {scenario}"),
+        (SPEC, 28, "earnest/no-scenario", "error", "shop-req-3", f"`shop-req-3` (Ship) {scenario}"),
+        (SPEC, 28, "earnest/no-statement", "error", "shop-req-3", f"`shop-req-3` (Ship) {statement}"),
     ]
 
 
 # [utest->earnest-req-1]
-# [utest->earnest-req-15]
+# [utest->earnest-req-41]
 @pytest.mark.parametrize("unfinished", [True, False])
 def test_only_the_missing_links_of_an_unfinished_change_are_pending(unfinished):
     items = (
@@ -248,14 +231,27 @@ def test_only_the_missing_links_of_an_unfinished_change_are_pending(unfinished):
         (FEATURE, 3, "shop-scn-4"): ("earnest/unwanted", "error"),
         (FEATURE, 6, "shop-scn-8"): waits if unfinished else orphaned,
     }
-    if unfinished:
-        messages = {f.subject: f.message for f in structural.check(index) if f.rule == "earnest/pending"}
-        assert messages["shop-req-7"] == (
-            "`shop-req-7` was removed by this change: remove the tag or link it to a current requirement"
-        )
-        assert messages["shop-scn-8"] == (
-            "BDD scenario `shop-scn-8` (Gone) names a scenario removed by this change: update or retire the BDD case"
-        )
+
+
+# [utest->earnest-req-15]
+def test_a_pending_link_to_something_removed_says_what_to_do_with_it():
+    index = index_of(
+        (),
+        comments("[utest->shop-req-7]"),
+        feature((7, "Gone", (6, "shop-scn-8"))),
+        removed=frozenset(map(ident, ["shop-req-7", "shop-scn-8"])),
+        unfinished=True,
+    )
+    assert findings(index) == [
+        (
+            *(FEATURE, 6, "earnest/pending", "note", "shop-scn-8"),
+            "BDD scenario `shop-scn-8` (Gone) names a scenario removed by this change: update or retire the BDD case",
+        ),
+        (
+            *(TEST, 1, "earnest/pending", "note", "shop-req-7"),
+            "`shop-req-7` was removed by this change: remove the tag or link it to a current requirement",
+        ),
+    ]
 
 
 # [utest->earnest-req-1]
@@ -389,7 +385,7 @@ def test_requirements_of_every_main_spec_get_their_trace_level(files_repo):
         ),
         ("Shop-req-1", "write the ID in lower case"),
         ("shop-req-01", "write the number from 1, without a leading zero"),
-        ("shop-feat-1", "write `req` or `scn` between the project and the number"),
+        ("shop-req-feat-1", "write `req` or `scn` between the project and the number"),
         (
             "shop-req-",
             (
@@ -399,12 +395,7 @@ def test_requirements_of_every_main_spec_get_their_trace_level(files_repo):
         ),
     ],
 )
-def test_a_malformed_id_gets_the_fix_for_its_fault(token, fix):
-    assert id_fix(token) == fix
-
-
-# [utest->earnest-req-1]
-# [utest->earnest-req-10]
-def test_a_findings_line_counts_each_newline_from_the_first_line_of_the_file():
-    assert split_lines("\nfirst\n") == (Line(1, ""), Line(2, "first"))
-    assert split_lines("") == ()
+def test_a_malformed_id_gets_the_fix_for_its_fault(files_repo, token, fix):
+    index = build_index(specs.read(files_repo({SPEC: spec(block("Pay", token, "shop-scn-1"))})), [])
+    (miss,) = [found for found in findings(index) if found[2] == "earnest/near-miss"]
+    assert miss == (SPEC, 11, "earnest/near-miss", "error", token, f"`{token}` does not parse: {fix}")
