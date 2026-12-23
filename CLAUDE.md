@@ -201,6 +201,11 @@ for `git commit --no-verify`, then `make test-pre-pr-gate`. Nothing is published
 uploaded or deployed yet — add a `publish` stage once there is a package
 worth releasing.
 
+`.github/workflows/guard.yml` keeps the requirements in `.github/guarded-requirements.txt` passing, through
+`scripts/guard.py`: [offline test evidence only](README.md#guard-a-passing-requirement). Never remove an entry. Retire it
+with a reason, and only when a person decided so. The script calls private functions of `cli.py` and `evidence.py`, so
+keep `tests/unit/test_guard.py` green when you change them.
+
 The `test-real-tools` job runs the Jest tests with `EARNEST_TEST_REAL_JEST=1` and the capacity proof tests with
 `EARNEST_TEST_REAL_LEAN=1`, using pinned Node, root packages and Lean. Keep the package versions in the root
 `package.json` and in `tests/jest_support.py` in step.

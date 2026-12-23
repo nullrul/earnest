@@ -758,6 +758,41 @@ then errors in the run of the other, so two open changes that both have tests fa
 change at a time. While a change is open, a tag that names a pending or planned ID can pass. The hook also runs on a
 commit that only deletes files. It lints the working tree, not the staged files, so CI is the backstop.
 
+### Guard a passing requirement
+
+`.github/guarded-requirements.txt` lists the requirements of this repository that a pull request must not break. The
+workflow `.github/workflows/guard.yml` checks them on every pull request and on every push to `main`, also when only
+tests changed. While the list is empty, it says that nothing is guarded and passes.
+
+It covers the offline part of `earnest check` alone. Canned answers stand in for the judge, so a pass does not say that
+the code and tests satisfy a requirement, or that its `**Equivalent**` and `**Unmutable**` marks are right. The names
+and the output of the jobs say so too.
+
+1. `guard plan` compares the list with the base branch, runs the linked tests once and splits the measured lines of the
+   listed requirements into shards. A listed requirement with a failing or missing test stops it here.
+2. Each `guard shard` tries the mutants on its lines under the linked tests of all listed requirements. If one without a
+   mark survives, the shard starts again with the tests of the unlisted requirements too.
+3. `guarded requirements` joins the shards and applies [the rules of the check](#see-which-tests-catch-a-mutant). A
+   shard that failed, was cancelled or is missing fails it. Require this one in the branch protection.
+
+`earnest check` stops at an unmet test of any requirement. The guard differs in that: it leaves an unlisted requirement
+with an unmet test out, and names it. The tests of that requirement then catch nothing, so this can only fail a listed
+requirement, never pass one.
+
+To guard a requirement, add its ID on a line of its own. To stop, replace that line with a reason. The line stays, and
+the check shows a warning in the pull request that adds it:
+
+```text
+earnest-req-1
+retired earnest-req-2: replaced by earnest-req-1
+```
+
+An entry that goes in any other way fails the check, and so does a listed requirement that the main specs no longer
+define. A pull request can still edit the workflow or `scripts/guard.py` themselves, so review changes to them as you
+would review the list. The guard reads the main specs alone, without the changes that are still open.
+
+To run it by hand, use the commands at the top of `scripts/guard.py`. It saves no assessment.
+
 ## Pre-commit Hooks
 
 ```bash

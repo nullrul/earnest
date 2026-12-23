@@ -1,0 +1,139 @@
+# Keeps the requirements in .github/guarded-requirements.txt passing. See "Guard a passing requirement" in README.md.
+# Canned answers stand in for the judge, so this covers test evidence alone. It is a workflow of its own because a
+# push run of the same commit would leave a skipped twin of the check, which GitHub counts as a success.
+name: Guard
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# A new push to a pull request ends its older run, which would else hold up to 20 machines
+concurrency:
+  group: guard-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: guard plan (offline test evidence only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      guarded: ${{ steps.list.outputs.guarded }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The first parent of a pull request's merge commit is the base branch
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@v5
+      - run: make -C packages/earnest install
+      - name: Compare the list with the base branch
+        id: list
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          base=HEAD^1
+          if [ "$EVENT" = push ]; then
+            git fetch --depth=1 origin "$BEFORE"
+            base=$BEFORE
+          fi
+          uv run --project packages/earnest python scripts/guard.py list --base "$base"
+      - uses: actions/setup-node@v4
+        if: steps.list.outputs.guarded != '0'
+        with:
+          node-version: '22'
+      # As in the test-python job of ci.yml: without it a linked test is skipped or fails
+      - run: npm install --global @fission-ai/openspec@2.2.0
+        if: steps.list.outputs.guarded != '0'
+      - name: Measure the linked tests and split their code
+        id: plan
+        if: steps.list.outputs.guarded != '0'
+        run: uv run --project packages/earnest python scripts/guard.py plan "$RUNNER_TEMP/plan.pkl"
+      - uses: actions/upload-artifact@v4
+        if: steps.list.outputs.guarded != '0'
+        with:
+          name: guard-plan
+          path: ${{ runner.temp }}/plan.pkl
+          if-no-files-found: error
+          overwrite: true
+
+  shard:
+    name: guard shard ${{ matrix.shard }} (offline test evidence only)
+    needs: plan
+    if: needs.plan.outputs.guarded != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards || '[0]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global @fission-ai/openspec@2.2.0
+      - run: make -C packages/earnest install
+      - uses: actions/download-artifact@v4
+        with:
+          name: guard-plan
+          path: ${{ runner.temp }}/plan
+      - name: Try the mutants of this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          uv run --project packages/earnest python scripts/guard.py
+          shard "$RUNNER_TEMP/plan/plan.pkl" "$SHARD" "$RUNNER_TEMP/shard-$SHARD.pkl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guard-result-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.pkl
+          if-no-files-found: error
+          overwrite: true
+
+  # The one check to require in the branch protection. It always runs, so a failed or cancelled shard cannot skip it.
+  guard:
+    name: guarded requirements (offline test evidence only)
+    needs: [plan, shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require every earlier job
+        env:
+          PLAN: ${{ needs.plan.result }}
+          SHARDS: ${{ needs.shard.result }}
+          GUARDED: ${{ needs.plan.outputs.guarded }}
+        run: |
+          echo "Offline test evidence only: no judge was asked whether code or tests satisfy a requirement."
+          echo "plan: $PLAN, shards: $SHARDS, guarded requirements: $GUARDED"
+          case "$PLAN/$SHARDS/$GUARDED" in
+            success/skipped/0) echo "::notice title=Guard::NOTHING IS GUARDED: the list is empty." ;;
+            success/success/[1-9]*) ;;
+            *) echo "::error title=Guard::the plan or a shard failed, was cancelled or is missing"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+        if: needs.plan.outputs.guarded != '0'
+      - uses: astral-sh/setup-uv@v5
+        if: needs.plan.outputs.guarded != '0'
+      - run: make -C packages/earnest install
+        if: needs.plan.outputs.guarded != '0'
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.guarded != '0'
+        with:
+          pattern: guard-*
+          path: ${{ runner.temp }}/guard
+      - name: Apply Earnest's rules to all shards together
+        if: needs.plan.outputs.guarded != '0'
+        run: |
+          mkdir "$RUNNER_TEMP/results"
+          find "$RUNNER_TEMP/guard" -name 'shard-*.pkl' -exec cp -t "$RUNNER_TEMP/results" {} +
+          uv run --project packages/earnest python scripts/guard.py \
+            verdict "$RUNNER_TEMP/guard/guard-plan/plan.pkl" "$RUNNER_TEMP/results"
