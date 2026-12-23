@@ -39,6 +39,8 @@ WHY = "The assertion compares the returned value, so another value fails it."
 CHECKED = answer(file=UNIT, line=6, reasoning=WHY)
 SAME = "def same(value):\n    return value\n"
 ONLY_DECORATED = DECORATOR + "@deco\ndef same(a):\n    return a * 1\n"
+# with no mutant in the measured code, no mutation run starts, although the file has code that could be mutated
+BESIDE_UNMEASURED = SAME + "\n\ndef other(a):\n    return a + 1\n"
 
 
 def passthrough(root, source=SAME, *, body="assert same(1) == 1"):
@@ -99,7 +101,11 @@ def current_fingerprint(root, code=CODE):
 
 
 # [utest->earnest-req-123]
-@pytest.mark.parametrize("source", [SAME, ONLY_DECORATED], ids=["nothing to mutate", "only decorated"])
+@pytest.mark.parametrize(
+    "source",
+    [SAME, ONLY_DECORATED, BESIDE_UNMEASURED],
+    ids=["nothing to mutate", "only decorated", "beside unmeasured"],
+)
 def test_a_confirmed_mark_clears_the_error_and_keeps_the_requirement_judged(tmp_path, source):
     root = passthrough(tmp_path / "repo", source)
     fingerprint = mark(root)
