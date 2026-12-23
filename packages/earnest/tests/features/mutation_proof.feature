@@ -17,3 +17,9 @@ Feature: Credit a detected mutation only to a failed test
     Given the maintainer has linked cases that check nothing and a fixture that checks the code after each test
     When the agent runs earnest check on the project without checks
     Then the requirement with the fixture is evidenced and the check exits 0
+
+  @earnest-scn-206
+  Scenario: A leftover of another pytest run ends no mutation run
+    Given the maintainer has linked cases that check nothing and a leftover that pytest cannot delete under a mutation
+    When the agent runs earnest check on the project without checks
+    Then the check reports the surviving mutation and exits 1

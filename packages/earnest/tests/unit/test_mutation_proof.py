@@ -3,7 +3,17 @@
 import pytest
 
 from earnest import evidence
-from tests.mutation_proof_support import KEEP, NO_FAILURE, TEARDOWN, UNIT, ended_without_failure, failing_fixture
+from tests.mutation_proof_support import (
+    KEEP,
+    LEFTOVER,
+    NO_FAILURE,
+    TEARDOWN,
+    UNIT,
+    ended_without_failure,
+    failing_fixture,
+    remove_leftover,
+    unremovable_leftover,
+)
 from tests.own_package_support import FOLDER, small_package
 from tests.project_hooks_support import unchecked_project
 from tests.sarif import read, results, run_earnest, sarif_run, write
@@ -83,5 +93,19 @@ def test_only_a_line_of_this_run_s_plugin_for_the_same_mutant_proves_a_kill(tmp_
 # [utest->earnest-req-72]
 def test_a_mutation_that_every_test_passes_survives(tmp_path):
     done = run_earnest(unchecked_project(tmp_path / "project", KEEP), "check")
+    assert done.returncode == 1, done.stderr
+    assert {each["ruleId"] for each in results(done)} == {"earnest/evidence-failed"}
+
+
+# [utest->earnest-req-73]
+@pytest.mark.parametrize("when", LEFTOVER.values(), ids=LEFTOVER)
+def test_a_leftover_of_another_pytest_run_changes_no_result(tmp_path, monkeypatch, when):
+    shared = tmp_path / "shared"
+    root = unremovable_leftover(tmp_path / "project", shared, when)
+    monkeypatch.setenv("TMPDIR", str(shared))
+    try:
+        done = run_earnest(root, "check")
+    finally:
+        remove_leftover(shared)
     assert done.returncode == 1, done.stderr
     assert {each["ruleId"] for each in results(done)} == {"earnest/evidence-failed"}

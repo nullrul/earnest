@@ -1024,7 +1024,9 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     shutil.copyfile(_OBSERVER, observer / f"{plugin}.py")
     env["PYTHONPATH"] = os.pathsep.join((str(observer), *selection.pythonpath))
     command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
-    status = _run(command, copy, env)
+    # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one can fail.
+    with tempfile.TemporaryDirectory(prefix="earnest-tmp-", ignore_cleanup_errors=True) as temporary:
+        status = _run(command, copy, env | {"PYTEST_DEBUG_TEMPROOT": temporary})
     if status is None:
         msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"
         raise EvidenceError(msg)
