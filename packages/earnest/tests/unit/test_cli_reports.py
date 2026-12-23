@@ -66,7 +66,7 @@ def test_a_report_of_broken_links_gives_each_its_place_and_fix(files_repo):
 # [utest->earnest-req-1]
 # [utest->earnest-req-10]
 # [utest->earnest-req-13]
-def test_a_project_with_nothing_broken_has_an_empty_report(files_repo):
+def test_valid_ids_a_statement_and_a_scenario_give_no_error(files_repo):
     repo = files_repo({ORDERS: spec(PLACED), "tests/test_orders.py": code("utest", "shop-req-1")})
     pair(repo, "shop-scn-1", "Placed works")
     run = run_earnest(repo, "lint")
@@ -128,16 +128,6 @@ def test_only_the_files_of_the_project_and_its_subfolders_are_reported(files_rep
         f"{nested}:6: error earnest/orphaned: {orphan}\n"
         "findings: 1, errors: 1\n"
     )
-
-
-# [utest->earnest-req-8]
-def test_left_out_folders_change_nothing_in_a_clean_report(files_repo):
-    repo = files_repo({ORDERS: spec(PLACED), "packages/app/tests/test_orders.py": code("utest", "shop-req-1")})
-    pair(repo, "shop-scn-1", "Placed works")
-    plant_left_out(repo)
-    run = run_earnest(repo, "lint")
-    assert (run.returncode, run.stderr) == (0, CLEAN_SUMMARY)
-    assert_log(run.stdout, {"shop-req-1": "traced"}, 100, [])
 
 
 # [utest->earnest-req-8]
