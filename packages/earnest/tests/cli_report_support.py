@@ -7,6 +7,7 @@ import sys
 # A file name with a byte that is not UTF-8, and its artifact uri. APFS refuses one, so macOS gets a plain non-ASCII
 # name: the tests still run there, because a skipped tagged test would leave its requirement without evidence.
 ODD, ODD_URI = ("caf\u00e9", "caf%C3%A9") if sys.platform == "darwin" else ("caf\udce9", "caf%E9")
+EMPTY_SUMMARY = "traced 0%, judged 0%, evidenced 0%; requirements: 0\nfindings: 0, errors: 0\n"
 
 
 def finding(rule, path, line, subject, message):

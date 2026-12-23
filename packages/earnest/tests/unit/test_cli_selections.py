@@ -4,7 +4,7 @@ import pytest
 
 from earnest import cli
 from tests.bdd_support import pair
-from tests.cli_report_support import ODD, ODD_URI, assert_log, finding
+from tests.cli_report_support import EMPTY_SUMMARY, ODD, ODD_URI, assert_log, finding
 from tests.sarif import run_earnest, write
 from tests.spec_text import block, code, spec
 
@@ -13,6 +13,13 @@ MAIN = f"openspec/specs/{ODD}/spec.md"
 CHANGE = "openspec/changes/add-refunds"
 DELTA = f"{CHANGE}/specs/{ODD}/spec.md"
 PROPOSAL_ONLY = {"openspec/changes/add-refunds/proposal.md": "# Add refunds\n"}
+
+
+@pytest.fixture
+def stub_model(monkeypatch, tmp_path):
+    """Name a judge that holds no verdict, so that `check` gets past its first demand."""
+    write(tmp_path, "verdicts.json", "{}")
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'verdicts.json'}")
 
 
 def gap(req, name):
@@ -101,10 +108,7 @@ def test_a_change_can_add_the_first_requirement(files_repo):
     repo = files_repo({DELTA: "## ADDED Requirements\n\n" + block("Refunded", "shop-req-1", "shop-scn-1")})
 
     default = run_earnest(repo, "lint")
-    assert (default.returncode, default.stderr) == (
-        0,
-        "traced 0%, judged 0%, evidenced 0%; requirements: 0\nfindings: 0, errors: 0\n",
-    )
+    assert (default.returncode, default.stderr) == (0, EMPTY_SUMMARY)
     assert_log(default.stdout, {}, 0, [])
 
     pair(repo, "shop-scn-1", "Refunded works")
@@ -129,18 +133,16 @@ def test_a_change_can_add_the_first_requirement(files_repo):
 
 
 # [utest->earnest-req-14]
-def test_an_empty_scope_passes_lint_and_never_passes_check(files_repo, monkeypatch, tmp_path):
-    write(tmp_path, "verdicts.json", "{}")
-    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'verdicts.json'}")
+@pytest.mark.usefixtures("stub_model")
+def test_an_empty_scope_passes_lint_and_never_passes_check(files_repo):
     repo = files_repo(PROPOSAL_ONLY)
-    summary = "traced 0%, judged 0%, evidenced 0%; requirements: 0\nfindings: 0, errors: 0\n"
 
     lint = run_earnest(repo, "lint")
-    assert (lint.returncode, lint.stderr) == (0, summary)
+    assert (lint.returncode, lint.stderr) == (0, EMPTY_SUMMARY)
     assert_log(lint.stdout, {}, 0, [])
 
     check = run_earnest(repo, "check")
-    assert (check.returncode, check.stderr) == (2, summary + "earnest: no requirements to check in this scope\n")
+    assert (check.returncode, check.stderr) == (2, EMPTY_SUMMARY + "earnest: no requirements to check in this scope\n")
     assert_log(check.stdout, {}, 0, [])
     assert not (repo / ".earnest/assessment.json").exists()
 
@@ -152,6 +154,7 @@ NOT_NAMES = ["", " add-refunds", "add\trefunds", "archive", ".hidden", "specs/ad
 
 
 # [utest->earnest-req-14]
+@pytest.mark.usefixtures("stub_model")
 @pytest.mark.parametrize("command", ["lint", "check"])
 @pytest.mark.parametrize(
     ("change", "reason"),
@@ -161,11 +164,7 @@ NOT_NAMES = ["", " add-refunds", "add\trefunds", "archive", ".hidden", "specs/ad
         *((name, f"invalid change name {name!r}: select one open change by name") for name in NOT_NAMES),
     ],
 )
-def test_a_selection_of_no_open_change_exits_two_and_says_why(
-    files_repo, monkeypatch, tmp_path, *, command, change, reason
-):
-    write(tmp_path, "verdicts.json", "{}")
-    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'verdicts.json'}")
+def test_a_selection_of_no_open_change_exits_two_and_says_why(files_repo, *, command, change, reason):
     run = run_earnest(files_repo(PROPOSAL_ONLY), command, "--change", change)
     assert (run.returncode, run.stdout, run.stderr) == (2, "", f"earnest: {reason}\n")
 

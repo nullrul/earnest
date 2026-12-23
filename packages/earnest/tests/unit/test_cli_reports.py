@@ -6,7 +6,7 @@ A file or folder name with a byte that is not UTF-8 is given as it is in the sum
 import pytest
 
 from tests.bdd_support import pair
-from tests.cli_report_support import ODD, ODD_URI, assert_log, finding
+from tests.cli_report_support import EMPTY_SUMMARY, ODD, ODD_URI, assert_log, finding
 from tests.sarif import run_earnest, write
 from tests.spec_text import block, code, spec
 
@@ -15,7 +15,6 @@ ORDERS = "openspec/specs/orders/spec.md"
 PLACED = block("Placed", "shop-req-1", "shop-scn-1")  # takes lines 9 to 21 when it comes first
 ARCHIVED = "openspec/changes/archive/2026-01-01-old/specs/orders/spec.md"
 CLEAN_SUMMARY = "traced 100%, judged 0%, evidenced 0%; requirements: 1\n  shop-req-1: traced\nfindings: 0, errors: 0\n"
-EMPTY_SUMMARY = "traced 0%, judged 0%, evidenced 0%; requirements: 0\nfindings: 0, errors: 0\n"
 
 
 @pytest.fixture(autouse=True)
