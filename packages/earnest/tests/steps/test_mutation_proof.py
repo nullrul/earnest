@@ -2,8 +2,16 @@
 
 from pytest_bdd import given, scenarios, then, when
 
-from tests.mutation_proof_support import NO_FAILURE, TEARDOWN, ended_without_failure, failing_fixture
-from tests.sarif import run_earnest, sarif_run
+from tests.mutation_proof_support import (
+    LEFTOVER,
+    NO_FAILURE,
+    TEARDOWN,
+    ended_without_failure,
+    failing_fixture,
+    remove_leftover,
+    unremovable_leftover,
+)
+from tests.sarif import results, run_earnest, sarif_run
 
 
 scenarios("mutation_proof.feature")
@@ -33,6 +41,17 @@ def checking_fixture(tmp_path):
     return failing_fixture(tmp_path / "project", TEARDOWN)
 
 
+@given(
+    "the maintainer has linked cases that check nothing and a leftover that pytest cannot delete under a mutation",
+    target_fixture="repo",
+)
+def leftover(tmp_path, monkeypatch):
+    shared = tmp_path / "shared"
+    monkeypatch.setenv("TMPDIR", str(shared))
+    yield unremovable_leftover(tmp_path / "project", shared, LEFTOVER["only under a mutation"])
+    remove_leftover(shared)
+
+
 @when("the agent runs earnest check on the project without checks", target_fixture="run")
 def check(repo, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
@@ -57,3 +76,9 @@ def incomplete(run, repo):
 def evidenced(run):
     assert run.returncode == 0, run.stderr
     assert sarif_run(run.stdout)["properties"]["traceLevels"] == {"shop-req-1": "evidenced"}
+
+
+@then("the check reports the surviving mutation and exits 1")
+def survived(run):
+    assert run.returncode == 1, run.stderr
+    assert {each["ruleId"] for each in results(run)} == {"earnest/evidence-failed"}

@@ -8,7 +8,6 @@ import posixpath
 import shlex
 import shutil
 import sys
-import tempfile
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -374,7 +373,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
     project is the original of copy, against which `PYTHONPATH` entries resolve.
     """
     copy = copy.resolve()
-    with tempfile.TemporaryDirectory(prefix="earnest-pytest-") as temporary:
+    with evidence.private_folder(evidence.ORIGINAL_PREFIX) as temporary:
         directory = Path(temporary)
         junit = directory / "junit.xml"
         outcomes = directory / "outcomes.jsonl"
@@ -393,6 +392,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             # Only the plugin's folder is added, so the project's own path still finds the code under test.
             "PYTHONPATH": os.pathsep.join((temporary, *evidence.python_path(project or copy, copy))),
             "COVERAGE_FILE": str(directory / "coverage.db"),
+            "PYTEST_DEBUG_TEMPROOT": temporary,  # not the folder that every pytest run of the user cleans up
             "PYTEST_EARNEST_BINDING": binding,
             "PYTEST_EARNEST_OUTCOMES": str(outcomes),
             "PYTEST_EARNEST_BDD": str(bdd),

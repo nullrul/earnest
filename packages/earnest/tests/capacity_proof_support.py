@@ -4,12 +4,19 @@ import ast
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
+
+import pytest
+
+import earnest.supervisor  # noqa: F401 - loaded here, or the first scenario alone would be measured running its imports
 
 
 _EXAMPLE = "examples/capacity-counter"
@@ -102,13 +109,21 @@ class Example:
     ) -> tuple[int, dict[str, Any]]:
         """Require the command's report to agree with its saved receipt for every attempt."""
         folder = self.record(name)
-        args = [sys.executable, "-B", str(self.project / "prove.py"), "run", str(folder)]
+        args = ["run", str(folder)]
         if candidate is not None:
             args.extend(["--candidate", str(candidate.absolute())])
         if deadline is not None:
             args.extend(["--deadline", str(deadline)])
-        done = subprocess.run(
-            args,
+        done = self._command(args)
+        assert done.stdout, done.stderr
+        receipt = json.loads(done.stdout)
+        assert isinstance(receipt, dict)
+        assert receipt == json.loads((folder / "result.json").read_bytes())
+        return done.returncode, receipt
+
+    def _command(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(self.project / "prove.py"), *args],
             cwd=self._root,
             env={"PATH": str(self.lean.parent), "LANG": "C.UTF-8"},
             capture_output=True,
@@ -116,8 +131,30 @@ class Example:
             timeout=135,
             check=False,
         )
-        assert done.stdout, done.stderr
-        receipt = json.loads(done.stdout)
-        assert isinstance(receipt, dict)
-        assert receipt == json.loads((folder / "result.json").read_bytes())
-        return done.returncode, receipt
+
+
+class InProcessExample(Example):
+    """Run the command in this process, so that Earnest's own check sees the lines that its supervisor runs.
+
+    The supervisor still starts the generator and the checker as isolated processes.
+    """
+
+    def _command(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        script = str(self.project / "prove.py")
+        out, err = StringIO(), StringIO()
+        with pytest.MonkeyPatch.context() as patch:
+            for name in list(os.environ):
+                if not name.startswith(("MUTANT_", "MUTMUT_")):  # mutmut selects the mutant to run here
+                    patch.delenv(name)
+            patch.setenv("PATH", str(self.lean.parent))
+            patch.setenv("LANG", "C.UTF-8")
+            patch.chdir(self._root)
+            patch.setattr(sys, "argv", [script, *args])
+            patch.setattr(sys, "dont_write_bytecode", True)
+            patch.syspath_prepend(self.project)
+            # Each copy imports its own `validate`. Setting the entry first makes the patch put back what was there.
+            patch.setitem(sys.modules, "validate", None)
+            del sys.modules["validate"]
+            with redirect_stdout(out), redirect_stderr(err), pytest.raises(SystemExit) as stop:
+                runpy.run_path(script, run_name="__main__")
+        return subprocess.CompletedProcess([script, *args], stop.value.code, out.getvalue(), err.getvalue())

@@ -76,8 +76,8 @@ Non-obvious rules:
 - [Match each scenario](README.md#link-a-scenario-to-an-executable-case) by a unique direct tag such as
   `@shop-scn-3` and the same title. Keep feature tags and unrelated tags separate. Include each matched
   scenario's tag location in the preview. Lint reads the files without importing bindings.
-- `earnest.toml` beside `openspec/` can name the one folder in which pytest and mutmut run. Results name files and
-  cases from the project root (`pytest_runner._at`, `evidence.within`). It never changes an evidence rule. The observer
+- `earnest.toml` beside `openspec/` can name the one folder in which pytest and mutmut run, and set the `workers` and
+  `time_limit` of a mutation run. Results name files and cases from the project root (`pytest_runner._at`, `evidence.within`). It never changes an evidence rule. The observer
   refuses a collected case outside the folder, whose name could equal one inside. `adapters.mutmut_folders` leaves out
   the `mutants/` of a hand-run, whose results mutmut would reuse.
 - Keep pytest-bdd in the test environment. `pytest_observer.py` records the feature, binding and step
@@ -102,6 +102,13 @@ Non-obvious rules:
   SIGTERM or SIGHUP when `supervise` runs off the main thread): the edit stays and no `result.json` is written.
 - An override or mark that a reader might not see is a near-miss (`specs._obscured`). The rule is stricter than Markdown on
   purpose. Do not loosen it by emulating a parser.
+- `mutmut_runner.py` replaces `mutmut run`, so that only measured mutants are tried and a requirement's run stops after
+  20 survivors without a mark. Like the observers, it runs as a private copy and imports nothing of Earnest. One rule,
+  `evidence._inside`, says what is tried, counted and credited. A mutant left out by the stop has the code `_UNTRIED`,
+  which always fails its requirement. A missing result without the runner's `stopped` file is incomplete (exit 2).
+  `--all-mutants` never stops early. Nothing is cached across runs or requirements.
+  The runner replaces private functions of mutmut 3.8, so `pyproject.toml` allows no later minor version. One that is
+  missing must fail loudly. Check all of them before you raise the pin.
 - Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without
   a call that mutmut sees.
   Never add a mark on your own: a person decides on each one.

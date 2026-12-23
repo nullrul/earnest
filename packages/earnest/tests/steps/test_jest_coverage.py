@@ -315,7 +315,7 @@ def omitted_campaign(mixed, capsys):
 @then("the check exits 2 and preserves the assessment")
 def omission_stops(omitted):
     complete, attempt = omitted
-    assert any("mutmut" in program for program in attempt.programs), "the Python campaign runs"
+    assert any("_mutmut.py" in part for program in attempt.programs for part in program), "the Python campaign runs"
     incomplete(attempt, complete.result.after)
 
 

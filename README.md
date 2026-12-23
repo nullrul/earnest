@@ -94,8 +94,8 @@ folder = "packages/shop"
 ```
 
 Both tools then start there and use its settings, and pytest's root folder is that folder. Reports keep the paths from the
-top folder. `folder` is the only setting. Nothing in the file changes what counts as evidence, and a wrong file stops the
-check with exit 2 before any test runs. `earnest.toml` must be a file of its own, not a link.
+top folder. The only other settings are those [of the mutation run](#set-the-pace-of-the-mutation-run). Nothing in the
+file changes what counts as evidence, and a wrong file stops the check with exit 2 before any test runs. `earnest.toml` must be a file of its own, not a link.
 
 Everything that pytest needs must lie in the named folder:
 
@@ -138,6 +138,11 @@ happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError
 `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
 `os._exit(1)`. Check that code in a fixture or a test instead.
 
+Each run gets a private folder for pytest's temporary files, such as `tmp_path`. So another pytest run on the same
+machine, or what it left behind, cannot end one of these runs. Earnest then tries to delete the folder. A deletion that
+fails does not stop the check, and what is left stays on the disk. A project that names its own `--basetemp` or sets
+`PYTEST_DEBUG_TEMPROOT` itself gets no private folder for `tmp_path`: pytest then uses the folder that the project names.
+
 Hooks of packages in `site-packages` are trusted, also when a standard library decorator wraps them. That includes a
 non-editable install of your project's own plugin. An editable install counts as your project.
 
@@ -175,6 +180,43 @@ mutant. Its requirement can then be evidenced although no test checks that code:
 
 One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
 requirement with another killed mutant completes although `earnest check` does not count it as evidenced.
+
+### Set the pace of the mutation run
+
+Mutation testing is the slow part of `earnest check`: every mutant that survives reruns all tests that reach it. For Python
+code Earnest tries only the mutants on the lines that the requirement's tests ran, and it stops a requirement's run after
+20 survivors, since the requirement has failed by then. The error says how many mutants were not tried. A
+[marked mutant](#mark-an-equivalent-mutant) does not count toward the 20 and is always tried first. A stopped requirement
+always fails, whatever the judge says about its survivors.
+
+To see every survivor, for example before you write the missing tests, run:
+
+```bash
+earnest check --all-mutants
+```
+
+The option follows the same rules, so it never turns a failure into a pass. A check that stopped early can still
+exit 2 with it, when one of the remaining mutants gives no clear result.
+
+Two settings in `earnest.toml` change how fast and how long a requirement's Python mutants are tried:
+
+```toml
+[mutation]
+workers = 4  # processes that share the mutants of a requirement, 1 if not set
+time_limit = 7200  # seconds for the mutation run of one requirement, 14400 (4 hours) if not set
+```
+
+Each of several workers has its own copy of the project and its own temporary folder (`TMPDIR`), so tests that write files
+there do not meet. Earnest cannot separate anything else that tests share: network ports, databases, services and
+fixed absolute paths such as `/tmp/shop.db`. Keep one worker if your tests use those. Otherwise a mutant can count as
+detected because two workers disturbed each other, and a requirement can pass that would fail with one. Each worker also first runs the tests without a mutation, so more
+workers help only when there are many mutants or slow tests. With an early stop, the number of workers can change which
+survivors are shown, and whether a mutant without a clear result is reached (exit 2 instead of 1). An early stop never
+makes a pass.
+
+A check stops with exit 2 and saves nothing when a worker finishes no mutant for 15 minutes, or when the requirement's
+run takes longer than `time_limit`. Neither is ever a pass. Every other run of pytest or a tool has 15 minutes in total,
+and so does each run of [Jest](#check-typescript-with-jest), whose changes these settings do not touch.
 
 ### Mark an equivalent mutant
 
@@ -632,7 +674,7 @@ unchanged and grants no project completion credit. Proving arbitrary application
 
 ```text
 packages/     # all sub-projects
-earnest.toml  # the folder in which `earnest check` runs the tests
+earnest.toml  # the folder in which `earnest check` runs the tests, and the pace of the mutation run
 docs/         # documentation
 ```
 
