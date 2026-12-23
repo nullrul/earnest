@@ -768,7 +768,7 @@ def drift(written: Override, now: str, observed: Mapping[str, object], rerun: Ma
 
 def not_satisfied(question: Question, verdict: Verdict, now: str, observed: Mapping[str, object]) -> Finding:
     """Return `judge-not-satisfied` at the verdict's location when a region asked about holds it, else at the item's heading."""
-    inside = any(_holds(region, verdict.path, verdict.line) for region in question.regions)
+    inside = any(region.holds(verdict.path, verdict.line) for region in question.regions)
     path, line = (verdict.path, verdict.line) if inside else (question.item.path, question.item.line)
     message = (
         f"the judge answered `{question.subject}` {question.kind} with not-satisfied (an override of it names the"
@@ -780,7 +780,3 @@ def not_satisfied(question: Question, verdict: Verdict, now: str, observed: Mapp
 def escaped(text: str) -> str:
     """Return the model's text with each control character, a newline or an ANSI escape, written as its escape."""
     return "".join(character if character.isprintable() else ascii(character)[1:-1] for character in text)
-
-
-def _holds(region: Region, path: str, line: int) -> bool:
-    return region.path == path and region.first <= line <= region.last

@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "pytest>=9,<9.2",  # pytest-bdd 8.1.0 reads a FixtureManager attribute that 9.2.0 removed
     "pytest-cov>=7,<8",
-    "mutmut>=3.8,<4",
+    "mutmut>=3.8,<3.9",
 ]
 
 [project.scripts]

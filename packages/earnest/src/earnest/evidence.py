@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tokenize
 import tomllib
 import warnings
@@ -40,12 +41,17 @@ from earnest.reporter import Finding, canonical, evidence_message
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
+# Seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate. A mutation run may take them
+# for each mutant, up to the total of its requirement.
+RUN_TIMEOUT = 900
+MUTATION_TIMEOUT = 4 * 60 * 60
+SURVIVOR_LIMIT = 20  # this many survivors fail a requirement as surely as all of them, and each reruns all its tests
+_POLL = 0.5  # seconds between two looks at a mutation run
 # The names of the runs' temporary folders. A Unix socket below tmp_path has a short limit on its path. A campaign's
 # pytest folders reach `pytest-10` and beyond, so its name stays at least 3 characters shorter than the original run's.
 # Else a path that just fits in the original run fails under a mutation, and counts as a detected mutation.
 ORIGINAL_PREFIX = "earn-"
 CAMPAIGN_PREFIX = "m-"
-RUN_TIMEOUT = 900  # seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate
 _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
@@ -57,22 +63,16 @@ _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 # mutmut reads and caches settings from the current project. Use the campaign's interpreter and copy.
 _TARGETS = """
 import json
+import sys
 from pathlib import Path
 from mutmut.mutation.file_mutation import mutate_file_contents
 from mutmut.utils.format_utils import get_mutant_name
 
-def has_target(path, ranges):
-    lines = {n for first, last in ranges for n in range(first, last + 1)}
-    source = Path(path).read_text(encoding="utf-8")
-    return bool(mutate_file_contents(path, source, covered_lines=lines).mutant_names)
+def variants(path):
+    made = mutate_file_contents(path, Path(path).read_text(encoding="utf-8"))
+    return [made.code, [get_mutant_name(Path(path), name) for name in made.mutant_names]]
 
-def inventory(path):
-    source = Path(path).read_text(encoding="utf-8")
-    return [get_mutant_name(Path(path), variant) for variant in mutate_file_contents(path, source).mutant_names]
-
-regions = json.loads(Path("../regions.json").read_text(encoding="utf-8"))
-measured = any(has_target(path, ranges) for path, ranges in regions.items())
-print(json.dumps({path: inventory(path) for path in regions} if measured else False))
+print(json.dumps({path: variants(path) for path in sys.argv[1:]}))
 """
 # Ask mutmut itself which measured lines gain a mutant without the pragma comments, and then without the decorators too.
 # Taking those away never takes a mutant away, so a line with more mutants than before is such a line.
@@ -102,7 +102,9 @@ _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
 # Only a failed executable test proves detection. mutmut also labels pytest's internal error (3) a kill.
 _KILLED = frozenset({1})
 _NO_FAILURE = 256  # Earnest's own, above any exit code: the run ended with 1, but no test of it reported a failure
+_UNTRIED = 257  # Earnest's own too: enough others survived first, so the run stopped before this measured mutant
 _OBSERVER = Path(__file__).with_name("mutmut_observer.py")
+_RUNNER = Path(__file__).with_name("mutmut_runner.py")
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _INCOMPLETE: dict[int | None, str] = {
     -9: "segfault",
@@ -150,25 +152,50 @@ def _refuse_setting(reason: str) -> NoReturn:
     raise EvidenceError(msg)
 
 
-def test_folder(root: Path) -> str:
-    """Return the folder in which the project runs pytest, relative to root, and `.` when `earnest.toml` names none.
+class Settings(NamedTuple):
+    """What `earnest.toml` can set: where the tests run, and how fast and how long mutants are tried."""
+
+    folder: str = "."
+    workers: int = 1
+    time_limit: int = MUTATION_TIMEOUT
+
+
+_SETTINGS = {"pytest": {"folder"}, "mutation": {"workers", "time_limit"}}
+
+
+def settings(root: Path) -> Settings:
+    """Read `earnest.toml`, whose absence leaves every setting at its default. No setting changes an evidence rule.
 
     Raises:
-        EvidenceError: the file is a link, cannot be read, holds another setting, or names no folder of the project.
+        EvidenceError: the file is a link, cannot be read, holds another setting, or a setting has a wrong value.
     """
     if (root / adapters.SETTINGS).is_symlink():  # a dangling one would else count as no file
         _refuse_setting("it must be a file of its own, not a link")
     try:
         data = tomllib.loads((root / adapters.SETTINGS).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return "."
+        return Settings()
     except (OSError, ValueError) as error:
         _refuse_setting(f"cannot read it: {error}")
-    table = data.get("pytest", {})
-    unknown = sorted(data.keys() - {"pytest"}) or sorted(table.keys() - {"folder"} if isinstance(table, dict) else ())
-    if unknown or not isinstance(table, dict):
-        _refuse_setting(f"only `folder` under `[pytest]` can be set, not {', '.join(unknown) or 'a plain `pytest`'}")
-    name = table.get("folder", ".")
+    unknown = sorted(data.keys() - _SETTINGS.keys())
+    for name, table in data.items():
+        if not isinstance(table, dict):
+            unknown.append(f"a plain `{name}`")
+        elif name in _SETTINGS:
+            unknown += sorted(table.keys() - _SETTINGS[name])
+    if unknown:
+        _refuse_setting(
+            "only `folder` under `[pytest]`, and `workers` and `time_limit` under `[mutation]`, can be set, not "
+            + ", ".join(unknown)
+        )
+    mutation = data.get("mutation", {})
+    for name, value in mutation.items():
+        if type(value) is not int or value < 1:
+            _refuse_setting(f"`{name}` must be a whole number of 1 or more")
+    return Settings(folder=_named_folder(root, data.get("pytest", {}).get("folder", ".")), **mutation)
+
+
+def _named_folder(root: Path, name: object) -> str:
     if not isinstance(name, str) or not name:
         _refuse_setting("`folder` must be the path of a folder")
     path = PurePosixPath(name)
@@ -177,6 +204,15 @@ def test_folder(root: Path) -> str:
     if not inside or linked or not (root / path).is_dir():
         _refuse_setting(f"`folder` names {name}, which is no folder of the project")
     return path.as_posix()
+
+
+def test_folder(root: Path) -> str:
+    """Return the folder in which the project runs pytest, relative to root, and `.` when `earnest.toml` names none.
+
+    Raises:
+        EvidenceError: a setting is wrong, as for `settings`.
+    """
+    return settings(root).folder
 
 
 def within(folder: str, name: str) -> str:
@@ -226,14 +262,16 @@ def python_path(project: Path, copy: Path) -> list[str]:
 
 def _in_mutants(tree: Path, entry: str) -> str:
     """Move a folder of the test folder's copy into the tree that mutmut changes, so that its mutants are imported."""
+    return _moved(entry, tree, tree / "mutants") if Path(entry).is_dir() else entry
+
+
+def _moved(entry: str, tree: Path, own: Path) -> str:
     path = Path(entry)
-    if path.is_dir() and path.is_relative_to(tree):
-        return str(tree / "mutants" / path.relative_to(tree))
-    return entry
+    return str(own / path.relative_to(tree)) if path.is_relative_to(tree) else entry
 
 
 def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
-    """Run the repository's own tests or mutmut; None when it timed out."""
+    """Run command as `_process` does, and return its exit code alone; None when it timed out."""
     done = _process(command, root, env)
     return None if done is None else done.returncode
 
@@ -258,9 +296,7 @@ def _process(
         try:
             out, err = child.communicate(timeout=RUN_TIMEOUT)
         except BaseException as error:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
+            _end(child)
             if isinstance(error, subprocess.TimeoutExpired):
                 return None
             raise
@@ -740,20 +776,21 @@ def _req_keys(index: Index) -> list[tuple[str, int]]:
 verified_survivors: ContextVar[dict[str, object] | None] = ContextVar("earnest_verified_survivors", default=None)
 
 
-def gather(
+def gather(  # noqa: PLR0913 - the options are passed by name
     root: Path,
     index: Index,
     levels: Mapping[str, str],
     *,
     failing: Sequence[str],
     jest: "jest_runner.Result | None" = None,
+    every: bool = False,
 ) -> Evidence:
     """Measure each requirement with its own linked tests after the original run passes.
 
     mutmut runs only when failing, the failed tests of the original run, is empty, since mutmut's own stats run
     aborts on any failing test. A failing tagged test gives the result without mutmut. jest is the original Jest run
     of a project with linked TypeScript tests. Each owner's TypeScript code is then changed under its Jest cases, and
-    mutmut is needed only for Python code.
+    mutmut is needed only for Python code. mutmut stops early on a requirement that fails anyway, unless every is set.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version in isolated mode; the copy's
@@ -780,7 +817,7 @@ def gather(
         regions = [region for region in code if region.path in files]
         # Both languages must finish before a survivor in either one counts for this owner.
         campaign = [
-            *(_python_campaign(source, item, regions, inputs[req]) if regions else ()),
+            *(_python_campaign(source, item, regions, inputs[req], every=every) if regions else ()),
             *_jest_campaign(index, item, jest),
         ]
         mutants.extend(campaign)
@@ -798,7 +835,7 @@ def gather(
 
 
 def _python_campaign(
-    source: "_KeyInputs", item: Item, regions: Sequence[Region], expected: Mapping[str, object]
+    source: "_KeyInputs", item: Item, regions: Sequence[Region], expected: Mapping[str, object], *, every: bool
 ) -> Sequence[Mutant]:
     """Mutate one owner's Python code in a fresh copy that still matches the original inputs."""
     index = source.index
@@ -809,15 +846,22 @@ def _python_campaign(
         if not selection.nodes:  # an empty mutmut selection means the entire project
             return ()
         # mutmut runs in the test folder and names everything from there. Its results return with their full paths.
-        folder = test_folder(copy)
+        found = settings(copy)
+        folder = found.folder
         local = [replace(region, path=within(folder, region.path)) for region in regions]
         exact = frozenset(within(folder, node) for node in selection.exact)
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
-        selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact, paths)
+        marks = frozenset(mark.fingerprint for mark in item.marks)
+        effort = _Effort(folder, marks, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
+        selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact, paths, effort)
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
-        found = _campaign(copy / folder, str(item.id), local, selection)
-        return [replace(mutant, path=(PurePosixPath(folder) / mutant.path).as_posix()) for mutant in found]
+        return [_from_root(folder, mutant) for mutant in _campaign(copy, str(item.id), local, selection)]
+
+
+def _from_root(folder: str, mutant: Mutant) -> Mutant:
+    """Name a mutant's file from the project root, as its fingerprint and all reports do."""
+    return replace(mutant, path=(PurePosixPath(folder) / mutant.path).as_posix())
 
 
 def _jest_campaign(index: Index, item: Item, jest: "jest_runner.Result | None") -> list[Mutant]:
@@ -849,6 +893,16 @@ def verify_tools(root: Path, measured: Measurement) -> None:
         raise EvidenceError(msg)
 
 
+class _Effort(NamedTuple):
+    """How a mutation run goes about its mutants. None of it changes which mutants count or what detects them."""
+
+    folder: str = "."  # the test folder, from which the run names its files
+    marks: frozenset[str] = frozenset()  # the mutants a person marked, which are always tried: the judge needs them
+    limit: int = 0  # stop once this many mutants without a mark survive, or never
+    workers: int = 1
+    time_limit: int = MUTATION_TIMEOUT
+
+
 @dataclass(frozen=True)
 class _Selection:
     """An ordinary tag selects a function. A BDD link selects only its exact executions."""
@@ -856,6 +910,7 @@ class _Selection:
     nodes: tuple[str, ...]
     exact: frozenset[str]
     pythonpath: tuple[str, ...] = field(default=(), compare=False)  # where the mutation run imports from
+    effort: _Effort = field(default=_Effort(), compare=False)
 
 
 def _hidden(
@@ -1017,70 +1072,182 @@ def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
     return _Selection(tuple(sorted(tagged | examples)), frozenset(examples))
 
 
-def _targets(copy: Path, req: str, regions: Sequence[Region]) -> dict[str, set[str]]:
-    """Predict all variants of the configured files if any measured line can change, or skip the job."""
-    ranges: dict[str, list[tuple[int, int]]] = {}
-    for region in regions:
-        ranges.setdefault(region.path, []).append((region.first, region.last))
-    (copy.parent / "regions.json").write_text(json.dumps(ranges), encoding="utf-8")
-    done = _process([sys.executable, "-I", "-c", _TARGETS], copy, _environment())
+def _targets(copy: Path, req: str, files: Sequence[str]) -> dict[str, tuple[str, list[Mutant]]]:
+    """Predict what mutmut makes of each file: the text it writes, and all its mutants, none of them tried yet."""
+    done = _process([sys.executable, "-I", "-c", _TARGETS, *files], copy, _environment())
     if done is not None and done.returncode == 0:
-        with contextlib.suppress(ValueError):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError):
             data = json.loads(done.stdout)
-            if data is False:
-                return {}
-            if isinstance(data, dict) and data.keys() == ranges.keys() and any(data.values()):
-                valid = all(
-                    isinstance(names, list)
-                    and all(isinstance(name, str) and name for name in names)
-                    and len(names) == len(set(names))
-                    for names in data.values()
-                )
-                if valid:
-                    return {path: set(names) for path, names in data.items()}
+            if data.keys() == set(files):
+                return {path: (text, _variants(copy, path, text, names, req)) for path, (text, names) in data.items()}
     msg = f"evidence: mutmut could not confirm mutation targets for {req}, so its run is incomplete"
     raise EvidenceError(msg)
 
 
-def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
-    """Run only this requirement's linked tests against a fresh mutation inventory."""
+def _inside(mutant: Mutant, regions: Iterable[Region]) -> bool:
+    """Return whether a mutant changes a measured line: the one rule for what is tried, counted and credited."""
+    return any(region.holds(mutant.path, mutant.line) for region in regions)
+
+
+class _Part(NamedTuple):
+    """One mutmut process with its own copy of the tree and the names of the mutants it tries."""
+
+    copy: Path
+    observer: Path
+    names: frozenset[str]
+    command: list[str]
+    env: dict[str, str]
+
+
+def _campaign(tree: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
+    """Run only this requirement's linked tests, and only on the mutants of its measured lines.
+
+    tree is a copy of the whole project. The paths of the regions and the mutants start at the test folder in it.
+    """
+    copy = tree / selection.effort.folder
     files = sorted({region.path for region in regions})
     plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
-    observer = copy.parent / plugin
     _configure(copy, files, selection.nodes, ("-p", plugin))
-    expected = _targets(copy, req, regions)
-    if not expected:
+    targets = _targets(copy, req, files)
+    wanted = [mutant for _, mutants in targets.values() for mutant in mutants if _inside(mutant, regions)]
+    if not wanted:
         return []
-    # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
-    env = _environment()
-    for entry in selection.pythonpath:
-        if Path(entry).is_relative_to(copy / "mutants"):
-            Path(entry).mkdir(parents=True, exist_ok=True)  # Python skips for good a path it first finds missing
-    observer.mkdir()
-    shutil.copyfile(_OBSERVER, observer / f"{plugin}.py")
-    env["PYTHONPATH"] = os.pathsep.join((str(observer), *selection.pythonpath))
-    command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
-    # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one can fail.
-    with PrivateFolder(CAMPAIGN_PREFIX) as temporary:
-        status = _run(command, copy, env | {"PYTEST_DEBUG_TEMPROOT": temporary})
-    if status is None:
-        msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"
-        raise EvidenceError(msg)
-    if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
-        msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
-        raise EvidenceError(msg)
-    by_file = {path: _proven(_mutants(copy, path, req), observer) for path in files}
-    found = [mutant for results in by_file.values() for mutant in results]
-    _check_campaign(copy, req, selection.nodes, exact=selection.exact)
-    if not found:
-        msg = f"evidence: mutmut returned no mutants for {req} despite confirmed targets, so its run is incomplete"
-        raise EvidenceError(msg)
+    parts = _parts(tree, plugin, wanted, selection)
+    _mutate(parts, req, files, selection.effort.time_limit)
+    found = []
+    for part in parts:
+        found += _proven(_tried(part, targets), part.observer)
+        _check_campaign(part.copy, req, selection.nodes, exact=selection.exact)
     _surviving(found)  # stop on an inconclusive status before launching the next requirement
-    for path, results in by_file.items():
-        if {mutant.key for mutant in results} != expected[path]:
-            msg = f"evidence: mutmut results for {path} do not match the expected variants, so its run is incomplete"
-            raise EvidenceError(msg)
-    return found
+    return sorted(found, key=lambda mutant: (mutant.path, mutant.line, mutant.key))
+
+
+def _parts(tree: Path, plugin: str, wanted: Sequence[Mutant], selection: _Selection) -> list[_Part]:
+    """Split the mutants over the workers, taking turns, and give each worker a tree that no other one writes to."""
+    effort = selection.effort
+    marked: set[str] = set()
+    if effort.marks:  # each fingerprint takes a diff
+        marked = {mutant.key for mutant in wanted if _from_root(effort.folder, mutant).fingerprint in effort.marks}
+    shares = [wanted[at :: effort.workers] for at in range(min(effort.workers, len(wanted)))]
+    # Copy before anything of Earnest's own stands beside the files.
+    trees = [tree, *(tree.parent / str(at) / "tree" for at in range(1, len(shares)))]
+    for other in trees[1:]:
+        shutil.copytree(tree, other)
+    tally = str(tree.parent / plugin / "survivors")  # shared, so that the limit holds for all workers together
+    parts: list[_Part] = []
+    for share, own in zip(shares, trees, strict=True):
+        place = own / effort.folder
+        observer = own.parent / plugin
+        observer.mkdir()
+        shutil.copyfile(_OBSERVER, observer / f"{plugin}.py")
+        runner = shutil.copyfile(_RUNNER, observer / f"{plugin}_mutmut.py")
+        names = [mutant.key for mutant in share]
+        order = {
+            "names": names,
+            "marked": sorted(marked.intersection(names)),
+            "surviving": sorted(_SURVIVING),
+            "limit": effort.limit,
+            "tally": tally,
+            "stopped": str(observer / "stopped"),
+        }
+        (observer / "order.json").write_text(json.dumps(order), encoding="utf-8")
+        entries = [_moved(entry, tree, own) for entry in selection.pythonpath]
+        for entry in entries:
+            if Path(entry).is_relative_to(place / "mutants"):
+                Path(entry).mkdir(parents=True, exist_ok=True)  # Python skips for good a path it first finds missing
+        env = _environment()
+        env["PYTHONPATH"] = os.pathsep.join((str(observer), *entries))
+        # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
+        # With `-u` an error comes after what mutmut printed before it.
+        command = [sys.executable, "-P", "-s", "-u", str(runner), str(observer / "order.json")]
+        parts.append(_Part(place, observer, frozenset(names), command, env))
+    return parts
+
+
+def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: float) -> None:
+    """Run the parts side by side until all are done. The first one that fails or takes too long stops the others.
+
+    Raises:
+        EvidenceError: a mutmut ended with an error, finished no mutant for `RUN_TIMEOUT` seconds, or all of them
+            together took more than time_limit seconds.
+    """
+    started = time.monotonic()
+    children: list[subprocess.Popen[bytes]] = []
+    with contextlib.ExitStack() as folders:  # around the `finally`, so the processes end before their folders go
+        try:
+            for part in parts:
+                # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one
+                # can fail, so each worker has its own place.
+                temporary = folders.enter_context(PrivateFolder(CAMPAIGN_PREFIX))
+                env = part.env | {"PYTEST_DEBUG_TEMPROOT": temporary}
+                if len(parts) > 1:  # tests that use a fixed name in the temporary folder would meet each other there
+                    env["TMPDIR"] = temporary  # the same folder, so that `tmp_path` stays below it
+                with (part.observer / "output").open("wb") as output:
+                    children.append(  # an interrupt must find those already started
+                        subprocess.Popen(  # noqa: S603
+                            part.command,
+                            cwd=part.copy,
+                            env=env,
+                            stdin=subprocess.DEVNULL,
+                            stdout=output,  # where mutmut says why the unmutated tests fail
+                            stderr=subprocess.STDOUT,
+                            start_new_session=True,
+                        )
+                    )
+            last = [(started, _progress(part, files)) for part in parts]
+            while running := [at for at, child in enumerate(children) if child.returncode is None]:
+                for at in running:
+                    try:
+                        status = children[at].wait(timeout=_POLL)
+                    except subprocess.TimeoutExpired:
+                        now, progress = time.monotonic(), _progress(parts[at], files)
+                        if progress != last[at][1]:
+                            last[at] = now, progress
+                        _require_time(req, now - last[at][0], now - started, time_limit)
+                        continue
+                    _end(children[at])  # at once, while no new group can have its number
+                    if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
+                        msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
+                        raise EvidenceError(msg + _last_lines(parts[at].observer / "output"))
+        finally:
+            for child in children:
+                if child.returncode is None:
+                    _end(child)
+
+
+def _end(child: subprocess.Popen[bytes]) -> None:
+    """Kill what is left of the child's process group, also when the child itself has already ended."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS refuses a group of ended processes
+        os.killpg(child.pid, signal.SIGKILL)
+    child.wait()
+
+
+def _last_lines(output: Path) -> str:
+    """Quote the end of what a failed run wrote, or nothing if it wrote nothing."""
+    with output.open("rb") as file:
+        file.seek(max(0, output.stat().st_size - 2000))
+        text = file.read().decode(errors="replace").replace("\r\n", "\n")
+    lines = [line.rpartition("\r")[2] for line in text.split("\n") if line.strip()][-10:]  # a spinner's last state
+    return "\n  ".join([":", *map(judge.escaped, lines)]) if lines else ""
+
+
+def _progress(part: _Part, files: Sequence[str]) -> list[int]:
+    """Return a state that changes with each result, since mutmut saves every one at once."""
+    results = (part.copy / "mutants" / f"{path}.meta" for path in files)
+    return [result.stat().st_mtime_ns for result in results if result.exists()]
+
+
+def _require_time(req: str, idle: float, total: float, time_limit: float) -> None:
+    if idle > RUN_TIMEOUT:
+        msg = f"evidence: the mutmut run timed out for {req}: it finished no mutant for {RUN_TIMEOUT} s"
+    elif total > time_limit:
+        msg = (
+            f"evidence: the mutmut run timed out for {req}: it took more than {time_limit} s in total. Speed up the"
+            f" tests, or raise `workers` or `time_limit` under `[mutation]` in {adapters.SETTINGS}"
+        )
+    else:
+        return
+    raise EvidenceError(msg)
 
 
 def _proven(found: Sequence[Mutant], observer: Path) -> list[Mutant]:
@@ -1312,31 +1479,52 @@ def junit_suite(report: Path) -> ET.Element:
     return suite
 
 
-def _mutants(copy: Path, path: str, req: str) -> list[Mutant]:
-    """Read mutmut's result for path: each mutant's exit code, from `.meta`, and its line, from `mutants/<path>`."""
-    try:
-        codes = json.loads((copy / "mutants" / f"{path}.meta").read_text(encoding="utf-8"))["exit_code_by_key"]
-        text = (copy / "mutants" / path).read_text(encoding="utf-8")
-        variants, lines = _functions(text), text.split("\n")
-        original = _functions((copy / path).read_text(encoding="utf-8"))
-        # mutmut 3.8 qualifies each name with its module and encodes the class in the method name.
-        module = path.removesuffix(".py").replace("/", ".").removeprefix("src.")
-        generated = {
-            f"{module}.{node.name}".replace(".__init__.", ".")
-            for name, node in variants.items()
-            if name not in original and re.search(r"__mutmut_\d+$", node.name)
-        }
-        if codes.keys() != generated:
-            msg = f"evidence: mutmut results for {path} do not match the generated variants, so its run is incomplete"
+def _variants(copy: Path, path: str, text: str, keys: Sequence[str], req: str) -> list[Mutant]:
+    """Return each mutant in the text that mutmut makes of path, with its change and its line in the original."""
+    variants, lines = _functions(text), text.split("\n")
+    original = _functions((copy / path).read_text(encoding="utf-8"))
+    # mutmut 3.8 qualifies each name with its module and encodes the class in the method name.
+    module = path.removesuffix(".py").replace("/", ".").removeprefix("src.")
+    generated = [
+        f"{module}.{node.name}".replace(".__init__.", ".")
+        for name, node in variants.items()
+        if name not in original and re.search(r"__mutmut_\d+$", node.name)
+    ]
+    if sorted(keys) != sorted(generated):
+        msg = f"evidence: mutmut's names for {path} do not match the generated variants, so its run is incomplete"
+        raise EvidenceError(msg)
+    found = []
+    for key in keys:
+        change = _change(original, variants, lines, key)
+        found.append(Mutant(path, _line(change), key, None, req, change))
+    return found
+
+
+def _tried(part: _Part, targets: Mapping[str, tuple[str, Sequence[Mutant]]]) -> list[Mutant]:
+    """Give each mutant of one part the exit code that mutmut left in `.meta`.
+
+    A missing result is `_UNTRIED` only where the runner says that it stopped, and else stays inconclusive.
+    """
+    stopped = (part.observer / "stopped").exists()
+    found = []
+    for path, (text, mutants) in targets.items():
+        try:
+            results = json.loads((part.copy / "mutants" / f"{path}.meta").read_text(encoding="utf-8"))
+            codes = {key: _code(code) for key, code in results["exit_code_by_key"].items()}
+            generated = (part.copy / "mutants" / path).read_text(encoding="utf-8")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            msg = f"evidence: mutmut gave no readable result for {path}"
+            raise EvidenceError(msg) from error
+        others = [key for key, code in codes.items() if key not in part.names and code is not None]
+        if generated != text or codes.keys() != {mutant.key for mutant in mutants} or others:
+            msg = f"evidence: mutmut results for {path} do not match the expected variants, so its run is incomplete"
             raise EvidenceError(msg)
-        found = []
-        for key, code in codes.items():
-            change = _change(original, variants, lines, key)
-            found.append(Mutant(path, _line(change), key, _code(code), req, change))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError) as error:
-        msg = f"evidence: mutmut gave no readable result for {path}"
-        raise EvidenceError(msg) from error
-    return sorted(found, key=lambda mutant: (mutant.line, mutant.key))
+        found += [
+            replace(mutant, code=_UNTRIED if stopped and codes[mutant.key] is None else codes[mutant.key])
+            for mutant in mutants
+            if mutant.key in part.names
+        ]
+    return found
 
 
 def _code(code: object) -> int | None:
@@ -1401,12 +1589,18 @@ def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
     """Return the `evidence-failed` findings of an evidence result, by the Region rule and mutmut's statuses.
 
     Report one survivor finding per line within the measured code of the requirement whose linked tests
-    missed it, with the line that marks each as equivalent, or why its mark does not count. A failing tagged test raises a finding at its tag against the requirement the tag names.
+    missed it, with the line that marks each as equivalent, or why its mark does not count. A requirement whose run
+    stopped early always gets a finding that counts the mutants it left. A failing tagged test raises a finding at its
+    tag against the requirement the tag names.
 
     Raises:
         EvidenceError: a mutant's status says the mutmut run is incomplete, or mutmut gave a code it does not list.
     """
-    return [*_mutant_findings(counted(index, found.mutants), found.doubts), *_test_findings(root, index, found.failing)]
+    return [
+        *_mutant_findings(counted(index, found.mutants), found.doubts),
+        *_untried_findings(found.mutants),
+        *_test_findings(root, index, found.failing),
+    ]
 
 
 def entries(
@@ -1787,12 +1981,8 @@ def merged(
 def _killed(code: Sequence[Region], mutants: Iterable[Mutant]) -> bool:
     """Return whether the linked tests detected a mutation within their own measured regions."""
     return any(
-        mutant.code in _KILLED
-        and mutant.subject == str(region.target)
-        and region.path == mutant.path
-        and region.first <= mutant.line <= region.last
+        mutant.code in _KILLED and _inside(mutant, (each for each in code if str(each.target) == mutant.subject))
         for mutant in mutants
-        for region in code
     )
 
 
@@ -1831,7 +2021,7 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
     for mutant in mutants:
         if mutant.code in _SURVIVING:
             kept.append(mutant)
-        elif mutant.code not in _KILLED | _SKIPPED:
+        elif mutant.code not in _KILLED | _SKIPPED | {_UNTRIED}:
             status = _INCOMPLETE.get(mutant.code, f"the exit code {mutant.code}, which mutmut does not list")
             msg = (
                 f"evidence: mutmut left {mutant.key} at {mutant.path}:{mutant.line} {status}, so its run is incomplete"
@@ -1846,15 +2036,10 @@ def counted(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
     Raises:
         EvidenceError: a mutant's status says that the campaign is incomplete.
     """
-    regions: dict[tuple[str, str], list[Region]] = {}
+    regions: dict[str, list[Region]] = {}
     for item, region in _impl_regions(index):
-        regions.setdefault((str(item.id), region.path), []).append(region)
-    found = []
-    for mutant in _surviving(mutants):
-        code = regions.get((mutant.subject, mutant.path), [])
-        if any(region.first <= mutant.line <= region.last for region in code):
-            found.append(mutant)
-    return found
+        regions.setdefault(str(item.id), []).append(region)
+    return [mutant for mutant in _surviving(mutants) if _inside(mutant, regions.get(mutant.subject, ()))]
 
 
 def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str], str]) -> list[Finding]:
@@ -1871,6 +2056,19 @@ def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str
         )
         for (path, line, req), found in sorted(lines.items(), key=lambda pair: pair[0])
     ]
+
+
+def _untried_findings(mutants: Iterable[Mutant]) -> list[Finding]:
+    """Fail each requirement whose run stopped early, whatever becomes of its survivors, and say what is missing."""
+    untried: dict[str, list[tuple[str, int]]] = {}
+    for mutant in mutants:
+        if mutant.code == _UNTRIED:
+            untried.setdefault(mutant.subject, []).append((mutant.path, mutant.line))
+    cause = (
+        f"measured mutants not tried, because the mutation run stopped after {SURVIVOR_LIMIT} survivors:"
+        " run `earnest check --all-mutants` for the full list"
+    )
+    return [_failed(*min(places), req, f"{len(places)} {cause}") for req, places in untried.items()]
 
 
 def _short(mutant: Mutant) -> str:

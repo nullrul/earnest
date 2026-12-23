@@ -53,7 +53,7 @@ def test_a_terminated_earnest_kills_the_processes_its_command_started(tmp_path):
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
     script = (
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda root: evidence._process({command!r}, None, {{}})\n"
+        f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
@@ -83,7 +83,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
     script = (
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda root: evidence._process({command!r}, None, {{}})\n"
+        f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE)
@@ -141,7 +141,7 @@ def _check_with_stdout_raising(tmp_path, raising):
         "        pass\n"
         "    def fileno(self):\n"
         "        return 1\n"
-        "cli._check = lambda root: cli._Result(log='log', summary='summary', code=0)\n"
+        "cli._check = lambda *_, **_options: cli._Result(log='log', summary='summary', code=0)\n"
         "sys.stdout = Failing()\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
@@ -182,7 +182,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_byt
     script = (
         "import sys\n"
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda root: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
+        f"cli._check = lambda *_, **_options: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)
@@ -355,7 +355,8 @@ def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_project_as
     tests = EVIDENCE[test_file].replace("def test_size()", "# [utest->shop-req-1]\ndef test_size()")
     repo = files_repo({**EVIDENCE, test_file: tests})
     before = tree(repo)
-    found = evidence.gather(repo, scanned(repo), LEVELS, failing=())
+    whole = measured(scanned(repo), [Region(Id("shop", "req", 1), "src/pkg/core.py", 8, 10)])
+    found = evidence.gather(repo, whole, LEVELS, failing=())
     assert tree(repo) == before
     assert found.tool == f"mutmut {evidence.version('mutmut')}"
     assert found.failing == ()
@@ -368,16 +369,18 @@ def test_the_evidence_run_maps_each_mutant_to_its_line_and_leaves_the_project_as
 
 
 def stub_run(monkeypatch, mutmut=None):
-    """Replace `evidence._run`, whose mutmut run calls mutmut(copy)."""
+    """Replace mutmut's process by mutmut(copy), whose None stands for a run that takes too long."""
     calls = []
 
-    def run(command, root, env):
-        calls.append((command, root, {path.relative_to(root).as_posix() for path in root.rglob("*")}))
-        if command[1:6] == ["-P", "-s", "-m", "mutmut", "run"] and mutmut is not None:
-            return mutmut(root)
-        return 0
+    def mutate(parts, req, files, time_limit):
+        for part in parts:
+            root = part.copy
+            calls.append((part.command, root, {path.relative_to(root).as_posix() for path in root.rglob("*")}))
+            if mutmut is not None and mutmut(root) is None:
+                message = "the mutmut run timed out"
+                raise evidence.EvidenceError(message)
 
-    monkeypatch.setattr(evidence, "_run", run)
+    monkeypatch.setattr(evidence, "_mutate", mutate)
     return calls
 
 
@@ -393,7 +396,8 @@ def test_the_copy_holds_the_project_s_files_and_merges_mutmut_s_section_into_set
     with pytest.raises(evidence.EvidenceError, match="mutmut run timed out"):
         evidence.gather(repo, scanned(repo), LEVELS, failing=())
     ((run, root, listed),) = calls
-    assert run == [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
+    assert run[:3] == [sys.executable, "-P", "-s"]
+    assert not {Path(run[3]), Path(run[4])} & set(root.rglob("*"))
     assert {"notes.txt", "src/pkg/core.py"} <= listed
     assert not str(root).startswith(str(repo))
     assert "[tool:pytest]\naddopts = -q %(here)s\n" in seen["setup"]
@@ -435,25 +439,23 @@ def test_a_kill_in_one_file_cannot_cover_missing_variants_in_another(files_repo,
         build_index(specs.read(repo), adapters.scan(repo)),
         [Region(item, path, 3, 3) for path in (core, other)],
     )
-    run = evidence._run
+    run = evidence._mutate
 
-    def incomplete(command, root, env):
-        status = run(command, root, env)
-        if "mutmut" in command:
-            assert status == 0
-            results = root / "mutants"
-            first = json.loads((results / f"{core}.meta").read_text(encoding="utf-8"))
-            assert first["exit_code_by_key"]["pkg.core.x_one__mutmut_1"] == 1
-            report = results / f"{other}.meta"
-            data = json.loads(report.read_text(encoding="utf-8"))
-            assert data["exit_code_by_key"] == {"pkg.other.x_other__mutmut_1": 1}
-            # Omit the same file's variants from both outputs of the disposable job.
-            (results / other).write_bytes((root / other).read_bytes())
-            data["exit_code_by_key"] = {}
-            report.write_text(json.dumps(data), encoding="utf-8")
-        return status
+    def incomplete(parts, *args):
+        run(parts, *args)
+        ((root, *_),) = parts
+        results = root / "mutants"
+        first = json.loads((results / f"{core}.meta").read_text(encoding="utf-8"))
+        assert first["exit_code_by_key"]["pkg.core.x_one__mutmut_1"] == 1
+        report = results / f"{other}.meta"
+        data = json.loads(report.read_text(encoding="utf-8"))
+        assert data["exit_code_by_key"] == {"pkg.other.x_other__mutmut_1": 1}
+        # Omit the same file's variants from both outputs of the disposable job.
+        (results / other).write_bytes((root / other).read_bytes())
+        data["exit_code_by_key"] = {}
+        report.write_text(json.dumps(data), encoding="utf-8")
 
-    monkeypatch.setattr(evidence, "_run", incomplete)
+    monkeypatch.setattr(evidence, "_mutate", incomplete)
     with pytest.raises(evidence.EvidenceError, match=r"other\.py.*incomplete"):
         evidence.gather(repo, index, LEVELS, failing=())
 
@@ -483,7 +485,7 @@ def test_an_unconfirmed_mutation_target_check_stops_before_a_job(files_repo, mon
     process = evidence._process
 
     def target_check(command, root, env):
-        return done if command[-1] == evidence._TARGETS else process(command, root, env)
+        return done if evidence._TARGETS in command else process(command, root, env)
 
     monkeypatch.setattr(evidence, "_process", target_check)
     with pytest.raises(evidence.EvidenceError, match=r"mutmut.*target.*incomplete"):
@@ -494,8 +496,10 @@ def test_an_unconfirmed_mutation_target_check_stops_before_a_job(files_repo, mon
 @pytest.mark.parametrize("status", [-15, 1])
 def test_a_failed_mutation_process_invalidates_even_readable_results(files_repo, monkeypatch, status):
     repo = files_repo(EVIDENCE)
-    stub_run(monkeypatch, mutmut=lambda _: status)
-    monkeypatch.setattr(evidence, "_mutants", lambda *_: [mutant("src/pkg/core.py", 3, 1)])
+    ending = "import os; os.kill(os.getpid(), 15)" if status < 0 else f"raise SystemExit({status})"
+    (repo.parent / "ending.py").write_text(ending, encoding="utf-8")
+    monkeypatch.setattr(evidence, "_RUNNER", repo.parent / "ending.py")
+    monkeypatch.setattr(evidence, "_tried", lambda *_: [mutant("src/pkg/core.py", 3, 1)])
     with pytest.raises(evidence.EvidenceError, match=rf"mutmut.*{status}.*incomplete"):
         evidence.gather(repo, scanned(repo), LEVELS, failing=())
 
@@ -510,7 +514,7 @@ def test_a_mutation_result_requires_the_linked_campaign(files_repo, monkeypatch,
         return 0
 
     stub_run(monkeypatch, mutmut=unrelated)
-    monkeypatch.setattr(evidence, "_mutants", lambda *_: [mutant("src/pkg/core.py", 3, 1)])
+    monkeypatch.setattr(evidence, "_tried", lambda *_: [mutant("src/pkg/core.py", 3, 1)])
     with pytest.raises(evidence.EvidenceError, match=r"mutmut.*test scope.*incomplete"):
         evidence.gather(repo, scanned(repo), LEVELS, failing=())
 

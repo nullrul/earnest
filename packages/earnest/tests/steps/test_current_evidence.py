@@ -63,7 +63,7 @@ def invoke(repo, monkeypatch, capsys):
     """Count launches separately from questions and from observations returned in SARIF."""
     monkeypatch.chdir(repo)
     assessment = repo / reporter.RECORD
-    launch, ask = evidence._process, judge.Stub.ask
+    launch, mutate, ask = evidence._process, evidence._mutate, judge.Stub.ask
 
     def snapshot():
         return assessment.read_bytes() if assessment.exists() else None
@@ -76,13 +76,15 @@ def invoke(repo, monkeypatch, capsys):
                 stages.append("pytest")
                 if during_pytest:
                     during_pytest()
-            if "mutmut" in args:
-                stages.append("mutmut")
             done = launch(args, root, env)
             if report and "coverage" in args and "json" in args:
                 assert done.returncode == 0
                 report(Path(args[args.index("-o") + 1]))
             return done
+
+        def observe_mutations(*args):
+            stages.append("mutmut")
+            mutate(*args)
 
         def observe_question(stub, question):
             stages.append(question.kind)
@@ -94,6 +96,7 @@ def invoke(repo, monkeypatch, capsys):
         before = snapshot()
         with (
             patch.object(evidence, "_process", observe_process),
+            patch.object(evidence, "_mutate", observe_mutations),
             patch.object(judge.Stub, "ask", observe_question),
             patch.object(judge, "judge", wraps=judge.judge) as judged,
             patch.object(evidence, "gather", wraps=evidence.gather) as gathered,
