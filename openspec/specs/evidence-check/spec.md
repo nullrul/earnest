@@ -724,3 +724,26 @@ fail.
   that checks the code after each test
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the requirement reaches evidenced and the check exits 0
+
+### Requirement: Other test runs do not change a result
+
+`earnest-req-73`
+
+`earnest check` SHALL give the original pytest run and each requirement's mutation runs a private folder for pytest's
+temporary files. What another pytest run does or leaves in the shared folder SHALL neither end one of these runs nor
+count as a detected mutation.
+
+**Limit**: this does not cover a project that names its own `--basetemp` or sets `PYTEST_DEBUG_TEMPROOT` itself.
+
+**Reason**: pytest deletes its old temporary folders after the last test. When two runs delete the same one, that can
+raise a warning, and under `filterwarnings = error` the run then ends with exit 1 although every test passed.
+
+#### Scenario: A leftover of another pytest run ends no mutation run
+
+`earnest-scn-206`
+
+- **GIVEN** the repo maintainer has two linked cases that run the production code without checking it, and
+  `filterwarnings = error`
+- **AND** under a mutation, pytest's shared temporary folder holds a leftover that pytest cannot delete
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the mutation is reported as surviving and the check exits 1

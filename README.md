@@ -138,6 +138,11 @@ happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError
 `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
 `os._exit(1)`. Check that code in a fixture or a test instead.
 
+Each run gets a private folder for pytest's temporary files, such as `tmp_path`. So another pytest run on the same
+machine, or what it left behind, cannot end one of these runs. Earnest then tries to delete the folder. A deletion that
+fails does not stop the check, and what is left stays on the disk. A project that names its own `--basetemp` or sets
+`PYTEST_DEBUG_TEMPROOT` itself gets no private folder for `tmp_path`: pytest then uses the folder that the project names.
+
 Hooks of packages in `site-packages` are trusted, also when a standard library decorator wraps them. That includes a
 non-editable install of your project's own plugin. An editable install counts as your project.
 

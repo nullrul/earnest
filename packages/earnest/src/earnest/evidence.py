@@ -40,6 +40,11 @@ from earnest.reporter import Finding, canonical, evidence_message
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
+# The names of the runs' temporary folders. A Unix socket below tmp_path has a short limit on its path. A campaign's
+# pytest folders reach `pytest-10` and beyond, so its name stays at least 3 characters shorter than the original run's.
+# Else a path that just fits in the original run fails under a mutation, and counts as a detected mutation.
+ORIGINAL_PREFIX = "earn-"
+CAMPAIGN_PREFIX = "m-"
 RUN_TIMEOUT = 900  # seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate
 _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
@@ -116,6 +121,20 @@ _INCOMPLETE: dict[int | None, str] = {
 def _environment() -> dict[str, str]:
     """Return Earnest's environment less the variables of a test run already going, for the runs Earnest starts."""
     return {name: value for name, value in os.environ.items() if not name.startswith(_INHERITED)}
+
+
+@contextlib.contextmanager
+def private_folder(prefix: str) -> Iterator[str]:
+    """Make a temporary folder for the block, and then delete as much of it as Python can.
+
+    What the tests leave in it can make the deletion raise, despite `ignore_cleanup_errors`. That changes no result.
+    """
+    folder = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
+    try:
+        yield folder.name
+    finally:
+        with contextlib.suppress(OSError, RecursionError):
+            folder.cleanup()
 
 
 def _refuse_setting(reason: str) -> NoReturn:
@@ -1033,7 +1052,9 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     shutil.copyfile(_OBSERVER, observer / f"{plugin}.py")
     env["PYTHONPATH"] = os.pathsep.join((str(observer), *selection.pythonpath))
     command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
-    status = _run(command, copy, env)
+    # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one can fail.
+    with private_folder(CAMPAIGN_PREFIX) as temporary:
+        status = _run(command, copy, env | {"PYTEST_DEBUG_TEMPROOT": temporary})
     if status is None:
         msg = f"evidence: the mutmut run timed out after {RUN_TIMEOUT} s"
         raise EvidenceError(msg)
