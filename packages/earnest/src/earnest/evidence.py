@@ -1126,7 +1126,7 @@ def _parts(tree: Path, plugin: str, wanted: Sequence[Mutant], selection: _Select
             env["TMPDIR"] = str(own.parent / "tmp")
         # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
         # With `-u` an error comes after what mutmut printed before it.
-        command = [sys.executable, "-u", "-P", "-s", str(runner), str(observer / "order.json")]
+        command = [sys.executable, "-P", "-s", "-u", str(runner), str(observer / "order.json")]
         parts.append(_Part(place, observer, frozenset(names), command, env))
     return parts
 

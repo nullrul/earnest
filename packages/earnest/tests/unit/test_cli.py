@@ -60,7 +60,7 @@ def test_a_folder_that_cannot_be_found_exits_2_with_one_line_on_stderr(command, 
 
 @pytest.mark.parametrize(("command", "function"), [("lint", "_lint"), ("check", "_check")])
 def test_an_interrupted_run_exits_2_with_one_line_on_stderr(command, function, monkeypatch, capsys):
-    def interrupt(_):
+    def interrupt(*_, **_options):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, function, interrupt)
