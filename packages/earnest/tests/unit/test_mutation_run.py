@@ -235,18 +235,16 @@ def split(tmp_path, wanted, **effort):
 
 
 # [utest->earnest-req-105]
-def test_each_worker_gets_its_own_tree_and_temporary_folder_and_every_nth_mutant(tmp_path):
+def test_each_worker_gets_its_own_tree_and_every_nth_mutant(tmp_path):
     parts, orders = split(tmp_path, [mutant(line) for line in range(1, 6)], workers=2, limit=20)
     assert [[int(name.rpartition("_")[2]) for name in order["names"]] for order in orders] == [[1, 3, 5], [2, 4]]
     assert [set(order["names"]) for order in orders] == [part.names for part in parts]
     assert len({order["tally"] for order in orders}) == 1
     assert len({order["stopped"] for order in orders}) == 2
-    assert len({part.env["TMPDIR"] for part in parts}) == 2
     for part in parts:
         tree = part.copy.parents[1]
         assert (part.copy / PATH).read_text() == "x\n"
         assert (tree / "data.txt").read_text() == "shared\n"
-        assert os.path.isdir(part.env["TMPDIR"])  # noqa: PTH112
         observer, source, other = part.env["PYTHONPATH"].split(os.pathsep)
         assert (observer, source, other) == (str(part.observer), str(part.copy / "mutants/src"), "/elsewhere")
         assert (part.copy / "mutants/src").is_dir()
@@ -257,7 +255,8 @@ def test_each_worker_gets_its_own_tree_and_temporary_folder_and_every_nth_mutant
 def test_one_worker_keeps_the_temporary_folder_and_no_worker_stays_idle(tmp_path, monkeypatch):
     monkeypatch.setenv("TMPDIR", "/given")
     (part,), _ = split(tmp_path / "one", [mutant(1), mutant(2)])
-    assert part.env["TMPDIR"] == "/given"
+    mutate([part._replace(command=[sys.executable, "-c", SEEN])])
+    assert (part.copy / "tmpdir").read_text() == "/given"
     assert len(split(tmp_path / "many", [mutant(1), mutant(2)], workers=9)[0]) == 2
 
 
@@ -383,11 +382,14 @@ def test_an_ended_run_leaves_no_process_behind(tmp_path, started, code):
     assert ended(started[0])
 
 
+# Stands for mutmut: it notes the temporary folder that it was given.
+SEEN = 'import os; from pathlib import Path; Path("tmpdir").write_text(os.environ["TMPDIR"])'
 # Stands for mutmut: it notes its temporary folder, and fails if the folder goes while it still runs.
 NOTING = """
 import os, sys, time
 from pathlib import Path
 folder = Path(os.environ["PYTEST_DEBUG_TEMPROOT"])
+assert os.environ["TMPDIR"] == str(folder)  # several workers: each has one folder for both
 Path("temproot").write_text(str(folder))
 time.sleep(float(sys.argv[1]))
 sys.exit(0 if folder.is_dir() else 3)

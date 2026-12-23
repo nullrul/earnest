@@ -1149,9 +1149,6 @@ def _parts(tree: Path, plugin: str, wanted: Sequence[Mutant], selection: _Select
                 Path(entry).mkdir(parents=True, exist_ok=True)  # Python skips for good a path it first finds missing
         env = _environment()
         env["PYTHONPATH"] = os.pathsep.join((str(observer), *entries))
-        if len(shares) > 1:  # tests that use a fixed name in the temporary folder would meet each other there
-            (own.parent / "tmp").mkdir()
-            env["TMPDIR"] = str(own.parent / "tmp")
         # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
         # With `-u` an error comes after what mutmut printed before it.
         command = [sys.executable, "-P", "-s", "-u", str(runner), str(observer / "order.json")]
@@ -1174,12 +1171,15 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
                 # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one
                 # can fail, so each worker has its own place.
                 temporary = folders.enter_context(private_folder(CAMPAIGN_PREFIX))
+                env = part.env | {"PYTEST_DEBUG_TEMPROOT": temporary}
+                if len(parts) > 1:  # tests that use a fixed name in the temporary folder would meet each other there
+                    env["TMPDIR"] = temporary  # the same folder, so that `tmp_path` stays below it
                 with (part.observer / "output").open("wb") as output:
                     children.append(  # an interrupt must find those already started
                         subprocess.Popen(  # noqa: S603
                             part.command,
                             cwd=part.copy,
-                            env=part.env | {"PYTEST_DEBUG_TEMPROOT": temporary},
+                            env=env,
                             stdin=subprocess.DEVNULL,
                             stdout=output,  # where mutmut says why the unmutated tests fail
                             stderr=subprocess.STDOUT,
