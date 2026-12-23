@@ -225,17 +225,23 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
 
 
 def _stop(child: subprocess.Popen[bytes]) -> None:
-    # Let the check unwind its separate runner session before enforcing the local group limit.
-    if child.returncode is not None:
-        return
-    with suppress(ProcessLookupError):
-        try:
+    # Every member gets the grace, not the leader alone: a check behind a shell must still end its runner, which has a
+    # session of its own that the kill below cannot reach. The group's ID stays taken while it has a member, so signal 0
+    # finds the ones that a reaped leader left. A zombie that nobody reaps counts too, for no longer than the grace.
+    # macOS refuses with EPERM when only zombies are left.
+    refused = (ProcessLookupError, PermissionError)
+    end = time.monotonic() + 2
+    try:
+        with suppress(*refused):
             os.killpg(child.pid, signal.SIGTERM)
             with suppress(subprocess.TimeoutExpired):
                 child.communicate(timeout=2)
-        finally:  # a second interrupt must not leave a worker that ignores SIGTERM
-            if child.returncode is None:
-                os.killpg(child.pid, signal.SIGKILL)
+            while time.monotonic() < end:
+                os.killpg(child.pid, 0)
+                time.sleep(0.02)
+    finally:  # also after a second interrupt: a member that ignores SIGTERM can outlive the leader
+        with suppress(*refused):
+            os.killpg(child.pid, signal.SIGKILL)
     child.wait()
 
 
