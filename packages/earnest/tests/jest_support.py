@@ -28,7 +28,7 @@ from tests.spec_text import SPEC, block, spec
 
 REAL = os.environ.get("EARNEST_TEST_REAL_JEST") == "1"
 RUNTIME = Path(__file__).parent / "fixtures" / "jest-runtime" / "node.py"
-REPOSITORY = Path(__file__).parents[3]
+REPOSITORY = next(top for top in Path(__file__).resolve().parents if (top / "mise.toml").is_file())
 PACKAGES = {
     "jest": "30.2.0",
     "jest-circus": "30.2.0",

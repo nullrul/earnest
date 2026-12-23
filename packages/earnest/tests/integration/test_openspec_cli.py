@@ -28,7 +28,7 @@ from tests.open_changes_support import main as orders_spec
 from tests.sarif import located, read, write
 
 
-REPO = Path(__file__).resolve().parents[4]
+REPO = next(top for top in Path(__file__).resolve().parents if (top / "mise.toml").is_file())
 PINNED = re.search(r'"npm:@fission-ai/openspec" = "([^"]+)"', (REPO / "mise.toml").read_text(encoding="utf-8"))[1]
 # A spec that tells OpenSpec's reader from a naive one: fences, a heading without "Requirement:", a closing run of
 # hashes on a heading, lines that are no heading, a scenario with a fifth-level heading first, a fourth-level heading

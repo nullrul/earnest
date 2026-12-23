@@ -29,6 +29,19 @@ BATCH_INSTRUCTION = (
     "Include exactly the requested keys.\n\n"
 )
 _ENVIRONMENT = ("HOME", "USER", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR")
+# Passed only when not empty. No API key, token or switch that turns off certificate checks belongs here.
+_NETWORK = (
+    *("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"),
+    *("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CODE_CERT_STORE"),
+    *("CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE"),
+)
+# The CLI runs in an empty temporary folder, where a relative path would name nothing.
+_PATHS = (
+    *("CLAUDE_CONFIG_DIR", "HOME", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"),
+    *("CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY"),
+)
+# Keep the user's CLAUDE.md, hooks and settings files away from the judge. Managed settings still apply.
+_ISOLATION = ("--safe-mode", "--setting-sources", "")
 _LOGIN_ERROR = "Claude Code could not confirm the existing subscription login"
 _UNAVAILABLE = "Claude Code is unavailable"
 _INVALID = "Claude Code returned an invalid structured answer"
@@ -194,7 +207,7 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
         msg = "Claude Code login check timed out" if status else "Claude Code request timed out"
         raise CLIError(msg) from None
     if process.returncode:
-        msg = _LOGIN_ERROR if status else "Claude Code request failed"
+        msg = f"{_LOGIN_ERROR}, or does not support --safe-mode" if status else "Claude Code request failed"
         raise CLIError(msg)
     invalid = _LOGIN_ERROR if status else _INVALID
     try:
@@ -225,8 +238,13 @@ def _structured(reply: dict[str, object]) -> dict[str, object]:
 def _request(model: str, text: str, schema: dict[str, object]) -> dict[str, object]:
     """Confirm the same login immediately before the single bounded print request."""
     env = {name: os.environ[name] for name in _ENVIRONMENT if name in os.environ}
-    for name in ("CLAUDE_CONFIG_DIR", "HOME"):
-        if name in env and not Path(env[name]).is_absolute():
+    env |= {name: os.environ[name] for name in _NETWORK if os.environ.get(name)}
+    for name in _PATHS:
+        if name not in env:
+            continue
+        # OpenSSL reads SSL_CERT_DIR as a list of folders and skips the empty entries.
+        parts = filter(None, env[name].split(os.pathsep)) if name == "SSL_CERT_DIR" else (env[name],)
+        if not all(Path(part).is_absolute() for part in parts):
             msg = f"Claude Code configuration requires an absolute {name}"
             raise CLIError(msg)
     try:
@@ -235,7 +253,7 @@ def _request(model: str, text: str, schema: dict[str, object]) -> dict[str, obje
             raise CLIError(_UNAVAILABLE)
         executable = str(Path(found).absolute())
         with TemporaryDirectory() as cwd:
-            status = _run([executable, "auth", "status"], cwd, env)
+            status = _run([executable, *_ISOLATION, "auth", "status"], cwd, env)
             if (
                 status.get("loggedIn") is not True
                 or status.get("authMethod") != "claude.ai"
@@ -244,6 +262,7 @@ def _request(model: str, text: str, schema: dict[str, object]) -> dict[str, obje
                 raise CLIError(_LOGIN_ERROR)
             args = [
                 executable,
+                *_ISOLATION,
                 "--print",
                 "--model",
                 model,

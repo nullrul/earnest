@@ -24,12 +24,45 @@ if TYPE_CHECKING:
     from pytest_bdd.parser import Feature, Scenario, Step
 
 
+# The hooks that a project may define. pytest calls them at the start of the session and during collection, where no case
+# has a coverage context. They can still earn credit: `pytest.exit(returncode=1)`, `pytest.UsageError`,
+# `session.shouldfail` or a failing `config.add_cleanup` from one makes a mutation run exit 1, which counts as a killed
+# mutant although no test failed.
+_ALLOWED_HOOKS = frozenset(
+    {
+        "pytest_bdd_apply_tag",
+        "pytest_collect_directory",
+        "pytest_collect_file",
+        "pytest_collection",
+        "pytest_collection_finish",
+        "pytest_collection_modifyitems",
+        "pytest_collectreport",
+        "pytest_collectstart",
+        "pytest_configure",
+        "pytest_deselected",
+        "pytest_generate_tests",
+        "pytest_ignore_collect",
+        "pytest_itemcollected",
+        "pytest_make_collect_report",
+        "pytest_make_parametrize_id",
+        "pytest_pycollect_makeitem",
+        "pytest_pycollect_makemodule",
+        "pytest_report_collectionfinish",
+        "pytest_report_header",
+        "pytest_sessionstart",
+    }
+)
+
+# Read once, when the plugin loads: a test may replace or clear os.environ.
+_SETTINGS = {name: value for name, value in os.environ.items() if name.startswith("PYTEST_EARNEST_")}
+
+
 def _relative(source: str | Path | None) -> str | None:
     """Record only files in this attempt's copy, even when a step changes directory."""
     if source is None:
         return None
     try:
-        root = Path(os.environ.get("PYTEST_EARNEST_ROOT", ".")).resolve()
+        root = Path(_SETTINGS.get("PYTEST_EARNEST_ROOT", ".")).resolve()
         file = (root / source).resolve(strict=True)
         return file.relative_to(root).as_posix() if file.is_file() else None
     except (OSError, RuntimeError, ValueError):
@@ -89,7 +122,7 @@ def _bdd_event(
     step: tuple[Step, Callable[..., object]] | None = None,
 ) -> None:
     row: dict[str, object] = {
-        "binding": os.environ["PYTEST_EARNEST_BINDING"],
+        "binding": _SETTINGS["PYTEST_EARNEST_BINDING"],
         "event": event,
         "node": request.node.nodeid,
         "source": _relative(request.node.path),
@@ -105,7 +138,7 @@ def _bdd_event(
         item, function = step
         row["step"] = (item.line_number, item.name)
         row["helpers"] = _callback_sources(function)
-    with Path(os.environ["PYTEST_EARNEST_BDD"]).open("a", encoding="utf-8") as output:
+    with Path(_SETTINGS["PYTEST_EARNEST_BDD"]).open("a", encoding="utf-8") as output:
         output.write(json.dumps(row) + "\n")
 
 
@@ -137,10 +170,47 @@ def pytest_bdd_after_scenario(request: pytest.FixtureRequest, feature: Feature, 
     _bdd_event("end", request, feature, scenario)
 
 
+def _installed(source: str) -> bool:
+    """Tell installed and standard library files from the project, whose editable install lies outside the copy too."""
+    path = Path(os.path.abspath(source))  # noqa: PTH100 - an installer can link the files from a cache elsewhere
+    root = Path(_SETTINGS["PYTEST_EARNEST_ROOT"])
+    if path.is_relative_to(root) or path.resolve().is_relative_to(root):
+        return False
+    libraries = (Path(pytest.__file__).parents[1], Path(inspect.__file__).parent)  # the second is the standard library
+    return not {"site-packages", "dist-packages"}.isdisjoint(path.parts) or any(map(path.is_relative_to, libraries))
+
+
+def _hook_sources(plugin: object, function: Callable[..., object]) -> list[str]:
+    """Name the files of a hook, of what it wraps and of the plugin that holds it, which a decorator cannot hide."""
+    codes = [getattr(part, "__code__", None) for part in (function, inspect.unwrap(function))]
+    sources = [code.co_filename for code in codes if code is not None]
+    name = plugin.__name__ if inspect.ismodule(plugin) else type(plugin).__module__
+    if name.partition(".")[0] not in sys.stdlib_module_names:
+        module = plugin if inspect.ismodule(plugin) else sys.modules.get(name)
+        sources.append(getattr(module, "__file__", None) or f"<{name}>")
+    return sources
+
+
+def pytest_plugin_registered(plugin: object, manager: pytest.PytestPluginManager) -> None:
+    """Record each hook of the project that runs outside collection. pytest calls this for every plugin, early or late."""
+    if plugin is sys.modules[__name__]:
+        return
+    with Path(_SETTINGS["PYTEST_EARNEST_HOOKS"]).open("a", encoding="utf-8") as output:
+        for caller in manager.get_hookcallers(plugin) or ():
+            if caller.name in _ALLOWED_HOOKS:
+                continue
+            for implementation in caller.get_hookimpls():
+                if implementation.plugin is not plugin:
+                    continue
+                own = [s for s in _hook_sources(plugin, implementation.function) if not _installed(s)]
+                if own:
+                    output.write(json.dumps([_relative(own[0]) or own[0], caller.name]) + "\n")
+
+
 def pytest_itemcollected(item: pytest.Item) -> None:
     """Refuse a case outside the test folder, which pytest can name as if it lay inside."""
     if not item.path.is_relative_to(item.config.rootpath):
-        file = os.path.relpath(item.path, os.environ["PYTEST_EARNEST_ROOT"])
+        file = os.path.relpath(item.path, _SETTINGS["PYTEST_EARNEST_ROOT"])
         msg = f"{file} lies outside the folder in which pytest runs"
         raise pytest.UsageError(msg)
 
@@ -148,11 +218,11 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """Record each phase in the pytest process, including skips and failed teardowns."""
     record = {
-        "binding": os.environ["PYTEST_EARNEST_BINDING"],
+        "binding": _SETTINGS["PYTEST_EARNEST_BINDING"],
         "node": report.nodeid,
         "location": report.location[0],
         "when": report.when,
         "outcome": report.outcome,
     }
-    with Path(os.environ["PYTEST_EARNEST_OUTCOMES"]).open("a", encoding="utf-8") as output:
+    with Path(_SETTINGS["PYTEST_EARNEST_OUTCOMES"]).open("a", encoding="utf-8") as output:
         output.write(json.dumps(record) + "\n")
