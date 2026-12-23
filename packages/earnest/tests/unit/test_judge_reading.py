@@ -41,6 +41,24 @@ def loaded(folder, entry, name="verdicts.json"):
     return judge.load_model(f"stub:{canned(folder, entry, name)}", folder)
 
 
+# No requirement says that a malformed file of canned answers stops the check, so these carry no tag.
+@pytest.mark.parametrize(
+    "entry",
+    [
+        [],
+        {"reviewed": answer()},
+        {"tested": answer(reasoning=5)},
+        {"tested": answer(file=5)},
+        {"tested": answer(line=2.5)},
+        {"tested": answer(line=True)},
+    ],
+    ids=["no object", "unknown question", "reasoning", "file", "part of a line", "boolean line"],
+)
+def test_answers_with_one_wrong_part_are_refused(tmp_path, entry):
+    with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):
+        loaded(tmp_path, entry)
+
+
 # [utest->earnest-req-36]
 def test_a_stub_selector_names_the_whole_path_after_its_first_colon(tmp_path):
     assert isinstance(loaded(tmp_path, {}, "canned:verdicts.json"), judge.Stub)
@@ -128,21 +146,3 @@ def test_a_question_named_twice_cannot_let_the_later_answer_replace_the_earlier_
     path.write_text(f'{{"{REQ}": {{"tested": {negative}, "tested": {positive}}}}}', encoding="utf-8")
     with pytest.raises(judge.JudgeError, match="tested more than once"):
         judge.load_model(f"stub:{path}", tmp_path)
-
-
-# No requirement says that a malformed file of canned answers stops the check, so these carry no tag.
-@pytest.mark.parametrize(
-    "entry",
-    [
-        [],
-        {"reviewed": answer()},
-        {"tested": answer(reasoning=5)},
-        {"tested": answer(file=5)},
-        {"tested": answer(line=2.5)},
-        {"tested": answer(line=True)},
-    ],
-    ids=["no object", "unknown question", "reasoning", "file", "part of a line", "boolean line"],
-)
-def test_answers_with_one_wrong_part_are_refused(tmp_path, entry):
-    with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):
-        loaded(tmp_path, entry)
