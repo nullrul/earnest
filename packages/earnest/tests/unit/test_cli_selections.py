@@ -174,7 +174,7 @@ def test_a_selection_of_no_open_change_exits_two_and_says_why(files_repo, *, com
 @pytest.mark.parametrize(
     ("options", "reason"),
     [
-        (["--change", "a", "--change", "b"], "--change selects one open change and can only be given once"),
+        (["--change", "a", "--change", "b"], "error: --change selects one open change and can only be given once\n"),
         (["--chang", "a"], "--chang"),  # argparse words this refusal
     ],
     ids=["two changes", "a shortened option"],
@@ -187,6 +187,6 @@ def test_an_invalid_command_line_is_refused_before_any_run(
         cli.main([command, *options])
     out, err = capsys.readouterr()
     assert (refused.value.code, out) == (2, "")
-    last = err.splitlines()[-1]
+    last = err.splitlines(keepends=True)[-1]
     assert last.startswith("earnest: error: ")
     assert reason in last
