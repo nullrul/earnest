@@ -93,6 +93,7 @@ Feature: Counters
     monkeypatch.chdir(root)
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", CURRENT)
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BDD", str(report))
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(root))
     request = SimpleNamespace(node=SimpleNamespace(nodeid=NODE, path=root / BINDING), function=functions.counter)
     feature = SimpleNamespace(filename=str(root / FEATURE), tags={"shop-scn-99"})
     scenario = SimpleNamespace(
