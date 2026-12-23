@@ -15,6 +15,7 @@ _PROBLEMS: dict[str, tuple[RuleId, str]] = {
     "no-id": ("earnest/no-id", "has no ID"),
     "no-statement": ("earnest/no-statement", "has no statement with SHALL or MUST"),
     "no-scenario": ("earnest/no-scenario", "has no scenario"),
+    "open-fence": ("earnest/open-fence", "is never closed"),
 }
 _BDD_TAG_ERRORS: dict[str, tuple[RuleId, str]] = {
     "no-id": ("earnest/no-id", "has no scenario ID"),

@@ -59,10 +59,11 @@ from one above the highest number of each kind in main, open changes and the arc
 
 `earnest-req-11`
 
-Each effective requirement SHALL need a unit test by default or the kinds listed by `Needs:`. `earnest lint`
-SHALL report each missing tag kind as an error at the requirement's file and line unless the link is pending
-on work affected by a selected change with an unticked task. `earnest check` SHALL report an error there
-naming each passing required test that runs no production code, even when another test runs it.
+Each effective requirement SHALL need a unit test by default or the kinds listed by `Needs:`. That line SHALL be an
+error inside an HTML comment. `earnest lint` SHALL report each missing tag kind as an error at the requirement's
+file and line unless the link is pending on work affected by a selected change with an unticked task. `earnest check`
+SHALL report an error there naming each passing required test that runs no production code, even when another test runs
+it.
 
 #### Scenario: A Needs line sets what a requirement needs
 
@@ -72,6 +73,15 @@ naming each passing required test that runs no production code, even when anothe
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** an error at the requirement's line says that it needs an integration test
 - **AND** an error at the unit test's tag says that the requirement does not need it
+
+#### Scenario: A Needs line in an HTML comment is an error
+
+`earnest-scn-333`
+
+- **GIVEN** the repo maintainer has a unit-tested requirement with `Needs: utest, itest` inside an HTML comment
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** an error at the `Needs:` line says to move it out of the comment or delete it
+- **AND** the report asks for no integration test, and the check exits with code 1
 
 #### Scenario: A tagged test with no production hits leaves a gap at the requirement
 
@@ -96,7 +106,8 @@ naming each passing required test that runs no production code, even when anothe
 `earnest-req-13`
 
 `earnest lint` SHALL report an error at each effective requirement's file and line if its statement contains
-neither SHALL nor MUST. It SHALL report a separate error there if the requirement has no scenario.
+neither SHALL nor MUST outside HTML comments. It SHALL report a separate error there if the requirement has no
+scenario.
 
 #### Scenario: A requirement without a statement or a scenario is a finding
 
@@ -106,6 +117,16 @@ neither SHALL nor MUST. It SHALL report a separate error there if the requiremen
   scenario
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the SARIF log holds an error at each requirement's line that says what is missing
+- **AND** the check exits with code 1
+
+#### Scenario: A SHALL inside an HTML comment is no statement
+
+`earnest-scn-332`
+
+- **GIVEN** the repo maintainer's main specs hold a requirement whose only SHALL is inside an HTML comment
+- **AND** another requirement has a SHALL in its text and a MUST in a comment
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the only error is at the first requirement's line and says to write SHALL or MUST outside any HTML comment
 - **AND** the check exits with code 1
 
 ### Requirement: The check needs specs or an open change
@@ -202,3 +223,31 @@ matches contribute to tracing the parent requirement. Eligible missing links may
 - **WHEN** the CI pipeline runs `earnest lint` without a judge
 - **THEN** lint traces both requirements without duplicate or unmatched findings and exits 0
 - **AND** it runs no tests and leaves the project unchanged
+
+### Requirement: An unclosed code fence is an error
+
+`earnest-req-124`
+
+A code fence is unclosed if the file ends, or another fence that it cannot hold opens, before it closes. `earnest lint`
+and `earnest check` SHALL report the first one in each main spec and each delta of the selected change as an error at
+the file and line that open it, wherever it stands. No edit in the change SHALL clear the error of a main spec.
+`earnest check` SHALL then exit 1 before any test or judgement.
+
+#### Scenario: An unclosed code fence above the requirements of a main spec is an error
+
+`earnest-scn-330`
+
+- **GIVEN** the repo maintainer has two main specs that each open a code fence above their requirements and never close it
+- **AND** one of the two fences is inside a leading `---` block
+- **WHEN** the coding agent runs lint and check with a recording offline judge
+- **THEN** both commands report exactly one error for each main spec, at the line that opens its fence
+- **AND** both exit 1 with no test run and no judgement
+
+#### Scenario: An unclosed code fence that hides an edit of the selected change is an error
+
+`earnest-scn-331`
+
+- **GIVEN** the coding agent has a selected change whose code fence opens above a removal and never closes
+- **WHEN** the coding agent runs both commands with the change selected and a recording offline judge
+- **THEN** both commands report exactly one error, at the delta file and the line that opens the fence
+- **AND** both exit 1 with no test run and no judgement

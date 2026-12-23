@@ -31,6 +31,7 @@ def test_each_rule_has_its_sarif_level():
         "earnest/no-id": "error",
         "earnest/no-scenario": "error",
         "earnest/no-statement": "error",
+        "earnest/open-fence": "error",
         "earnest/orphaned": "error",
         "earnest/other-project": "error",
         "earnest/pending": "note",
