@@ -93,7 +93,8 @@ Non-obvious rules:
   surviving mutant prints it. `judge/equivalent.py` asks one question for each marked survivor, and only a confirmed answer
   takes that mutant out of the evidence. A failed or malformed answer leaves it counting and never stops the check. Different
   changes with one fingerprint all count. Keep a rejection in the record when its mark goes. Each
-  saved answer holds a hash of the prompt and schema, which lint requires.
+  saved answer holds a hash of the prompt and schema, which lint requires. Its sibling `**Unmutable**: <req-id> at
+  <override fingerprint>, <reason>` clears only the nothing-to-mutate error, after the same judge confirmation.
 - A supervised attempt stops if `.earnest/assessment.json`, which `input_version` leaves out, changed or became unreadable
   before the check. It puts the launch version back after the worker and after output validation, also when either is
   interrupted, because the next attempt would trust the edit. A failed or interrupted restore leaves a "not restored"
