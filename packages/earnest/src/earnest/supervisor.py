@@ -260,7 +260,7 @@ def _run(
         process = subprocess.Popen(  # noqa: S603
             argv,
             cwd=cwd or plan.folder / "out",
-            env=env or {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"} if env is None else env,
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             stderr=subprocess.DEVNULL,

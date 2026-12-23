@@ -919,7 +919,6 @@ def _with_optional_test(evidence, **change):
     return outputs.assess_counter(*evidence)
 
 
-# [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "phases",
     [("skipped", "missing", "passed"), ("passed", "skipped", "passed"), ("passed", "passed", "skipped")],

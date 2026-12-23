@@ -1,6 +1,8 @@
 """Tests for the conftest helpers that build fixture projects."""
 
 import os
+import subprocess
+import sys
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,7 +20,9 @@ def test_no_test_can_signal_init_its_own_group_or_a_mock_process(monkeypatch, se
 
 def test_a_signal_to_a_real_process_still_goes_through():
     os.kill(os.getpid(), 0)
-    os.killpg(os.getpgrp(), 0)
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, start_new_session=True) as child:
+        os.killpg(child.pid, 0)  # pytest's own group can be 0 or 1, as in a container without an init
+        child.communicate(b"\n")
 
 
 def test_a_fixture_copy_and_an_overlay_hold_the_project_s_files_alone(tmp_path, monkeypatch, fixture_repo):
