@@ -113,6 +113,7 @@ def _identity(inputs: Inputs) -> dict[str, object]:
 def validate(inputs: Inputs, expected: dict[str, bool], decisions: list[list[bool]]) -> dict[str, object]:
     """Require both counterexamples and exact candidate agreement, preserving the independent case order."""
     matrix = _matrix(decisions, len(expected))
+    # _matrix fixed both sizes, so rows and columns are read by position.
     rows = {name: matrix[number] for number, name in enumerate(_TRANSLATIONS)}
     rejected = {
         name: [case for number, (case, permitted) in enumerate(expected.items()) if row[number] is not permitted]
@@ -172,7 +173,11 @@ def approved(frozen_record: Path, versions: dict[str, str | None]) -> str | None
         evidence: dict[str, object] = saved["evidence"]
         reviewed: str = saved["reviewed"]
         bound = {"spec": versions["spec"], "cases": versions["challenges"], "contract": versions["contract"]}
-        if data != record(evidence, reviewed) or any(evidence[key] != version for key, version in bound.items()):
+        if (
+            digest(data) != versions["review"]
+            or data != record(evidence, reviewed)
+            or any(evidence[key] != version for key, version in bound.items())
+        ):
             return None
     except (OSError, ValueError, RecursionError, TypeError, KeyError):
         return None

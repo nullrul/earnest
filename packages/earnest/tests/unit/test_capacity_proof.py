@@ -1079,6 +1079,15 @@ def test_a_review_that_cannot_be_read_safely_approves_no_contract(tmp_path):
     assert lean.approved(tmp_path / "absent", versions) is None
 
 
+# [utest->earnest-req-48]
+def test_a_record_that_is_not_the_reviewed_version_of_the_plan_approves_no_contract(tmp_path):
+    """Another writer can replace the file after its version entered the plan and before this read."""
+    versions = {key: digest(CONTENT[key]) for key in INPUTS}
+    path = tmp_path / "review"
+    path.write_bytes(RECORD)
+    assert lean.approved(path, {**versions, "review": digest(b"the version in the plan")}) is None
+
+
 def _snapshot(folder):
     return {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.rglob("*") if path.is_file()}
 
