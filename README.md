@@ -132,9 +132,11 @@ the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionf
 - Run async tests with an installed plugin such as pytest-asyncio, or with `asyncio.run` in the test.
 
 The check allows the hooks of session start and collection, such as `pytest_configure`, `pytest_collection_modifyitems`
-and `pytest_generate_tests`. They can still earn credit: `pytest.exit(returncode=1)`, `pytest.UsageError`,
-`session.shouldfail` or a failing `config.add_cleanup` from one of them makes a mutation run exit 1. That counts the
-mutant as detected, although no test failed.
+and `pytest_generate_tests`. They cannot detect a mutation: only a linked test with a failed setup, call or teardown
+does. When a mutation run ends with exit 1 and no such failure, the check stops with exit 2 and names the mutant. That
+happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets `session.shouldfail`, when a
+`config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
+`os._exit(1)`. Check that code in a fixture or a test instead.
 
 Hooks of packages in `site-packages` are trusted, also when a standard library decorator wraps them. That includes a
 non-editable install of your project's own plugin. An editable install counts as your project.
