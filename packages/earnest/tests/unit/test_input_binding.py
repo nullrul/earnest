@@ -118,10 +118,13 @@ def test_links_that_bind_nothing_stop_neither_the_run_nor_its_copy(tmp_path):
     linked(root, "vendor", tmp_path / "outside")
     linked(root, "app.log", tmp_path / "outside/app.log")
     linked(root, "gone", tmp_path / "nowhere")
+    write(root, "build/expected.txt", "x\n")  # binds nothing, and a test can still read it
     version = evidence.input_version(root)
     copy = evidence._copy(root, tmp_path / "copy")
     evidence.verify_inputs(copy, version)
-    assert sorted(path.name for path in copy.iterdir()) == ["app.log"]
+    assert (copy / "build/expected.txt").is_file()
+    assert not (copy / "vendor").exists()
+    assert not (copy / "gone").is_symlink()
 
 
 # [utest->earnest-req-33]
