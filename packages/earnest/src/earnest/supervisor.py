@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,7 +26,7 @@ from earnest.index import digest, encode, unique
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable
 
 
 _Status = Literal["Incomplete", "Failed", "Complete"]
@@ -480,14 +480,14 @@ def _decide(plan: _Plan, observed: _Observed) -> Completion:
     return Completion(status, reasons, receipt)
 
 
-@contextmanager
-def _interrupts(stops: list[str]) -> Iterator[None]:
+def _interruptible(work: Callable[[], None], stops: list[str]) -> None:
+    """Run work, and note a stop when an interrupt or a signal ends it. No decorator: mutmut would skip this function."""
     signals = (signal.SIGTERM, signal.SIGHUP) if current_thread() is main_thread() else ()
     changed = [sig for sig in signals if signal.getsignal(sig) is signal.SIG_DFL]
     for sig in changed:
         signal.signal(sig, signal.default_int_handler)
     try:
-        yield
+        work()
     except KeyboardInterrupt:
         stops.append("Attempt interrupted")
     finally:
@@ -504,8 +504,7 @@ def supervise(project: Path, attempt: Attempt, records: Path, change: str | None
     """
     plan = _reserve(project.resolve(), attempt, records.resolve(), change)
     observed = _Observed()
-    with _interrupts(observed.stops):
-        _execute(plan, observed)
+    _interruptible(lambda: _execute(plan, observed), observed.stops)
     return _decide(plan, observed)
 
 
@@ -739,6 +738,5 @@ def supervise_counter(  # noqa: PLR0913
     approved = lean.approved(inputs["review"], plan["versions"])  # before the generator can reach the record
     _publish(plan_path, plan)
     attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path), approved)
-    with _interrupts(attempt.stops):
-        attempt.execute()
+    _interruptible(attempt.execute, attempt.stops)
     return attempt.finish()

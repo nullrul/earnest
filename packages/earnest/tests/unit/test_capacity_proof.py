@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -1526,6 +1527,40 @@ def test_an_attempt_that_stops_during_generation_stays_incomplete(tmp_path, monk
     assert reason in result["reasons"]
     assert result["proof"]["status"] != "checked"
     assert result["versions"]["build"] is None
+
+
+# [utest->earnest-req-48]
+# [utest->earnest-req-50]
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+def test_a_signal_that_would_end_the_supervisor_leaves_a_receipt_that_binds_no_proof(tmp_path, monkeypatch, sig):
+    def generate(_reply):
+        # Checked first: an unhandled signal would end the test run itself.
+        assert signal.getsignal(sig) is signal.default_int_handler
+        signal.raise_signal(sig)
+        pytest.fail("went on after the signal")
+
+    previous = signal.signal(sig, signal.SIG_DFL)
+    try:
+        result = _answered(tmp_path, monkeypatch, generate)
+        assert signal.getsignal(sig) is signal.SIG_DFL
+    finally:
+        signal.signal(sig, previous)
+    assert (result["status"], result["reasons"][0]) == ("Incomplete", "Attempt interrupted")
+    assert result["proof"] == {"status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+# [utest->earnest-req-50]
+def test_an_attempt_on_another_thread_leaves_the_signals_alone_and_gets_its_receipt(tmp_path, monkeypatch):
+    """Python sets signal handlers on the main thread only, so an attempt that tried would end without a receipt."""
+    previous = signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            answer = {"validation": {"status": "failed"}, "proof": {"status": "unavailable"}}
+            result = pool.submit(_answered, tmp_path, monkeypatch, answer).result()
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    assert (result["status"], result["validation"]) == ("Failed", {"status": "failed"})
 
 
 # A receipt inside the project, or in the folder of another run, could change a bound input or an earlier receipt.
