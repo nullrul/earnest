@@ -161,8 +161,19 @@ def test_a_rejection_is_saved_and_not_asked_again(tmp_path):
 
 
 # [utest->earnest-req-61]
-@pytest.mark.parametrize("other", [FIRST, SECOND], ids=["same change", "colliding change"])
-def test_one_mark_never_settles_two_survivors(tmp_path, other):
+def test_one_mark_settles_two_survivors_that_make_the_identical_change(tmp_path):
+    """Mutmut can write one change twice, and the judge's one answer is then about both."""
+    index = marked(tmp_path, FIRST)
+    twin = replace(FIRST, key="pkg.limit.x_limit__mutmut_9")
+    settled = equivalent.settle(tmp_path, index, [FIRST, twin], stub(**{f"m{FIRST.fingerprint}": YES}), {})
+    assert settled.confirmed == {(REQ, FIRST.fingerprint)}
+    assert len(settled.findings) == 1
+    assert evidence.settled(evidence.Evidence("mutmut 3.8.0", (), (FIRST, twin)), settled).mutants == ()
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("other", [SECOND, replace(FIRST, line=FIRST.line + 1)], ids=["other code", "other place"])
+def test_one_mark_never_settles_two_different_changes(tmp_path, other):
     index = marked(tmp_path, FIRST)
     fingerprint = FIRST.fingerprint
     twin = replace(other, key="pkg.limit.x_limit__mutmut_9")
@@ -174,7 +185,7 @@ def test_one_mark_never_settles_two_survivors(tmp_path, other):
         found = evidence.settled(evidence.Evidence("mutmut 3.8.0", (), (FIRST, twin)), settled)
     assert not settled.confirmed
     assert found.mutants == (FIRST, twin)
-    assert "2 surviving mutants share this fingerprint" in settled.doubts[REQ, fingerprint]
+    assert "2 different changes share this fingerprint" in settled.doubts[REQ, fingerprint]
     assert settled.findings == ()
 
 
@@ -185,7 +196,7 @@ def test_a_rejection_outlives_a_check_that_does_not_ask(tmp_path, pause):
     fingerprint = mark(root)
     answers(root, **{f"m{fingerprint}": NO})
     assert len(run(root).asked) == 1
-    path, old, new = (SPEC, "Equivalent: ", "Once: ") if pause == "unmarked" else (UNIT, "== 10", "== 12")
+    path, old, new = (SPEC, "**Equivalent**: ", "Once: ") if pause == "unmarked" else (UNIT, "== 10", "== 12")
     text = read(root, path)
     write(root, path, text.replace(old, new))
     run(root)
@@ -306,7 +317,7 @@ def test_a_mark_changes_no_judged_text_and_saves_the_verdicts(tmp_path):
     run(root)
     before = record(root)["judge"]["requirements"][REQ]
     mark(root)
-    assert "Equivalent:" in read(root, SPEC)
+    assert "**Equivalent**:" in read(root, SPEC)
     with patch.object(judge.Stub, "ask", side_effect=AssertionError("asked again")):
         assert run(root).returncode == 1
     assert record(root)["judge"]["requirements"][REQ] == before

@@ -10,7 +10,8 @@ The supervisor SHALL record the run, attempt, worker, absolute deadline, project
 versions of the inputs and saved assessment, required cases and outputs before starting a
 local worker. Keep its evidence separate. Only results for this worker, attempt, inputs and
 independently validated output versions SHALL count. A stall, interruption, missed deadline,
-absent terminal result or assessment changed before the check SHALL leave the attempt Incomplete.
+absent terminal result or assessment changed before the check (then restored) SHALL leave the
+attempt Incomplete.
 
 #### Scenario: The worker starts with a recorded plan and fresh output paths
 
@@ -53,5 +54,6 @@ absent terminal result or assessment changed before the check SHALL leave the at
 `earnest-scn-179`
 
 - **GIVEN** the repo maintainer has an assessment that saves a rejected implementation
-- **WHEN** the worker writes a correct atlas and turns the saved verdict into a satisfied one
+- **WHEN** a worker writes a correct atlas, turns the saved verdict into a satisfied one and exits zero or with an error
 - **THEN** the supervisor reports Incomplete because the saved assessment changed and runs no check
+- **AND** it puts the old assessment back, so a following honest attempt still fails for the rejected implementation

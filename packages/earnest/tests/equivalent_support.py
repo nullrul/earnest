@@ -22,7 +22,7 @@ UNIT = "tests/test_limit.py"
 STATEMENT = "The system SHALL cap a count at ten."
 REASON = "at exactly ten both branches return ten"
 WHY = "Both versions return 10 for 10 and agree everywhere else."
-MARK = re.compile(r"`(Equivalent: shop-req-1 at ([0-9a-f]{32}), )<reason>`")
+MARK = re.compile(r"`(\*\*Equivalent\*\*: shop-req-1 at ([0-9a-f]{32}), )<reason>`")
 YES = {"result": "equivalent", "reasoning": WHY}
 
 

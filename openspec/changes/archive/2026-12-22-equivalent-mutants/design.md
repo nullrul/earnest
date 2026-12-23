@@ -4,7 +4,7 @@
 
 | Operation | Home | Input | Output | Reads or writes |
 | --- | --- | --- | --- | --- |
-| Read a mark | `specs._mark` (new) | An `Equivalent:` line | `index.Mark` (new), or a near-miss | None |
+| Read a mark | `specs._mark` (new) | An `**Equivalent**:` or `Equivalent:` line | `index.Mark` (new), or a near-miss | None |
 | Keep both versions of a mutant | `evidence._mutants`, `jest_runner.campaign` | The campaign's copy | `evidence.Change` (new) on each `Mutant` | Reads the copy |
 | Name a mutant | `evidence.Mutant.fingerprint` (new) | Path, function, line in it, both versions | 32 hex digits | None |
 | Settle the marks | `judge.equivalent.settle` (new) | Index, survivors, saved answers, judge | Confirmed mutants, doubts, notes, answers | Reads the marked files |
@@ -13,13 +13,13 @@
 | Ask the stub | `Stub.equivalent` (new) | Requirement, fingerprint | The raw canned answer | None |
 | Bind a result to its marks | `evidence.entries`, `evidence.keys` | Confirmed marks | The `equivalents` field of an evidence key | Reads the marked files |
 | Keep rejections | `judge.equivalent.rejections` (new) | Index, saved answers | Rejected answers | None |
-| Notice an edited assessment | `supervisor._assessment` (new) | The project | The file's version | Reads the assessment |
+| Undo an edited assessment | `supervisor._protect_assessment` (new) | The version and bytes at launch | A stop | Restores the assessment |
 | Show marks in lint | `judge.equivalent.recorded` (new) | Index, levels, record | Notes | None |
 
 The mark, in the requirement's text above its first scenario:
 
 ```text
-Equivalent: shop-req-1 at 3f9a1c07be4258d6019ce7a4b2f80d35, at exactly 10 both branches return 10
+**Equivalent**: shop-req-1 at 3f9a1c07be4258d6019ce7a4b2f80d35, at exactly 10 both branches return 10
 ```
 
 The stub's answer, beside `implemented` and `tested`:
@@ -59,8 +59,8 @@ sequenceDiagram
     E-->>C: survivors in measured code
     C->>Q: settle(root, index, survivors, judge, saved answers)
     loop Each marked survivor
-        alt Another survivor has its fingerprint
-            Q->>Q: confirm neither
+        alt A different change has its fingerprint
+            Q->>Q: confirm none
         else A saved answer has the same judge and question
             Q->>Q: reuse it
         else
@@ -117,17 +117,20 @@ Approved (Claude under owner delegation, 2026-12-22)
   is known without an answer: the mutant survived. The check does not retry, and after a failed request it sends no
   further equivalence question in that run.
 - **Use 32 hex digits.** A search can find two survivors that share 12, and one mark would then take out both while
-  the judge sees one. A mark that more than one survivor answers to now confirms none of them.
+  the judge sees one. A mark that different
+  changes answer to confirms none of them. Survivors with the identical change share its one answer.
 - **Keep a rejection without its mark.** Otherwise removing and restoring the mark would ask until the judge agrees. It
   serves the same judge and question only, and leaves with its requirement.
 - **Bind lint to the question's rules.** Lint has no mutant to render the question from, so each answer also saves a digest
   of the prompt and schema. Its judge must be the one of the requirement's verdicts, and its path that of the evidence.
 - **Stop when a supervised worker changes the assessment.** The input version leaves that file out, so an edited answer
-  could pass as the judge's. The supervisor compares it once, before the check, which replaces it.
+  could pass as the judge's. The supervisor compares it after every worker exit and again before the check. It
+  puts the bytes of the launch back, since the next attempt would trust the edit.
 - **Count a default that only ran at import.** An earlier version left it out when mutmut saw no call of the function. A test
   can still use it: in a subprocess, through `inspect.signature` or in a coroutine that is never awaited. A person can mark
   it instead.
-- **Ignore marks in HTML comments,** which a reader of the rendered spec would not see.
+- **Ignore marks and overrides in HTML comments,** which a reader of the rendered spec would not see. A code span that
+  shows `<!--` opens no comment.
 - **Show comments to the judge.** Stripping them needs a TypeScript parser too, and docstrings would remain. The prompt
   tells the judge to ignore what they claim.
 - **Ask one question per request.** A batch would save requests, but one wrong answer would then void the others.
@@ -141,7 +144,7 @@ Approved (Claude under owner delegation, 2026-12-22)
 - The judge can be wrong. It can miss an input that tells the versions apart, trust a misleading comment, or misjudge
   code outside the file. The prompt asks it to search for a counterexample first and to reject when unsure or when the
   answer depends on code that it cannot see. The note keeps every accepted mark open to review.
-- Earnest cannot tell who wrote a mark. A coding agent can write one, so review `Equivalent:` lines like any spec change.
+- Earnest cannot tell who wrote a mark. A coding agent can write one, so review `**Equivalent**:` lines like any spec change.
 - Another mutmut version can write a mutant differently. The mark is then stale and the mutant counts.
 - A process that a supervised worker leaves behind can edit the assessment after the comparison.
 - Lint trusts the assessment otherwise. Someone who can edit it can forge a whole consistent result.

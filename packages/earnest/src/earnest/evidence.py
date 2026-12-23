@@ -1639,7 +1639,7 @@ def _shown(mutant: Mutant, doubt: str | None) -> str:
     before, after = map(judge.escaped, mutant.edit)
     advice = doubt or (
         "if both always behave the same, put this line with your reason into the requirement's text and the judge checks"
-        f" it: `Equivalent: {mutant.subject} at {mutant.fingerprint}, <reason>`"
+        f" it: `**Equivalent**: {mutant.subject} at {mutant.fingerprint}, <reason>`"
     )
     return f"; {_short(mutant)} turns `{before}` into `{after}`: {advice}"
 

@@ -42,7 +42,10 @@ _LIST_ITEM = re.compile(r"^( *)(?:[-*+]|\d+[.)]) +")
 _UNCHECKED = re.compile(r"\[ \](?:\s|$)")
 _CODE_INDENT = 4
 _MAPPING_KEY = re.compile(r"""(?:"[^"]+"|'[^']+'|[\w.-]+)\s*:(?:\s|$)""")
-_COMMENT = re.compile(r"<!--.*?(?:--!?>|\Z)", re.DOTALL)
+# What ends a paragraph, and so a code span: a blank line or the start of a comment, quote, heading or list item.
+_BREAK = r"\n[ \t]*(?:\n|\Z|<!--|>|#{1,6}[ \t]|(?:[-*+]|[0-9]{1,9}[.)])[ \t])"
+# From left to right: an escaped character, a code span, backticks that open none, or a comment, which alone is hidden.
+_COMMENT = re.compile(rf"\\.|(`+)(?!`)(?:(?!{_BREAK}).)+?(?<!`)\1(?!`)|`+|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL)
 _SCENARIO_FIX = "write `#### Scenario: <name>` with an ID and steps under a requirement"
 _ID_LINE = re.compile(r"`([^`]*)`")
 # The number an ID line takes, with or without a leftover `~N`, in any case and after any zeros: its fix keeps it.
@@ -52,11 +55,12 @@ _KEY_NAME = "(Needs|Override|Equivalent)"
 # A key line as written, or decorated: indentation, list and quote markers and emphasis may come before its key. Its
 # letters fold case in ASCII alone, so a letter such as the long s, which Unicode folds to `s`, stands in for none.
 _KEY = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|>[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII)
-_KEY_LINE = re.compile(rf"{_KEY_NAME}:(?: (\S.*))?")
+# OpenSpec takes a `**Key**: value` line for metadata and leaves it out of the requirement text whose length it limits.
+_KEY_LINE = re.compile(r"(Needs|Override|Equivalent|\*\*(?:Override|Equivalent)\*\*):(?: (\S.*))?")
 _OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
 _MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{32}),\s*(\S.*)")
 _NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)  # what alone gives no reason
-_KEY_FIX = "write the key exactly as `{}: `, with a capital, no formatting and one space after the colon"
+_KEY_FIX = "write the key exactly as `{}: `, with a capital, no {}formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
 _NEEDS_FIX = f"write the types separated by `, `, each one of {_TYPE_LIST}"
 _OVERRIDE_FIX = (
@@ -548,9 +552,9 @@ def _frontmatter(lines: Sequence[Line]) -> int:
 
 
 def _visible_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
-    """Blank comments for tasks and orphan checks without moving the text after them."""
+    """Blank comments without moving the text after them. A code span that shows `<!--` opens no comment."""
     text = "\n".join("" if line.number in masked else line.text for line in lines)
-    return _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text).split("\n")
+    return _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m["comment"] else m[0], text).split("\n")
 
 
 def _unfinished(text: str) -> bool:
@@ -868,9 +872,9 @@ def _suggest_ids(found: Specs, free: dict[str, int]) -> Specs:
 
 
 def _key_match(file: _File, line: Line) -> re.Match[str] | None:
-    """Recognize a key line outside code fences. A mark inside an HTML comment is text, since no reader would see it."""
+    """Recognize a key line outside code fences. An override or mark inside an HTML comment is text: no reader sees it."""
     key = None if line.number in file.fenced else _KEY.match(line.text.rstrip())
-    if key and key.group(1).lower() == "equivalent":
+    if key and key.group(1).lower() != "needs":
         return key if _KEY.match(_visible_lines(file.lines, file.fenced)[line.number - 1]) else None
     return key
 
@@ -903,17 +907,19 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
     text = line.text.rstrip()
     exact = _KEY_LINE.fullmatch(text)
     if exact is None:
-        file.misses.append(NearMiss(file.path, line.number, text, _KEY_FIX.format(key.group(1).capitalize())))
+        name = key.group(1).capitalize()
+        fix = _KEY_FIX.format(name, "") if name == "Needs" else _KEY_FIX.format(f"**{name}**: ` or `{name}", "other ")
+        file.misses.append(NearMiss(file.path, line.number, text, fix))
         return None
-    value = exact.group(2) or ""
-    if exact.group(1) == "Needs":
+    name, value = exact.group(1).strip("*"), exact.group(2) or ""
+    if name == "Needs":
         types = _needs(value)
         if types is None:
             file.misses.append(NearMiss(file.path, line.number, text, _NEEDS_FIX))
         return types
     if owner is None:  # the block has no ID yet, and the line has nothing to stand under
         return None
-    read = (_override if exact.group(1) == "Override" else _mark)(file, line.number, owner, value or text)
+    read = (_override if name == "Override" else _mark)(file, line.number, owner, value or text)
     if isinstance(read, NearMiss):
         file.misses.append(read)
         return None

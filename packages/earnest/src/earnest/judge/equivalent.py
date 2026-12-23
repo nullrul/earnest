@@ -122,8 +122,8 @@ def settle(
     """Ask about each marked survivor that no saved answer of the same judge about the same text covers.
 
     A question without a usable answer leaves its mutant counting, so it never stops the check. After a failed request
-    to Claude Code no other one is sent. A mark that more than one survivor answers to names none of them, so it is not
-    asked about.
+    to Claude Code no other one is sent. One mark covers survivors that make the identical change. A mark that different
+    changes answer to names none of them, so it is not asked about.
 
     Raises:
         OSError: a marked file cannot be read.
@@ -132,7 +132,8 @@ def settle(
     accepted: set[_Key] = set()
     doubts: dict[_Key, str] = {}
     answers = rejections(index, slot)
-    shared = Counter((mutant.subject, mutant.fingerprint) for mutant in survivors)
+    changes = {(mutant.subject, mutant.fingerprint, mutant.path, mutant.line, mutant.change) for mutant in survivors}
+    shared = Counter((subject, fingerprint) for subject, fingerprint, *_ in changes)
     failure = ""
     marked = {
         (mutant.subject, mutant.fingerprint): mutant
@@ -141,7 +142,7 @@ def settle(
     }
     for key, mutant in marked.items():
         if shared[key] > 1:
-            doubts[key] = f"{shared[key]} surviving mutants share this fingerprint, and a mark must name exactly one"
+            doubts[key] = f"{shared[key]} different changes share this fingerprint, and a mark must name exactly one"
             continue
         text = question_text(root, mutant)
         question = digest((text + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())

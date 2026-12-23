@@ -455,8 +455,8 @@ diagnostic, preserve the previous assessment and stop without retry or fallback.
 
 `earnest-req-61`
 
-For each surviving mutant `earnest check` SHALL print the change and the `Equivalent:` line that marks it. For a mark
-that names exactly one survivor it SHALL ask the judge once whether the original and mutated code are functionally
+For each surviving mutant `earnest check` SHALL print the change and the `**Equivalent**:` line that marks it. For a mark
+that names exactly one change it SHALL ask the judge once whether original and mutated code are functionally
 equivalent. Only a confirmed mark SHALL stop that mutant from counting as a miss. Otherwise it SHALL still count, and the
 report SHALL say why. An answer SHALL be reused only for the same judge and file, and a rejection SHALL outlive a
 removed mark.
@@ -505,7 +505,7 @@ removed mark.
 
 `earnest-scn-177`
 
-- **GIVEN** the repo maintainer writes `Equivalent:` lines with a wildcard, without a reason or with the printed placeholder
+- **GIVEN** the repo maintainer writes `**Equivalent**:` lines with a wildcard, without a reason or with the printed placeholder
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** each line is an `earnest/near-miss` error at its place and lint exits 1
 

@@ -134,7 +134,7 @@ class Override:
 
 @dataclass(frozen=True)
 class Mark:
-    """An `Equivalent:` line: the requirement and fingerprint of one surviving mutant, the reason, and its place."""
+    """An `**Equivalent**:` or `Equivalent:` line: the requirement and fingerprint of one surviving mutant, the reason, and its place."""
 
     target: Id
     fingerprint: str

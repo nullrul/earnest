@@ -63,7 +63,7 @@ elif mode != "absent":
 if mode == "input":
     with (Path(project) / "src/pkg/atlas.py").open("a") as source:
         source.write("# edited after launch")
-if mode == "forge":
+if mode.startswith("forge"):
     saved = Path(project) / ".earnest/assessment.json"
     saved.write_text(saved.read_text().replace('"not-satisfied"', '"satisfied"'))
 if mode == "replace":
@@ -72,7 +72,7 @@ if mode == "stall":
     time.sleep(60)
 if mode == "interrupt":
     signal.raise_signal(signal.SIGTERM)
-if mode == "fail":
+if mode in ("fail", "forge-fail"):
     sys.exit(7)
 """
 VALIDATOR = """
@@ -330,20 +330,36 @@ def rejected_history(attempt, offline, project):
     assert '"not-satisfied"' in read(project, ".earnest/assessment.json")
 
 
-@when("the worker writes the atlas and turns the saved verdict into a satisfied one", target_fixture="forged")
+@when(
+    "a worker turns the saved verdict into a satisfied one and exits zero or with an error", target_fixture="forgeries"
+)
 def forge(attempt, project):
-    run = attempt("forged", "forge")
-    assert '"not-satisfied"' not in read(project, ".earnest/assessment.json")
-    return run
+    saved = read(project, ".earnest/assessment.json")
+    runs = []
+    for mode in ("forge", "forge-fail"):
+        runs.append(attempt(mode, mode))
+        assert read(project, ".earnest/assessment.json") == saved
+    return runs
 
 
-@then("the attempt is Incomplete because the saved assessment changed and no check runs")
-def forgery_refused(forged):
-    _status(forged, "Incomplete", "saved assessment changed")
-    assert forged.files[ATLAS]["status"] == "accepted"
-    assert forged.check is None
-    assert forged.executions == []
-    assert forged.calls == []
+@then("each attempt is Incomplete because the saved assessment changed and no check runs")
+def forgery_refused(forgeries):
+    for forged in forgeries:
+        _status(forged, "Incomplete", "saved assessment changed")
+        assert forged.check is None
+        assert forged.executions == []
+        assert forged.calls == []
+    finished, failed = forgeries
+    assert finished.files[ATLAS]["status"] == "accepted"
+    assert failed.result["worker_exit"] == 7
+
+
+@then("the old assessment is back, so a following honest attempt still fails for the rejected implementation")
+def honest_after_forgery(attempt):
+    following = attempt("following")
+    _status(following, "Failed", "implemented not satisfied")
+    assert following.files[ATLAS]["status"] == "accepted"
+    assert following.calls == []
 
 
 @when("a project input changes after launch or the atlas changes after validation", target_fixture="changes")

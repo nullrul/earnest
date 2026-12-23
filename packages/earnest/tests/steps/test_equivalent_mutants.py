@@ -249,7 +249,7 @@ def counted(found):
 )
 def withdrawn(repo):
     text = read(repo, SPEC)
-    lines = [line for line in text.split("\n") if not line.startswith("Equivalent:")]
+    lines = [line for line in text.split("\n") if not line.startswith("**Equivalent**:")]
     write(repo, SPEC, "\n".join(lines))
     unmarked = run(repo, "lint", None)
     write(repo, SPEC, text)

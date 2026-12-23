@@ -60,7 +60,17 @@ and text, independent challenges, contract and reviewed validation, implementati
 theorem, proof, executable and Lean toolchain. A change to any bound version SHALL
 invalidate the previous proof evidence, independently of any reusable judge answer.
 Fresh checks SHALL keep the approved contract fixed. A contract change requires new
-validation and review.
+validation and review. Fail a Lean step after 30 seconds.
+
+**Equivalent**: earnest-req-48 at 01375122fda9735829f7559593050bcf, json reads allow_nan only as true or false, so None refuses NaN and infinity with the same error as False
+**Equivalent**: earnest-req-48 at 107f9261e639747aaf931773f5a4e287, Popen decides text mode with `encoding or errors or text or universal_newlines`, and encoding is always set, so text=None changes nothing
+**Equivalent**: earnest-req-48 at 334ea04a7c3c10b846a86d23abf08486, Popen decides text mode with `encoding or errors or text or universal_newlines`, and encoding is always set, so leaving text out changes nothing
+**Equivalent**: earnest-req-48 at 46d53b2d6f36989c3a2542fa97782dbf, Popen decides text mode with `encoding or errors or text or universal_newlines`, and encoding is always set, so text=False changes nothing
+**Equivalent**: earnest-req-48 at 015e4a7461ad1d7bc518245e64d51dd4, subprocess.run reads check only in `if check and retcode`, where None acts as False
+**Equivalent**: earnest-req-48 at c310afea4ad2ac7fa066dd1b98f5302c, False is the default of check in subprocess.run, so leaving it out passes the same value
+**Equivalent**: earnest-req-48 at 9643b2ccdb9a969763c84df8bd8dea93, UTF-8 and utf-8 name the same Python codec, with the same text and the same decoding errors
+**Equivalent**: earnest-req-48 at a98d9823b0e0671d5e7c6f5e9fc7b154, subprocess.run reads check only in `if check and retcode`, where None acts as False
+**Equivalent**: earnest-req-48 at ccd1399ec48fd1f807a9261a49e33c57, False is the default of check in subprocess.run, so leaving it out passes the same value
 
 #### Scenario: A change to any proof input invalidates the earlier evidence
 

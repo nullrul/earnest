@@ -70,7 +70,8 @@ def _identity(info: os.stat_result) -> tuple[int, ...] | None:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _current(path: Path) -> tuple[int, ...] | None:
+def current(path: Path) -> tuple[int, ...] | None:
+    """Return what tells this very file from an edited or replaced one, or None without a regular file of its own."""
     try:
         if any(parent.is_symlink() for parent in reversed(path.parents)):
             return None
@@ -81,7 +82,7 @@ def _current(path: Path) -> tuple[int, ...] | None:
 
 def fingerprint(path: Path) -> str | None:
     """Return the content digest of a stable regular file with one link, refusing redirects."""
-    before = _current(path)
+    before = current(path)
     if before is None:
         return None
     try:
@@ -89,10 +90,10 @@ def fingerprint(path: Path) -> str | None:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
             if _identity(os.fstat(stream.fileno())) != before:
                 return None
-            version = hashlib.file_digest(stream, "sha256").hexdigest()
+            version = hashlib.file_digest(stream, hashlib.sha256).hexdigest()
     except OSError:
         return None
-    return "sha256:" + version if _current(path) == before else None
+    return "sha256:" + version if current(path) == before else None
 
 
 def _decision(argv: tuple[str, ...], launch: _Launch) -> str:
@@ -109,18 +110,18 @@ def verify(folder: Path, expected: tuple[Output, ...], launch: _Launch) -> dict[
     validate_outputs(expected)
     folder = folder.absolute()
     # A validator cannot supply a missing sibling or replace another validator's input.
-    originals = {item.path: _current(folder / item.path) for item in expected}
+    originals = {item.path: current(folder / item.path) for item in expected}
     results: dict[str, dict[str, str | None]] = {}
     for item in expected:
         path = folder / item.path
         before = originals[item.path]
         version = fingerprint(path) if before is not None else None
         status = "missing" if before is None else "unavailable"
-        if version is not None and _current(path) == before:
+        if version is not None and current(path) == before:
             status = _decision((*item.validator, str(path)), launch)
         results[item.path] = {"status": status, "version": version}
     for name, before in originals.items():
-        if before is not None and _current(folder / name) != before:
+        if before is not None and current(folder / name) != before:
             results[name]["status"] = "unavailable"
     return results
 

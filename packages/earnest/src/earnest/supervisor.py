@@ -7,6 +7,7 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 _Status = Literal["Incomplete", "Failed", "Complete"]
 _Argv = tuple[str, ...]
 _Check = dict[str, Any]
+_ASSESSMENT_CHANGED = "Saved assessment changed or unreadable"
 _OBSERVE = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -71,6 +73,7 @@ class _Plan:
     expected: cli.CheckPlan
     inputs: dict[str, str | None]
     assessment: str | None
+    saved: bytes | None
     correlation: str = field(default_factory=lambda: uuid4().hex)
 
     def remaining(self) -> float:
@@ -96,11 +99,20 @@ def _validate(job: Attempt) -> None:
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
             message = "Expected a safe run, attempt and worker identity"
             raise ValueError(message)
+    if not isinstance(job.command, tuple) or not job.command:
+        message = "Expected worker arguments"
+        raise ValueError(message)
+    _validate_launch(job)
+    outputs.validate_outputs(job.outputs)
+
+
+def _validate_launch(job: Attempt) -> None:
+    """Check what a caller supplies to every kind of attempt. The command is already a tuple with an executable."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
         message = "Expected a finite absolute deadline"
         raise ValueError(message)
     argv = job.command
-    if not isinstance(argv, tuple) or not argv or any(not isinstance(a, str) or "\0" in a for a in argv):
+    if any(not isinstance(a, str) or "\0" in a for a in argv):
         message = "Expected worker arguments"
         raise ValueError(message)
     if not Path(argv[0]).is_absolute():
@@ -111,14 +123,17 @@ def _validate(job: Attempt) -> None:
     ):
         message = "Expected absolute declared input paths"
         raise ValueError(message)
-    outputs.validate_outputs(job.outputs)
+
+
+def _replace(path: Path, data: bytes) -> None:
+    with TemporaryDirectory(dir=path.parent) as stage:
+        pending = Path(stage) / path.name
+        pending.write_bytes(data)
+        pending.replace(path)
 
 
 def _publish(path: Path, data: dict[str, object]) -> None:
-    with TemporaryDirectory(dir=path.parent) as stage:
-        pending = Path(stage) / path.name
-        pending.write_bytes(encode(data))
-        pending.replace(path)
+    _replace(path, encode(data))
 
 
 def _command(argv: _Argv) -> str:
@@ -135,6 +150,37 @@ def _assessment(project: Path) -> str | None:
     return outputs.fingerprint(path) or ("" if os.path.lexists(path) else None)
 
 
+def _launch_assessment(project: Path) -> tuple[str | None, bytes | None]:
+    """Return the version at launch with the bytes that it names, which a tampering worker's edit is replaced with."""
+    version = _assessment(project)
+    if not version:
+        return version, None
+    saved = (project / reporter.RECORD).read_bytes()
+    return (version, saved) if digest(saved) == version else ("", None)
+
+
+def _protect_assessment(plan: _Plan, observed: _Observed) -> None:
+    """Stop an attempt that changed the saved assessment and put the old one back, since a later check would trust it."""
+    if _assessment(plan.project) == plan.assessment:
+        return
+    observed.stops.append(_ASSESSMENT_CHANGED)
+    path = plan.project / reporter.RECORD
+    folder = path.parent
+    try:
+        if folder.is_symlink() or not folder.is_dir():
+            folder.unlink(missing_ok=True)
+        if plan.saved is not None:
+            folder.mkdir(exist_ok=True)
+        if folder.exists():
+            folder.chmod(folder.stat().st_mode | stat.S_IRWXU)  # the worker may have locked the folder
+        if plan.saved is None:
+            path.unlink(missing_ok=True)
+        else:
+            _replace(path, plan.saved)
+    except OSError as error:
+        observed.stops.append(f"Saved assessment not restored, restore it before another attempt: {error}")
+
+
 def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> _Plan:
     _validate(job)
     end = time.monotonic() + (job.deadline - time.time())
@@ -147,7 +193,7 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
     run.mkdir(exist_ok=True)
     folder.mkdir()
     (folder / "out").mkdir()
-    plan = _Plan(job, project, change, folder, end, expected, _inputs(job), _assessment(project))
+    plan = _Plan(job, project, change, folder, end, expected, _inputs(job), *_launch_assessment(project))
     _publish(
         folder / "plan.json",
         {
@@ -178,15 +224,15 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
 
 
 def _run(
-    argv: _Argv, plan: _Plan | _CounterAttempt, *, check: bool = False, capture: bool = True
+    argv: _Argv, plan: _Plan | _CounterAttempt, *, project: Path | None = None, capture: bool = True
 ) -> tuple[int | None, bytes]:
     if plan.remaining() <= 0:
         return None, b""
     try:
         process = subprocess.Popen(  # noqa: S603
             argv,
-            cwd=plan.project if check else plan.folder / "out",
-            env=dict(os.environ) if check else {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
+            cwd=project or plan.folder / "out",
+            env=dict(os.environ) if project else {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -252,7 +298,7 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
 def _observe(plan: _Plan, observed: _Observed) -> _Check | None:
     package = str(Path(__file__).resolve().parents[1])
     argv = (sys.executable, "-I", "-c", _OBSERVE, package, plan.correlation, json.dumps(plan.change))
-    code, data = _run(argv, plan, check=True)
+    code, data = _run(argv, plan, project=plan.project)
     if code is None:
         return None
     if code < 0:
@@ -356,8 +402,8 @@ def _inspect(plan: _Plan, observed: _Observed) -> None:
 
     observed.files = outputs.verify(plan.folder / "out", plan.job.outputs, validate)
     # The check trusts the saved answers, and the input version leaves them out. Later the check itself replaces them.
-    if (saved := _assessment(plan.project)) != plan.assessment or saved == "":
-        observed.stops.append("Saved assessment changed or unreadable")
+    _protect_assessment(plan, observed)
+    if observed.stops:
         return
     if _changed(plan, observed):
         return
@@ -379,7 +425,13 @@ def _execute(plan: _Plan, observed: _Observed) -> None:
     if None in plan.inputs.values():
         observed.gaps.append("Declared validator input unavailable")
         return
-    code, _ = _run(plan.job.command, plan, capture=False)
+    if plan.assessment == "":  # without a version and a copy, nothing would show or undo an edit
+        observed.stops.append(_ASSESSMENT_CHANGED)
+        return
+    try:
+        code, _ = _run(plan.job.command, plan, capture=False)
+    finally:
+        _protect_assessment(plan, observed)
     observed.worker_exit = code
     if code is None:
         observed.gaps.append("No worker terminal result")
@@ -454,7 +506,7 @@ def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
     schema: dict[str, type] = {"binding": str, "proof": dict, section: dict, "reasons": list}
     try:
         reply: _Check = json.loads(data, object_pairs_hook=_unique)
-        json.dumps(reply, allow_nan=False)
+        encode(reply)  # a receipt repeats the reply, and Python parses deeper nesting than it can write
     except (ValueError, RecursionError):
         return None
     if (
@@ -470,7 +522,6 @@ def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
 class _CounterAttempt:
     """Keep the plan and the independent checker observations outside the generator's output directory."""
 
-    project: Path
     folder: Path
     job: Attempt
     end: float
@@ -543,10 +594,10 @@ class _CounterAttempt:
             return "rejected"
         return "accepted" if self.behavior["status"] == "passed" else "unavailable"
 
-    def check(self, argv: _Argv) -> tuple[int | None, bytes]:
+    def check(self, argv: _Argv) -> None:
         reply = self.request(argv, "behavior")
         if reply is None:
-            return None, b""
+            return
         proof, behavior = reply["proof"], reply["behavior"]
         source = self.proof["source"]
         if (
@@ -558,7 +609,7 @@ class _CounterAttempt:
         elif proof.get("status") == "checked" and _versioned(proof, outputs.PROOF_FIELDS) and proof["source"] == source:
             if proof["toolchain"] != self.plan["versions"]["lean"]:
                 self.reasons.append("Checked proof toolchain differs from the planned Lean executable")
-                return None, b""
+                return
             self.proof = proof
             failures, gaps = outputs.assess_counter(self.plan, proof, behavior)
             if behavior.keys() - {"tests", "calls", "exit"}:
@@ -570,14 +621,17 @@ class _CounterAttempt:
                 self.behavior["status"] = "incomplete"
         else:
             self.reasons.append("Invalid or mismatched checked proof metadata")
-        decision = self.decision()
-        return (0, decision.encode()) if decision != "unavailable" else (None, b"")
 
     def execute(self) -> None:
         if not self.generate():
             return
-        result = outputs.verify(self.folder / "out", self.job.outputs, self.check)[self.plan["output"]]
-        if result["version"] != self.proof["source"] or result["status"] != self.decision():
+        artifact = self.folder / "out" / self.plan["output"]
+        before, version = outputs.current(artifact), outputs.fingerprint(artifact)
+        if version is not None:
+            self.check((*self.job.outputs[0].validator, str(artifact)))
+        replaced = outputs.current(artifact) != before
+        # A decision on the checked file says nothing about another one in its place, even with the same text.
+        if version != self.proof["source"] or (replaced and self.decision() != "unavailable"):
             self.stops.append("Changed or unavailable proof artifact")
 
     def finish(self) -> _Check:
@@ -644,7 +698,8 @@ def supervise_counter(  # noqa: PLR0913
         paths if candidate is None else (*paths, candidate),
         (proof,),
     )
-    _validate(job)
+    # The names and the one output are fixed above, and only the command can spoil its checker's arguments.
+    _validate_launch(job)
     end = time.monotonic() + (deadline - time.time())
     folder.mkdir()
     (folder / "out").mkdir()
@@ -665,7 +720,7 @@ def supervise_counter(  # noqa: PLR0913
     }
     plan["binding"] = digest(json.dumps(plan, sort_keys=True).encode())
     _publish(plan_path, plan)
-    attempt = _CounterAttempt(project, folder, job, end, plan, outputs.fingerprint(plan_path))
+    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path))
     with _interrupts(attempt.stops):
         attempt.execute()
     return attempt.finish()

@@ -42,6 +42,12 @@
 - [x] 5.4 Bind lint's credit to the prompt, schema, judge and path. Check: the lint tests with one of them changed.
 - [x] 5.5 Keep a rejection when its mark goes. Check: a mark that is removed and restored asks nothing.
 - [x] 5.6 Require a letter or digit in the reason and ignore marks in HTML comments. Check: the spec tests.
+- [x] 5.7 Restore a changed assessment after every worker exit. Check: `earnest-scn-179` with a failing worker and a
+  following honest attempt.
+- [x] 5.8 Let a code span show `<!--`, and ignore overrides in comments too. Check: the spec tests.
+- [x] 5.9 Let one mark cover survivors with the identical change. Check: the tests of one mark and two survivors.
+- [x] 5.10 Accept and print `**Equivalent**:`, which OpenSpec's strict length limit leaves out, beside the plain form.
+  Accept `**Override**:` too. Check: the spec tests and `openspec validate --all --strict`.
 
 Task 5.3 makes defaults count again for every requirement whose tests only load the module. By a static count for
 `earnest-req-48`, made with its unit tests alone, 37 mutants in 12 files are such defaults. No mutation campaign was run

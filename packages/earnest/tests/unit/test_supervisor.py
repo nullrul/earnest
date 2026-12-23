@@ -72,7 +72,16 @@ def local(files_repo, tmp_path, monkeypatch):
     }
     calls = []
 
-    def run(*, alter=None, missing=False, child_exit=None, validation=b"accepted\n", before_check=None, **options):
+    def run(
+        *,
+        alter=None,
+        missing=False,
+        child_exit=None,
+        validation=b"accepted\n",
+        before_check=None,
+        worker_ends=None,
+        **options,
+    ):
         job = supervisor.Attempt(**(defaults | options))
 
         def launch(argv, *args, **kwargs):
@@ -87,7 +96,7 @@ def local(files_repo, tmp_path, monkeypatch):
                 # A worker's own plausible pass is never the check child's response.
                 borrowed = json.dumps(_passing_check(plan))
                 write(out, "result.json", borrowed)
-                return 0, borrowed.encode()
+                return worker_ends() if worker_ends else 0, borrowed.encode()
             if tuple(argv[:-1]) == validate:
                 assert argv[-1] == str(out / ARTIFACT)
                 if before_check:
@@ -161,6 +170,7 @@ def test_a_changed_assessment_stops_the_attempt_before_the_check(local, tmp_path
             (tmp_path / "alias").hardlink_to(path)
 
     done = local.run(before_check=validated)
+    assert (path.read_text() if path.exists() else None) == (empty if before else None)
     if edit == "removed" and not before:
         assert done.status == "Complete"
         return
@@ -176,6 +186,62 @@ def test_an_assessment_that_was_never_a_file_of_its_own_stops_the_attempt(local,
     (tmp_path / "alias").hardlink_to(local.project / ".earnest/assessment.json")
     done = local.run()
     assert (done.status, done.reasons) == ("Incomplete", ("Saved assessment changed or unreadable",))
+    assert not local.calls
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("saved", [True, False], ids=["saved", "absent"])
+@pytest.mark.parametrize("end", [0, 7, -signal.SIGKILL, None, KeyboardInterrupt], ids=str)
+def test_a_forged_assessment_is_undone_however_the_worker_ends(local, saved, end):
+    honest = '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}'
+    path = local.project / ".earnest/assessment.json"
+    if saved:
+        write(local.project, ".earnest/assessment.json", honest)
+
+    def forge():
+        write(local.project, ".earnest/assessment.json", honest + " ")
+        if end is KeyboardInterrupt:
+            raise end
+        return end
+
+    done = local.run(worker_ends=forge)
+    assert done.status == "Incomplete"
+    assert "Saved assessment changed or unreadable" in done.reasons
+    assert (path.read_text() if path.exists() else None) == (honest if saved else None)
+    assert not any("-I" in call for call in local.calls)
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("trick", ["linked folder", "file for folder", "locked folder", "folder for file"])
+def test_a_worker_cannot_keep_the_old_assessment_from_coming_back(local, tmp_path, trick):
+    honest = '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}'
+    write(local.project, ".earnest/assessment.json", honest)
+    folder = local.project / ".earnest"
+    path = folder / "assessment.json"
+
+    def forge():
+        path.write_text(honest + " ")
+        if trick == "locked folder":
+            folder.chmod(0o500)
+        elif trick == "folder for file":
+            path.unlink()
+            path.mkdir()
+        else:
+            folder.rename(tmp_path / "elsewhere")
+            if trick == "linked folder":
+                folder.symlink_to(tmp_path / "elsewhere")
+            else:
+                folder.write_text("")
+        return 0
+
+    done = local.run(worker_ends=forge)
+    assert (done.status, done.reasons[0]) == ("Incomplete", "Saved assessment changed or unreadable")
+    if trick == "folder for file":  # nothing can read an answer from it, and the report asks for a repair
+        assert "Saved assessment not restored" in done.reasons[1]
+    else:
+        assert len(done.reasons) == 1
+        assert not folder.is_symlink()
+        assert path.read_text() == honest
 
 
 # [utest->earnest-req-44]

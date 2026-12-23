@@ -30,8 +30,9 @@ Feature: Decide whether a local attempt delivered independently verified work on
   @earnest-scn-179
   Scenario: A worker cannot answer for the judge by editing the saved assessment
     Given the repo maintainer has an assessment that saves a rejected implementation
-    When the worker writes the atlas and turns the saved verdict into a satisfied one
-    Then the attempt is Incomplete because the saved assessment changed and no check runs
+    When a worker turns the saved verdict into a satisfied one and exits zero or with an error
+    Then each attempt is Incomplete because the saved assessment changed and no check runs
+    And the old assessment is back, so a following honest attempt still fails for the rejected implementation
 
   @earnest-scn-113
   Scenario: An unfinished atlas stays incomplete, a wrong one fails and a fresh correct one completes

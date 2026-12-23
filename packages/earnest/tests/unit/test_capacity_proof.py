@@ -1,5 +1,6 @@
 """Check the capacity proof protocol with an offline process double and independently planned executions."""
 
+import errno
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ from unittest.mock import Mock
 import pytest
 
 from earnest import lean, outputs, supervisor
+from earnest.index import ID_ENTRY, to_id
 from tests.capacity_proof_support import _SOURCE, CASES, _offline_lean, digest
 
 
@@ -364,6 +366,59 @@ def test_a_build_that_never_finishes_has_no_versions_to_bind(tmp_path, monkeypat
 
 
 # [utest->earnest-req-48]
+@pytest.mark.parametrize("step", ["--version", "-o", "--stdin"])
+@pytest.mark.parametrize(("seconds", "bound"), [(30, True), (30.5, False)])
+def test_a_lean_step_over_30_seconds_binds_nothing(tmp_path, monkeypatch, step, seconds, bound):
+    """The step takes no real time: the double only says whether it would have ended within the limit it was given."""
+    executable, folder = _compiler(tmp_path)
+    run = subprocess.run
+
+    def slow(argv, **kwargs):
+        if step in argv and seconds > kwargs["timeout"]:
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    if bound:
+        assert lean.check_proof(executable, folder, COUNTER, CANDIDATE)["status"] == "checked"
+    else:
+        with pytest.raises(lean.CheckerUnavailableError):
+            lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+
+
+# [utest->earnest-req-48]
+def test_the_challenge_reaches_lean_unchanged_in_a_locale_without_its_symbols(tmp_path):
+    executable = _offline_lean(tmp_path / "selected", "ok")
+    program = "-- result ≤ capacity\n#eval [decide (weak 5 2 0), decide (overstrict 5 2 0), decide (accepts 5 2 0)]"
+    question = [str(executable), "--stdin", *lean._FLAGS]
+    ask = "import json, sys; from earnest import lean\n"
+    ask += "print(sys.flags.utf8_mode, lean._invoke(*json.loads(sys.argv[1])), end='')"
+    done = subprocess.run(
+        [sys.executable, "-c", ask, json.dumps([question, program])],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(Path(lean.__file__).parents[1]),
+            "PYTHONUTF8": "0",
+            "PYTHONCOERCECLOCALE": "0",
+            "LC_ALL": "C",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    answer = lean._invoke(question, program)
+    assert json.loads(answer) == [[True], [False], [False]]
+    assert (done.returncode, done.stdout) == (0, f"0 {answer}"), done.stderr
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("name", ["capacity-req-1", "capacity-scn-4"])
+def test_an_id_is_read_as_written_whatever_the_line_says_after_it(name):
+    line = re.fullmatch(ID_ENTRY.pattern + r" at (\w+), (.+)", f"{name} at 01ab, a reason")
+    assert str(to_id(line)) == name
+
+
+# [utest->earnest-req-48]
 @pytest.mark.parametrize("leftover", ["file", "alias"])
 def test_modules_are_fresh_only_in_an_empty_folder_of_their_own(tmp_path, leftover):
     executable, folder = _compiler(tmp_path)
@@ -425,6 +480,28 @@ def test_a_file_that_changes_while_it_is_read_has_no_version(tmp_path, monkeypat
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
+
+
+# [utest->earnest-req-48]
+def test_a_link_that_replaces_a_file_is_refused_before_its_target_is_opened(tmp_path, monkeypatch):
+    """Opening alone can act, as on a pipe or a device, so a later look at the opened file is too late."""
+    path, target = tmp_path / "Counter.lean", tmp_path / "target"
+    path.write_bytes(COUNTER)
+    target.write_bytes(COUNTER)
+    real, refused = os.open, []
+
+    def swap(name, flags):
+        path.unlink()
+        path.symlink_to(target)
+        try:
+            return real(name, flags)
+        except OSError as error:
+            refused.append(error.errno)
+            raise
+
+    monkeypatch.setattr(os, "open", swap)
+    assert outputs.fingerprint(path) is None
+    assert refused == [errno.ELOOP]
 
 
 # [utest->earnest-req-48]
@@ -735,6 +812,9 @@ def test_the_plan_and_the_receipt_bind_every_input_and_command_by_its_exact_vers
     command = [sys.executable, "-B", str(project / "generator")]
     versions = {key: digest(key.encode()) for key in INPUTS}
     plan = json.loads((folder / "plan.json").read_bytes())
+    assert re.fullmatch(r"[0-9a-f]{32}", result["attempt"]), (
+        "without a name of its own no receipt identifies its attempt"
+    )
     assert time.time() < plan["deadline"] <= time.time() + 60
     expected = {
         "run": "capacity-counter",
@@ -815,6 +895,24 @@ def test_a_reply_that_is_not_one_exact_record_of_this_attempt_binds_nothing(tmp_
     result = _answered(tmp_path, monkeypatch, answer)
     assert _unbound(result) == "Missing or invalid validation response"
     assert result["validation"] == {"status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("status", ["checked", "rejected"])
+def test_a_reply_too_deep_for_a_receipt_binds_nothing_and_still_gets_a_receipt(tmp_path, monkeypatch, status):
+    """Python parses nesting that it cannot write again, so only an answer that a receipt can hold may count."""
+
+    def check(reply):
+        proof = {**GENERATED, "status": status}
+        if status == "checked":
+            proof, _ = _observations(json.loads((tmp_path / "attempt/plan.json").read_bytes()))
+        text = json.dumps(reply | {"proof": proof, "behavior": {"note": "deep"}})
+        return 0, text.replace('"deep"', "[" * 2000 + "]" * 2000).encode()
+
+    result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, check)
+    assert (result["status"], result["reasons"]) == ("Incomplete", ["Missing or invalid behavior response"])
+    assert result["proof"] == {**GENERATED, "status": "unavailable"}
+    assert result["behavior"] == {"status": "incomplete", "tests": [], "calls": [], "exit": None}
 
 
 # [utest->earnest-req-48]
@@ -983,7 +1081,7 @@ def test_an_attempt_that_leaves_a_version_open_never_starts(tmp_path, monkeypatc
 
 def _verified(tmp_path, behavior="passed"):
     """Build an attempt that has checked its proof and seen its tests, and is about to write its receipt."""
-    project, inputs, command = _declared(tmp_path)
+    _, inputs, command = _declared(tmp_path)
     folder, submitted = tmp_path / "attempt", tmp_path / "Submitted.lean"
     (folder / "out").mkdir(parents=True)
     for path in (submitted, folder / "out/Proof.lean"):
@@ -1007,7 +1105,6 @@ def _verified(tmp_path, behavior="passed"):
         "Proof.lean": folder / "out/Proof.lean",
     }
     attempt = supervisor._CounterAttempt(
-        project,
         folder,
         job,
         time.monotonic() + 60,
