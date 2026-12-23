@@ -1,9 +1,12 @@
 """Helpers the tests share: SARIF runs, the earnest command, data tables, the requirements path and the record."""
 
 import json
+import os
 import subprocess
+import sys
 from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
+from pathlib import Path
 
 from earnest import cli
 
@@ -37,11 +40,21 @@ def run_earnest(repo, *args):
     """
     out, err = StringIO(), StringIO()
     with chdir(repo), redirect_stdout(out), redirect_stderr(err):
-        try:
-            code = cli.main([str(arg) for arg in args])
-        except SystemExit as stop:  # argparse ends a bad command line this way
-            code = stop.code
+        code = cli.main(list(args))
     return subprocess.CompletedProcess(["earnest", *args], code, out.getvalue(), err.getvalue())
+
+
+def run_earnest_apart(repo, *args):
+    """Run `earnest` in a child process of its own, with another hash seed, from the copy that the tests import.
+
+    Two runs in one process share a seed, so only a child shows output that follows the order of a set.
+    """
+    seed = "2" if os.environ.get("PYTHONHASHSEED") == "1" else "1"
+    env = dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=str(Path(cli.__file__).parents[1]))
+    if env.get("MUTANT_UNDER_TEST") == "stats":  # mutmut's list of the functions used cannot be kept in a child
+        del env["MUTANT_UNDER_TEST"]
+    command = [sys.executable, "-c", "import sys; from earnest.cli import main; sys.exit(main())", *args]
+    return subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True, check=False)
 
 
 def write(repo, path, text):

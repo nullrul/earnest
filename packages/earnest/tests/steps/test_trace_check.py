@@ -4,7 +4,7 @@ import shutil
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tests.sarif import located, rows, run_earnest, sarif_run, write
+from tests.sarif import located, rows, run_earnest, run_earnest_apart, sarif_run, write
 
 
 scenarios("trace_check.feature")
@@ -30,7 +30,7 @@ def code_copied_into(repo, datatable):
 
 @when("the coding agent runs earnest lint twice", target_fixture="runs")
 def agent_runs_lint_twice(repo):
-    return [run_earnest(repo, "lint"), run_earnest(repo, "lint")]
+    return [run_earnest(repo, "lint"), run_earnest_apart(repo, "lint")]
 
 
 @then("every finding carries the trace observation behind it")
