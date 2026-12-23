@@ -32,6 +32,7 @@ class _Checked:
         """Keep mutmut's module, its runner and the folder of the plugin."""
         self._mutmut, self._runner, self._folder = mutmut, runner, folder
         self._tests: tuple[str, ...] = ()
+        self._tried = 0  # mutants since the first check of the current tests
 
     def attempt(self, name: str, tests: tuple[str, ...]) -> tuple[int, float, bool]:
         """Try a mutant. With other tests than before, first check the earlier ones again, and then these.
@@ -40,8 +41,9 @@ class _Checked:
         """
         if tests != self._tests:
             self.finish()
-            self._tests = tests
+            self._tests, self._tried = tests, 0
             self._require_pass("before their first mutant")
+        self._tried += 1
         failures = self._folder / "failures"
         before = failures.stat().st_size if failures.exists() else 0
         result = self._run(name)
@@ -53,9 +55,13 @@ class _Checked:
         return result.exit_code, result.duration, failed
 
     def finish(self) -> None:
-        """Check the current tests after their last mutant, before anything else can clean up behind them."""
+        """Check the current tests after their last mutant, before anything else can clean up behind them.
+
+        A test that fails every second time fails for a single mutant and passes the next check, so that takes two.
+        """
         if self._tests:
-            self._require_pass("after their last mutant")
+            for _ in range(2 if self._tried == 1 else 1):
+                self._require_pass("after their last mutant")
             self._tests = ()
 
     def seconds(self, tests: Sequence[str]) -> float:
@@ -240,8 +246,8 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
 
     A mutant runs with the tests of one requirement at a time, the fastest first, and the mutants with the same tests run
     one after another. Just before the first and just after the last of them, these tests must also pass on the unchanged
-    code: in between, no other test can clean up what makes them fail. Otherwise the run ends with an error, since none
-    of their failures proves a detection.
+    code, twice after a single mutant: in between, no other test can clean up what makes them fail. Otherwise the run
+    ends with an error, since none of their failures proves a detection.
 
     This replaces private functions of mutmut 3.8. One that is missing raises an error before mutmut runs.
     """

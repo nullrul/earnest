@@ -276,7 +276,7 @@ def test_a_survivor_has_run_the_tests_of_every_requirement_that_reaches_it(tmp_p
 # [utest->earnest-req-127]
 def test_requirements_with_the_same_tests_share_one_run(tmp_path):
     mutmut = tried(tmp_path, [[A]], lines={"0": [REQ, SECOND]}, tests=linked(r1=[A, B], r2=[A, B]))
-    assert mutmut.runs == [("", A, B), ("0", A, B), ("", A, B)]
+    assert mutmut.runs == [("", A, B), ("0", A, B), ("", A, B), ("", A, B)]
     assert sorted(rows(tmp_path / "caught")) == [REQ, SECOND]
 
 
@@ -342,7 +342,7 @@ def test_a_failure_in_an_earlier_run_of_the_same_mutant_proves_nothing(tmp_path)
 def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchanged_code(tmp_path):
     tool = prepared([], reaching={"1": [A], "2": [A, B]})  # "2" has the tests of "0" and "3" in another order
     assert tried(tmp_path, [1, 1, 1, 1], tool=tool).runs == [
-        *(("", A), ("1", A), ("", A)),
+        *(("", A), ("1", A), ("", A), ("", A)),  # twice after a single mutant
         *(("", A, B), ("0", A, B), ("2", A, B), ("3", A, B), ("", A, B)),
     ]
 
@@ -351,9 +351,9 @@ def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchan
 def test_tests_that_return_after_others_run_on_the_unchanged_code_again(tmp_path):
     tool = prepared([], reaching={"0": [A], "1": [B], "2": [A, C]})
     assert tried(tmp_path, [1, 1, 1], tool=tool, tests=linked(r1=[A], r2=[B], r3=[C])).runs == [
-        *(("", A), ("0", A), ("", A)),
-        *(("", B), ("1", B), ("", B)),
-        *(("", A), ("2", A), ("", A)),
+        *(("", A), ("0", A), ("", A), ("", A)),
+        *(("", B), ("1", B), ("", B), ("", B)),
+        *(("", A), ("2", A), ("", A), ("", A)),
     ]
 
 
@@ -380,6 +380,14 @@ def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at
         tried(tmp_path, [1, 1], tool=prepared(made, failing={at: lines}))
     assert str(caught.value).startswith(f"{culprit} does not pass on the unchanged code (exit 1) {when}")
     assert made[0].tried == [[], ["0", "1"]][at - 1]
+
+
+# [utest->earnest-req-72]
+def test_the_second_run_after_a_single_mutant_must_pass_too(tmp_path):
+    made = []
+    with pytest.raises(SystemExit, match="after their last mutant"):
+        tried(tmp_path, [1], tool=prepared(made, failing={3: f"plugin {A}\n"}))
+    assert made[0].runs == [("", A, B), ("0", A, B), ("", A, B), ("", A, B)]
 
 
 # [utest->earnest-req-72]
