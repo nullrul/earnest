@@ -9,6 +9,7 @@ import pytest
 from earnest import evidence
 from tests.mutation_proof_support import (
     DEEP_TREE,
+    EVERY_SECOND,
     KEEP,
     LEFTOVER,
     NO_FAILURE,
@@ -120,6 +121,15 @@ def _unproven_order(root, test):
 def test_a_test_that_depends_on_what_ran_before_it_detects_nothing(tmp_path, case):
     test = "test_work_works" if case == "fails after a test that then runs earlier" else "test_unit"
     _unproven_order(order_dependent(tmp_path / "project", *ORDER[case]), test)
+
+
+# [utest->earnest-req-72]
+def test_a_test_that_fails_every_second_time_detects_nothing_when_each_worker_has_one_mutant(tmp_path):
+    root = order_dependent(tmp_path / "project", *ORDER[EVERY_SECOND])
+    source = f"{FOLDER}/src/pkg/value.py"
+    write(root, source, read(root, source).replace("return 1", "return 1 + 2 + 3", 1))
+    write(root, "earnest.toml", read(root, "earnest.toml") + "[mutation]\nworkers = 6\n")
+    _unproven_order(root, "test_unit")
 
 
 # [utest->earnest-req-72]

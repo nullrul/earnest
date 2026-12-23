@@ -28,6 +28,7 @@ class _Checked:
         self._runner, self._submit, self._folder = runner, runner.submit, folder
         self._tests: list[str] = []
         self._limits = (0, 0.0)
+        self._tried = 0  # mutants since the first check of the current tests
         runner.submit = self.submit
 
     def submit(self, name: str, tests: list[str], cpu_limit: int, estimated: float) -> None:
@@ -35,14 +36,19 @@ class _Checked:
         tests = sorted(tests)  # mutmut sorts by time, and leaves equally fast tests in the random order of a set
         if tests != self._tests:
             self.finish()
-            self._tests, self._limits = tests, (cpu_limit, estimated)
+            self._tests, self._limits, self._tried = tests, (cpu_limit, estimated), 0
             self._require_pass("before their first mutant")
+        self._tried += 1
         self._submit(name, tests, cpu_limit, estimated)
 
     def finish(self) -> None:
-        """Check the current tests after their last mutant, before anything else can clean up behind them."""
+        """Check the current tests after their last mutant, before anything else can clean up behind them.
+
+        A test that fails every second time fails for a single mutant and passes the next check, so that takes two.
+        """
         if self._tests:
-            self._require_pass("after their last mutant")
+            for _ in range(2 if self._tried == 1 else 1):
+                self._require_pass("after their last mutant")
 
     def _require_pass(self, when: str) -> None:
         """Run the tests exactly as for a mutant: forked from the same process, in the same order.
@@ -80,7 +86,7 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     mutant is tried.
 
     The mutants with the same tests run one after another. Just before the first and just after the last of them, these
-    tests must also pass on the unchanged code: in between, no other test can clean up what makes them fail. Otherwise
+    tests must also pass on the unchanged code, twice after a single mutant: in between, no other test can clean up what makes them fail. Otherwise
     the run ends with an error, since none of their failures proves a detection.
 
     This replaces private functions of mutmut 3.8. One that is missing raises an error before mutmut runs.

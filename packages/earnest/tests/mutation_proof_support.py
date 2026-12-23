@@ -45,6 +45,8 @@ _SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest t
 _HELD = "from pathlib import Path; held = Path('held'); held.mkdir()"
 _OTHER = "\n\ndef other():\n    return 1\n"
 _COUNT = "from pathlib import Path; count = len(list(Path().glob('*.log'))); Path(str(count) + '.log').touch()"
+_TOGGLE = "from pathlib import Path; out = Path('out'); there = out.exists(); (out.rmdir if there else out.mkdir)()"
+EVERY_SECOND = "fails every second time until another test cleans up"
 _LATER = f"{_SLOW}from pathlib import Path; from pkg.value import other\n    "
 _ROWS = """Feature: Work
 
@@ -80,6 +82,11 @@ ORDER = {
     # The last test runs only for the mutant of `other`, after that of `value`, and takes away what the first one left.
     "fails after itself until another test cleans up": (
         f"{_VALUE}value(); from pathlib import Path; Path('out').mkdir()",
+        f"{_LATER}[path.rmdir() for path in Path().glob('out')]; assert other() == 1",
+        _OTHER,
+    ),
+    EVERY_SECOND: (
+        f"{_TOGGLE}; {_VALUE}value(); assert not there",
         f"{_LATER}[path.rmdir() for path in Path().glob('out')]; assert other() == 1",
         _OTHER,
     ),

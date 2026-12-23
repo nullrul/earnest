@@ -210,7 +210,7 @@ def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchan
     tool = prepared([], selections={"1": [A], "2": [A, B]})  # "2" has the tests of "0" and "3" in another order
     assert tried(tmp_path, [1, 1, 1, 1], tool=tool).runs == [
         *(("", A, B), ("0", A, B), ("2", A, B), ("3", A, B), ("", A, B)),
-        *(("", A), ("1", A), ("", A)),
+        *(("", A), ("1", A), ("", A), ("", A)),  # twice after a single mutant
     ]
 
 
@@ -218,9 +218,9 @@ def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchan
 def test_tests_that_return_after_others_run_on_the_unchanged_code_again(tmp_path):
     tool = prepared([], selections={"1": [A]})
     assert tried(tmp_path, [1, 1, 1], tool=tool, marked=["0", "1"]).runs == [
-        *(("", A, B), ("0", A, B), ("", A, B)),
-        *(("", A), ("1", A), ("", A)),
-        *(("", A, B), ("2", A, B), ("", A, B)),
+        *(("", A, B), ("0", A, B), ("", A, B), ("", A, B)),
+        *(("", A), ("1", A), ("", A), ("", A)),
+        *(("", A, B), ("2", A, B), ("", A, B), ("", A, B)),
     ]
 
 
@@ -244,6 +244,14 @@ def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at
         tried(tmp_path, [1, 1], tool=prepared(made, failing={at: lines}))
     assert str(caught.value).startswith(f"{culprit} does not pass on the unchanged code (exit 1) {when}")
     assert made[0].tried == [["0"], ["0", "1"]][at - 1]  # the first one was next
+
+
+# [utest->earnest-req-72]
+def test_the_second_run_after_a_single_mutant_must_pass_too(tmp_path):
+    made = []
+    with pytest.raises(SystemExit, match="after their last mutant"):
+        tried(tmp_path, [1], tool=prepared(made, failing={3: f"plugin {A}\n"}))
+    assert made[0].runs == [("", A, B), ("0", A, B), ("", A, B), ("", A, B)]
 
 
 # [utest->earnest-req-72]

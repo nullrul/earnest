@@ -699,7 +699,9 @@ after their last, with no other test between. Else the check SHALL exit 2 and na
 
 **Reason**: mutmut runs only the tests that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
 
-**Limit**: a run that stops after 20 survivors skips the last pass, because its requirement fails anyway. A random failure, one that comes and goes between those two passes, or one that another worker causes can still count as a detection.
+**Chosen behaviour**: after a single mutation the last pass runs twice, because a test that fails every second time would pass once. Each worker counts its own mutations.
+
+**Limit**: a run that stops after 20 survivors skips the last pass, because its requirement fails anyway. A failure can still count as a detection when it comes from time or chance, or from something that workers share outside their copies. So can that of a test that fails for as many runs in a row as its set has mutations in a worker and then recovers, or that trips over what a real detection left, if this is gone before the last pass.
 
 #### Scenario: A hook that ends the mutation run detects nothing
 
