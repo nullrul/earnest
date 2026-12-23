@@ -152,6 +152,35 @@ in that statement SHALL go unjudged.
 - **THEN** the implementation verdict is satisfied and the warning clears
 - **AND** an unchanged repeat measures the tests again and reuses both verdicts without asking the judge
 
+### Requirement: The judge reads no hidden comment
+
+`earnest-req-125`
+
+`earnest check` SHALL leave the text of an HTML comment out of the statement, the scenario steps and the old and new
+text that it sends to the judge. A comment that Markdown could show SHALL stay, such as one in a code span, a code
+fence or an indented line, or one that a paragraph opens and does not close. All other text SHALL stay as written, so
+that the saved verdicts of a requirement without a comment still count.
+
+#### Scenario: Text inside an HTML comment never reaches the judge
+
+`earnest-scn-334`
+
+- **GIVEN** the repo maintainer has a statement and a scenario step that each hold an HTML comment with a note to the judge
+- **AND** the statement shows a comment in a code span
+- **WHEN** the coding agent runs `earnest check` with a model that records each question
+- **THEN** both verdict questions hold the statement and every step without the notes
+- **AND** both hold the code span as written
+
+#### Scenario: An added comment asks the judge nothing
+
+`earnest-scn-335`
+
+- **GIVEN** the coding agent has run `earnest check` on committed specs with a model that records each question
+- **AND** the repo maintainer has since added an HTML comment below a statement
+- **WHEN** the coding agent runs `earnest check` again
+- **THEN** the model receives no question in that run
+- **AND** the SARIF log gives the requirement its saved verdicts
+
 ### Requirement: earnest check runs the lint step, the judge and the evidence
 
 `earnest-req-25`

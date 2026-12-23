@@ -163,7 +163,8 @@ class Item:
     The statement, the overrides, the marks, `shall`, the heading's name and the steps derive from the lines, so they take no part
     in equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
     MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
-    scenario's body after its ID line, as written, blank lines left out. Its `scenario_ids` follow the same order,
+    scenario's body after its ID line, as written, blank lines left out. Neither the statement nor the steps hold an
+    HTML comment that every reader of the rendered spec is spared, because the judge reads them. Its `scenario_ids` follow the same order,
     with an empty string for a missing ID. A scenario itself has neither steps nor nested IDs.
     """
 
@@ -260,10 +261,10 @@ class Problem:
     """A requirement, scenario or file that the spec reader cannot take whole: its rule, its place, its subject and its fix.
 
     The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
-    subject of an unclosed code fence is the line that opens it.
+    subject of a code fence is the line that opens it.
     """
 
-    rule: Literal["no-id", "no-statement", "no-scenario", "open-fence", "delta"]
+    rule: Literal["no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "hidden-steps", "delta"]
     path: str
     line: int
     subject: str

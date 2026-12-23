@@ -343,7 +343,7 @@ def test_recognized_operations_in_html_comments_apply_but_fenced_directives_do_n
         (5, "Count 5"),
         (6, "Count 6"),
     ]
-    assert requirements[1].statement == revised
+    assert (requirements[1].path, requirements[1].statement) == (PATH, "")  # so no judge reads its text
 
 
 def test_pair_directives_and_remove_by_heading_or_bullet_only_in_the_named_nested_capability(tmp_path):
