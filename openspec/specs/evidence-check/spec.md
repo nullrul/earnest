@@ -478,8 +478,7 @@ and project files unchanged.
 
 Lines that Earnest's own observation of the run executes SHALL never count as production hits, also when the project under
 test is Earnest itself. A test that calls the observer's code in the project SHALL be credited with the lines that it runs.
-A case's hits SHALL come from its own run: the test, its fixtures, its steps and any pytest hooks that the project itself
-defines. Earnest does not tell the lines of such a hook from those of the test.
+A case's hits SHALL come from its own run: the test, its fixtures and its steps.
 
 #### Scenario: Tests that run nothing are gaps in Earnest's own package below the top folder
 
@@ -579,7 +578,7 @@ SHALL report an `earnest/evidence-failed` error that says mutation testing can c
 decorated functions that are why. A confirmed equivalent mutant still counts as a mutant. A check with a failing test
 runs no mutation and SHALL NOT report this error. A supervised attempt SHALL fail and give the error as a reason.
 
-**Decision**: the project coordinator chose an error here, since a test without an assertion would otherwise pass.
+**Decision**: an error is proposed here, since a test without an assertion would otherwise pass. The owner decides.
 
 #### Scenario: A test without an assertion over code with nothing to mutate fails the check
 
@@ -607,3 +606,43 @@ neither the current folder nor the user site to the import path.
 - **WHEN** the coding agent runs `earnest check` with an exact test and then with a test that asserts nothing
 - **THEN** the exact test detects the mutations and the requirement is evidenced with exit 0
 - **AND** the other test lets them survive at their line and the check exits 1
+
+### Requirement: A project's pytest hooks outside session start and collection are refused
+
+`earnest-req-71`
+
+`earnest check` SHALL stop with exit 2 before the judge when the project itself defines a pytest hook that runs outside
+session start and collection. The message SHALL name each hook and its file and say what to do instead. Hooks of
+installed packages, and the project's fixtures, steps and collection hooks, SHALL keep working. No setting SHALL change
+this rule.
+
+**Chosen behaviour**: the check refuses such hooks instead of only documenting them as a limit.
+
+**Limit**: a hook of session start or collection is allowed, although `pytest.exit(returncode=1)`, `pytest.UsageError`, `session.shouldfail` or a failing `config.add_cleanup` from it makes a mutation run exit 1, which counts as a killed mutant although no test failed.
+
+#### Scenario: Production code that only a project's call hook runs earns no credit
+
+`earnest-scn-200`
+
+- **GIVEN** the repo maintainer has a tagged unit test and a linked BDD case that run nothing, and a `conftest.py` whose
+  `pytest_runtest_call` hook runs and checks the production code
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message names the hook and its file, no assessment is saved and the check exits 2
+
+#### Scenario: A project's teardown hook that fails under a mutation detects nothing
+
+`earnest-scn-201`
+
+- **GIVEN** the repo maintainer has two linked cases that run the production code without checking it, and a
+  `conftest.py` whose `pytest_runtest_teardown` hook checks the result that they left
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message names the hook and its file, no assessment is saved and the check exits 2
+
+#### Scenario: Fixtures and collection hooks of a project keep working
+
+`earnest-scn-202`
+
+- **GIVEN** the repo maintainer has two linked cases whose result a fixture checks, and a `conftest.py` whose
+  `pytest_collection_modifyitems` hook orders the tests
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the requirement reaches evidenced and the check exits 0

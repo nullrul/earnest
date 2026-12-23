@@ -19,7 +19,8 @@ CASES = "IndependentCases.json"
 
 @pytest.fixture
 def counter(tmp_path):
-    source = Path(__file__).resolve().parents[4] / EXAMPLE
+    # mutmut runs a copy of the tests one folder deeper, so the depth of this file is not fixed.
+    source = next(top / EXAMPLE for top in Path(__file__).resolve().parents if (top / EXAMPLE).is_dir())
     copy = tmp_path / EXAMPLE
     for name in ("validate.py", SPEC, CASES):
         (copy / name).parent.mkdir(parents=True, exist_ok=True)

@@ -45,6 +45,47 @@ jobs:
       - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install test
 
+  # The tests that need the real tools: every Jest module with the root packages, and the Lean proof exit
+  test-real-tools:
+    needs: lint-python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          # The version that mise.toml pins
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'
+      - run: pnpm install --frozen-lockfile
+      # The sha256 was computed from a download of the official release asset
+      - name: Install Lean 4.19.0
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/lean.zip" \
+            https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.zip
+          echo "4e09ca16ff782f51f58b409e7bf983591a3fa17b85aa18d56feddca4398b7f29  $RUNNER_TEMP/lean.zip" |
+            sha256sum --check
+          unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-4.19.0-linux/bin" >> "$GITHUB_PATH"
+      - run: make -C packages/earnest install
+      - name: Run the Jest tests with the real packages
+        working-directory: packages/earnest
+        env:
+          EARNEST_TEST_REAL_JEST: '1'
+        run: >-
+          uv run pytest
+          tests/steps/test_jest_coverage.py
+          tests/steps/test_coverage_gaps.py
+          tests/integration/test_jest_coverage.py
+          tests/integration/test_coverage_gaps.py
+      - name: Run the capacity proof tests with the real Lean
+        working-directory: packages/earnest
+        env:
+          EARNEST_TEST_REAL_LEAN: '1'
+        run: uv run pytest tests/steps/test_capacity_proof.py
+
   build-earnest:
     needs: test-python
     runs-on: ubuntu-latest

@@ -10,7 +10,8 @@ from earnest import specs
 from earnest.specs import Block
 
 
-REPO = Path(__file__).resolve().parents[3]
+# Found by a marker, not by depth: `earnest check` also runs these tests from mutmut's `mutants/` copy, one level down.
+REPO = next(top for top in Path(__file__).resolve().parents if (top / "mise.toml").is_file())
 # What Git ignores, and Git's own folder: a copy needs only the files that a checkout has.
 _LEFT_OUT = (".git", ".venv", "node_modules", "worktrees", "mutants", "dist", "__pycache__", ".*_cache", ".coverage")
 # The files that `make lint-specs` needs in a project other than this repository.
@@ -41,6 +42,12 @@ def run(root: Path, *command: str) -> subprocess.CompletedProcess[str]:
 
 def make_lint(root: Path) -> subprocess.CompletedProcess[str]:
     return run(root, "make", "lint-specs")
+
+
+def same_summary(summary: str, done: subprocess.CompletedProcess[str]) -> None:
+    """Assert that make printed what the same lint printed in this process."""
+    assert summary, "an empty summary would be part of any output"
+    assert summary in done.stderr
 
 
 def settled(root: Path) -> list[Block]:

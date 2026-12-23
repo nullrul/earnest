@@ -970,6 +970,16 @@ SELECTOR = f"claude-code:{REQUESTED}"
 ASSESSMENT = ".earnest/assessment.json"
 ACCOUNT = "fixture-account@example.invalid"
 RAW = "fixture-private-response"
+ISOLATION = ["--safe-mode", "--setting-sources", ""]
+NETWORK = {
+    "HTTPS_PROXY": "http://ci:fixture-private-password@proxy.invalid:3128",
+    "NO_PROXY": "localhost",
+    "NODE_EXTRA_CA_CERTS": "/certs/authority.pem",
+    "SSL_CERT_FILE": "/certs/authority.pem",
+    "CLAUDE_CODE_CLIENT_CERT": "/certs/client.pem",
+    "CLAUDE_CODE_CLIENT_KEY": "/certs/client.key",
+}
+CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
 @pytest.fixture
@@ -1051,7 +1061,8 @@ def requests_for(run, model=REQUESTED, count=1):
     assert [call["kind"] for call in run.calls] == ["status", "print"] * count
     requests = run.calls[1::2]
     for status, request in zip(run.calls[::2], requests, strict=True):
-        assert status["argv"] == ["auth", "status"]
+        assert status["argv"] == [*ISOLATION, "auth", "status"]
+        assert request["argv"][:4] == [*ISOLATION, "--print"]
         assert status["executable"] == request["executable"]
         assert status["cwd"] == request["cwd"]
         assert status["empty"]
@@ -1103,6 +1114,7 @@ def fresh_table(table_project, offline_cli):
 
 @when("the coding agent runs earnest check with the requested Claude Code model", target_fixture="run")
 @when("the coding agent repeats the Claude Code check unchanged", target_fixture="repeat")
+@when("the CI pipeline runs earnest check with the requested Claude Code model", target_fixture="run")
 def check_requested(table_project, check_table):
     return check_table(table_project)
 
@@ -1367,3 +1379,29 @@ def wrong_citation(table_project, check_table, offline_cli):
 @then("the check exits 2 after one request without accepting either verdict or replacing the assessment")
 def wrong_citation_invalidates_pair(run):
     rejected_pair(run, r"invalid|malformed|verdict|location|citation|region")
+
+
+@then("the status process and the model request start with safe mode and an empty list of setting sources")
+def isolated_processes(run):
+    assert_full_pair(run)
+    status, request = run.calls
+    assert status["argv"] == [*ISOLATION, "auth", "status"]
+    assert request["argv"][:4] == [*ISOLATION, "--print"]
+
+
+@given("the CI pipeline has proxy, certificate authority and API key variables in its environment")
+def network_environment(monkeypatch, offline_cli):
+    for name, value in NETWORK.items():
+        monkeypatch.setenv(name, value)
+    for name in CREDENTIALS:
+        monkeypatch.setenv(name, RAW)
+
+
+@then("both processes receive the proxy and certificate variables and no key or token")
+def network_without_credentials(run):
+    assert_full_pair(run)
+    assert len(run.calls) == 2
+    for call in run.calls:
+        assert {name: call["env"].get(name) for name in NETWORK} == NETWORK
+        assert not set(CREDENTIALS) & set(call["env"])
+    assert "fixture-private-password" not in run.stdout + run.stderr
