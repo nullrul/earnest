@@ -207,3 +207,22 @@ Feature: Spec lint
       | rule               | file                          | line |
       | earnest/open-fence | openspec/specs/orders/spec.md | 23   |
     And both exit 1 with no test run and no judgement
+
+  @earnest-scn-338
+  Scenario: Code fences inside list items cannot hide the requirement between them
+    Given the repo maintainer has a main spec with a requirement between two list items that hold an unpaired marker
+    When the coding agent runs lint and check with a recording offline judge
+    Then both reports locate exactly these errors:
+      | rule               | file                          | line |
+      | earnest/open-fence | openspec/specs/orders/spec.md | 27   |
+    And both exit 1 with no test run and no judgement
+
+  @earnest-scn-339
+  Scenario: A closing marker outside its list item cannot make a later code fence hide a removal
+    Given the coding agent has a selected change with a fence in a list item whose closing marker is not indented
+    And a later code fence without indentation holds a removal
+    When the coding agent runs both commands with the change selected and a recording offline judge
+    Then both reports locate exactly these errors:
+      | rule               | file                                          | line |
+      | earnest/open-fence | openspec/changes/preview/specs/orders/spec.md | 23   |
+    And both exit 1 with no test run and no judgement

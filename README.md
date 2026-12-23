@@ -29,7 +29,9 @@ lines from the individual tests that execute them.
 
 A code fence that is never closed, or that only the end of a later fence closes, is an error, since it hides the lines
 below it. A fence that opens on the line of a list marker is an error too, since OpenSpec does not see it: start it on a
-line of its own. A SHALL or MUST inside an HTML comment does not count, a `Needs:` line there is an error, and so is a
+line of its own. Indent each line of a fence at least as far as its opening marker, and its closing marker exactly as far.
+Otherwise Markdown could end the fence early, and a heading, rename, removal or key line in it or in a later fence is an
+error. A SHALL or MUST inside an HTML comment does not count, a `Needs:` line there is an error, and so is a
 scenario whose steps are all in one. The judge does not read a comment, unless Markdown could show it, as in a code span.
 
 ### Link a scenario to an executable case
