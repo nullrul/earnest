@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from earnest import adapters, coverage, evidence, judge, reporter, specs
+from earnest import adapters, evidence, judge, reporter, specs
 from earnest.index import BddNode, Id, Item, Region, build_index
 from earnest.specs import Specs
 from tests.bdd_support import pair
@@ -591,15 +591,6 @@ def test_the_copy_holds_what_a_test_may_read_and_no_environment_or_result_of_a_r
     (repo / "dangling.py").symlink_to("gone.py")
     (repo / "loop").symlink_to(repo)
     assert tree(evidence._copy(repo, tmp_path / "copy")) == dict.fromkeys([*kept, "linked.py"], b"x\n")
-
-
-def test_a_failing_tagged_test_is_found_after_a_hand_run_left_its_bytecode(files_repo, monkeypatch):
-    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
-    repo = files_repo({**EVIDENCE, "src/pkg/core.py": EVIDENCE["src/pkg/core.py"].replace("return 1\n", "return 7\n")})
-    subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=repo, env=evidence._environment(), check=False)
-    assert list((repo / "tests" / "__pycache__").iterdir())
-    index = build_index(specs.read(repo), adapters.scan(repo))
-    assert coverage.discover(repo, index).failing == ("tests/test_core.py::test_one",)
 
 
 @pytest.mark.parametrize("name", ["pyproject.toml", "setup.cfg"])

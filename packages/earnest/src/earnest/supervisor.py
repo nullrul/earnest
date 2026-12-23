@@ -21,7 +21,7 @@ from uuid import uuid4
 
 import pytest
 
-from earnest import cli, evidence, outputs, reporter, specs
+from earnest import cli, evidence, lean, outputs, reporter, specs
 from earnest.index import digest, encode, unique
 
 
@@ -538,6 +538,7 @@ class _CounterAttempt:
     end: float
     plan: _Check
     plan_version: str | None
+    approved: str | None  # the only validation that the frozen review allows for the planned contract
     validation: _Check = field(default_factory=lambda: {"status": "unavailable"})
     proof: _Check = field(default_factory=lambda: {"status": "unavailable"})
     behavior: _Check = field(default_factory=lambda: {"status": "incomplete", "tests": [], "calls": [], "exit": None})
@@ -587,6 +588,9 @@ class _CounterAttempt:
             return False
         if validation.get("status") != "verified" or not _versioned(validation, {"fingerprint"}):
             self.reasons.append("Invalid contract validation metadata")
+            return False
+        if validation["fingerprint"] != self.approved:
+            self.reasons.append("The contract has no matching validation and review")
             return False
         self.validation = validation
         if proof.keys() == {"status"} and proof["status"] in ("missing", "stale", "rejected", "unavailable"):
@@ -730,8 +734,9 @@ def supervise_counter(  # noqa: PLR0913
         "candidateDigest": outputs.fingerprint(candidate) if candidate is not None else None,
     }
     plan["binding"] = digest(json.dumps(plan, sort_keys=True).encode())
+    approved = lean.approved(inputs["review"], plan["versions"])  # before the generator can reach the record
     _publish(plan_path, plan)
-    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path))
+    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path), approved)
     with _interrupts(attempt.stops):
         attempt.execute()
     return attempt.finish()
