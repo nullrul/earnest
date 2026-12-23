@@ -7,6 +7,7 @@ import time
 from textwrap import indent
 
 import pytest
+from coverage.config import DEFAULT_EXCLUDE
 
 from earnest import supervisor
 from tests.bdd_support import pair
@@ -243,7 +244,9 @@ def test_code_under_no_cover_that_the_test_runs_is_measured_and_an_error(tmp_pat
     assert found.returncode == 1, found.stderr
     assert set(mutation_findings(found)) == {("earnest/evidence-failed", "error", CODE, 6)}
     messages = [each["message"]["text"] for each in results(found)]
-    assert any("`# pragma: no cover`" in each and "remove the pragma" in each and REQ in each for each in messages)
+    assert any(
+        "`# pragma: no cover`" in each and "move the pragma to lines that no test runs" in each for each in messages
+    )
     assert any("survives the tests" in each for each in messages)
     assert level(found) == "judged"
     assert held(root) == "failed"
@@ -352,6 +355,42 @@ def test_code_under_no_cover_fails_supervised_completion_with_its_line(tmp_path,
     (failure,), _ = completion(root)
     assert "src/pkg/code.py:6: a `# pragma: no cover` comment" in failure
     assert REQ in failure
+
+
+# [utest->earnest-req-67]
+def test_the_no_cover_pattern_is_the_first_default_exclusion_of_coverage():
+    assert DEFAULT_EXCLUDE[0] == r"#\s*(pragma|PRAGMA)[:\s]?\s*(no|NO)\s*(cover|COVER)"
+
+
+# [utest->earnest-req-67]
+@pytest.mark.parametrize(
+    ("hidden", "line"),
+    [
+        ("def big(n):  # if TYPE_CHECKING:\n    return n * 2\n", 6),
+        ("def big(n):\n    return n * 2  # if TYPE_CHECKING:\n", 6),
+        ("def big(n):\n    ...\n    return n * 2\n", 7),
+    ],
+    ids=["comment on the def line", "trailing comment", "leading ellipsis"],
+)
+def test_no_other_default_exclusion_keeps_run_code_from_mutation(tmp_path, hidden, line):
+    root = project(tmp_path / "repo", ADD + hidden, "assert add(1) == 2\nbig(1)", names="add, big")
+    found = run(root)
+    assert found.returncode == 1, found.stderr + found.stdout
+    assert mutation_findings(found) == [("earnest/evidence-failed", "error", CODE, line)]
+    (error,) = [r for r in results(found) if r["ruleId"] == "earnest/evidence-failed"]
+    assert "survives the tests" in error["message"]["text"]
+    assert level(found) == "judged"
+
+
+# [utest->earnest-req-67]
+def test_the_pragma_text_in_a_string_is_no_pragma(tmp_path):
+    source = 'def limit(n):\n    return min(n, 10), "# pragma: no cover"\n'
+    body = "\n".join(f'assert limit({n}) == ({min(n, 10)}, "# pragma: no cover")' for n in (3, 10, 11))
+    root = project(tmp_path / "repo", source, body, names="limit")
+    found = run(root)
+    assert found.returncode == 0, found.stderr + found.stdout
+    assert not mutation_findings(found)
+    assert level(found) == "evidenced"
 
 
 # [utest->earnest-req-69]

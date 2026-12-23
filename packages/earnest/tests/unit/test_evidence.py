@@ -859,7 +859,7 @@ def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its
     code = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
     tests = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
     assert held["shop-req-1"] == {
-        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0", "detection": "linked-test-failure-v5"},
+        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0", "detection": "linked-test-failure-v6"},
         "result": "passed",
     }
     assert held["shop-req-2"]["result"] == "failed"
@@ -968,13 +968,7 @@ def test_legacy_pass_matches_the_files_but_cannot_prove_test_detection(files_rep
     held = entries(repo, {req: "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
     current = {req: held[req]["key"].copy()}
     assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "evidenced"}
-    for legacy in (
-        "test-failure-v1",
-        "linked-test-failure-v1",
-        "linked-test-failure-v2",
-        "linked-test-failure-v3",
-        "linked-test-failure-v4",
-    ):
+    for legacy in ("test-failure-v1", *(f"linked-test-failure-v{number}" for number in range(1, 6))):
         held[req]["key"]["detection"] = legacy
         assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
     held[req]["key"].pop("detection", None)

@@ -132,9 +132,11 @@ the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionf
 - Run async tests with an installed plugin such as pytest-asyncio, or with `asyncio.run` in the test.
 
 The check allows the hooks of session start and collection, such as `pytest_configure`, `pytest_collection_modifyitems`
-and `pytest_generate_tests`. They can still earn credit: `pytest.exit(returncode=1)`, `pytest.UsageError`,
-`session.shouldfail` or a failing `config.add_cleanup` from one of them makes a mutation run exit 1. That counts the
-mutant as detected, although no test failed.
+and `pytest_generate_tests`. They cannot detect a mutation: only a linked test with a failed setup, call or teardown
+does. When a mutation run ends with exit 1 and no such failure, the check stops with exit 2 and names the mutant. That
+happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets `session.shouldfail`, when a
+`config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
+`os._exit(1)`. Check that code in a fixture or a test instead.
 
 Hooks of packages in `site-packages` are trusted, also when a standard library decorator wraps them. That includes a
 non-editable install of your project's own plugin. An editable install counts as your project.
@@ -151,14 +153,16 @@ A mutation check only says something about code that gets mutated. Earnest repor
 | What the measured code holds | Result |
 | --- | --- |
 | A `# pragma: no mutate` comment, in any form, that hides a mutant | An `earnest/evidence-failed` error at each hidden line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
-| A `# pragma: no cover` comment over code that the tests run and that holds a mutant | An `earnest/evidence-failed` error at each such line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
+| A `# pragma: no cover` comment over code that the tests run and that holds a mutant | An `earnest/evidence-failed` error at each such line, exit 1. Move the pragma to lines that no test runs, or remove it and add tests or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
 | A decorated function with code that mutmut would change without the decorator | An `earnest/unmutated` warning. The requirement stays judged, never evidenced, and the exit code does not change. |
 | Nothing at all to mutate, in Python and TypeScript together | An `earnest/unmutated` warning: nothing shows that the tests check anything. The requirement stays judged, never evidenced, and the exit code does not change. It names the decorated functions when they are why. |
 
 mutmut 3.8 skips every decorated function, with the functions nested in it, except one whose only decorator is
 `staticmethod` or `classmethod`. A pragma that hides nothing is no finding, and neither is a `no cover` pragma over code
-that no test runs. Earnest measures and mutates what that pragma excludes, so a surviving mutant there is an error too.
-A check with a failing test runs no mutation and reports none of this.
+that no test runs. To find the code to mutate, Earnest excludes nothing: it also measures what coverage excludes by
+default, under `no cover`, in a `...` body or in an `if TYPE_CHECKING:` block, so a surviving mutant there is an error
+too. Only the [uncovered-code report](#find-code-that-no-test-runs) honours those exclusions. A check with a failing test
+runs no mutation and reports none of this.
 
 Other code that mutmut or Earnest does not change raises no finding of its own, as long as the requirement has some other
 mutant. Its requirement can then be evidenced although no test checks that code:
@@ -168,8 +172,6 @@ mutant. Its requirement can then be evidenced although no test checks that code:
 - Calls to `len` and `isinstance` with their arguments, type annotations, and default values that are not a name, a number
   or a string.
 - TypeScript without the [operators Earnest changes](#check-typescript-with-jest).
-- What coverage excludes by default without a pragma: an `if TYPE_CHECKING:` block, and a `...` body or any other
-  statement with a line that holds only `...`. Earnest does not measure them, so no test has to run or check them.
 
 One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
 requirement with another killed mutant completes although `earnest check` does not count it as evidenced.

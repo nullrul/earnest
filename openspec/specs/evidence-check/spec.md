@@ -534,8 +534,9 @@ stop the check with exit 2 before any test runs.
 
 `earnest check` SHALL report an `earnest/evidence-failed` error, naming the requirement, at each measured line where a
 `# pragma: no mutate` comment, in any of its forms, hides a mutant, or a `# pragma: no cover` comment excludes one. Code
-that the tests run SHALL be measured despite `no cover`. That requirement SHALL NOT reach evidenced. A pragma that hides
-no mutant in measured code SHALL raise no finding. A supervised attempt SHALL fail and give the error as a reason.
+that the tests run SHALL be measured despite coverage's exclusions. That requirement SHALL NOT reach evidenced. A pragma
+that hides no mutant in measured code SHALL raise no finding. A supervised attempt SHALL fail and give the error as a
+reason.
 
 **Decision**: the project coordinator chose an error here, since the pragma would otherwise remove a surviving mutant
 without a trace.
@@ -628,7 +629,8 @@ this rule.
 
 **Chosen behaviour**: the check refuses such hooks instead of only documenting them as a limit.
 
-**Limit**: a hook of session start or collection is allowed, although `pytest.exit(returncode=1)`, `pytest.UsageError`, `session.shouldfail` or a failing `config.add_cleanup` from it makes a mutation run exit 1, which counts as a killed mutant although no test failed.
+A hook of session start or collection is allowed, and [detects no mutation](#requirement-a-detected-mutation-needs-a-failed-test)
+by ending the run.
 
 #### Scenario: Production code that only a project's call hook runs earns no credit
 
@@ -654,5 +656,44 @@ this rule.
 
 - **GIVEN** the repo maintainer has two linked cases whose result a fixture checks, and a `conftest.py` whose
   `pytest_collection_modifyitems` hook orders the tests
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the requirement reaches evidenced and the check exits 0
+
+### Requirement: A detected mutation needs a failed test
+
+`earnest-req-72`
+
+`earnest check` SHALL count a mutation as detected only when a linked test reports a failed setup, call or teardown in
+that mutation's run. A run that ends with exit 1 without one SHALL stop the check with exit 2 as incomplete. Its message
+SHALL name the mutant, its line and what to do instead. No setting SHALL change this rule.
+
+**Chosen behaviour**: such a run is incomplete, not a survivor, because pytest stopped before the tests could pass or
+fail.
+
+#### Scenario: A hook that ends the mutation run detects nothing
+
+`earnest-scn-203`
+
+- **GIVEN** the repo maintainer has two linked cases that run the production code without checking it, and a
+  `conftest.py` whose `pytest_configure` hook calls `pytest.exit(returncode=1)` when the code returns a wrong result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message says that no test reported a failure and names the mutant and its line
+- **AND** no assessment is saved and the check exits 2
+
+#### Scenario: A mutation that only breaks collection detects nothing
+
+`earnest-scn-204`
+
+- **GIVEN** the repo maintainer has two linked cases that run the production code without checking it, and a
+  `conftest.py` that fails to load when the code returns a wrong result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message calls the mutation run incomplete, no assessment is saved and the check exits 2
+
+#### Scenario: A failed teardown of a linked test detects the mutation
+
+`earnest-scn-205`
+
+- **GIVEN** the repo maintainer has two linked cases that run the production code without checking it, and a fixture
+  that checks the code after each test
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the requirement reaches evidenced and the check exits 0

@@ -384,9 +384,9 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         hooks.touch()
         report = directory / "coverage.json"
         config = directory / "coverage.ini"
-        # A `no cover` pragma keeps nothing out of this measurement, so the code that the tests run is mutated.
-        excluded = "".join(f"\n    {pattern}" for pattern in evidence.OTHER_EXCLUSIONS)
-        config.write_text(f"[run]\ncontext = {binding}\n[report]\nexclude_lines ={excluded}\n", encoding="utf-8")
+        # Nothing is excluded here, so all code that the tests run is mutated. coverage's default patterns also match
+        # in comments, so none of them is safe. `(?!)` matches no line.
+        config.write_text(f"[run]\ncontext = {binding}\n[report]\nexclude_lines = (?!)\n", encoding="utf-8")
         plugin = _install_observer(directory)
         env = evidence._environment()
         env |= {
