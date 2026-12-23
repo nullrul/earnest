@@ -9,47 +9,67 @@ import importlib
 import json
 import os
 import sys
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
 
-def _require_pass(  # noqa: PLR0913, PLR0917
-    submit: Callable[..., None],
-    runner: Any,  # noqa: ANN401 - mutmut's own, or a test's stand-in
-    folder: Path,
-    tests: list[str],
-    limits: tuple[int, float],
-    when: str,
-) -> None:
-    """Run tests on the unchanged code exactly as for a mutant: forked from the same process, in the same order.
+class _Checked:
+    """Run the tests of the mutants also on the unchanged code: right before and right after those with the same tests.
 
-    Else a test that needs another one, or that an earlier run disturbed, would fail for every mutant. The plugin says
-    whether all tests passed. The exit code also covers what pytest does after them, which detects nothing.
+    Else a test that needs another one, or that an earlier run disturbed, would fail for every mutant.
     """
-    passes = folder / "unchanged"
-    before = passes.stat().st_size if passes.exists() else 0
-    submit("", tests, *limits)
-    code = runner.wait_for_result().exit_code  # mutmut runs one mutant at a time, so this is the only open result
-    if passes.exists() and passes.stat().st_size > before:
-        return
-    try:
-        rows = (folder / "failures").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        rows = []
-    # Only a run without a mutant leaves the name of a test, and each one before this passed.
-    failed = next(
-        (test for test in (row.partition(" ")[2] for row in rows) if "::" in test), "a run of the linked tests"
-    )
-    sys.exit(
-        f"{failed} does not pass on the unchanged code (exit {code}) {when}, with the tests and the order of a mutation"
-        " run, so a failure there detects nothing. mutmut runs only the tests that reach the changed function, the"
-        " fastest first. Let each test pass alone, in any order and after a failed run"
-    )
+
+    def __init__(self, runner: Any, folder: Path) -> None:  # noqa: ANN401 - mutmut's own, or a test's stand-in
+        """Take over the runner's submit."""
+        self._runner, self._submit, self._folder = runner, runner.submit, folder
+        self._tests: list[str] = []
+        self._limits = (0, 0.0)
+        runner.submit = self.submit
+
+    def submit(self, name: str, tests: list[str], cpu_limit: int, estimated: float) -> None:
+        """Start a mutant. With other tests than before, first check the earlier ones again, and then these."""
+        tests = sorted(tests)  # mutmut sorts by time, and leaves equally fast tests in the random order of a set
+        if tests != self._tests:
+            self.finish()
+            self._tests, self._limits = tests, (cpu_limit, estimated)
+            self._require_pass("before their first mutant")
+        self._submit(name, tests, cpu_limit, estimated)
+
+    def finish(self) -> None:
+        """Check the current tests after their last mutant, before anything else can clean up behind them."""
+        if self._tests:
+            self._require_pass("after their last mutant")
+
+    def _require_pass(self, when: str) -> None:
+        """Run the tests exactly as for a mutant: forked from the same process, in the same order.
+
+        The plugin says whether all of them passed. The exit code also covers what pytest does after them, which
+        detects nothing.
+        """
+        passes = self._folder / "unchanged"
+        before = passes.stat().st_size if passes.exists() else 0
+        self._submit("", self._tests, *self._limits)
+        # mutmut runs one mutant at a time, so this is the only open result
+        code = self._runner.wait_for_result().exit_code
+        if passes.exists() and passes.stat().st_size > before:
+            return
+        try:
+            rows = (self._folder / "failures").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            rows = []
+        # Only a run without a mutant leaves the name of a test, and each one before this passed.
+        failed = next(
+            (test for test in (row.partition(" ")[2] for row in rows) if "::" in test), "a run of the linked tests"
+        )
+        sys.exit(
+            f"{failed} does not pass on the unchanged code (exit {code}) {when}, with the tests and the order of a"
+            " mutation run, so a failure there detects nothing. mutmut runs only the tests that reach the changed"
+            " function, the fastest first. Let each test pass alone, in any order and after a failed run"
+        )
 
 
 def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut's own module, or a test's stand-in
@@ -71,8 +91,7 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     estimate, _ = mutmut.estimated_worst_case_time, mutmut.print_stats
     create, select = mutmut.get_mutant_runner, mutmut.tests_for_mutant_names
     folder = Path(order["stopped"]).parent
-    current: list[str] = []  # the tests of the mutants that run now
-    recheck: Callable[[str], None] | None = None  # runs them on the unchanged code
+    runners: list[_Checked] = []
     times: dict[tuple[str, ...], float] = {}
     wanted: list[tuple[Any, str, int | None]] = []  # each with the object that holds the results of its file
     known = 0
@@ -96,19 +115,7 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
 
     def created(workers: int) -> object:
         runner = create(workers)
-        submit = runner.submit
-
-        def checked(name: str, tests: list[str], cpu_limit: int, estimated: float) -> None:
-            nonlocal current, recheck
-            tests = sorted(tests)  # mutmut sorts by time, and leaves equally fast tests in the random order of a set
-            if tests != current:
-                if recheck is not None:
-                    recheck("after their last mutant")
-                current, recheck = tests, partial(_require_pass, submit, runner, folder, tests, (cpu_limit, estimated))
-                recheck("before their first mutant")
-            submit(name, tests, cpu_limit, estimated)
-
-        runner.submit = checked
+        runners.append(_Checked(runner, folder))
         return runner
 
     def place(name: str) -> tuple[bool, float, tuple[str, ...]]:
@@ -128,8 +135,9 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     mutmut._run((), 1)
     if os.getpid() != process:  # the fork of a mutant, whose interrupt mutmut took for its own
         os._exit(2)  # pytest's code for an interrupted run
-    if recheck is not None and not Path(order["stopped"]).exists():  # a stopped run fails anyway
-        recheck("after their last mutant")
+    if not Path(order["stopped"]).exists():  # a stopped run fails anyway
+        for runner in runners:
+            runner.finish()
 
 
 if __name__ == "__main__":

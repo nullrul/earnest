@@ -44,6 +44,7 @@ _SHARED = "import pytest\n\n\n@pytest.fixture(scope='session')\ndef ran():\n    
 _SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest test, and pytest with the BDD case
 _HELD = "from pathlib import Path; held = Path('held'); held.mkdir()"
 _OTHER = "\n\ndef other():\n    return 1\n"
+_COUNT = "from pathlib import Path; count = len(list(Path().glob('*.log'))); Path(str(count) + '.log').touch()"
 _LATER = f"{_SLOW}from pathlib import Path; from pkg.value import other\n    "
 _ROWS = """Feature: Work
 
@@ -83,8 +84,7 @@ ORDER = {
         _OTHER,
     ),
     "fails the third time until another test resets the count": (
-        f"{_VALUE}value(); from pathlib import Path; count = len(list(Path().glob('*.log')))\n"
-        "    Path(f'{count}.log').touch(); assert count < 2",
+        f"{_COUNT}; {_VALUE}value(); assert count < 2",
         f"{_LATER}assert other() == 1; [path.unlink() for path in Path().glob('*.log')]",
         _OTHER,
     ),
