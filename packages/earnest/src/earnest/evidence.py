@@ -893,12 +893,11 @@ def _python_campaign(
         found = settings(copy)
         folder = found.folder
         owners = {}
-        for item in index.defined.values():
-            cases = _campaign_nodes(copy, index, item.id) if item.id.kind == "req" else _Selection((), frozenset())
+        for req, (item, regions) in selected.items():  # a test that reaches a mutant has measured lines there too
+            cases = _campaign_nodes(copy, index, item.id)
             if not cases.nodes:  # an empty mutmut selection means the entire project
                 continue
-            _, regions = selected.get(str(item.id), (item, ()))
-            owners[str(item.id)] = _Owner(
+            owners[req] = _Owner(
                 tuple(replace(region, path=within(folder, region.path)) for region in regions),
                 frozenset(mark.fingerprint for mark in item.marks),
                 _Selection(
@@ -906,7 +905,7 @@ def _python_campaign(
                     frozenset(within(folder, node) for node in cases.exact),
                 ),
             )
-        if not any(owner.regions for owner in owners.values()):
+        if not owners:
             return _Found()
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
         effort = _Effort(folder, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
@@ -2370,7 +2369,7 @@ def _untried_findings(mutants: Iterable[Mutant]) -> list[Finding]:
         if mutant.code == _UNTRIED:
             untried.setdefault(mutant.subject, []).append((mutant.path, mutant.line))
     cause = (
-        f"measured mutants not tried, because the mutation run stopped after {SURVIVOR_LIMIT} survivors:"
+        f"measured mutants not tried, because {SURVIVOR_LIMIT} others that survived failed the requirement:"
         " run `earnest check --all-mutants` for the full list"
     )
     return [_failed(*min(places), req, f"{len(places)} {cause}") for req, places in untried.items()]
