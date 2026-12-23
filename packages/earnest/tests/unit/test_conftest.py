@@ -1,6 +1,24 @@
 """Tests for the conftest helpers that build fixture projects."""
 
+import os
+from unittest.mock import MagicMock
+
+import pytest
+
 import tests.conftest
+
+
+@pytest.mark.parametrize("send", ["kill", "killpg"])
+@pytest.mark.parametrize("pid", [MagicMock().pid, True, 1, 0, -1], ids=["mock", "true", "init", "own-group", "all"])
+def test_no_test_can_signal_init_its_own_group_or_a_mock_process(monkeypatch, send, pid):
+    monkeypatch.undo()
+    with pytest.raises(AssertionError, match="must not signal"):
+        getattr(os, send)(pid, 0)  # signal 0 harms nothing if the guard is gone
+
+
+def test_a_signal_to_a_real_process_still_goes_through():
+    os.kill(os.getpid(), 0)
+    os.killpg(os.getpgrp(), 0)
 
 
 def test_a_fixture_copy_and_an_overlay_hold_the_project_s_files_alone(tmp_path, monkeypatch, fixture_repo):
