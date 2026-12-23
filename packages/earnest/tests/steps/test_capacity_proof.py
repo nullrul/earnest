@@ -8,7 +8,8 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from earnest import outputs
-from tests.capacity_proof_support import CASES, Example, digest
+from tests.capacity_proof_support import CASES, digest
+from tests.capacity_proof_support import InProcessExample as Example
 
 
 scenarios("capacity_proof.feature")
