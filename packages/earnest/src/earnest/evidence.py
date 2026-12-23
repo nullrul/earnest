@@ -65,26 +65,27 @@ measured = any(has_target(path, ranges) for path, ranges in regions.items())
 print(json.dumps({path: inventory(path) for path in regions} if measured else False))
 """
 # Ask mutmut itself which measured lines gain a mutant without the pragma comments, and then without the decorators too.
-# Taking those away never takes a mutant away, so equal counts mean that there is no such line.
+# Taking those away never takes a mutant away, so a line with more mutants than before is such a line.
 _HIDDEN = """
 import json
+from collections import Counter
 from pathlib import Path
-from mutmut.mutation.file_mutation import mutate_file_contents
+import libcst as cst
+from libcst.metadata import MetadataWrapper, PositionProvider
+from mutmut.mutation.file_mutation import create_mutations
 
-def count(source, lines):
-    return len(mutate_file_contents("source.py", source, covered_lines=set(lines)).mutant_names)
+def mutated(source, lines):
+    # the mutants that mutmut makes, counted by the line of the code that each one changes
+    module, mutations, _, _ = create_mutations("source.py", source, covered_lines=set(lines))
+    at = MetadataWrapper(module, unsafe_skip_copy=True).resolve(PositionProvider)
+    return Counter(at[each.original_node].start.line for each in mutations
+                   if isinstance(each.contained_by_top_level_function, cst.FunctionDef))
 
-def gained(fewer, more, lines):
-    if count(fewer, lines) == count(more, lines):
-        return []
-    if len(lines) == 1:
-        return lines
-    half = len(lines) // 2
-    return gained(fewer, more, lines[:half]) + gained(fewer, more, lines[half:])
-
-files = json.loads(Path("files.json").read_text(encoding="utf-8"))
-print(json.dumps({path: [gained(real, unmarked, lines), gained(unmarked, bare, lines)]
-                  for path, (lines, real, unmarked, bare) in files.items()}))
+found = {}
+for path, (lines, *versions) in json.loads(Path("files.json").read_text(encoding="utf-8")).items():
+    real, unmarked, bare = (mutated(each, lines) for each in versions)
+    found[path] = [sorted(unmarked - real), sorted(bare - unmarked)]
+print(json.dumps(found))
 """
 # mutmut 3.8's `status_by_exit_code`, read once: no test killed the mutant, or a test or the type check stopped it
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
@@ -735,7 +736,6 @@ def gather(
         return Evidence(name, tuple(failing), ())
 
     mutants = []
-    unchecked: list[Finding] = []
     survivors = verified_survivors.get()
     for req, (item, code) in selected.items():
         regions = [region for region in code if region.path in files]
@@ -751,8 +751,9 @@ def gather(
         ):
             _verified_key(_KeyInputs(root, index, name), item, inputs[req])
             survivors[req] = "failed"
-        unchecked.extend(_unchecked(root, req, code, campaign))
-    return Evidence(name, (), tuple(mutants), inputs, unchecked=tuple(unchecked))
+    hidden = _hidden(root, [region for _, code in selected.values() for region in code if region.path.endswith(".py")])
+    unchecked = tuple(each for req, (_, code) in selected.items() for each in _unchecked(req, code, mutants, hidden))
+    return Evidence(name, (), tuple(mutants), inputs, unchecked=unchecked)
 
 
 def _python_campaign(
@@ -816,10 +817,13 @@ class _Selection:
     pythonpath: tuple[str, ...] = field(default=(), compare=False)  # where the mutation run imports from
 
 
-def _hidden(root: Path, regions: Sequence[Region]) -> tuple[list[tuple[str, int]], dict[tuple[str, str], int]]:
-    """Return the measured lines where a pragma hides a mutant, and the first such line of each decorated function.
+def _hidden(
+    root: Path, regions: Sequence[Region]
+) -> tuple[list[tuple[str, int]], dict[tuple[str, int], tuple[str, list[int]]]]:
+    """Return the measured lines where a pragma hides a mutant, and those of the decorated functions.
 
-    Only a function that mutmut skips for its decorators, with a mutant that it would else make there, is returned.
+    A decorated function is keyed by its path and first line, and holds its name and each line with a mutant that mutmut
+    would make there without the decorators.
     """
     files: dict[str, list[object]] = {}
     skipped: dict[str, list[tuple[range, str]]] = {}
@@ -845,12 +849,12 @@ def _hidden(root: Path, regions: Sequence[Region]) -> tuple[list[tuple[str, int]
         msg = f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}"
         raise EvidenceError(msg)
     pragmas: list[tuple[str, int]] = []
-    decorated: dict[tuple[str, str], int] = {}
+    decorated: dict[tuple[str, int], tuple[str, list[int]]] = {}
     for path, (marked, undecorated) in json.loads(done.stdout).items():
         pragmas += [(path, line) for line in marked]
         for line in undecorated:
-            name = next(name for span, name in skipped[path] if line in span)
-            decorated.setdefault((path, name), line)
+            span, name = next((span, name) for span, name in skipped[path] if line in span)  # the outermost one
+            decorated.setdefault((path, span.start), (name, []))[1].append(line)
     return pragmas, decorated
 
 
@@ -865,49 +869,60 @@ def _unmarked(source: str) -> str:
 
 
 def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
-    """Return source with every decorator blanked, and the lines and name of each function mutmut skips for one."""
+    """Return source without the decorators for which mutmut skips a function, and each such function's lines and name."""
     lines = source.split("\n")
     skipped = []
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
         tree = ast.parse(source)
+    classes = (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
+    owners = {method: f"{owner.name}." for owner in classes for method in owner.body}
     for node in ast.walk(tree):  # outer definitions come first
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) or not node.decorator_list:
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or not node.decorator_list:
+            continue
+        # mutmut 3.8 still changes a function whose only decorator is `staticmethod` or `classmethod`
+        only = node.decorator_list[0] if len(node.decorator_list) == 1 else None
+        if isinstance(only, ast.Name) and only.id in ("staticmethod", "classmethod"):
             continue
         first = node.decorator_list[0].lineno
         while not lines[first - 1].lstrip().startswith("@"):
             first -= 1
-        # mutmut 3.8 still changes a function whose only decorator is `staticmethod` or `classmethod`
-        only = node.decorator_list[0] if len(node.decorator_list) == 1 else None
-        kept = isinstance(only, ast.Name) and only.id in ("staticmethod", "classmethod")
-        if not isinstance(node, ast.ClassDef) and not kept:
-            skipped.append((range(first, (node.end_lineno or node.lineno) + 1), node.name))
+        name = owners.get(node, "") + node.name
+        skipped.append((range(first, (node.end_lineno or node.lineno) + 1), name))
         lines[first - 1 : node.lineno - 1] = [""] * (node.lineno - first)
     return "\n".join(lines), skipped
 
 
-def _unchecked(root: Path, req: str, code: Sequence[Region], mutants: Sequence[Mutant]) -> list[Finding]:
+def _unchecked(
+    req: str,
+    code: Sequence[Region],
+    mutants: Sequence[Mutant],
+    hidden: tuple[Sequence[tuple[str, int]], Mapping[tuple[str, int], tuple[str, Sequence[int]]]],
+) -> list[Finding]:
     """Return what mutation testing left unchecked in one requirement's measured code.
 
-    An error for each line where a pragma hides a mutant, and else a warning when no mutant lies in that code at all.
-    Otherwise a warning for each function that mutmut skips for its decorators.
+    An error for each line where a pragma hides a mutant, and else a warning when no mutant of the requirement lies in
+    that code at all. Otherwise a warning for each function that mutmut skips for its decorators.
     """
-    pragmas, decorated = _hidden(root, [region for region in code if region.path.endswith(".py")])
+    measured = {(region.path, line) for region in code for line in range(region.first, region.last + 1)}
+    pragmas, functions = hidden
+    decorated = [
+        (path, min(here), name)
+        for (path, _), (name, lines) in functions.items()
+        if (here := [line for line in lines if (path, line) in measured])
+    ]
     cause = (
-        "a `# pragma: no mutate` comment hides a mutant here, so no test has to catch it: remove the pragma and add"
-        " tests, or mark a truly equivalent mutant with an `**Equivalent**` line"
+        "a `# pragma: no mutate` comment hides a mutant here, so no test has to catch it: remove the pragma, then add"
+        " tests or mark a truly equivalent mutant with an `**Equivalent**` line"
     )
-    found = [_failed(path, line, req, cause) for path, line in pragmas]
-    if not found and not any(
-        mutant.path == region.path and region.first <= mutant.line <= region.last
-        for mutant in mutants
-        for region in code
-    ):
+    found = [_failed(path, line, req, cause) for path, line in pragmas if (path, line) in measured]
+    if not found and not any(mutant.subject == req and (mutant.path, mutant.line) in measured for mutant in mutants):
         first = min(code, key=lambda region: (region.path, region.first))
         cause = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check anything"
         if decorated:
-            names = ", ".join(f"`{name}` at {path}:{line}" for (path, name), line in decorated.items())
+            names = ", ".join(f"`{name}` at {path}:{line}" for path, line, name in decorated)
             cause += f": mutmut changes no decorated function, and here that is {names}"
+        cause += ". The requirement needs a test that runs code mutation testing can change"
         message = f"`{req}` is not evidenced at {first.path}:{first.first}: {cause}"
         return [Finding(first.path, first.first, "earnest/unmutated", req, message)]
     return found + [
@@ -919,7 +934,7 @@ def _unchecked(root: Path, req: str, code: Sequence[Region], mutants: Sequence[M
             f"`{req}` stays judged: `{name}` at {path}:{line} is decorated, and mutmut changes no decorated function,"
             " so no test has to catch a change there",
         )
-        for (path, name), line in decorated.items()
+        for path, line, name in decorated
     ]
 
 
@@ -964,8 +979,8 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     expected = _targets(copy, req, regions)
     if not expected:
         return []
-    # Not `-I`, which would also ignore `PYTHONPATH`: keep `-P` and `-s`, and drop every other `PYTHON*` variable.
-    env = {name: value for name, value in _environment().items() if not name.startswith("PYTHON")}
+    # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
+    env = _environment()
     if selection.pythonpath:
         for entry in selection.pythonpath:
             if Path(entry).is_relative_to(copy / "mutants"):

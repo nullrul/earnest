@@ -112,8 +112,8 @@ let pytest find the copy, for example with `pythonpath = ["src"]` or with `PYTHO
 
 `PYTHONPATH` works for both tools. Relative entries resolve against the top folder, where you run the check. An entry
 that names a part of the project points into the copy instead, and during mutation into the tree that mutmut changes.
-Other entries stay as they are, as do folders that the copy leaves out, such as a virtual environment. The mutation run
-ignores every other `PYTHON*` variable.
+Other entries stay as they are, as do folders that the copy leaves out, such as a virtual environment. Both runs see your
+other `PYTHON*` variables.
 
 mutmut names each mutant by its file's path from the test folder, less a leading `src/`. So import each module under that
 name: keep the packages at the top of the test folder or under `src/`. With another source folder, such as `lib/`, the
@@ -148,6 +148,11 @@ mutant. Its requirement can then be evidenced although no test checks that code:
 - Calls to `len` and `isinstance` with their arguments, type annotations, and default values that are not a name, a number
   or a string.
 - TypeScript without the [operators Earnest changes](#check-typescript-with-jest).
+- Lines that coverage excludes, by default those under `# pragma: no cover`. Earnest does not measure them, so no test
+  has to run or check them.
+
+One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
+requirement with another killed mutant completes although `earnest check` does not count it as evidenced.
 
 ### Mark an equivalent mutant
 

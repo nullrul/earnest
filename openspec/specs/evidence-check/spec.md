@@ -535,7 +535,8 @@ stop the check with exit 2 before any test runs.
 
 `earnest check` SHALL report an `earnest/evidence-failed` error at each measured line where a `# pragma: no mutate`
 comment, in any of its forms, hides a mutant, naming the requirement. That requirement SHALL NOT reach evidenced.
-A pragma that hides no mutant in measured code SHALL raise no finding.
+A pragma that hides no mutant in measured code SHALL raise no finding. A supervised attempt SHALL fail and give the
+error as a reason.
 
 **Decision**: the project coordinator chose an error here, since the pragma would otherwise remove a surviving mutant
 without a trace.
@@ -596,7 +597,7 @@ code.
 
 `earnest check` SHALL run pytest and mutmut with the caller's `PYTHONPATH`, resolving relative entries against the
 project root. An entry naming a copied part of the project SHALL point into the copy, and for mutation into the tree
-that mutmut changes. Other entries stay. The mutation run SHALL ignore every other `PYTHON*` variable and SHALL add
+that mutmut changes. Other entries stay. The mutation run SHALL see every other `PYTHON*` variable and SHALL add
 neither the current folder nor the user site to the import path.
 
 #### Scenario: A project that imports only through PYTHONPATH is mutated
