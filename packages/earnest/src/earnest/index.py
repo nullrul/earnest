@@ -274,6 +274,10 @@ class Region:
     first: int
     last: int
 
+    def holds(self, path: str, line: int) -> bool:
+        """Return whether this line of this file is one of the region's."""
+        return self.path == path and self.first <= line <= self.last
+
 
 @dataclass(frozen=True)
 class Resolution:

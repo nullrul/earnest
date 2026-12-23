@@ -7,7 +7,6 @@ import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
 from typing import TypedDict
 
@@ -163,11 +162,8 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
     try:
         root = Path.cwd()
         if observation is not None and args.command == "check":
-            return _check(root, change, observation).code
-        handler: Callable[..., _Result] = _lint if args.command == "lint" else _check
-        if getattr(args, "all_mutants", False):
-            handler = partial(_check, every=True)
-        result = handler(root) if change is None else handler(root, change)
+            return _check(root, change, observation, every=args.all_mutants).code
+        result = _lint(root, change) if args.command == "lint" else _check(root, change, every=args.all_mutants)
     except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         if observation is None:
             _say(str(error))

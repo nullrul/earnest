@@ -243,3 +243,19 @@ def test_tests_that_need_their_order_pass_the_unmutated_run(tmp_path, monkeypatc
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     run = run_earnest(root, "check")
     assert run.returncode == 0, run.stderr
+
+
+def test_a_failure_of_the_unmutated_run_shows_what_the_test_said(tmp_path, monkeypatch):
+    root = small_package(tmp_path / "project")
+    write(
+        root,
+        f"{FOLDER}/tests/test_unit.py",
+        "import os\nfrom pkg.value import value\n# [utest->shop-req-1]\ndef test_unit():\n    assert value() == 1\n"
+        '    assert os.environ.get("MUTANT_UNDER_TEST") != "", "the second run differs"\n',
+    )
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    run = run_earnest(root, "check")
+    assert run.returncode == 2, run.stderr
+    assert "mutmut exited with 1 for shop-req-1, so its run is incomplete:" in run.stderr
+    assert "the second run differs" in run.stderr
+    assert not (root / ".earnest").exists()

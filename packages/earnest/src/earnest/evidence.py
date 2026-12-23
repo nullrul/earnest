@@ -235,14 +235,16 @@ def python_path(project: Path, copy: Path) -> list[str]:
 
 def _in_mutants(tree: Path, entry: str) -> str:
     """Move a folder of the test folder's copy into the tree that mutmut changes, so that its mutants are imported."""
+    return _moved(entry, tree, tree / "mutants") if Path(entry).is_dir() else entry
+
+
+def _moved(entry: str, tree: Path, own: Path) -> str:
     path = Path(entry)
-    if path.is_dir() and path.is_relative_to(tree):
-        return str(tree / "mutants" / path.relative_to(tree))
-    return entry
+    return str(own / path.relative_to(tree)) if path.is_relative_to(tree) else entry
 
 
 def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
-    """Run the repository's own tests or mutmut; None when it timed out."""
+    """Run command as `_process` does, and return its exit code alone; None when it timed out."""
     done = _process(command, root, env)
     return None if done is None else done.returncode
 
@@ -267,9 +269,7 @@ def _process(
         try:
             out, err = child.communicate(timeout=RUN_TIMEOUT)
         except BaseException as error:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
+            _end(child)
             if isinstance(error, subprocess.TimeoutExpired):
                 return None
             raise
@@ -824,7 +824,7 @@ def _python_campaign(
         selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact, paths, effort)
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
-        return [_from_root(folder, mutant) for mutant in _campaign(copy / folder, str(item.id), local, selection)]
+        return [_from_root(folder, mutant) for mutant in _campaign(copy, str(item.id), local, selection)]
 
 
 def _from_root(folder: str, mutant: Mutant) -> Mutant:
@@ -1050,7 +1050,7 @@ def _targets(copy: Path, req: str, files: Sequence[str]) -> dict[str, tuple[str,
 
 def _inside(mutant: Mutant, regions: Iterable[Region]) -> bool:
     """Return whether a mutant changes a measured line: the one rule for what is tried, counted and credited."""
-    return any(region.path == mutant.path and region.first <= mutant.line <= region.last for region in regions)
+    return any(region.holds(mutant.path, mutant.line) for region in regions)
 
 
 class _Part(NamedTuple):
@@ -1063,8 +1063,12 @@ class _Part(NamedTuple):
     env: dict[str, str]
 
 
-def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
-    """Run only this requirement's linked tests, and only on the mutants of its measured lines."""
+def _campaign(tree: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
+    """Run only this requirement's linked tests, and only on the mutants of its measured lines.
+
+    tree is a copy of the whole project. The paths of the regions and the mutants start at the test folder in it.
+    """
+    copy = tree / selection.effort.folder
     files = sorted({region.path for region in regions})
     plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
     _configure(copy, files, selection.nodes, ("-p", plugin))
@@ -1072,7 +1076,7 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     wanted = [mutant for _, mutants in targets.values() for mutant in mutants if _inside(mutant, regions)]
     if not wanted:
         return []
-    parts = _parts(copy, plugin, wanted, selection)
+    parts = _parts(tree, plugin, wanted, selection)
     _mutate(parts, req, files, selection.effort.time_limit)
     found = []
     for part in parts:
@@ -1082,11 +1086,12 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     return sorted(found, key=lambda mutant: (mutant.path, mutant.line, mutant.key))
 
 
-def _parts(copy: Path, plugin: str, wanted: Sequence[Mutant], selection: _Selection) -> list[_Part]:
+def _parts(tree: Path, plugin: str, wanted: Sequence[Mutant], selection: _Selection) -> list[_Part]:
     """Split the mutants over the workers, taking turns, and give each worker a tree that no other one writes to."""
     effort = selection.effort
-    marked = {mutant.key for mutant in wanted if _from_root(effort.folder, mutant).fingerprint in effort.marks}
-    tree = copy.parents[len(PurePosixPath(effort.folder).parts) - 1] if effort.folder != "." else copy
+    marked: set[str] = set()
+    if effort.marks:  # each fingerprint takes a diff
+        marked = {mutant.key for mutant in wanted if _from_root(effort.folder, mutant).fingerprint in effort.marks}
     shares = [wanted[at :: effort.workers] for at in range(min(effort.workers, len(wanted)))]
     # Copy before anything of Earnest's own stands beside the files.
     trees = [tree, *(tree.parent / str(at) / "tree" for at in range(1, len(shares)))]
@@ -1104,7 +1109,6 @@ def _parts(copy: Path, plugin: str, wanted: Sequence[Mutant], selection: _Select
         order = {
             "names": names,
             "marked": sorted(marked.intersection(names)),
-            "marked_files": sorted({mutant.path for mutant in share if mutant.key in marked}),
             "surviving": sorted(_SURVIVING),
             "limit": effort.limit,
             "tally": tally,
@@ -1121,14 +1125,10 @@ def _parts(copy: Path, plugin: str, wanted: Sequence[Mutant], selection: _Select
             (own.parent / "tmp").mkdir()
             env["TMPDIR"] = str(own.parent / "tmp")
         # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
-        command = [sys.executable, "-P", "-s", str(runner), str(observer / "order.json")]
+        # With `-u` an error comes after what mutmut printed before it.
+        command = [sys.executable, "-u", "-P", "-s", str(runner), str(observer / "order.json")]
         parts.append(_Part(place, observer, frozenset(names), command, env))
     return parts
-
-
-def _moved(entry: str, tree: Path, own: Path) -> str:
-    path = Path(entry)
-    return str(own / path.relative_to(tree)) if path.is_relative_to(tree) else entry
 
 
 def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: float) -> None:
@@ -1142,17 +1142,18 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
     children: list[subprocess.Popen[bytes]] = []
     try:
         for part in parts:
-            children.append(  # noqa: PERF401 - an interrupt must find those already started
-                subprocess.Popen(  # noqa: S603
-                    part.command,
-                    cwd=part.copy,
-                    env=part.env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
+            with (part.observer / "output").open("wb") as output:
+                children.append(  # an interrupt must find those already started
+                    subprocess.Popen(  # noqa: S603
+                        part.command,
+                        cwd=part.copy,
+                        env=part.env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=output,  # where mutmut says why the unmutated tests fail
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
                 )
-            )
         last = [(started, _progress(part, files)) for part in parts]
         while running := [at for at, child in enumerate(children) if child.returncode is None]:
             for at in running:
@@ -1167,7 +1168,7 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
                 _end(children[at])  # at once, while no new group can have its number
                 if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
                     msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
-                    raise EvidenceError(msg)
+                    raise EvidenceError(msg + _last_lines(parts[at].observer / "output"))
     finally:
         for child in children:
             if child.returncode is None:
@@ -1179,6 +1180,15 @@ def _end(child: subprocess.Popen[bytes]) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS refuses a group of ended processes
         os.killpg(child.pid, signal.SIGKILL)
     child.wait()
+
+
+def _last_lines(output: Path) -> str:
+    """Quote the end of what a failed run wrote, or nothing if it wrote nothing."""
+    with output.open("rb") as file:
+        file.seek(max(0, output.stat().st_size - 2000))
+        text = file.read().decode(errors="replace").replace("\r\n", "\n")
+    lines = [line.rpartition("\r")[2] for line in text.split("\n") if line.strip()][-10:]  # a spinner's last state
+    return "\n  ".join([":", *map(judge.escaped, lines)]) if lines else ""
 
 
 def _progress(part: _Part, files: Sequence[str]) -> list[int]:

@@ -3,19 +3,18 @@
 import json
 import re
 
+from tests.equivalent_support import MARK, REQ, YES
 from tests.own_package_support import FOLDER, small_package
-from tests.sarif import read, results, run_earnest, write
+from tests.sarif import located, read, results, run_earnest, write
 from tests.spec_text import SPEC
 
 
-REQ = "shop-req-1"
 CODE = f"{FOLDER}/src/pkg/value.py"
 LINES = 15
 SOURCE = "def value():\n    x = 1\n" + "".join(f"    x = x + {n}\n" for n in range(1, LINES + 1)) + "    return x\n"
 TOTAL = 1 + sum(range(1, LINES + 1))
 WEAK = f"assert value() < {TOTAL * 10}"
 LAST = LINES + 2  # the last line with a mutant
-MARK = re.compile(r"_mutmut_\d+ turns [^;]*?(\*\*Equivalent\*\*: shop-req-1 at ([0-9a-f]{32}), )<reason>")
 
 
 def weak_project(root, body=WEAK, settings=""):
@@ -32,9 +31,7 @@ def weak_project(root, body=WEAK, settings=""):
 def failures(run):
     """Return the line and the message of each `evidence-failed` error."""
     found = [each for each in results(run) if each["ruleId"] == "earnest/evidence-failed"]
-    return [
-        (each["locations"][0]["physicalLocation"]["region"]["startLine"], each["message"]["text"]) for each in found
-    ]
+    return [(located(each)[1], each["message"]["text"]) for each in found]
 
 
 def untried(run):
@@ -60,5 +57,5 @@ def mark_last(root):
         spec.replace("\n\n#### Scenario", f"\n\n{mark}the caller only needs a small number\n\n#### Scenario", 1),
     )
     answers = json.loads(read(root, "stub.json"))
-    answers[REQ]["equivalent"] = {fingerprint: {"result": "equivalent", "reasoning": "Both stay small."}}
+    answers[REQ]["equivalent"] = {fingerprint: YES}
     write(root, "stub.json", json.dumps(answers))

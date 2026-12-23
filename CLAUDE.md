@@ -106,6 +106,8 @@ Non-obvious rules:
   `evidence._inside`, says what is tried, counted and credited. A mutant left out by the stop has the code `_UNTRIED`,
   which always fails its requirement. A missing result without the runner's `stopped` file is incomplete (exit 2).
   `--all-mutants` never stops early. Nothing is cached across runs or requirements.
+  The runner replaces private functions of mutmut 3.8, so `pyproject.toml` allows no later minor version. One that is
+  missing must fail loudly. Check all of them before you raise the pin.
 - Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without
   a call that mutmut sees.
   Never add a mark on your own: a person decides on each one.

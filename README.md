@@ -204,9 +204,10 @@ time_limit = 7200  # seconds for the mutation run of one requirement, 14400 (4 h
 Each of several workers has its own copy of the project and its own temporary folder (`TMPDIR`), so tests that write files
 there do not meet. Earnest cannot separate anything else that tests share: network ports, databases, services and
 fixed absolute paths such as `/tmp/shop.db`. Keep one worker if your tests use those. Otherwise a mutant can count as
-detected because two workers disturbed each other. Each worker also first runs the tests without a mutation, so more
+detected because two workers disturbed each other, and a requirement can pass that would fail with one. Each worker also first runs the tests without a mutation, so more
 workers help only when there are many mutants or slow tests. With an early stop, the number of workers can change which
-survivors are shown, and whether a mutant without a clear result is reached (exit 2 instead of 1). It never makes a pass.
+survivors are shown, and whether a mutant without a clear result is reached (exit 2 instead of 1). An early stop never
+makes a pass.
 
 A check stops with exit 2 and saves nothing when a worker finishes no mutant for 15 minutes, or when the requirement's
 run takes longer than `time_limit`. Neither is ever a pass. Every other run of pytest or a tool has 15 minutes in total,

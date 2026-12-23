@@ -53,7 +53,7 @@ def test_a_terminated_earnest_kills_the_processes_its_command_started(tmp_path):
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
     script = (
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda root: evidence._process({command!r}, None, {{}})\n"
+        f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
@@ -83,7 +83,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path
     command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
     script = (
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda root: evidence._process({command!r}, None, {{}})\n"
+        f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE)
@@ -141,7 +141,7 @@ def _check_with_stdout_raising(tmp_path, raising):
         "        pass\n"
         "    def fileno(self):\n"
         "        return 1\n"
-        "cli._check = lambda root: cli._Result(log='log', summary='summary', code=0)\n"
+        "cli._check = lambda *_, **_options: cli._Result(log='log', summary='summary', code=0)\n"
         "sys.stdout = Failing()\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
@@ -182,7 +182,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_byt
     script = (
         "import sys\n"
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda root: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
+        f"cli._check = lambda *_, **_options: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     child = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)

@@ -755,8 +755,9 @@ survivors. Every other rule SHALL stay the same, so the option SHALL NOT turn a 
 
 `earnest check` SHALL split each requirement's Python mutants over as many workers as `workers` under `[mutation]` in
 `earnest.toml` says, by default one. Each of several workers SHALL have its own copy of the project and its own temporary
-folder. The survivors of all workers count together. The number of workers SHALL NOT change which mutants count or
-what detects them. A setting that is not a whole number of 1 or more SHALL exit 2 before any test runs.
+folder. The survivors of all workers count together. If the tests share nothing outside those two, the number of workers
+SHALL NOT change which mutants count or what detects them. A setting that is not a whole number of 1 or more SHALL exit
+2 before any test runs.
 
 #### Scenario: Several workers give the result of one
 

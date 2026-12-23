@@ -7,7 +7,6 @@ import subprocess
 import sys
 import time
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -24,62 +23,60 @@ from tests.sarif import write
 REQ = "shop-req-1"
 PATH = "src/a.py"
 OTHER = "src/b.py"
+REPLACED = ["collect_source_file_mutation_data", "_register_mutant_result", "estimated_worst_case_time", "print_stats"]
 
 
 class Mutmut:
-    """Try the named mutants in mutmut's way: those without a test first and unregistered, then by estimated time."""
+    """Try mutants in mutmut's way: by estimated time, and without registering those that have no test."""
+
+    print_stats = None
 
     def __init__(self, codes, alone=()):  # noqa: D107
-        self.codes, self.file = codes, SimpleNamespace(exit_code_by_key=dict.fromkeys(codes.keys() - set(alone)))
+        self.codes, self.file = (
+            codes,
+            SimpleNamespace(exit_code_by_key={name: None for name in codes if name not in alone}),
+        )
         self.other = SimpleNamespace(exit_code_by_key=dict.fromkeys(alone))
         self.tried, self.stopped = [], False
 
-    def file_of(self, name):
-        return self.other if name in self.other.exit_code_by_key else self.file
-
-    def save(self):
-        for path, file in ((PATH, self.file), (OTHER, self.other)):
-            write(Path("mutants"), f"{path}.meta", json.dumps({"exit_code_by_key": file.exit_code_by_key}))
-
-    def tests_for_mutant_names(self, names):
-        return {"tests/a.py::test_b", "tests/a.py::test_a"}
+    def collect_source_file_mutation_data(self, *, mutant_names):
+        assert not mutant_names  # mutmut then runs the unmutated tests in their configured order
+        files = {PATH: self.file, OTHER: self.other}
+        return [(file, name, None) for file in files.values() for name in file.exit_code_by_key], files
 
     def estimated_worst_case_time(self, name):
         return float(name)
 
     def _register_mutant_result(self, result, submitted):
         submitted[result.name].exit_code_by_key[result.name] = result.code
-        self.save()
 
     def _run(self, names, workers):
         assert workers == 1
-        self.clean = self.tests_for_mutant_names(names)
-        self.save()
+        mutants, _ = self.collect_source_file_mutation_data(mutant_names=names)
+        self.print_stats({}, force_output=True)
         submitted = {}
         try:
-            for name in sorted(names, key=self.estimated_worst_case_time):
+            for file, name, _ in sorted(mutants, key=lambda each: self.estimated_worst_case_time(each[1])):
                 self.tried.append(name)
                 if self.codes[name] == 33:
-                    self.file_of(name).exit_code_by_key[name] = 33
-                    self.save()
+                    file.exit_code_by_key[name] = 33
                     continue
-                submitted[name] = self.file_of(name)
+                submitted[name] = file
                 self._register_mutant_result(SimpleNamespace(name=name, code=self.codes[name]), submitted)
         except KeyboardInterrupt:
             self.stopped = True
 
 
-def tried(tmp_path, codes, *, limit=2, marked=(), others=0, tool=Mutmut, alone=()):
+def tried(tmp_path, codes, *, limit=2, marked=(), others=0, tool=Mutmut, alone=(), unwanted=()):
     """Run the runner on numbered mutants with these codes, and check that its marker tells whether it stopped.
 
-    The mutants in alone are in a file of their own.
+    The mutants in alone are in a file of their own. The run is not asked to try those in unwanted.
     """
     mutmut = tool({str(at): code for at, code in enumerate(codes)}, alone)
     (tmp_path / "tally").write_text("." * others)
-    order = {"names": list(mutmut.codes), "marked": list(marked), "surviving": [0, 5, 33], "limit": limit}
-    order |= {"marked_files": [PATH, OTHER], "tally": str(tmp_path / "tally"), "stopped": str(tmp_path / "stopped")}
-    with contextlib.chdir(tmp_path):
-        mutmut_runner.run(mutmut, order)
+    names = [name for name in mutmut.codes if name not in unwanted]
+    order = {"names": names, "marked": list(marked), "surviving": [0, 5, 33], "limit": limit}
+    mutmut_runner.run(mutmut, order | {"tally": str(tmp_path / "tally"), "stopped": str(tmp_path / "stopped")})
     assert (tmp_path / "stopped").exists() is mutmut.stopped
     return mutmut
 
@@ -124,19 +121,22 @@ def test_a_marked_mutant_without_a_test_in_a_file_of_its_own_does_not_hold_up_th
 
 
 # [utest->earnest-req-103]
-def test_the_unmutated_tests_run_as_configured_and_not_in_the_order_of_a_set(tmp_path):
-    assert tried(tmp_path, [1]).clean == set()  # mutmut then takes the configured selection
+def test_only_the_named_mutants_are_tried_and_counted(tmp_path):
+    assert tried(tmp_path, [0, 0, 1, 0, 0], unwanted=["0", "3"]).tried == ["1", "2", "4"]
 
 
 # [utest->earnest-req-103]
-def test_without_mutmuts_private_function_every_mutant_is_tried(tmp_path):
-    class Other(Mutmut):
-        _register_mutant_result = None
-
-        def _run(self, names, workers):
-            self.tried = names
-
-    assert tried(tmp_path, [0, 0, 0], tool=Other).tried == ["0", "1", "2"]
+@pytest.mark.parametrize(
+    "name",
+    REPLACED,
+)
+def test_a_missing_private_function_of_mutmut_is_an_error_before_it_runs(tmp_path, name):
+    tool = Mutmut({"0": 0})
+    parts = {each: getattr(tool, each) for each in (*REPLACED, "_run") if each != name}
+    order = {"names": ["0"], "marked": [], "surviving": [0], "limit": 2, "tally": str(tmp_path), "stopped": ""}
+    with pytest.raises(AttributeError, match=name):
+        mutmut_runner.run(SimpleNamespace(**parts), order)
+    assert tool.tried == []
 
 
 # [utest->earnest-req-104]
@@ -229,7 +229,7 @@ def split(tmp_path, wanted, **effort):
     write(tree, "data.txt", "shared\n")
     paths = (str(tree / FOLDER / "mutants/src"), "/elsewhere")
     selection = _Selection((), frozenset(), paths, _Effort(FOLDER, **effort))
-    parts = evidence._parts(tree / FOLDER, "plugin", wanted, selection)
+    parts = evidence._parts(tree, "plugin", wanted, selection)
     return parts, [json.loads((part.observer / "order.json").read_text()) for part in parts]
 
 
@@ -265,7 +265,6 @@ def test_a_run_knows_its_marked_mutants_by_their_path_from_the_top_folder(tmp_pa
     marks = frozenset({mutant(2, path=f"{FOLDER}/{PATH}").fingerprint, mutant(3).fingerprint})
     _, (order,) = split(tmp_path, [mutant(line) for line in range(1, 4)], marks=marks, limit=20)
     assert order["marked"] == [TWO]
-    assert order["marked_files"] == [PATH]
     assert order["limit"] == 20
 
 
@@ -390,18 +389,33 @@ def test_one_failed_worker_fails_the_run_and_stops_the_others(tmp_path, started)
     assert all(map(ended, tuple(started)))
 
 
+# [utest->earnest-req-106]
+def test_a_failed_run_quotes_the_last_lines_that_it_wrote(tmp_path, started):
+    script = (
+        "import sys; print('early ' * 999); print('\\n'.join(map(str, range(20))), flush=True); sys.exit('why\\x1b[2J')"
+    )
+    with pytest.raises(evidence.EvidenceError) as caught:
+        mutate([process(tmp_path, "one", script)])
+    first, *quoted = str(caught.value).split("\n")
+    assert first.endswith("so its run is incomplete:")
+    assert quoted == [*(f"  {at}" for at in range(11, 20)), "  why\\x1b[2J"]
+    assert "early" not in str(caught.value)
+
+
 # [utest->earnest-req-104]
-@pytest.mark.parametrize(("args", "expected"), [((), {}), (("--all-mutants",), {"every": True})])
-def test_the_option_for_all_mutants_reaches_the_check(monkeypatch, args, expected):
+@pytest.mark.parametrize("observed", [False, True])
+@pytest.mark.parametrize("every", [False, True])
+def test_the_option_for_all_mutants_reaches_the_check(monkeypatch, every, observed):
     seen = []
 
-    def check(root, **options):
+    def check(*_, **options):
         seen.append(options)
         return cli._Result("", "", 0)
 
     monkeypatch.setattr(cli, "_check", check)
-    assert cli.main(["check", *args]) == 0
-    assert seen == [expected]
+    observation = {} if observed else None
+    assert cli.main(["check", *["--all-mutants"][: int(every)]], _observation=observation) == 0
+    assert seen == [{"every": every}]
 
 
 # [utest->earnest-req-104]
