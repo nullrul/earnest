@@ -88,21 +88,18 @@ def test_same_nodes_real_coverage_requires_the_original_attempt(siblings, monkey
 
 @pytest.fixture
 def campaigns(monkeypatch):
-    """Keep the exact configured nodes and the exit of each real mutmut run."""
-    launch = evidence._run
+    """Keep the exact configured nodes of each real mutmut run that ended without an error."""
+    launch = evidence._mutate
     runs = []
 
-    def observe(command, root, env):
-        if "mutmut" not in command:
-            return launch(command, root, env)
+    def observe(parts, *args):
         config = configparser.ConfigParser()
-        config.read(root / "setup.cfg")
+        config.read(parts[0].copy / "setup.cfg")
         selected = config["mutmut"]["pytest_add_cli_args_test_selection"].strip().splitlines()
-        code = launch(command, root, env)
-        runs.append((sorted(selected), code))
-        return code
+        launch(parts, *args)
+        runs.append(sorted(selected))
 
-    monkeypatch.setattr(evidence, "_run", observe)
+    monkeypatch.setattr(evidence, "_mutate", observe)
     return runs
 
 
@@ -160,7 +157,7 @@ def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campa
     ]
     levels = dict.fromkeys(structural.traced(index), "judged")
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert campaigns == [(NOTICE_SELECTION, 0)]
+    assert campaigns == [NOTICE_SELECTION]
     assert {mutant.subject for mutant in found.mutants} == {"checkout-req-2"}
     fresh = evidence.entries(repo, index, levels, found, evidence.evidence_failed(repo, index, found))
     assert {key: value["result"] for key, value in fresh.items()} == {"checkout-req-2": "passed"}
@@ -177,7 +174,7 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     index = measured.index
     levels = structural.traced(index)
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert sorted(campaigns) == sorted([(RATE_SELECTION, 0), (NOTICE_SELECTION, 0), (AUDIT_SELECTION, 0)])
+    assert sorted(campaigns) == sorted([RATE_SELECTION, NOTICE_SELECTION, AUDIT_SELECTION])
     region = [
         mutant
         for mutant in found.mutants

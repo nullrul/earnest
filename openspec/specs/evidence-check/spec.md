@@ -11,7 +11,7 @@ Show the repo maintainer and the coding agent which requirements have tests that
 `earnest-req-4`
 
 `earnest check` SHALL judge production lines measured per tagged test and linked BDD case. It SHALL
-report an error for misses at each original file and line even if others detect them. Jest detection needs a passing original
+report an error for each miss it finds at its original file and line even if others detect it. Jest detection needs a passing original
 and an executed mutation that fails an owner assertion. An incomplete campaign, compilation failure, type-check
 rejection, timeout or runner error SHALL take precedence. Explain the failure, exit 2 and preserve the
 prior assessment.
@@ -687,3 +687,100 @@ fail.
   that checks the code after each test
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the requirement reaches evidenced and the check exits 0
+
+### Requirement: A mutation run tries only measured mutants and ends once it has failed
+
+`earnest-req-103`
+
+`earnest check` SHALL try only the Python mutants on a requirement's measured lines. After 20 survivors without an
+`**Equivalent**` mark it SHALL stop that requirement's run, but not before every marked mutant was tried. A requirement
+whose run stopped SHALL fail, whatever the judge says about its survivors. The error SHALL count the measured mutants
+not tried and name `--all-mutants`. A missing result without this stop, or an inconclusive one, SHALL still exit 2.
+
+**Decision**: 20 survivors already fail the requirement, and each one reruns all its tests.
+
+#### Scenario: Enough survivors end a requirement's mutation run
+
+`earnest-scn-280`
+
+- **GIVEN** the repo maintainer has a requirement whose two linked cases check so little that 31 mutants survive
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the summary and the SARIF log say how many measured mutants were not tried and name `--all-mutants`
+- **AND** the requirement stays judged with a failed result and the check exits 1
+
+#### Scenario: A marked survivor is judged before the run ends early
+
+`earnest-scn-281`
+
+- **GIVEN** the repo maintainer has marked a survivor on the last line of the same code, and the offline judge confirms it
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the report holds the `earnest/equivalent` note for the mark and no `earnest/equivalent-drift` warning
+- **AND** it says how many measured mutants were not tried, the requirement stays judged and the check exits 1
+
+#### Scenario: An inconclusive mutant outweighs an early end
+
+`earnest-scn-282`
+
+- **GIVEN** the repo maintainer has the same code, and one of the first mutants makes the tests end their own process
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the message calls the mutation run incomplete, no assessment is saved and the check exits 2
+
+### Requirement: An option tries every measured mutant
+
+`earnest-req-104`
+
+`earnest check --all-mutants` SHALL try every measured mutant of each requirement and never stop a run for its
+survivors. Every other rule SHALL stay the same, so the option SHALL NOT turn a failure into a pass.
+
+#### Scenario: The option for all mutants gives the full list of survivors
+
+`earnest-scn-283`
+
+- **GIVEN** the repo maintainer has a requirement whose two linked cases check so little that 31 mutants survive
+- **WHEN** the coding agent runs `earnest check --all-mutants` with a satisfying offline judge
+- **THEN** the report names all 31 survivors at their lines and counts no mutant as not tried
+- **AND** the requirement stays judged with a failed result and the check exits 1
+
+### Requirement: Several workers can share a mutation run
+
+`earnest-req-105`
+
+`earnest check` SHALL split each requirement's Python mutants over as many workers as `workers` under `[mutation]` in
+`earnest.toml` says, by default one. Each of several workers SHALL have its own copy of the project and its own temporary
+folder. The survivors of all workers count together. The number of workers SHALL NOT change which mutants count or
+what detects them. A setting that is not a whole number of 1 or more SHALL exit 2 before any test runs.
+
+#### Scenario: Several workers give the result of one
+
+`earnest-scn-284`
+
+- **GIVEN** the repo maintainer has weak tests that fail if a file of a fixed name already stands in their folder or in
+  the temporary folder
+- **WHEN** the coding agent runs `earnest check --all-mutants` with one worker and then with three
+- **THEN** both reports and both saved assessments are the same and both checks exit 1
+
+#### Scenario: A wrong mutation setting stops the check before any test runs
+
+`earnest-scn-285`
+
+- **GIVEN** the repo maintainer has an `earnest.toml` whose `workers` is 0 or no number, whose `time_limit` is a text, or
+  that has an unknown key under `[mutation]`
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** each check names `earnest.toml` and the setting, runs no test and exits 2
+
+### Requirement: A mutation run has a limit for each mutant and one in total
+
+`earnest-req-106`
+
+`earnest check` SHALL stop a requirement's Python mutation run when one of its workers finishes no mutant for 900
+seconds, or when the run takes longer in total than `time_limit` under `[mutation]` in `earnest.toml`, by default 14400
+seconds. It SHALL then end every process of the run, save nothing and exit 2 with the limit that was passed. Every other
+run of a tool SHALL keep its total of 900 seconds.
+
+#### Scenario: A mutation run over its total time ends without a result
+
+`earnest-scn-286`
+
+- **GIVEN** the repo maintainer has set `time_limit` to 1, and each linked case takes longer than that
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message names the requirement, the limit and the setting, no assessment is saved and the check exits 2

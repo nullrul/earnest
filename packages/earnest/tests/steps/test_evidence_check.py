@@ -113,8 +113,9 @@ def previous_assessment(repo):
 
 @when("the coding agent runs earnest check and the mutation runner reports a timeout", target_fixture="run")
 def timed_out_mutation(repo, monkeypatch, capsys):
-    def timed_out(root, index, levels, *, failing, jest):
+    def timed_out(root, index, levels, *, failing, jest, every):
         assert jest is None
+        assert not every
         assert not failing
         assert levels["checkout-req-1"] == "judged"
         mutant = evidence.Mutant("src/checkout/auth.py", 10, "x_count_failed_logins__mutmut_1", 36, "checkout-req-1")

@@ -5,6 +5,7 @@ import json
 import signal
 import subprocess
 import sys
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -350,28 +351,31 @@ def recording(monkeypatch):
     def record(command, root, env):
         if command[1:3] == ["-m", "pytest"]:
             calls.append(command)
-        if command[1:5] == ["-P", "-s", "-m", "mutmut"]:
-            calls.append(command)
-            cfg = configparser.ConfigParser()
-            cfg.read(root / "setup.cfg")
-            targets = cfg["mutmut"]["pytest_add_cli_args_test_selection"].splitlines()
-            stats = {"duration_by_test": {node.removeprefix("./"): 0.1 for node in targets if node}}
-            write(root, "mutants/mutmut-stats.json", json.dumps(stats))
-            return subprocess.CompletedProcess(command, 0, b"", b"")
         return process(command, root, env)
 
-    def killed(copy, path, subject):
-        lines = (copy / path).read_text(encoding="utf-8").count("\n") + 1
-        return [evidence.Mutant(path, line, f"m.x_f__mutmut_{line}", 1, subject) for line in range(1, lines + 1)]
+    def mutate(parts, req, files, time_limit):
+        ((root, _, _, command, _),) = parts
+        calls.append([*command[:3], "mutmut", req])
+        cfg = configparser.ConfigParser()
+        cfg.read(root / "setup.cfg")
+        targets = cfg["mutmut"]["pytest_add_cli_args_test_selection"].splitlines()
+        stats = {"duration_by_test": {node.removeprefix("./"): 0.1 for node in targets if node}}
+        write(root, "mutants/mutmut-stats.json", json.dumps(stats))
 
-    def targets(copy, req, regions):
-        paths = {region.path for region in regions}
-        return {path: {mutant.key for mutant in killed(copy, path, req)} for path in paths}
+    def mutants(copy, path, subject):
+        lines = (copy / path).read_text(encoding="utf-8").count("\n") + 1
+        return [evidence.Mutant(path, line, f"m.x_f__mutmut_{line}", None, subject) for line in range(1, lines + 1)]
+
+    def killed(part, targets):
+        return [
+            replace(mutant, code=1) for _, found in targets.values() for mutant in found if mutant.key in part.names
+        ]
 
     monkeypatch.setattr(evidence, "_process", record)
+    monkeypatch.setattr(evidence, "_mutate", mutate)
     # This fake tool generates a mutant on every line and reports them all killed.
-    monkeypatch.setattr(evidence, "_targets", targets)
-    monkeypatch.setattr(evidence, "_mutants", killed)
+    monkeypatch.setattr(evidence, "_targets", lambda copy, req, files: {f: ("", mutants(copy, f, req)) for f in files})
+    monkeypatch.setattr(evidence, "_tried", killed)
     monkeypatch.setattr(evidence, "_proven", lambda found, _: found)
     return calls
 
@@ -384,7 +388,7 @@ def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture
     assert code == 0, err
     suite, *campaigns = calls
     assert any(part.startswith("--junitxml=") for part in suite)
-    assert [cmd[1:] for cmd in campaigns] == [["-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]] * len(CANNED)
+    assert [cmd[1:] for cmd in campaigns] == [["-P", "-s", "mutmut", req] for req in CANNED]
     calls.clear()
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
@@ -400,14 +404,12 @@ def test_an_incomplete_mutation_stops_before_the_next_requirement(fixture_repo, 
     repo = fixture_repo("seeded-change")
     calls = recording(monkeypatch)
 
-    def incomplete(copy, path, subject):
-        return [evidence.Mutant(path, 5, "m.x_f__mutmut_1", 36, subject)]
-
-    monkeypatch.setattr(evidence, "_mutants", incomplete)
+    killed = evidence._tried
+    monkeypatch.setattr(evidence, "_tried", lambda *args: [replace(each, code=36) for each in killed(*args)])
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert (code, out) == (2, "")
     assert "timeout" in err
-    assert [cmd[cmd.index("-m") + 1] for cmd in calls] == ["pytest", "mutmut"]
+    assert ["mutmut" in cmd for cmd in calls] == [False, True]
     assert not (repo / ASSESSMENT).exists()
 
 
@@ -430,11 +432,11 @@ def test_check_raises_each_judged_requirement_with_no_surviving_mutant_to_eviden
 
 def test_a_mutmut_that_cannot_run_exits_two_with_one_line(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
-    run_command = evidence._run
-    monkeypatch.setattr(
-        evidence, "_run", lambda command, *args: None if "mutmut" in command else run_command(command, *args)
-    )
-    code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
+    write(tmp_path, "sleeping.py", "import time; time.sleep(60)")
+    monkeypatch.setattr(evidence, "_RUNNER", tmp_path / "sleeping.py")
+    repo = fixture_repo("seeded-change")
+    write(repo, "earnest.toml", "[mutation]\ntime_limit = 1\n")
+    code, out, err = run(repo, monkeypatch, capsys, "check")
     assert (code, out) == (2, "")
     assert err.startswith("earnest: ")
     assert "timed out" in err
@@ -470,22 +472,21 @@ def test_an_edit_during_a_later_mutation_campaign_preserves_the_assessment(fixtu
     seed_evidence(repo, {"checkout-req-2": STALE})
     before = (repo / ASSESSMENT).read_bytes()
     recording(monkeypatch)
-    killed = evidence._mutants
+    mutate = evidence._mutate
     source = repo / "src/checkout/auth.py"
     original = source.read_text(encoding="utf-8")
     edited = original.replace('return "Try again later."', 'return "Try again later."  # edited')
     assert edited != original
     completed = set()
 
-    def edit_during_audit(copy, path, subject):
+    def edit_during_audit(parts, subject, *args):
         if subject == "checkout-req-3":
             assert "checkout-req-2" in completed
             source.write_text(edited, encoding="utf-8")
-        results = killed(copy, path, subject)
+        mutate(parts, subject, *args)
         completed.add(subject)
-        return results
 
-    monkeypatch.setattr(evidence, "_mutants", edit_during_audit)
+    monkeypatch.setattr(evidence, "_mutate", edit_during_audit)
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert source.read_text(encoding="utf-8") == edited
     assert (code, out) == (2, "")
@@ -518,7 +519,6 @@ def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
         ("job", "exited with 1 for checkout-req-2"),
         ("partial", "auth.py"),
         ("wrong module", "auth.py"),
-        ("empty", "no mutants for checkout-req-2"),
     ],
 )
 def test_incomplete_mutation_work_preserves_the_assessment(
@@ -528,17 +528,20 @@ def test_incomplete_mutation_work_preserves_the_assessment(
     repo = fixture_repo("seeded-change")
     seed_evidence(repo, {"checkout-req-1": STALE})
     before = (repo / ASSESSMENT).read_bytes()
-    process = evidence._process
+    process, mutate = evidence._process, evidence._mutate
 
-    def incomplete(command, root, env):
-        if failure == "generator" and command[-1] == evidence._TARGETS:
-            return subprocess.CompletedProcess(command, 1, b"False\n", b"")
-        if failure == "job" and "mutmut" in command:
-            return subprocess.CompletedProcess(command, 1, b"", b"")
-        result = process(command, root, env)
-        if failure in ("partial", "wrong module") and "mutmut" in command:
+    def generate(command, root, env):
+        if evidence._TARGETS in command:
+            return subprocess.CompletedProcess(command, 1, b"{}\n", b"")
+        return process(command, root, env)
+
+    def incomplete(parts, *args):
+        if failure == "job":
+            parts = [each._replace(command=[sys.executable, "-c", "raise SystemExit(1)"]) for each in parts]
+        mutate(parts, *args)
+        if failure in ("partial", "wrong module"):
             # Keep genuine kills in the disposable report. Change one association only.
-            report = root / "mutants/src/checkout/auth.py.meta"
+            report = parts[0].copy / "mutants/src/checkout/auth.py.meta"
             data = json.loads(report.read_text(encoding="utf-8"))
             codes = data["exit_code_by_key"]
             assert len(codes) > 1
@@ -546,11 +549,10 @@ def test_incomplete_mutation_work_preserves_the_assessment(
             if failure == "wrong module":
                 codes["unrelated." + key.rpartition(".")[2]] = code
             report.write_text(json.dumps(data), encoding="utf-8")
-        return result
 
-    monkeypatch.setattr(evidence, "_process", incomplete)
-    if failure == "empty":
-        monkeypatch.setattr(evidence, "_mutants", lambda *_: [])
+    if failure == "generator":
+        monkeypatch.setattr(evidence, "_process", generate)
+    monkeypatch.setattr(evidence, "_mutate", incomplete)
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert (code, out) == (2, "")
     assert "mutmut" in err

@@ -7,6 +7,7 @@ import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TypedDict
 
@@ -149,6 +150,12 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
         command.add_argument(
             "--change", action="append", metavar="NAME", help="apply one open change to the main specs"
         )
+    check.add_argument(
+        "--all-mutants",
+        action="store_true",
+        help=f"try every mutant of the measured Python code, also after the {evidence.SURVIVOR_LIMIT} survivors that"
+        " otherwise end a requirement's run; the exit code follows the same rules",
+    )
     args = parser.parse_args(argv)
     if args.change and len(args.change) > 1:
         parser.error("--change selects one open change and can only be given once")
@@ -157,7 +164,9 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
         root = Path.cwd()
         if observation is not None and args.command == "check":
             return _check(root, change, observation).code
-        handler = _lint if args.command == "lint" else _check
+        handler: Callable[..., _Result] = _lint if args.command == "lint" else _check
+        if getattr(args, "all_mutants", False):
+            handler = partial(_check, every=True)
         result = handler(root) if change is None else handler(root, change)
     except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
         if observation is None:
@@ -329,7 +338,9 @@ def _observe_mutations(
         observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
 
 
-def _check(root: Path, change: str | None = None, observation: _Observation | None = None) -> _Result:
+def _check(
+    root: Path, change: str | None = None, observation: _Observation | None = None, *, every: bool = False
+) -> _Result:
     """Require current test passes before judgement or reuse, then save the completed mutation check."""
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
     scope = "main" if change is None else f"change:{change}"
@@ -364,7 +375,7 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     judged = judge.judge(index, levels, model, root, record)
     evidence.verify_inputs(root, version, scope)
     evidence.verify_tools(root, measured)
-    proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest)
+    proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest, every=every)
     proof, marks = _settled(root, index, proof, model, record)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
