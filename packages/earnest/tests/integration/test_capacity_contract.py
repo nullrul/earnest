@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import earnest
+
 
 EXAMPLE = Path("examples/capacity-counter")
 SPEC = "openspec/specs/remaining-capacity/spec.md"
@@ -47,7 +49,7 @@ def _without_lean(root):
     run = subprocess.run(
         [sys.executable, "-B", EXAMPLE / "validate.py", "prepare"],
         cwd=root,
-        env={"PATH": str(empty)},
+        env={"PATH": str(empty), "PYTHONPATH": str(Path(earnest.__file__).parents[1])},
         capture_output=True,
         text=True,
         timeout=15,
