@@ -51,6 +51,16 @@ Feature: Spec lint
     And the finding at "openspec/specs/orders/spec.md" line 9 says "tag an integration test"
     And the finding at "tests/test_orders.py" line 1 says "does not need a `utest` cover"
 
+  @earnest-scn-333
+  Scenario: A Needs line in an HTML comment is an error
+    Given the repo maintainer has a unit-tested requirement with `Needs: utest, itest` inside an HTML comment
+    When the coding agent runs earnest lint
+    Then the SARIF log holds exactly these findings:
+      | rule              | file                          | line | level |
+      | earnest/near-miss | openspec/specs/orders/spec.md | 16   | error |
+    And the finding at "openspec/specs/orders/spec.md" line 16 says "move it out of the comment or delete it"
+    And the check exits with code 1
+
   @earnest-scn-17
   Scenario: A requirement without a statement or a scenario is a finding
     Given the repo maintainer's main specs hold a requirement whose text has neither SHALL nor MUST, and another with no scenario
@@ -61,6 +71,17 @@ Feature: Spec lint
       | earnest/no-scenario  | openspec/specs/orders/spec.md | 22   | error |
     And the finding at "openspec/specs/orders/spec.md" line 9 says "has no statement with SHALL or MUST"
     And the finding at "openspec/specs/orders/spec.md" line 22 says "has no scenario"
+    And the check exits with code 1
+
+  @earnest-scn-332
+  Scenario: A SHALL inside an HTML comment is no statement
+    Given the repo maintainer's main specs hold a requirement whose only SHALL is inside an HTML comment
+    And another requirement has a SHALL in its text and a MUST in a comment
+    When the coding agent runs earnest lint
+    Then the SARIF log holds exactly these findings:
+      | rule                 | file                          | line | level |
+      | earnest/no-statement | openspec/specs/orders/spec.md | 9    | error |
+    And the finding at "openspec/specs/orders/spec.md" line 9 says "SHALL or MUST outside any HTML comment"
     And the check exits with code 1
 
   @earnest-scn-18
@@ -147,3 +168,23 @@ Feature: Spec lint
     When the CI pipeline runs earnest lint without a judge
     Then lint traces both requirements without findings and exits 0
     And lint runs no tests and leaves the project unchanged
+
+  @earnest-scn-330
+  Scenario: An unclosed code fence above the requirements of a main spec is an error
+    Given the repo maintainer has two main specs that each open a code fence above their requirements and never close it
+    And one of the two fences is inside a leading `---` block
+    When the coding agent runs lint and check with a recording offline judge
+    Then both reports locate exactly these errors:
+      | rule               | file                           | line |
+      | earnest/open-fence | openspec/specs/orders/spec.md  | 3    |
+      | earnest/open-fence | openspec/specs/refunds/spec.md | 3    |
+    And both exit 1 with no test run and no judgement
+
+  @earnest-scn-331
+  Scenario: An unclosed code fence that hides an edit of the selected change is an error
+    Given the coding agent has a selected change whose code fence opens above a removal and never closes
+    When the coding agent runs both commands with the change selected and a recording offline judge
+    Then both reports locate exactly these errors:
+      | rule               | file                                          | line |
+      | earnest/open-fence | openspec/changes/preview/specs/orders/spec.md | 1    |
+    And both exit 1 with no test run and no judgement

@@ -202,11 +202,10 @@ def test_a_top_level_heading_cannot_cut_off_later_additions(tmp_path, text, embe
     ("tail", "hidden"),
     [
         ("# Notes\n\nSome notes.\n", True),
-        ("~~~md\nExample\n", True),
         ("~~~md\n# Notes\n~~~\n", False),
         ("## Notes\n\nSome notes.\n", False),
     ],
-    ids=["heading", "open-fence", "closed-fence", "section"],
+    ids=["heading", "closed-fence", "section"],
 )
 def test_a_fresh_addition_must_stay_visible_after_the_main_tail(tmp_path, tail, hidden):
     write(tmp_path, MAIN, main(item(1)) + tail)
@@ -227,9 +226,8 @@ def test_a_fresh_addition_must_stay_visible_after_the_main_tail(tmp_path, tail, 
         assert [(b.name, b.path) for b in found.blocks] == [("Count 1", MAIN), ("Count 2", PATH)]
 
 
-@pytest.mark.parametrize("tail", ["# Notes\n\nSome notes.\n", "~~~md\nExample\n"], ids=["heading", "open-fence"])
-def test_a_main_tail_allows_a_rename_and_an_addition_in_another_capability(tmp_path, tail):
-    write(tmp_path, MAIN, main(item(1)) + tail)
+def test_a_main_tail_allows_a_rename_and_an_addition_in_another_capability(tmp_path):
+    write(tmp_path, MAIN, main(item(1)) + "# Notes\n\nSome notes.\n")
     write(tmp_path, PATH, rename_section("Count 1", "Placed"))
     other = delta(CHANGE, "returns")
     write(tmp_path, other, section("ADDED", item(2)))
@@ -238,9 +236,8 @@ def test_a_main_tail_allows_a_rename_and_an_addition_in_another_capability(tmp_p
     assert [(b.name, b.path) for b in found.blocks] == [("Placed", MAIN), ("Count 2", other)]
 
 
-@pytest.mark.parametrize("tail", ["# Notes\n\nSome notes.\n", "~~~md\nExample\n"], ids=["heading", "open-fence"])
-def test_replacing_the_main_tail_before_adding_keeps_both_requirements_visible(tmp_path, tail):
-    write(tmp_path, MAIN, main(item(1)) + tail)
+def test_replacing_the_main_tail_before_adding_keeps_both_requirements_visible(tmp_path):
+    write(tmp_path, MAIN, main(item(1)) + "# Notes\n\nSome notes.\n")
     revised = "The counter SHALL show the order count."
     write(tmp_path, PATH, section("MODIFIED", item(1, statement=revised)) + section("ADDED", item(2)))
     found = specs.read(tmp_path, CHANGE)
@@ -277,8 +274,9 @@ def test_a_replacement_fence_cannot_hide_a_surviving_sibling(tmp_path, number, c
     write(tmp_path, MAIN, main(item(1), item(2)))
     write(tmp_path, PATH, section("MODIFIED", item(number) + "```md\nExample\n" + closing))
     found = specs.read(tmp_path, CHANGE)
-    if number == 1 and not closing:
-        assert (PATH, 17) in {(path, line) for path, line, _ in _errors(found)}
+    if not closing:
+        assert found.invalid
+        assert [(p.rule, p.path, p.line) for p in found.problems] == [("open-fence", PATH, 17)]
     else:
         assert not found.invalid
         assert [b.name for b in found.blocks] == ["Count 1", "Count 2"]
@@ -333,7 +331,11 @@ def test_recognized_operations_in_html_comments_apply_but_fenced_directives_do_n
     )
     write(tmp_path, PATH, text)
     found = specs.read(tmp_path, CHANGE)
-    assert not found.invalid
+    # The edits apply as archive applies them, but a reader sees no statement of the two requirements in comments.
+    assert [(p.rule, p.subject) for p in found.problems] == [
+        ("no-statement", "shop-req-4"),
+        ("no-statement", "shop-req-5"),
+    ]
     requirements = [i for i in found.items if i.id.kind == "req"]
     assert [(i.id.number, i.name) for i in requirements] == [
         (3, "Placed"),

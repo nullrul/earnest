@@ -160,7 +160,9 @@ def test_a_heading_inside_a_code_fence_is_text_and_so_is_the_word_shall(files_re
 def test_the_fences_of_markdown_hide_the_word_shall(files_repo, fence):
     body = f"### Requirement: Work\n\n`shop-req-1`\n\nThe system does it.\n\n{fence}\n\n#### Scenario: Seen\n\n`shop-scn-1`\n\ntext\n"
     found = read(files_repo, body)
-    assert [problem.rule for problem in found.problems] == ["no-statement"]
+    # A fence that would open inside another also leaves the outer one unclosed.
+    unclosed = ["open-fence"] if "``` text" in fence else []
+    assert [problem.rule for problem in found.problems] == [*unclosed, "no-statement"]
 
 
 def test_backticks_in_the_info_string_of_a_backtick_fence_open_no_fence(files_repo):
@@ -174,7 +176,7 @@ def test_backticks_in_the_info_string_of_a_backtick_fence_open_no_fence(files_re
 def test_an_unclosed_fence_runs_to_the_end_of_the_file_and_hides_the_scenario_heading_below_it(files_repo):
     body = "### Requirement: Work\n\n`shop-req-1`\n\nThe system does it.\n\n```\nSHALL\n\n#### Scenario: Seen\n\n`shop-scn-1`\n\ntext\n"
     found = read(files_repo, body)
-    assert [problem.rule for problem in found.problems] == ["no-statement", "no-scenario"]
+    assert [problem.rule for problem in found.problems] == ["open-fence", "no-statement", "no-scenario"]
 
 
 def test_the_statement_keeps_its_line_breaks_and_fences_and_loses_its_key_lines(files_repo):
