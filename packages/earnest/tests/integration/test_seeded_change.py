@@ -2,6 +2,8 @@
 
 import json
 
+from earnest import adapters, specs
+from earnest.index import build_index
 from tests.conftest import FIXTURES, lay_over
 from tests.sarif import REQUIREMENTS
 
@@ -29,10 +31,34 @@ def test_the_base_holds_the_seeded_lines(fixture_repo):
     assert [spec[n - 1] for n in (11, 26, 41)] == [f"`checkout-req-{n}`" for n in (1, 2, 3)]
     assert [spec[n - 1] for n in (18, 33, 47)] == [f"`checkout-scn-{n}`" for n in (1, 2, 3)]
     assert spec[28] == "when they may try again."
-    assert lines_of(repo, FEATURE)[2] == "  @checkout-scn-1"
+    feature = lines_of(repo, FEATURE)
+    assert [feature[n - 1] for n in (3, 9, 15)] == [f"  @checkout-scn-{n}" for n in (1, 2, 3)]
+    titles = [
+        "A member is locked out after five failed logins",
+        "A locked-out member is told when to try again",
+        "A lockout is recorded",
+    ]
+    assert [spec[n - 1] for n in (16, 31, 45)] == [f"#### Scenario: {title}" for title in titles]
+    assert [feature[n - 1] for n in (4, 10, 16)] == [f"  Scenario: {title}" for title in titles]
     tests = lines_of(repo, "tests/test_auth.py")
     assert [tests[n - 1] for n in (4, 9, 14)] == [f"# [utest->checkout-req-{n}]" for n in (1, 2, 3)]
     assert all("[impl->" not in line for line in lines_of(repo, "src/checkout/auth.py"))
+
+
+def test_the_three_seeded_pairs_have_one_static_binding_per_owner(fixture_repo):
+    repo = fixture_repo("seeded-change")
+    pairing = build_index(specs.read(repo), adapters.scan(repo)).pairing
+    assert not pairing.issues
+    assert not pairing.missing
+    assert not pairing.conflicts
+    assert sorted(
+        (str(p.parent.id), str(p.scenario.id), p.case.path, p.tag_line, p.case.line, [e.line for e in p.case.examples])
+        for p in pairing.pairs
+    ) == [
+        ("checkout-req-1", "checkout-scn-1", FEATURE, 3, 4, [4]),
+        ("checkout-req-2", "checkout-scn-2", FEATURE, 9, 10, [10]),
+        ("checkout-req-3", "checkout-scn-3", FEATURE, 15, 16, [16]),
+    ]
 
 
 def test_the_base_holds_the_m3_seeds(fixture_repo):

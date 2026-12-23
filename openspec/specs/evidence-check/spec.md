@@ -10,9 +10,11 @@ Show the repo maintainer and the coding agent which requirements have tests that
 
 `earnest-req-4`
 
-`earnest check` SHALL report an error for each deliberate break in a requirement's code that the requirement's tests fail
-to notice, at the file and line of the break. A requirement's code SHALL be the source lines its tagged tests execute,
-as measured by per-test coverage.
+`earnest check` SHALL judge production lines measured per tagged test and linked BDD case. It SHALL
+report an error for misses at each original file and line even if others detect them. Jest detection needs a passing original
+and an executed mutation that fails an owner assertion. An incomplete campaign, compilation failure, type-check
+rejection, timeout or runner error SHALL take precedence. Explain the failure, exit 2 and preserve the
+prior assessment.
 
 #### Scenario: Against the stub model the evidence check reports a surviving mutant in code its tagged test executes
 
@@ -21,15 +23,91 @@ as measured by per-test coverage.
 - **GIVEN** the repo maintainer's "seeded-change" repository, with a test too weak for its code, and the stub model as the judge
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** the SARIF log holds an error at each covered source line where a break went unnoticed
-- **AND** its only other finding is the warning for the test that the judge finds not satisfied
+- **AND** its only other findings are the warning for the test that the judge finds not satisfied and the note for the
+  function that no test runs
 - **AND** the check exits with code 1
+
+#### Scenario: The code that a requirement's tests run is judged and broken
+
+`earnest-scn-44`
+
+- **GIVEN** the repo maintainer's seeded checkout has a weak tagged notice test, unrelated code and an offline judge
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the saved implementation for the notice includes the two exercised bodies and excludes unrelated bodies
+- **AND** the report includes the implementation and test verdicts for the notice
+- **AND** its surviving mutations are attributed to the notice at the two exercised lines only
+- **AND** the only finding on the unused function is a separate `earnest/uncovered` note at its file and line
+- **AND** the check exits 1
+
+#### Scenario: An inconclusive mutation run cannot establish test detection
+
+`earnest-scn-45`
+
+- **GIVEN** the repo maintainer has an assessment and a passing test run with measured production code
+- **WHEN** the coding agent runs `earnest check` and the mutation tool reports a timeout on a covered line
+- **THEN** the command explains the incomplete mutation result and exits 2
+- **AND** the previous assessment is unchanged
+
+#### Scenario: One requirement cannot borrow another test's mutation detection
+
+`earnest-scn-48`
+
+- **GIVEN** the repo maintainer has two requirements for the exact result 1 on the same source line
+- **AND** the first test checks for a positive number and the second checks for 1
+- **WHEN** the coding agent runs `earnest check` with an offline judge that satisfies both and a mutation to 2
+- **THEN** only the first requirement gets a surviving mutation error at that line
+- **AND** only the second is evidenced and the check exits 1
+
+#### Scenario: A linked BDD case detects a mutation on its own branch
+
+`earnest-scn-97`
+
+- **GIVEN** the repo maintainer has a tagged unit test and a linked BDD case that execute a shared line
+- **AND** only the BDD case executes a second branch and checks its exact result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge and a mutation that changes that result
+- **THEN** the judged implementation includes the shared line and the branch reached only by the BDD case
+- **AND** the BDD case passes on the original code and fails on the mutant
+- **AND** the requirement reaches evidenced and the check exits 0
+
+#### Scenario: An unrelated BDD case cannot supply mutation detection
+
+`earnest-scn-98`
+
+- **GIVEN** the repo maintainer has two requirements whose linked tests execute the same line
+- **AND** only the second requirement's BDD case checks the exact result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge and a mutation only that case detects
+- **THEN** the report identifies the surviving mutation at its file and line for the first requirement only
+- **AND** only the second requirement reaches evidenced and the check exits 1
+
+#### Scenario: Only the owning Jest cases can detect a TypeScript mutation
+
+`earnest-scn-132`
+
+- **GIVEN** the repo maintainer tests the total and shipping and another requirement tests exactly 50
+- **WHEN** the CI pipeline runs `earnest check` with `+` changed to `-` at line 9 and `>=` to `>` at line 14 of `src/cart.ts` in separate mutation runs
+- **THEN** the total test detects the first mutation and only the other requirement detects the threshold change
+- **AND** check exits 1 with a single surviving mutant for shipping at `src/cart.ts` line 14
+- **AND** only shipping stays judged and the other two requirements reach evidenced
+- **AND** adding 50 to the shipping test makes the repeat exit 0 with all three evidenced
+
+#### Scenario: An incomplete TypeScript campaign cannot establish detection
+
+`earnest-scn-133`
+
+- **GIVEN** the repo maintainer has a passing Jest baseline and a previous assessment
+- **WHEN** the CI pipeline runs `earnest check` and one mutation is detected while a second fails to compile, times out or has a runner error
+- **THEN** each attempt explains the incomplete campaign, exits 2 and preserves the assessment
+- **AND** a missing, ignored, unrecognized or unreadable expected result has the same outcome
 
 ### Requirement: Evidence holds until the code or its tests change
 
 `earnest-req-5`
 
-`earnest lint` and `earnest check` SHALL count a requirement as evidenced while its code and tests are the ones that the
-last evidence run passed, and SHALL stop counting it when either changes.
+Lint SHALL credit compatible evidence only for matching code, tests, bindings and tool versions from files. Check
+SHALL require current mandatory passes and complete campaigns across measured languages. The requirement's
+own tests must detect at least one mutant and miss none in the measured code. Unlinked or inconclusive
+results cannot count. Mandatory stops preclude judged or evidenced credit. Reports SHALL show one level
+per requirement and cumulative percentages.
 
 #### Scenario: An edit under an evidenced requirement drops it below evidenced until the evidence check reruns
 
@@ -39,3 +117,414 @@ last evidence run passed, and SHALL stop counting it when either changes.
 - **WHEN** the coding agent edits that requirement's test and runs `earnest lint`
 - **THEN** the requirement's level is traced
 - **AND** the summary gives the evidenced percentage as 0
+
+#### Scenario: Results that lack proof of test detection cannot raise the evidence level
+
+`earnest-scn-47`
+
+- **GIVEN** the repo maintainer has a saved pass under the previous mutation rule and unchanged source and tests
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the requirement remains traced and the assessment stays unchanged
+
+#### Scenario: Each requirement lands at exactly one trace level, with three percentages
+
+`earnest-scn-99`
+
+- **GIVEN** the repo maintainer's "seeded-change" repository has a test too weak for its code
+- **AND** the stub judge uses the repository's canned evidence verdicts
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the SARIF log gives the rate limit only evidenced, the notice only judged and the audit log only traced
+- **AND** the summary reports 100 percent traced, 66 percent judged and 33 percent evidenced across the three requirements
+
+#### Scenario: A mixed requirement needs every relevant campaign
+
+`earnest-scn-134`
+
+- **GIVEN** the repo maintainer links passing Python and TypeScript tests to one requirement
+- **WHEN** the CI pipeline runs `earnest check` with a surviving mutation in one language and a detection in the other
+- **THEN** either survivor produces exit 1 at the original location and prevents detection credit
+- **AND** an omitted TypeScript campaign after a Python detection produces exit 2 and preserves the assessment
+- **AND** the requirement reaches evidenced with exit 0 when both complete and detect the changes
+
+#### Scenario: A changed Jest binding invalidates its saved detection evidence
+
+`earnest-scn-135`
+
+- **GIVEN** the coding agent has completed a TypeScript check with detection evidence for two requirements
+- **WHEN** the coding agent edits only the first feature binding and runs `earnest lint`
+- **THEN** the first requirement loses its detection credit and the second keeps it
+- **AND** lint runs neither tests nor a judge and leaves the assessment unchanged
+
+#### Scenario: File-only lint recognizes an incompatible Jest toolchain
+
+`earnest-scn-136`
+
+- **GIVEN** the repo maintainer has independent Python and TypeScript requirements with detection credit
+- **WHEN** the repo maintainer changes the installed Jest or transformer version and runs `earnest lint`
+- **THEN** only the TypeScript requirement loses detection credit
+- **AND** lint calls neither runner nor Node and leaves the assessment unchanged
+
+### Requirement: Every required case passes with current evidence
+
+`earnest-req-33`
+
+`earnest check` SHALL bind all required links and cases independently of outcomes. Every required unit,
+integration and BDD case SHALL pass with its own original production hits for this run, project, scope
+and input version. Use pytest for Python and Jest for TypeScript. Absent or invalid mandatory evidence
+SHALL stop judgement, reuse and mutation with a nonzero exit. Optional skips alone SHALL allow progress.
+Changed inputs SHALL block assessment replacement.
+
+#### Scenario: Missing mandatory evidence blocks both fresh and cached judgement
+
+`earnest-scn-54`
+
+- **GIVEN** the coding agent has a disposable project with two required tests and a recording offline judge
+- **WHEN** the agent runs `earnest check` without a result for one test, both before and after a successful check
+- **THEN** both runs execute pytest afresh, report missing evidence and exit nonzero
+- **AND** neither asks the judge, returns a saved verdict, runs mutations or writes an assessment
+- **AND** neither report credits any requirement as judged or evidenced
+- **AND** an unchanged repeat with both tests passing measures them again and reuses the saved verdicts with zero new questions
+
+#### Scenario: A passing unit test cannot excuse a missing integration pass
+
+`earnest-scn-55`
+
+- **GIVEN** the repo maintainer requires both unit and integration tests and an unrelated optional test is skipped
+- **WHEN** the coding agent runs `earnest check` with the unit test passing and the integration test skipped, deselected or failed
+- **THEN** each run identifies the unmet integration case and exits nonzero before judgement, reuse or mutation
+- **AND** when both required tests pass, the optional skip allows the check to proceed
+
+#### Scenario: A passing result requires matching measurements
+
+`earnest-scn-56`
+
+- **GIVEN** the CI pipeline has a passing result for a required test
+- **WHEN** the result or its measurements are missing or belong to an earlier run, another project, scope, input version or test
+- **THEN** `earnest check` rejects the evidence and exits nonzero without judgement, reuse or mutation
+
+#### Scenario: An edit during measurement invalidates the run
+
+`earnest-scn-57`
+
+- **GIVEN** the repo maintainer has a saved assessment and starts `earnest check`
+- **WHEN** the requirement, linked test or production code changes while pytest runs
+- **THEN** the check reports changed inputs and exits nonzero before judgement, reuse or mutation
+- **AND** the prior assessment remains unchanged
+
+#### Scenario: Two pytest cases share a line and take separate branches
+
+`earnest-scn-58`
+
+- **GIVEN** the repo maintainer has two requirements each linked to a different passing pytest case
+- **WHEN** the coding agent runs `earnest check` and both cases execute a shared Python line before taking different branches
+- **THEN** each requirement's measured code includes the shared line and only its own branch
+
+#### Scenario: An absent required link blocks the entire check
+
+`earnest-scn-63`
+
+- **GIVEN** the repo maintainer has one tested requirement and another without a required unit test link
+- **WHEN** the coding agent runs `earnest check` with an offline judge
+- **THEN** the report locates the missing link at the second requirement and the command exits 1
+- **AND** neither requirement receives a verdict or a mutation run and the assessment is unchanged
+
+#### Scenario: A late edit prevents assessment replacement
+
+`earnest-scn-64`
+
+- **GIVEN** the coding agent has a prior assessment and new measured passes for every required case
+- **WHEN** an input changes during offline judgement in `earnest check`
+- **THEN** the check identifies changed inputs, exits nonzero and leaves the prior assessment unchanged
+
+#### Scenario: Fresh BDD evidence precedes both judgement and verdict reuse
+
+`earnest-scn-100`
+
+- **GIVEN** the coding agent has a requirement with passing tagged tests, a linked BDD case and a recording offline judge
+- **WHEN** the agent runs `earnest check` with all cases passing and repeats it unchanged
+- **THEN** both runs measure every required case and the repeat reuses the first run's verdicts with zero new questions
+- **WHEN** the agent runs the check with the BDD case missing, skipped, deselected or failed, with and without saved verdicts
+- **THEN** each affected run identifies the unmet scenario and exits nonzero before judgement, reuse or mutation
+- **AND** no affected run writes an assessment or credits a requirement as judged or evidenced
+
+#### Scenario: BDD coverage cannot replace required tests or excuse an empty measurement
+
+`earnest-scn-101`
+
+- **GIVEN** the repo maintainer requires unit and integration tests and has a linked BDD case
+- **WHEN** the coding agent runs `earnest check` with the BDD case passing and either required test absent
+- **THEN** the report identifies the missing test kind at the requirement
+- **WHEN** both tagged tests exercise production code but the passing BDD case runs none
+- **THEN** the report identifies that case in a gap at the requirement's file and line
+- **AND** each run exits 1 before judgement, reuse or mutation
+
+#### Scenario: Each scenario outline example requires its own passing measurement
+
+`earnest-scn-102`
+
+- **GIVEN** the repo maintainer has one linked scenario outline with two examples that exercise different branches
+- **WHEN** the coding agent runs `earnest check` with both examples passing
+- **THEN** the runner's per-example results show each example's own branch and exclude the other example's branch
+- **AND** the parent requirement's measured code includes both branches
+- **WHEN** one example passes and the other is missing, skipped, deselected, failed or has no production hits
+- **THEN** the check identifies the unmet example and exits nonzero before judgement, reuse or mutation
+
+#### Scenario: Two Jest cases share one original TypeScript line and each owns only its branch
+
+`earnest-scn-137`
+
+- **GIVEN** the repo maintainer links two Jest cases and matching feature scenarios on opposite branches with a test helper and an offline judge
+- **WHEN** the CI pipeline runs `earnest check` twice without edits or overrides
+- **THEN** both checks exit 0 and measure `src/sign.ts` lines 4 and 5 for both tests with 6 for one and 8 for the other
+- **AND** both judged regions include the shared declaration and only their own original branch with no helper code or generated locations
+- **AND** the first check asks four judge questions and the second asks none with four observations in each report
+- **AND** reversing execution order preserves each case’s original lines
+
+#### Scenario: A wrong TypeScript result stops the entire check
+
+`earnest-scn-138`
+
+- **GIVEN** the coding agent has passing pytest tests and a TypeScript branch checked by a required Jest assertion
+- **WHEN** the coding agent breaks that branch and runs `earnest check` with and without a prior assessment
+- **THEN** each check identifies the failed case at its link, exits 1 and leaves the assessment unchanged
+- **AND** neither attempt judges, reuses verdicts, runs mutations or awards judged or evidenced credit
+
+#### Scenario: A skipped or missing Jest obligation stays mandatory
+
+`earnest-scn-139`
+
+- **GIVEN** the repo maintainer links two Jest cases and leaves an unrelated optional case skipped
+- **WHEN** the CI pipeline runs `earnest check` with a required execution skipped, deselected or omitted
+- **THEN** each attempt identifies the unmet case, exits 1 before judgement, reuse or mutation and preserves the assessment
+- **AND** restoring both required executions allows the optional skip
+
+#### Scenario: Every Jest feature example needs a matching execution
+
+`earnest-scn-140`
+
+- **GIVEN** the repo maintainer binds a feature with two examples to TypeScript steps
+- **WHEN** the CI pipeline runs `earnest check` on both examples and then leaves a rendered step out of a passing wrapper
+- **THEN** the first run measures each example against its own production lines
+- **AND** the repeat identifies the unmet example, exits 1 before judgement, reuse or mutation and preserves the assessment
+
+#### Scenario: An aggregate cannot replace an individual Jest measurement
+
+`earnest-scn-141`
+
+- **GIVEN** the coding agent has a passing Jest case with no production hits and a sibling that reaches production
+- **WHEN** the coding agent runs `earnest check` and repeats with only suite totals or a result from another run
+- **THEN** the empty case gets a gap at its requirement with exit 1 and the other attempts report unavailable measurements with exit 2
+- **AND** each check stops before judgement, reuse and mutation and leaves the assessment unchanged
+
+#### Scenario: Unavailable Jest tooling is a visible failure
+
+`earnest-scn-142`
+
+- **GIVEN** the CI pipeline checks a TypeScript project with a saved assessment
+- **WHEN** the pipeline runs `earnest check` without Node or the required Jest tools
+- **THEN** check identifies the missing tool, exits 2 before judgement, reuse or mutation and preserves the assessment
+- **AND** `earnest lint` still checks links without running tools
+
+#### Scenario: Unresolvable Jest locations cannot supply credit
+
+`earnest-scn-143`
+
+- **GIVEN** the repo maintainer needs current Jest evidence for a tagged case
+- **WHEN** the CI pipeline runs `earnest check` with conflicting registrations or a transform that cannot identify original source
+- **THEN** the command explains the ambiguous case or source, exits 2 and preserves the assessment
+- **AND** neither attempt judges, reuses verdicts or runs mutations
+
+### Requirement: A completed check preserves compatible assessment history
+
+`earnest-req-34`
+
+`earnest lint` SHALL read compatible history without writing it. The next successful `earnest check`
+SHALL migrate version 3 atomically, retaining compatible entries and extensions. A missing cache key
+SHALL count as a miss. Both commands SHALL reject unsupported newer formats. An aborted check SHALL
+leave the prior assessment intact. A completed check with findings SHALL still report its results.
+
+#### Scenario: Migration keeps compatible entries and refreshes a missing key
+
+`earnest-scn-59`
+
+- **GIVEN** the repo maintainer has a version 3 assessment with an extension, one compatible verdict pair and another pair missing its cache key
+- **WHEN** the coding agent runs `earnest lint` followed by a successful `earnest check` on unchanged inputs
+- **THEN** lint leaves the file unchanged and the check asks questions only for the pair with the missing key
+- **AND** the migrated assessment retains the compatible verdicts, measured regions, evidence and extension
+
+#### Scenario: Interrupted migration leaves the original assessment intact
+
+`earnest-scn-60`
+
+- **GIVEN** the coding agent has a version 3 assessment with compatible entries
+- **WHEN** `earnest check` cannot finish writing the migrated assessment
+- **THEN** the command exits 2 and the original assessment remains byte for byte unchanged
+
+#### Scenario: A newer assessment requires a compatible reader
+
+`earnest-scn-61`
+
+- **GIVEN** the CI pipeline has an assessment newer than the installed Earnest supports
+- **WHEN** it runs `earnest lint` and `earnest check` with an offline judge configured
+- **THEN** both commands explain the unsupported version, exit 2 and leave the assessment unchanged
+
+### Requirement: Code that no measured test runs is reported
+
+`earnest-req-51`
+
+`earnest check` SHALL report by original file and line the production code that no measured pytest or Jest
+case runs, including a file that no test loads, which it SHALL read without running it. Module and class
+statements that ran during a load SHALL count as run. A file that cannot be measured SHALL be reported as
+unmeasured, apart from zero coverage. These findings SHALL be notes that leave the exit code, levels, verdicts
+and project files unchanged.
+
+#### Scenario: Uncovered code in both languages is reported at its file and line
+
+`earnest-scn-144`
+
+- **GIVEN** the repo maintainer has a tested Python function and a tested TypeScript function, each beside a function that no test runs
+- **WHEN** the CI pipeline runs `earnest check` twice without edits, with a satisfying offline judge
+- **THEN** each report holds one `earnest/uncovered` note for each untested function at its original file and first uncovered line
+- **AND** no such note names a line that a test runs
+- **AND** both requirements reach evidenced and both checks exit 0
+
+#### Scenario: A file that no test loads is reported without running it
+
+`earnest-scn-145`
+
+- **GIVEN** the coding agent has added a Python file in a folder without `__init__.py` and a TypeScript file, and no test loads either
+- **AND** each file would write a marker file if it ran, and a third file holds only TypeScript types
+- **WHEN** the coding agent runs `earnest check` with passing tests and a satisfying offline judge
+- **THEN** `earnest/uncovered` notes cover the executable lines of the first two files and none names the third
+- **AND** no marker file exists and the check exits 0
+
+#### Scenario: A missing measurement is not reported as zero coverage
+
+`earnest-scn-146`
+
+- **GIVEN** the repo maintainer has a passing pytest project with a function that no test runs
+- **AND** it holds a TypeScript file without any linked Jest test, and an unloaded Python file outside any package that does not parse
+- **WHEN** the CI pipeline runs `earnest check` with a satisfying offline judge
+- **THEN** the function gets an `earnest/uncovered` note
+- **AND** each of the two files gets one `earnest/unmeasured` note with its reason and no `earnest/uncovered` note
+- **AND** the check exits 0 without starting Node
+
+### Requirement: Coverage lost since the main assessment is reported apart from other gaps
+
+`earnest-req-52`
+
+`earnest check` SHALL compare uncovered lines with the last main assessment, also for a selected change. A line
+of a saved region that its file still holds, in the same order as other regions, SHALL be a warning naming the
+requirements that ran it. Other uncovered lines SHALL stay notes. Lines that a test runs SHALL be neither. The check
+SHALL say why a comparison is unreliable or a saved file now has no measurement. A loss SHALL leave the exit code
+and project files unchanged.
+
+#### Scenario: Removing a scenario exposes only the lines that lost their final test
+
+`earnest-scn-147`
+
+- **GIVEN** the repo maintainer has a completed main assessment of a requirement with a unit test and two linked BDD cases
+- **AND** all three run a shared Python line, only the second BDD case runs one branch, and no test runs an unused function
+- **AND** a finished change removes the second scenario, and its BDD case is deleted
+- **WHEN** the CI pipeline runs `earnest check` twice with the change selected and a satisfying offline judge
+- **THEN** each report holds one `earnest/newly-uncovered` warning, at that branch, which names the requirement
+- **AND** the unused function stays an `earnest/uncovered` note and the shared line has no finding
+- **AND** both checks exit 0 and leave the source files and the main assessment unchanged
+
+#### Scenario: A removed Jest scenario exposes its original TypeScript line
+
+`earnest-scn-148`
+
+- **GIVEN** the repo maintainer has a completed main assessment of a TypeScript requirement whose second linked scenario alone runs one branch
+- **AND** a finished change removes that scenario, and its feature case and Jest binding are deleted
+- **WHEN** the CI pipeline runs `earnest check` with the change selected and a satisfying offline judge
+- **THEN** the only `earnest/newly-uncovered` warning is at the original line of that branch
+- **AND** the declaration and the condition that the remaining cases run have no finding and the check exits 0
+
+#### Scenario: A loss follows moved code and stays unknown for edited code
+
+`earnest-scn-149`
+
+- **GIVEN** the repo maintainer has a completed main assessment and a finished change that removes the only scenario of a branch
+- **WHEN** the coding agent adds comment lines above the function and runs `earnest check` with the change selected
+- **THEN** the `earnest/newly-uncovered` warning is at the new line of the branch
+- **WHEN** the coding agent instead edits the function's saved text and repeats the check
+- **THEN** the branch is an `earnest/uncovered` note that says its comparison is unavailable because the code changed
+- **AND** neither check exits nonzero
+
+#### Scenario: Gaps are reported when no comparison is possible
+
+`earnest-scn-150`
+
+- **GIVEN** the CI pipeline has a project with a function that no test runs
+- **WHEN** it runs `earnest check` with no main assessment, with a version 3 one, with one whose saved regions are malformed, and with a failing required test
+- **THEN** each report holds an `earnest/uncovered` note for the function and no `earnest/newly-uncovered` warning
+- **AND** each log and summary marks the comparison unavailable with its own reason
+- **AND** only the check with the failing test exits 1
+
+#### Scenario: A loss stays new until the main specs are assessed without the scenario
+
+`earnest-scn-151`
+
+- **GIVEN** the repo maintainer has checked a change that removes the only scenario of a branch, and then archived it
+- **WHEN** the coding agent runs `earnest check` on the main specs twice without edits
+- **THEN** the first report holds the same `earnest/newly-uncovered` warning as the check of the change
+- **AND** the second report holds an `earnest/uncovered` note at that line instead
+- **AND** `earnest lint` reports neither and both checks exit 0
+
+### Requirement: Earnest's own observation of a run is never credited
+
+`earnest-req-59`
+
+Lines that Earnest's own observation of the run executes SHALL never count as production hits, also when the project under
+test is Earnest itself. A test that calls the observer's code in the project SHALL be credited with the lines that it runs.
+A case's hits SHALL come from its own run: the test, its fixtures, its steps and any pytest hooks that the project itself
+defines. Earnest does not tell the lines of such a hook from those of the test.
+
+#### Scenario: Tests that run nothing are gaps in Earnest's own package below the top folder
+
+`earnest-scn-169`
+
+- **GIVEN** the repo maintainer has Earnest's package in `packages/earnest` below a top folder that holds `openspec/`
+  and an `earnest.toml` naming that folder
+- **AND** a tagged unit test and a linked BDD case pass without running any production code
+- **WHEN** the coding agent runs `earnest check` in the top folder
+- **THEN** the report holds a gap at the requirement that names the unit test and the BDD case
+- **AND** the check exits 1 before judgement, reuse or mutation
+
+#### Scenario: A test that calls the observer's code is credited with it
+
+`earnest-scn-170`
+
+- **GIVEN** the repo maintainer has the same project, and both cases call one function of the observer
+- **WHEN** the coding agent runs `earnest check` in the top folder
+- **THEN** each case is credited with the lines it runs in that function and in no other function
+- **AND** the check goes on to ask the judge
+
+### Requirement: A project can name the folder its Python tests run in
+
+`earnest-req-60`
+
+`earnest check` SHALL run pytest and mutmut in the folder that `folder` under `[pytest]` in the project's `earnest.toml`
+names, and else in the project root. Reported paths and test names SHALL stay relative to the project root. No setting
+SHALL change an evidence rule. An unreadable file, an unknown key or a value that names no folder of the project SHALL
+stop the check with exit 2 before any test runs.
+
+#### Scenario: A package below the top folder is measured and mutated with its own pytest settings
+
+`earnest-scn-171`
+
+- **GIVEN** the repo maintainer has a package below the top folder whose pytest settings name its source and feature
+  folders, with a tagged unit test, a linked BDD case and an `earnest.toml` naming the package folder
+- **WHEN** the coding agent runs `earnest check` in the top folder with a satisfying offline judge
+- **THEN** the requirement reaches evidenced and the check exits 0
+- **AND** the assessment names the code and the BDD case by their paths from the top folder
+
+#### Scenario: An invalid folder setting stops the check before any test runs
+
+`earnest-scn-172`
+
+- **GIVEN** the repo maintainer has an `earnest.toml` that does not parse, has an unknown key, or names a missing folder
+  or one outside the project
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** each check names `earnest.toml` and the fault, runs no test and exits 2

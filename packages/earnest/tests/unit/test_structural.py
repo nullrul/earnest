@@ -2,8 +2,8 @@
 
 import pytest
 
-from earnest import structural
-from earnest.index import Id, Index, Item, Link, NearMiss, Problem
+from earnest import adapters, specs, structural
+from earnest.index import Id, Index, Item, Link, NearMiss, Problem, build_index
 
 
 SPEC = "openspec/specs/orders/spec.md"
@@ -111,6 +111,7 @@ def test_a_cover_of_a_scenario_is_unwanted_and_names_no_needs_line():
     scenario = Item(Id("shop", "scn", 2), SPEC, 17)
     tag = Link("utest", scenario.id, "tests/test_b.py", 4)
     found = check(UTEST, tag, items=(ITEM, scenario))
+    assert located("earnest/gap", found) == [(SPEC, 17)]
     assert located("earnest/unwanted", found) == [("tests/test_b.py", 4)]
     assert message("earnest/unwanted", found) == (
         "`shop-scn-2` is a scenario, which needs no cover, so it counts toward nothing:"
@@ -125,11 +126,14 @@ def test_an_explicit_needs_line_replaces_the_default():
     assert structural.traced(index(itest, items=(item,))) == {"shop-req-2": "traced"}
 
 
-def test_a_scenario_needs_no_cover_and_is_no_requirement():
-    scenario = Item(Id("shop", "scn", 2), SPEC, 17)
-    found = check(UTEST, items=(ITEM, scenario))
-    assert found == []
-    assert structural.traced(index(UTEST, items=(ITEM, scenario))) == {"shop-req-2": "traced"}
+def test_a_standalone_scenario_needs_a_bdd_partner_but_has_no_requirement_level():
+    scenario = Item(Id("shop", "scn", 2), SPEC, 17, name="Invoice paid")
+    linked = index(UTEST, items=(ITEM, scenario))
+    (finding,) = structural.check(linked)
+    assert (finding.rule, finding.path, finding.line, finding.subject) == ("earnest/gap", SPEC, 17, "shop-scn-2")
+    assert "@shop-scn-2" in finding.message
+    assert "Invoice paid" in finding.message
+    assert structural.traced(linked) == {"shop-req-2": "traced"}
 
 
 def test_needs_are_the_items_needs_line_or_the_default_of_its_kind():
@@ -171,7 +175,8 @@ def test_a_duplicate_is_left_out_of_the_search_for_code_and_tests():
 
 def test_a_requirement_and_a_scenario_of_one_number_are_no_duplicates():
     scenario = Item(Id("shop", "scn", 2), SPEC, 17)
-    assert [finding.rule for finding in check(UTEST, items=(ITEM, scenario))] == []
+    (finding,) = check(UTEST, items=(ITEM, scenario))
+    assert (finding.rule, finding.subject) == ("earnest/gap", "shop-scn-2")
 
 
 def test_an_item_with_another_projects_name_says_what_to_write_and_is_still_searched_for_code_and_tests():
@@ -196,9 +201,10 @@ def test_a_scenario_with_another_projects_name_is_named_the_same_way():
     assert "write `shop-scn-5`" in message("earnest/other-project", found)
 
 
-def test_no_project_name_to_compare_with_makes_no_finding():
+def test_no_project_name_to_compare_with_leaves_only_the_missing_bdd_link():
     foreign = Item(Id("other", "scn", 5), SPEC, 22)
-    assert check(items=(foreign,), project=None) == []
+    (finding,) = check(items=(foreign,), project=None)
+    assert (finding.rule, finding.subject) == ("earnest/gap", "other-scn-5")
 
 
 @pytest.mark.parametrize(
@@ -247,3 +253,60 @@ def test_a_problem_of_a_block_with_an_id_shows_its_heading_beside_the_id():
     assert message("earnest/no-scenario", check(UTEST, problems=(problem,))) == (
         "`shop-req-2` (Login) has no scenario: write it"
     )
+
+
+# [utest->earnest-req-1]
+def test_each_broken_link_keeps_its_own_rule_level_and_location():
+    path = "tests/test_b.py"
+    wrong_project = Link("utest", Id("other", "req", 2), path, 4)
+    missing = Link("utest", Id("shop", "req", 99), path, 5)
+    extra = Link("itest", REQ, path, 6)
+    malformed = NearMiss(path, 7, "[utest-shop-req-2]", "write the arrow")
+    found = check(wrong_project, missing, extra, misses=(malformed,))
+    assert sorted((f.path, f.line, f.rule, f.level) for f in found) == [
+        (SPEC, 9, "earnest/gap", "error"),
+        (path, 4, "earnest/orphaned", "error"),
+        (path, 5, "earnest/orphaned", "error"),
+        (path, 6, "earnest/unwanted", "error"),
+        (path, 7, "earnest/near-miss", "error"),
+    ]
+
+
+# [utest->earnest-req-15]
+def test_each_seeded_trace_finding_suggests_an_edit_for_its_rule(fixture_repo):
+    repo = fixture_repo("broken-links")
+    linked = build_index(specs.read(repo), adapters.scan(repo))
+    findings = structural.check(linked)
+    assert structural.traced(linked)["shop-req-1"] == "untraced"
+    (conflict,) = [f for f in findings if f.path == "tests/sign_in.feature"]
+    assert (conflict.rule, conflict.line, conflict.subject) == ("earnest/duplicate", 3, "shop-scn-1")
+    assert "give each scenario a unique ID" in conflict.message
+    edits = {
+        "earnest/duplicate": "give one of them another number",
+        "earnest/gap": "tag a unit test that verifies it with",
+        "earnest/near-miss": "write ",
+        "earnest/no-id": "on the first line under the heading",
+        "earnest/no-scenario": "add a `#### Scenario:` with an ID line",
+        "earnest/no-statement": "write what the system does with the word SHALL or MUST",
+        "earnest/orphaned": "name a requirement that a spec defines, or add it to a spec",
+        "earnest/other-project": "write `shop-req-8`",
+        "earnest/unwanted": "use a type it needs, or add `itest` to its `Needs:` line",
+    }
+    assert {finding.rule for finding in findings} == edits.keys()
+    for finding in findings:
+        if finding is conflict:
+            continue
+        assert edits[finding.rule] in finding.message
+        if finding.rule == "earnest/gap":
+            assert f"[utest->{finding.subject}]" in finding.message
+        if finding.rule == "earnest/near-miss":
+            correction = "write `->`" if finding.path.endswith(".py") else "write the types separated by `, `"
+            assert correction in finding.message
+
+
+def test_a_no_code_gap_tells_the_author_how_to_fix_the_tagged_test():
+    linked = index(UTEST)
+    (finding,) = structural.measured(linked, structural.traced(linked))
+    assert finding.rule == "earnest/gap"
+    assert "ran no implementation code" in finding.message
+    assert "update the tagged test to exercise the implementation" in finding.message

@@ -8,7 +8,7 @@ from earnest.index import Id, Item, digest
 from earnest.judge.change import Pair, Part, compare, diff, judged_text, pair, scenarios_removed, text_digest
 
 
-MODEL = "anthropic:model-a"
+MODEL = "claude-code:claude-sonnet-4-5-20250929"
 PROMPT = "sha256:prompt-a"
 SPEC = "openspec/specs/shop/spec.md"
 
@@ -95,6 +95,22 @@ def test_a_requirement_with_another_digest_than_its_entry_has_changed_text():
     assert compare(entry(item), reworded, MODEL, PROMPT, ()).text == "changed"
 
 
+# [utest->earnest-req-35]
+@pytest.mark.parametrize(
+    "previous",
+    ["anthropic:claude-sonnet-4-5-20250929", "claude-code:claude-haiku-4-5-20251001", "stub:abc"],
+)
+def test_only_the_same_requested_selector_can_supply_a_diff(previous):
+    item = requirement()
+    before, after = [impl("before")], [impl("after")]
+    saved = entry(item, before)
+
+    assert states(compare(saved, item, MODEL, PROMPT, after).pairs) == ["changed"]
+    stale = compare({**saved, "model": previous}, item, MODEL, PROMPT, after)
+    assert stale.text == "unusable"
+    assert stale.pairs == (Pair(None, after[0]),)
+
+
 def without(key):
     return lambda saved: {name: value for name, value in saved.items() if name != key}
 
@@ -114,7 +130,7 @@ BAD_REGION = {"type": "impl", "path": "src/a.py", "first": 1, "last": 2, "text":
         with_(text=None),
         with_(text=7),
         without("model"),
-        with_(model="anthropic:model-b"),
+        with_(model="claude-code:claude-haiku-4-5-20251001"),
         with_(model="stub:abc"),
         without("prompt"),
         with_(prompt="sha256:prompt-b"),

@@ -2,18 +2,24 @@
 
 import json
 import re
+import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from importlib import import_module
+from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
+from unittest.mock import patch
 
-import anthropic
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from earnest import cli
+from earnest import cli, evidence, judge
+from earnest.index import Id, Region
+from tests.bdd_support import pair
 from tests.conftest import commit_all, git, lay_over, location_cell, verdicts_file
+from tests.judge_support import answer, cli_result, fake_claude
 from tests.sarif import REQUIREMENTS, located, read, record, results, rows, run_earnest, sarif_run, write
-from tests.unit.test_judge_anthropic import MODEL, reply
 
 
 scenarios("judge_check.feature")
@@ -37,6 +43,7 @@ Lock a member out.
 {SENTENCES[0]}
 {SENTENCES[1]}
 
+Needs: utest
 Override: shop-req-1 implemented at 000000000000, {OVERRIDE_REASON}
 
 #### Scenario: A member is locked out
@@ -46,8 +53,63 @@ Override: shop-req-1 implemented at 000000000000, {OVERRIDE_REASON}
 - **GIVEN** a member who failed to sign in five times
 - **WHEN** the member signs in again
 - **THEN** the member is locked out
+
+#### Scenario: The lockout expires
+
+`shop-scn-2`
+
+- **GIVEN** a member who was locked out fifteen minutes ago
+- **WHEN** the member tries to sign in
+- **THEN** the member can sign in
 """
-SATISFIED = {"result": "satisfied", "reasoning": "it does", "location": {"file": CODE, "line": 5}}
+
+TABLE_SPEC = """# Table sizes
+
+## Purpose
+
+Seat a party.
+
+## Requirements
+
+### Requirement: Even seating
+
+`tables-req-1`
+
+The restaurant SHALL assign an even number of seats to each table.
+
+#### Scenario: Small table
+
+`tables-scn-1`
+
+- **GIVEN** a small table
+- **WHEN** seats are assigned
+- **THEN** it has 2 seats
+
+#### Scenario: Large table
+
+`tables-scn-2`
+
+- **GIVEN** a large table
+- **WHEN** seats are assigned
+- **THEN** it has 6 seats
+"""
+TABLE_CODE = "src/tables.py"
+TABLE_TEST = "tests/test_tables.py"
+TABLE_SOURCE = "def seats(large):\n    if large:\n        return 4\n    return 2\n"
+TABLE_TESTS = """from tables import seats
+
+# [utest->tables-req-1]
+def test_seats():
+    assert seats(False) == 2
+    assert seats(True) in (4, 6)
+"""
+
+# In seeded-change each test runs its own body and loads all three declarations.
+# Its tag covers the lines up to the next tag, including the intervening blank lines.
+FULL_SPANS = {
+    "checkout-req-1": ((CODE, 5, 10), (CODE, 15, 15), (TESTS, 4, 8)),
+    "checkout-req-2": ((CODE, 5, 5), (CODE, 10, 15), (TESTS, 9, 13)),
+}
 
 # The recording model tells the requirement of a request by a phrase that only its statement holds: the prompt, the
 # code and the tests of "seeded-change" never say it, and every statement that a scenario writes keeps it.
@@ -83,6 +145,11 @@ SECOND_SCENARIO = (
     "- **WHEN** the second lockout starts\n"
     "- **THEN** the audit log holds both lockouts\n"
 )
+SECOND_TEST = "tests/test_two_lockouts.py"
+SECOND_CASE = """# [utest->checkout-req-3]
+def test_two_lockouts():
+    assert [audit_lockout("one"), audit_lockout("two")] == ["one", "two"]
+"""
 # The lines that an edit removes and the lines it adds.
 CODE_EDITS = {
     "checkout-req-1": (
@@ -96,7 +163,6 @@ TEST_EDITS = {
         ['    assert lockout_message().startswith("Try again later")'],
     )
 }
-TEST_LINES = {"checkout-req-1": ("def test_count_failed_logins() -> None:", "    assert count_failed_logins(3) == 3")}
 
 
 class Asked(NamedTuple):
@@ -107,13 +173,13 @@ class Asked(NamedTuple):
     text: str
 
 
-def classified(request):
-    """Return what a request asks: the change question has an `answer` in its schema, a judge question says its kind."""
-    text = request["messages"][0]["content"]
-    if "answer" in request["output_config"]["format"]["schema"]["properties"]:
+def classified(text, *, comparison=False):
+    """Identify each rendered question by its labels and the requirement's own words."""
+    kinds = re.findall(r"^Question: (implemented|tested)$", text, re.MULTILINE)
+    if comparison:
+        assert not kinds, "a change question must omit both verdict questions"
         kind = "change"
     else:
-        kinds = re.findall(r"^Question: (implemented|tested)$", text, re.MULTILINE)
         assert len(kinds) == 1, f"a request that is no change question names one question, not {kinds}"
         kind = kinds[0]
     subjects = [req for req, marker in MARKERS.items() if marker in text]
@@ -121,30 +187,43 @@ def classified(request):
     return Asked(kind, subjects[0] if subjects else None, text)
 
 
+def satisfied(asked):
+    """Distinguish every answer so a verdict copied from a sibling cannot stand in for it."""
+    path = CODE if asked.kind == "implemented" else TESTS
+    line = {"checkout-req-1": 6, "checkout-req-2": 11, "checkout-req-3": 16}[asked.subject]
+    return judge.Verdict("satisfied", f"{asked.subject} {asked.kind} is satisfied.", path, line)
+
+
 @dataclass
 class RecordingModel:
-    """A fake `client.messages`: answers each request by its requirement and its kind, and keeps each one it gets."""
+    """Answer through the offline protocol and record the rendered text of every question."""
 
-    change: dict[str, str] = field(default_factory=dict)  # the answer to each requirement's change question
+    id = "stub:" + judge.digest(b"offline recording judge")
+    changes: dict[str, str] = field(default_factory=dict)
     requests: list[Asked] = field(default_factory=list)
+    verdict: Callable[[Asked], judge.Verdict] = satisfied
 
-    def create(self, **request):
-        asked = classified(request)
+    def ask(self, question):
+        asked = classified(judge.question_text(Path.cwd(), question))
+        assert asked.kind == question.kind
         self.requests.append(asked)
-        if asked.kind != "change":
-            return reply(json.dumps(SATISFIED))
-        answer = self.change.get(asked.subject or "")
-        assert answer, f"the scenario sets no answer to the change question about {asked.subject}"
-        return reply(json.dumps({"answer": answer, "reasoning": "the scenario says so"}))
+        return self.verdict(asked)
+
+    def change(self, old, new):
+        asked = classified(judge.change_text(old, new), comparison=True)
+        self.requests.append(asked)
+        response = self.changes.get(asked.subject or "")
+        assert response in {"yes", "no"}, f"the scenario sets no answer to the change question about {asked.subject}"
+        return response == "yes"
 
 
 @pytest.fixture
 def model(monkeypatch):
     """Return a recording model, and make `earnest check` in this process ask it."""
-    messages = RecordingModel()
-    monkeypatch.setattr(anthropic, "Anthropic", lambda: SimpleNamespace(messages=messages))
-    monkeypatch.setenv("EARNEST_JUDGE", MODEL)
-    return messages
+    recording = RecordingModel()
+    monkeypatch.setattr(judge, "load_model", lambda _selector, _root: recording)
+    monkeypatch.setenv("EARNEST_JUDGE", recording.id)
+    return recording
 
 
 @pytest.fixture
@@ -157,9 +236,13 @@ def check_here(repo, model, runs, monkeypatch, capsys):
     """Run `earnest check` in this process, so that the model is the fake; add its run, and the questions it asked."""
     monkeypatch.chdir(repo)
     before = len(model.requests)
-    code = cli.main(["check"])
+    with patch.object(evidence, "_process", wraps=evidence._process) as launched:
+        code = cli.main(["check"])
     output = capsys.readouterr()
-    run = SimpleNamespace(returncode=code, stdout=output.out, stderr=output.err, asked=model.requests[before:])
+    measured = sum(call.args[0][1:3] == ["-m", "pytest"] for call in launched.call_args_list)
+    run = SimpleNamespace(
+        returncode=code, stdout=output.out, stderr=output.err, asked=model.requests[before:], measured=measured
+    )
     runs.append(run)
     return run
 
@@ -206,8 +289,43 @@ def same_rows(found, datatable):
 def section(spec, req):
     """Return the statement of a requirement in the text of a spec, and the steps of its scenarios."""
     block = spec.split(f"`{req}`\n", 1)[1].split("\n### ", 1)[0]
-    statement = block.split("\n#### ", 1)[0].strip()
-    return statement, [line for line in block.splitlines() if line.startswith("- **")]
+    statement, *cases = block.split("\n#### ")
+    kept = [line for line in statement.splitlines() if not line.startswith(("Needs:", "Override:"))]
+    return "\n".join(kept).strip(), [
+        "\n".join(line for line in case.splitlines() if line.startswith("- **")) for case in cases
+    ]
+
+
+def expected_text(spec, req):
+    statement, steps = section(spec, req)
+    return "\n\n".join([statement, *steps])
+
+
+def blocks(asked):
+    """Read the rendered untrusted blocks, checking that each closing tag matches."""
+    return re.findall(r"^BEGIN ([a-f0-9]{16}) ([^\n]+)\n(.*?)\nEND \1$", asked.text, re.MULTILINE | re.DOTALL)
+
+
+def requirement(asked):
+    found = [text for _, name, text in blocks(asked) if name == "requirement"]
+    assert len(found) == 1, f"expected one untrusted requirement in {asked.text}"
+    return found[0]
+
+
+def table_verdict(asked):
+    """Read the large-table expectation and the current measured branch from the actual request."""
+    text = requirement(asked)
+    assert text == expected_text(TABLE_SPEC, "tables-req-1")
+    _, expected = re.findall(r"^- \*\*THEN\*\* it has (\d+) seats$", text, re.MULTILINE)
+    ((_, name, code),) = [block for block in blocks(asked) if block[1].startswith(f"{TABLE_CODE}:")]
+    if name.endswith(" diff"):
+        code = "\n".join(line[1:] for line in code.splitlines() if line.startswith((" ", "+")))
+    (actual,) = re.findall(r"^    if large:\n        return (\d+)$", code, re.MULTILINE)
+    if asked.kind == "tested":
+        assert "assert seats(True) in (4, 6)" in asked.text
+        return judge.Verdict("not-satisfied", "The test accepts four or six seats for a large table.", TABLE_TEST, 6)
+    result = "satisfied" if actual == expected else "not-satisfied"
+    return judge.Verdict(result, f"A large table needs {expected} seats and gets {actual}.", TABLE_CODE, 3)
 
 
 def replaced(repo, path, old, new):
@@ -270,17 +388,56 @@ def no_model(monkeypatch):
 
 
 @given(
-    "the repo maintainer has written a requirement with a statement of two sentences, and an override below it",
+    "the repo maintainer has written two sentences, a Needs line, a stale override and two scenarios",
     target_fixture="repo",
 )
 def requirement_of_two_sentences(files_repo):
-    return files_repo(
+    repo = files_repo(
         {
             "openspec/specs/lockout/spec.md": TWO_SENTENCES,
             "src/lockout.py": "def lock() -> None:\n    return None\n",
             "tests/test_lockout.py": "from src.lockout import lock\n\n# [utest->shop-req-1]\ndef test_lock() -> None:\n    assert lock() is None\n",
         }
     )
+    imports = "from src.lockout import lock"
+    pair(repo, "shop-scn-1", "A member is locked out", imports=imports, assertion="assert lock() is None")
+    pair(repo, "shop-scn-2", "The lockout expires", imports=imports, assertion="assert lock() is None")
+    return repo
+
+
+@given('"checkout-req-3" has MUST in a scenario but no SHALL or MUST in its statement')
+def scenario_only_must(repo):
+    replaced(repo, REQUIREMENTS, "the audit log holds the lockout", "the audit log MUST hold the lockout")
+
+
+@given("the stub has no answers for implementation questions")
+def no_implementation_answers(tmp_path, monkeypatch):
+    answers = json.loads(verdicts_file("seeded-change").read_text(encoding="utf-8"))
+    write(tmp_path, "tested.json", json.dumps({req: {"tested": each["tested"]} for req, each in answers.items()}))
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'tested.json'}")
+
+
+def pair_tables(repo, *, weak=False):
+    imports = "from tables import seats"
+    pair(repo, "tables-scn-1", "Small table", imports=imports, assertion="assert seats(False) == 2")
+    # In the wrong-table controls the tests deliberately permit the four-seat implementation.
+    pair(
+        repo,
+        "tables-scn-2",
+        "Large table",
+        imports=imports,
+        assertion="assert seats(True) in (4, 6)" if weak else "assert seats(True) == 6",
+    )
+
+
+@given(
+    "the table size tests pass for even seat counts but the large table has four seats instead of six",
+    target_fixture="repo",
+)
+def even_seating(table_project, model):
+    model.verdict = table_verdict
+    set_wrong_table(table_project)
+    return table_project
 
 
 @given('the code of "checkout-req-2" has changed since its override')
@@ -316,10 +473,37 @@ def override_written_with_printed_fingerprint(repo, printed):
     write(repo, REQUIREMENTS, "\n".join(lines))
 
 
-@given(parsers.parse('"{req}" has a second scenario'))
+@given(parsers.parse('"{req}" has a second scenario with a matching BDD case'))
 def second_scenario(repo, req):
     assert req == "checkout-req-3"  # the last requirement of the spec, so that the scenario goes at its end
     write(repo, REQUIREMENTS, read(repo, REQUIREMENTS) + SECOND_SCENARIO)
+    pair(
+        repo,
+        "checkout-scn-5",
+        "Two lockouts are two records",
+        imports="from checkout.auth import audit_lockout",
+        assertion='assert [audit_lockout("one"), audit_lockout("two")] == ["one", "two"]',
+    )
+
+
+@given("the judge finds the audit implementation satisfactory but its test unsatisfactory")
+def audit_verdicts(model):
+    def respond(asked):
+        if (asked.subject, asked.kind) == ("checkout-req-3", "tested"):
+            return judge.Verdict("not-satisfied", f"{asked.subject} {asked.kind} checks only one lockout.", TESTS, 16)
+        return satisfied(asked)
+
+    model.verdict = respond
+
+
+@given("a second linked unit test checks two lockouts")
+def second_linked_test(repo):
+    write(repo, SECOND_TEST, f"from checkout.auth import audit_lockout\n\n{SECOND_CASE}")
+
+
+@given("the repo maintainer removes its linked unit test")
+def remove_linked_test(repo):
+    replaced(repo, SECOND_TEST, SECOND_CASE, "")
 
 
 @given("the coding agent has run earnest check, with a model that records each question")
@@ -360,10 +544,17 @@ def statement_changed(repo, req):
     replaced(repo, REQUIREMENTS, section(read(repo, REQUIREMENTS), req)[0], CHANGED[req])
 
 
-@given(parsers.parse('the repo maintainer has added a scenario under "{req}"'))
+@given(parsers.parse('the repo maintainer has added a scenario under "{req}" with a matching BDD case'))
 def scenario_added(repo, req):
     assert req == "checkout-req-1"
     replaced(repo, REQUIREMENTS, "### Requirement: Lockout notice", f"{ADDED_SCENARIO}### Requirement: Lockout notice")
+    pair(
+        repo,
+        "checkout-scn-4",
+        "A member stays locked out for the whole window",
+        imports="from checkout.auth import count_failed_logins",
+        assertion="assert count_failed_logins(5) == 5",
+    )
 
 
 @given(parsers.parse('the repo maintainer has changed a step of a scenario under "{req}"'))
@@ -372,10 +563,21 @@ def step_changed(repo, req):
     replaced(repo, REQUIREMENTS, STEP, STEP_CHANGED)
 
 
-@given(parsers.parse('the repo maintainer has removed the second scenario under "{req}"'))
+def judged_regions(repo):
+    return {req: entry["regions"] for req, entry in record(repo)["judge"]["requirements"].items()}
+
+
+@given(
+    parsers.parse('the repo maintainer has removed the second scenario under "{req}" and its matching BDD case'),
+    target_fixture="prior_regions",
+)
 def scenario_removed(repo, req):
     assert req == "checkout-req-3"
+    before = judged_regions(repo)
     replaced(repo, REQUIREMENTS, SECOND_SCENARIO, "")
+    (repo / "tests/checkout_scn_5.feature").unlink()
+    (repo / "tests/test_checkout_scn_5.py").unlink()
+    return before
 
 
 @given("the repo maintainer has kept all three statements")
@@ -386,7 +588,7 @@ def statements_kept(repo):
 
 @given(parsers.parse('the model answers the change question for "{req}" with "{answer}"'))
 def model_answers_change(model, req, answer):
-    model.change[req] = answer
+    model.changes[req] = answer
 
 
 @given(parsers.parse('the coding agent has since edited the test of "{req}"'), target_fixture="edit")
@@ -402,6 +604,20 @@ def code_edited(repo, req):
 # The checks.
 
 
+@when("the coding agent runs earnest check and records the stub's questions", target_fixture="run")
+def check_recording_stub(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    with (
+        patch.object(judge.Stub, "ask", autospec=True, side_effect=judge.Stub.ask) as asked,
+        patch.object(judge.Stub, "change", autospec=True, side_effect=judge.Stub.change) as changed,
+    ):
+        code = cli.main(["check"])
+    out, err = capsys.readouterr()
+    changed.assert_not_called()
+    questions = [call.args[1] for call in asked.call_args_list]
+    return SimpleNamespace(returncode=code, stdout=out, stderr=err, asked=questions)
+
+
 @when("the coding agent runs earnest check, with a model that records each question", target_fixture="run")
 def agent_runs_check_with_recording_model(repo, model, runs, monkeypatch, capsys):
     return check_here(repo, model, runs, monkeypatch, capsys)
@@ -409,6 +625,12 @@ def agent_runs_check_with_recording_model(repo, model, runs, monkeypatch, capsys
 
 @when("the coding agent runs earnest check again", target_fixture="run")
 def agent_runs_check_again(repo, model, runs, monkeypatch, capsys):
+    return check_here(repo, model, runs, monkeypatch, capsys)
+
+
+@when("the coding agent fixes only the large table size and runs earnest check again", target_fixture="run")
+def correct_seats(repo, model, runs, monkeypatch, capsys):
+    replaced(repo, TABLE_CODE, "return 4", "return 6")
     return check_here(repo, model, runs, monkeypatch, capsys)
 
 
@@ -430,15 +652,79 @@ def says_to_set_the_model(run):
     assert "set EARNEST_JUDGE" in run.stderr
 
 
-@then("every question holds both sentences of the statement")
+@then("both verdict questions hold both sentences and both scenarios in order in one untrusted block")
 def questions_hold_the_statement(run):
-    assert len(run.asked) == 2  # the override's fingerprint is wrong, so its question is asked again with the other
-    assert all(f"{SENTENCES[0]}\n{SENTENCES[1]}" in question.text for question in run.asked)
+    assert sorted(each.kind for each in run.asked) == list(QUESTIONS), run.stderr
+    for asked in run.asked:
+        assert requirement(asked) == expected_text(TWO_SENTENCES, "shop-req-1")
 
 
-@then("no question holds the override")
+@then("neither question contains the Needs line, the override or its reason")
 def questions_leave_out_the_override(run):
-    assert not [each for each in run.asked if "Override:" in each.text or OVERRIDE_REASON in each.text]
+    for asked in run.asked:
+        assert all(key not in asked.text for key in ("Needs:", "Override:", "000000000000", OVERRIDE_REASON))
+
+
+@then("both questions compare the statement and both scenarios with the measured table code")
+def measured_table_questions(run):
+    assert run.returncode == 0, run.stderr
+    assert run.measured == 1
+    assert sorted(each.kind for each in run.asked) == list(QUESTIONS)
+    for asked in run.asked:
+        assert requirement(asked) == expected_text(TABLE_SPEC, "tables-req-1")
+        assert TABLE_SOURCE.rstrip() in asked.text
+
+
+def implementation_warnings(run):
+    return [
+        found
+        for found in results(run)
+        if found["ruleId"] == "earnest/judge-not-satisfied"
+        and found["properties"]["observations"][0]["question"] == "implemented"
+    ]
+
+
+@then(
+    parsers.parse(
+        'the implementation warning names "{req}" at "{path}" line {line:d} and explains the wrong seat count'
+    )
+)
+def wrong_seat_count(run, req, path, line):
+    (warning,) = implementation_warnings(run)
+    assert warning["level"] == "warning"
+    assert located(warning) == (path, line)
+    assert req in warning["message"]["text"]
+    assert "A large table needs 6 seats and gets 4." in warning["message"]["text"]
+    (effective,) = [row for row in verdicts(run, req) if row["question"] == "implemented"]
+    assert effective["author"] == "judge"
+    assert effective["result"] == "not-satisfied"
+    assert warning["properties"]["observations"] == [effective]
+
+
+@then("the implementation verdict is satisfied and its warning clears")
+def corrected_seat_count(run):
+    assert run.returncode == 0, run.stderr
+    assert run.measured == 1
+    assert sorted(each.kind for each in run.asked) == list(QUESTIONS)
+    for asked in run.asked:
+        holds_diff(asked, (["        return 4"], ["        return 6"]))
+    assert not implementation_warnings(run)
+    assert [(row["question"], row["result"]) for row in verdicts(run, "tables-req-1")] == [
+        ("implemented", "satisfied"),
+        ("tested", "not-satisfied"),
+    ]
+
+
+@then("an unchanged repeat measures the tests again and reuses both verdicts without any new questions")
+def repeat_measures_without_questions(repo, model, runs, monkeypatch, capsys):
+    run = runs[-1]
+    repeat = check_here(repo, model, runs, monkeypatch, capsys)
+    assert repeat.returncode == 0, repeat.stderr
+    assert repeat.measured == 1
+    assert repeat.asked == []
+    assert len(observations(repeat)) == 2
+    assert observations(repeat) == observations(run)
+    assert not implementation_warnings(repeat)
 
 
 @then("the list of questions that the model has received is the same as after the first run")
@@ -470,11 +756,12 @@ def change_questions_hold_both_texts(repo, run):
     changes = [each for each in run.asked if each.kind == "change"]
     assert changes
     for asked in changes:
-        for spec in (old, new):
-            statement, steps = section(spec, asked.subject)
-            assert statement in asked.text
-            assert all(step in asked.text for step in steps)
-        assert not [word for word in CODE_WORDS if word in asked.text]  # it sends the two texts and nothing else
+        assert [(name, text) for _, name, text in blocks(asked)] == [
+            ("old", expected_text(old, asked.subject)),
+            ("new", expected_text(new, asked.subject)),
+        ]
+        assert all(word not in asked.text for word in CODE_WORDS)
+        assert next(each for each in run.asked if each.subject == asked.subject) == asked
 
 
 @then(parsers.parse('the judge\'s questions for "{req}" hold its statement as it is now'))
@@ -488,8 +775,46 @@ def judge_questions_hold_the_statement(repo, run, req):
 @then(parsers.parse('the SARIF log gives "{req}" its saved verdicts'))
 def log_gives_the_saved_verdicts(run, runs, req):
     saved = verdicts(runs[0], req)
-    assert saved, f"the first check gave {req} no verdict"
+    assert tuple(row["question"] for row in saved) == QUESTIONS
+    for row in saved:
+        assert row["reasoning"].startswith(f"{req} {row['question']} ")
     assert verdicts(run, req) == saved
+
+
+@then("those audit verdicts include one satisfied and one unsatisfied answer")
+def mixed_audit_verdicts(run):
+    assert [row["result"] for row in verdicts(run, "checkout-req-3")] == ["satisfied", "not-satisfied"]
+
+
+@then("all measured code and tagged test regions remain unchanged")
+def same_regions(repo, run, prior_regions):
+    assert run.returncode == 0, run.stderr
+    assert run.measured == 1
+    assert judged_regions(repo) == prior_regions
+
+
+@then("only the deleted unit test has left the judged regions")
+def only_unit_test_removed(repo, prior_regions):
+    audit = prior_regions["checkout-req-3"]
+    (removed,) = [region for region in audit if region["path"] == SECOND_TEST]
+    assert removed["type"] == "utest"
+    remaining = [region for region in audit if region != removed]
+    assert judged_regions(repo) == {**prior_regions, "checkout-req-3": remaining}
+
+
+@then(
+    "the remaining test passes and both questions hold only the remaining scenario and a deletion diff for the removed test"
+)
+def remaining_scenario_and_test_diff(repo, run):
+    assert run.measured == 1
+    assert run.returncode == 0, run.stderr
+    for asked in run.asked:
+        assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), "checkout-req-3")
+        assert "test_audit_lockout" in asked.text
+        (removed,) = [
+            text for _, name, text in blocks(asked) if name.startswith(SECOND_TEST + ":") and name.endswith(" diff")
+        ]
+        assert removed.splitlines()[1:] == ["-" + line for line in SECOND_CASE.splitlines()]
 
 
 @then("the judge asks both questions again for each requirement whose tests load the changed function definition")
@@ -503,15 +828,14 @@ def shared_definition_rejudged(run, edit):
 @then(
     parsers.parse(
         'the questions that the model receives about the code of "{req}"'
-        " hold its current statement and a diff of the two changed lines"
+        " hold its current statement, all scenario steps and a diff of the two changed lines"
     )
 )
 def questions_hold_the_code_diff(repo, run, req, edit):
     questions = [asked for asked in run.asked if asked.subject == req]
     assert pairs(questions) == [(req, kind) for kind in QUESTIONS]
-    statement = section(read(repo, REQUIREMENTS), req)[0]
     for asked in questions:
-        assert statement in asked.text
+        assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), req)
         holds_diff(asked, edit)
 
 
@@ -521,38 +845,29 @@ def record_holds_the_new_code(repo, req, edit):
     assert any(region["type"] == "impl" and "\n".join(edit[1]) in region["text"] for region in regions)
 
 
-def asked_in_full(run, req, kind, edit):
-    """Assert the one `kind` question about req holds its new statement, and the code and tests as they are now."""
-    found = [each for each in run.asked if (each.subject, each.kind) == (req, kind)]
-    assert len(found) == 1, f"the model got {len(found)} {kind} questions about {req}"
-    removed, added = edit
-    assert CHANGED[req] in found[0].text
-    assert all(line in found[0].text for line in [*added, *TEST_LINES[req]])
-    assert not [line for line in removed if f"\n-{line}\n" in found[0].text], "the code came as a diff"
-
-
 @then(
     parsers.parse(
-        'the model receives the implemented question for "{req}"'
-        " with the new statement and the full current code region"
+        'both verdict questions for "{req}" hold the current statement and all steps with full code and tests'
     )
 )
-def implemented_question_in_full(run, req, edit):
-    asked_in_full(run, req, "implemented", edit)
-
-
-@then(
-    parsers.parse(
-        'it receives the tested question for "{req}" with the new statement and the full current test regions'
-    )
-)
-def question_tested_in_full(run, req, edit):
-    asked_in_full(run, req, "tested", edit)
+def asked_in_full(repo, run, req):
+    comparison, *questions = [each for each in run.asked if each.subject == req]
+    assert comparison.kind == "change"
+    assert pairs(questions) == [(req, kind) for kind in QUESTIONS]
+    expected = []
+    for path, first, last in FULL_SPANS[req]:
+        lines = read(repo, path).splitlines()[first - 1 : last]
+        expected.append((f"{path}:{first}-{last}", "\n".join(lines)))
+    for asked in questions:
+        assert requirement(asked) == expected_text(read(repo, REQUIREMENTS), req)
+        assert [(name, text) for _, name, text in blocks(asked) if name != "requirement"] == expected
 
 
 @then(parsers.parse('the earnest/no-statement finding is at "{path}" line {line:d}'))
 def no_statement_at(run, path, line):
-    assert located(finding(run, "earnest/no-statement")) == (path, line)
+    missing = finding(run, "earnest/no-statement")
+    assert missing["level"] == "error"
+    assert located(missing) == (path, line)
 
 
 @then(parsers.parse('the earnest/no-statement finding says that "{req}" has no statement with SHALL or MUST'))
@@ -603,11 +918,13 @@ def observation_reasoning(run, req, question, reasoning):
     assert observation["reasoning"] == reasoning
 
 
-@then("the record holds exactly these verdicts of the judge:")
-def record_holds(repo, datatable):
+@then("the stub receives and the assessment stores exactly these verdict questions:")
+def record_holds(repo, run, datatable):
+    expected = sorted((row["subject"], row["question"]) for row in rows(datatable))
+    assert pairs(run.asked) == expected
     entries = record(repo)["judge"]["requirements"].items()
     actual = sorted((req, question) for req, entry in entries for question in entry["verdicts"])
-    assert actual == sorted((row["subject"], row["question"]) for row in rows(datatable))
+    assert actual == expected
 
 
 @then(parsers.parse('the earnest/override-drift finding names "{req}" and the current fingerprint "{fingerprint}"'))
@@ -620,3 +937,425 @@ def drift_names(run, req, fingerprint):
 @then("the earnest/override-drift finding carries these observations:")
 def drift_carries(run, datatable):
     same_rows(finding(run, "earnest/override-drift")["properties"]["observations"], datatable)
+
+
+@then("the judge's drift verdict is the effective implementation verdict and has its own warning")
+def drift_is_effective(run):
+    _, current = finding(run, "earnest/override-drift")["properties"]["observations"]
+    assert [row for row in verdicts(run, current["subject"]) if row["question"] == "implemented"] == [current]
+    (warning,) = implementation_warnings(run)
+    assert warning["properties"]["observations"] == [current]
+    assert current["reasoning"] in warning["message"]["text"]
+
+
+TABLE_PATH = "openspec/specs/tables/spec.md"
+TABLE_ID = "tables-req-1"
+SIX_SEATS = TABLE_SOURCE.replace("return 4", "return 6")
+EXACT_SEATS = TABLE_TESTS.replace("in (4, 6)", "== 6")
+TABLE_PAIR = {
+    "implemented": answer(file=TABLE_CODE, line=3, reasoning="The large table seats six."),
+    "tested": answer(file=TABLE_TEST, line=6, reasoning="The test checks both table sizes."),
+}
+REQUESTED = "claude-sonnet-4-5-20250929"
+OTHER_MODEL = "claude-haiku-4-5-20251001"
+SELECTOR = f"claude-code:{REQUESTED}"
+ASSESSMENT = ".earnest/assessment.json"
+ACCOUNT = "fixture-account@example.invalid"
+RAW = "fixture-private-response"
+
+
+@pytest.fixture
+def offline_cli(tmp_path, monkeypatch):
+    fake = fake_claude(tmp_path, monkeypatch)
+    fake.configure(cli_result(TABLE_PAIR))
+    return fake
+
+
+@pytest.fixture
+def table_project(files_repo):
+    repo = files_repo(
+        {
+            TABLE_PATH: TABLE_SPEC,
+            "pytest.ini": "[pytest]\npythonpath = src\n",
+            TABLE_CODE: SIX_SEATS,
+            TABLE_TEST: EXACT_SEATS,
+        }
+    )
+    pair_tables(repo)
+    return repo
+
+
+def set_wrong_table(repo):
+    write(repo, TABLE_CODE, TABLE_SOURCE)
+    write(repo, TABLE_TEST, TABLE_TESTS)
+    pair_tables(repo, weak=True)
+
+
+@pytest.fixture
+def check_table(offline_cli, monkeypatch, capsys):
+    """Run the command unmodified and distinguish pytest, judge processes, observations and mutation."""
+
+    def check(repo, selector=SELECTOR):
+        monkeypatch.chdir(repo)
+        monkeypatch.setenv("EARNEST_JUDGE", selector)
+        path = repo / ASSESSMENT
+        previous = path.read_bytes() if path.exists() else None
+        before = len(offline_cli.calls)
+        with (
+            patch.object(evidence, "_process", wraps=evidence._process) as launched,
+            patch.object(evidence, "gather", wraps=evidence.gather) as mutations,
+            patch.object(judge, "judge", wraps=judge.judge) as judged,
+            patch.object(judge, "_read_stub", wraps=judge._read_stub) as stub,
+        ):
+            code = cli.main(["check"])
+        output = capsys.readouterr()
+        offline_cli.sdk.assert_not_called()
+        if not selector.startswith("stub:"):
+            stub.assert_not_called()
+        measured = sum(call.args[0][1:3] == ["-m", "pytest"] for call in launched.call_args_list)
+        return SimpleNamespace(
+            returncode=code,
+            stdout=output.out,
+            stderr=output.err,
+            measured=measured,
+            calls=offline_cli.calls[before:],
+            judged=judged.call_count,
+            mutations=mutations.call_count,
+            previous=previous,
+            current=path.read_bytes() if path.exists() else None,
+        )
+
+    return check
+
+
+def saved_table(run):
+    return json.loads(run.current)["judge"]["requirements"][TABLE_ID]
+
+
+def argument(call, flag):
+    args = call["argv"]
+    assert args.count(flag) == 1
+    return args[args.index(flag) + 1]
+
+
+def requests_for(run, model=REQUESTED, count=1):
+    assert run.measured == 1, run.stderr
+    assert [call["kind"] for call in run.calls] == ["status", "print"] * count
+    requests = run.calls[1::2]
+    for status, request in zip(run.calls[::2], requests, strict=True):
+        assert status["argv"] == ["auth", "status"]
+        assert status["executable"] == request["executable"]
+        assert status["cwd"] == request["cwd"]
+        assert status["empty"]
+        assert request["empty"]
+        assert argument(request, "--model") == model
+        assert argument(request, "--output-format") == "json"
+        assert argument(request, "--tools") == ""
+        assert argument(request, "--disallowedTools") == "mcp__*"
+        assert {"--print", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"} <= set(
+            request["argv"]
+        )
+    return requests
+
+
+def requested_keys(call):
+    schema = json.loads(argument(call, "--json-schema"))
+    assert set(schema["required"]) == schema["properties"].keys()
+    assert schema["additionalProperties"] is False
+    return set(schema["required"])
+
+
+def assert_full_pair(run, model=REQUESTED):
+    assert run.returncode == 0, run.stderr
+    (request,) = requests_for(run, model)
+    assert requested_keys(request) == set(QUESTIONS)
+    prompt = request["stdin"]
+    assert set(re.findall(r"^Question: (\w+)$", prompt, re.MULTILINE)) == set(QUESTIONS)
+    assert expected_text(TABLE_SPEC, TABLE_ID) in prompt
+    assert SIX_SEATS.rstrip() in prompt
+    assert EXACT_SEATS[EXACT_SEATS.index("# [utest") :].rstrip() in prompt
+    assert saved_table(run)["model"] == f"claude-code:{model}"
+    assert saved_table(run)["verdicts"] == TABLE_PAIR
+
+
+def assert_warm(previous, repeat):
+    assert repeat.returncode == 0, repeat.stderr
+    assert repeat.measured == 1
+    assert repeat.calls == []
+    assert len(observations(repeat)) == 2
+    assert observations(repeat) == observations(previous)
+
+
+@given("a table requirement with passing tests and an offline Claude Code returning both verdicts without a model ID")
+@given("a table project ready to check with an offline Claude Code fixture")
+def fresh_table(table_project, offline_cli):
+    assert not (table_project / ASSESSMENT).exists()
+    assert offline_cli.calls == []
+
+
+@when("the coding agent runs earnest check with the requested Claude Code model", target_fixture="run")
+@when("the coding agent repeats the Claude Code check unchanged", target_fixture="repeat")
+def check_requested(table_project, check_table):
+    return check_table(table_project)
+
+
+@then("one status check precedes one bounded print request with the statement, both scenarios, measured code and tests")
+def one_table_request(run, offline_cli):
+    assert_full_pair(run)
+    for call in run.calls:
+        assert call["home"] == str(offline_cli.home)
+        assert call["config"] is None
+        assert call["executable"] == str(offline_cli.executable)
+        assert set(call["env"]) <= {"HOME", "PATH", "TMPDIR", "LANG", "LC_CTYPE", "USER"}
+
+
+@then("the report gives the two distinct verdicts from that response")
+def distinct_table_observations(run):
+    actual = observations(run)
+    assert [o["question"] for o in actual] == list(QUESTIONS)
+    for observation in actual:
+        expected = TABLE_PAIR[observation["question"]]
+        assert observation["subject"] == TABLE_ID
+        assert observation["author"] == "judge"
+        assert observation["result"] == expected["result"]
+        assert observation["reasoning"] == expected["reasoning"]
+        assert cell(observation, "location") == "{file}:{line}".format(**expected["location"])
+
+
+@then("the tests are measured again and both observations stay the same without any new Claude Code process")
+def unchanged_table(run, repeat, offline_cli):
+    assert_warm(run, repeat)
+    assert [call["kind"] for call in offline_cli.calls] == ["status", "print"]
+
+
+@given("an offline Claude Code reporting a different model and a negative implementation verdict for the large table")
+def wrong_table(table_project, offline_cli):
+    set_wrong_table(table_project)
+    negative = answer("not-satisfied", TABLE_CODE, 3, "A large table needs 6 seats and gets 4.")
+    offline_cli.configure(cli_result({**TABLE_PAIR, "implemented": negative}, model=OTHER_MODEL))
+
+
+@then(
+    "the report warns at the cited code line with the reason and keeps the satisfied test verdict and requested model"
+)
+def negative_preserved(run):
+    assert run.returncode == 0, run.stderr
+    requests_for(run)
+    wrong_seat_count(run, TABLE_ID, TABLE_CODE, 3)
+    assert [(row["question"], row["result"]) for row in observations(run)] == [
+        ("implemented", "not-satisfied"),
+        ("tested", "satisfied"),
+    ]
+    assert saved_table(run)["model"] == SELECTOR
+
+
+@given(
+    "one table project with saved stub verdicts and a copy with saved verdicts from the retired SDK",
+    target_fixture="copies",
+)
+def two_histories(tmp_path, table_project, check_table):
+    write(tmp_path, "offline.json", json.dumps({TABLE_ID: TABLE_PAIR}))
+    first = check_table(table_project, f"stub:{tmp_path / 'offline.json'}")
+    assert first.returncode == 0, first.stderr
+    assert first.calls == []
+    assert saved_table(first)["model"].startswith("stub:")
+    assert saved_table(first)["verdicts"] == TABLE_PAIR
+    retired = shutil.copytree(table_project, tmp_path / "retired")
+    # The retired selector used the same saved schema as the stub. Never run the old SDK to seed it.
+    history = record(retired)
+    history["judge"]["requirements"][TABLE_ID]["model"] = f"anthropic:{REQUESTED}"
+    write(retired, ASSESSMENT, json.dumps(history))
+    return table_project, retired
+
+
+@when(
+    "the coding agent checks each project with one Claude Code model, changes the model and repeats unchanged",
+    target_fixture="checks",
+)
+def change_selectors(copies, check_table):
+    second = f"claude-code:{OTHER_MODEL}"
+    return [[check_table(repo, selector) for selector in (SELECTOR, second, second)] for repo in copies]
+
+
+@then("each project sends a full pair for each model and only remeasures the tests on the third check")
+def fresh_per_selector(checks):
+    assert len(checks) == 2
+    for first, second, repeat in checks:
+        assert_full_pair(first)
+        assert_full_pair(second, OTHER_MODEL)
+        assert_warm(second, repeat)
+        assert saved_table(repeat)["model"] == f"claude-code:{OTHER_MODEL}"
+
+
+@given("an edited table requirement with verified prior text and a matching implementation override")
+def approved_table_code(table_project, check_table, offline_cli):
+    commit_all(table_project)
+    first = check_table(table_project)
+    assert_full_pair(first)
+    assert saved_table(first)["commit"] == git(table_project, "rev-parse", "HEAD").strip()
+    fingerprint = judge.fingerprint(table_project, [Region(Id("tables", "req", 1), TABLE_CODE, 1, 4)])
+    old = section(TABLE_SPEC, TABLE_ID)[0]
+    new = "The restaurant SHALL assign two seats to small tables and six to large tables."
+    replaced(
+        table_project, TABLE_PATH, old, f"{new}\n\nOverride: {TABLE_ID} implemented at {fingerprint}, seating reviewed."
+    )
+    offline_cli.configure(
+        cli_result({"answer": "yes", "reasoning": "The statement specifies both sizes."}),
+        cli_result({"tested": TABLE_PAIR["tested"]}),
+    )
+
+
+@then("the comparison asks only about the old and new statements and steps")
+def comparison_alone(run, table_project):
+    assert run.returncode == 0, run.stderr
+    comparison, _ = requests_for(run, count=2)
+    assert requested_keys(comparison) == {"answer", "reasoning"}
+    asked = Asked("change", TABLE_ID, comparison["stdin"])
+    assert [(name, text) for _, name, text in blocks(asked)] == [
+        ("old", expected_text(TABLE_SPEC, TABLE_ID)),
+        ("new", expected_text(read(table_project, TABLE_PATH), TABLE_ID)),
+    ]
+    assert all(
+        value not in asked.text for value in (TABLE_CODE, TABLE_TEST, "def seats", "assert seats", "seating reviewed")
+    )
+
+
+@then("after a yes only the test question is sent and the maintainer gets credit for implementation")
+def only_test_after_override(run):
+    request = run.calls[-1]
+    assert requested_keys(request) == {"tested"}
+    assert re.findall(r"^Question: (\w+)$", request["stdin"], re.MULTILINE) == ["tested"]
+    assert [(row["question"], row["author"]) for row in observations(run)] == [
+        ("implemented", "maintainer"),
+        ("tested", "judge"),
+    ]
+    assert saved_table(run)["verdicts"] == {"tested": TABLE_PAIR["tested"]}
+
+
+@when(
+    "the CI pipeline checks with the retired SDK selector and then an empty Claude Code selector",
+    target_fixture="checks",
+)
+def unsupported_selectors(table_project, check_table):
+    return [check_table(table_project, value) for value in (f"anthropic:{REQUESTED}", "claude-code:")]
+
+
+def assert_stopped(run, diagnostic):
+    assert run.returncode == 2, run.stderr
+    assert run.stdout == ""
+    assert re.search(diagnostic, run.stderr, re.IGNORECASE), run.stderr
+    assert len(run.stderr.splitlines()) == 1
+    assert all(
+        value not in run.stderr
+        for value in (ACCOUNT, RAW, "Question:", "The restaurant SHALL", "def seats", "assert seats")
+    )
+    assert run.mutations == 0
+    assert run.current == run.previous
+
+
+@then("each check exits 2 naming both supported selectors without starting a judge")
+def selector_guidance(checks):
+    for run in checks:
+        assert_stopped(run, "EARNEST_JUDGE")
+        assert "stub:" in run.stderr
+        assert "claude-code:" in run.stderr
+        assert run.measured == run.judged == 0
+        assert run.calls == []
+
+
+@given("an offline Claude Code that cannot confirm a subscription for a fresh table judgement")
+def unconfirmed_login(offline_cli):
+    offline_cli.configure(cli_result(TABLE_PAIR), status={"loggedIn": False, "email": ACCOUNT}, stderr=RAW)
+
+
+@then("the check exits 2 after status alone with a private login diagnostic and no fallback")
+def no_login(run):
+    assert_stopped(run, r"login|logged in|sign[ -]?in|subscription|auth")
+    assert run.measured == 1
+    assert [call["kind"] for call in run.calls] == ["status"]
+
+
+@given("a saved Claude Code pair and a required table test that now fails")
+def failing_table(table_project, check_table):
+    # Change only a test input. The code, test, selector and saved answers remain compatible.
+    write(
+        table_project,
+        TABLE_TEST,
+        EXACT_SEATS + '    from pathlib import Path\n    assert not Path("closed.txt").exists()\n',
+    )
+    assert_full_pair(check_table(table_project))
+    write(table_project, "closed.txt", "closed")
+
+
+@then("the failed test blocks reuse and mutation without starting Claude Code")
+def no_judgement(run):
+    assert run.returncode == 1, run.stderr
+    assert run.measured == 1
+    assert run.judged == run.mutations == 0
+    assert run.calls == []
+    assert observations(run) == []
+    assert any(row["level"] == "error" and "test_seats" in row["message"]["text"] for row in results(run))
+    assert run.previous is not None
+    assert run.current == run.previous
+
+
+@given("an edit to the table code that needs a fresh verdict pair after a saved judgement")
+def edited_table(table_project, check_table):
+    assert_full_pair(check_table(table_project))
+    replaced(table_project, TABLE_CODE, "return 6", "return 3 * 2")
+
+
+@when(
+    "separate requests time out, refuse, exit unsuccessfully, return malformed output or omit a verdict",
+    target_fixture="failures",
+)
+def failed_prints(table_project, check_table, offline_cli, monkeypatch):
+    valid = cli_result(TABLE_PAIR, result=RAW)
+    cases = [
+        (r"timed out|timeout", valid, {"delay": 5}),
+        (r"refus", {**valid, "stop_reason": "refusal"}, {}),
+        (r"exit|fail|process", valid, {"code": 7}),
+        (r"malformed|invalid|JSON", RAW, {}),
+        (
+            r"malformed|invalid|incomplete|missing|verdict",
+            cli_result({"implemented": TABLE_PAIR["implemented"]}, result=RAW),
+            {},
+        ),
+    ]
+    failures = []
+    for expected, response, options in cases:
+        offline_cli.configure(
+            response, status={"loggedIn": True, "authMethod": "claude.ai", "email": ACCOUNT}, stderr=RAW, **options
+        )
+        with monkeypatch.context() as local:
+            if "delay" in options:
+                local.setattr(import_module("earnest.judge.claude_code"), "REQUEST_TIMEOUT", 1.0)
+            failures.append((expected, check_table(table_project)))
+    return failures
+
+
+def rejected_pair(run, diagnostic):
+    assert_stopped(run, diagnostic)
+    assert run.previous is not None
+    (request,) = requests_for(run)
+    assert requested_keys(request) == set(QUESTIONS)
+    assert "+        return 3 * 2" in request["stdin"]
+
+
+@then("each check exits 2 with a private diagnostic after one request without fallback, mutation or a record change")
+def one_attempt_per_failure(failures):
+    assert len(failures) == 5
+    for expected, run in failures:
+        rejected_pair(run, expected)
+
+
+@when("the implementation verdict cites the code and the test verdict cites that same code line", target_fixture="run")
+def wrong_citation(table_project, check_table, offline_cli):
+    bad = answer(file=TABLE_CODE, line=3, reasoning=RAW)
+    offline_cli.configure(cli_result({**TABLE_PAIR, "tested": bad}))
+    return check_table(table_project)
+
+
+@then("the check exits 2 after one request without accepting either verdict or replacing the assessment")
+def wrong_citation_invalidates_pair(run):
+    rejected_pair(run, r"invalid|malformed|verdict|location|citation|region")

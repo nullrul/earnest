@@ -1,41 +1,56 @@
 """Reporter: the SARIF 2.1.0 log, with each requirement's trace level, and the summary that leads with three percentages."""
 
+import fcntl
 import json
 import os
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
 
 RuleId = Literal[
+    "earnest/delta",
     "earnest/duplicate",
+    "earnest/equivalent",
+    "earnest/equivalent-drift",
     "earnest/evidence-failed",
     "earnest/gap",
     "earnest/judge-not-satisfied",
     "earnest/near-miss",
+    "earnest/newly-uncovered",
     "earnest/no-id",
     "earnest/no-scenario",
     "earnest/no-statement",
     "earnest/orphaned",
     "earnest/other-project",
     "earnest/override-drift",
+    "earnest/pending",
+    "earnest/uncovered",
+    "earnest/unmeasured",
     "earnest/unwanted",
 ]
 RULES: dict[RuleId, str] = {
+    "earnest/delta": "error",
     "earnest/duplicate": "error",
+    "earnest/equivalent": "note",
+    "earnest/equivalent-drift": "warning",
     "earnest/evidence-failed": "error",
     "earnest/gap": "error",
     "earnest/judge-not-satisfied": "warning",
     "earnest/near-miss": "error",
+    "earnest/newly-uncovered": "warning",
     "earnest/no-id": "error",
     "earnest/no-scenario": "error",
     "earnest/no-statement": "error",
     "earnest/orphaned": "error",
     "earnest/other-project": "error",
     "earnest/override-drift": "warning",
+    "earnest/pending": "note",
+    "earnest/uncovered": "note",
+    "earnest/unmeasured": "note",
     "earnest/unwanted": "error",
 }
 LEVELS = ("untraced", "traced", "judged", "evidenced")
@@ -67,6 +82,17 @@ def evidence_message(requirement: str, path: str, line: int, cause: str) -> str:
     return f"`{requirement}` is not evidenced at {path}:{line}: {cause}"
 
 
+type ComparisonStatus = Literal["available", "partial", "unavailable"]
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """How far the uncovered code could be compared with the main assessment, and what stood in the way."""
+
+    status: ComparisonStatus
+    reasons: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class Run:
     """What one run adds to its log besides the findings: the layers it ran, and what they observed."""
@@ -75,6 +101,9 @@ class Run:
     prompt: str | None = None
     observations: tuple[Mapping[str, object], ...] | None = None  # the observations of record, when the judge ran
     evidence: bool = False  # whether the evidence layer ran
+    scope: str = "main"
+    requirements: tuple[Mapping[str, object], ...] = ()
+    comparison: Comparison | None = None  # only with uncovered code
 
 
 def layers(run: Run) -> list[str]:
@@ -98,9 +127,20 @@ def uri(path: str) -> str:
     return quote(path, errors="surrogateescape")  # the file system hands over names that are not UTF-8 as surrogates
 
 
+def _counts(findings: Sequence[Finding]) -> dict[str, int]:
+    """Count the notes that tell what a result leaves open or rests on, each only when there is one."""
+    names = ("pending", "equivalent")
+    return {name: count for name in names if (count := sum(f.rule == f"earnest/{name}" for f in findings))}
+
+
 def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> str:
     """Return one SARIF 2.1.0 log; it holds no timestamp, so an unchanged repository gives the same bytes."""
     properties: dict[str, object] = {"traceLevels": dict(levels), "percentages": percentages(levels)}
+    if run.scope != "main":
+        properties |= {"scope": run.scope, "requirements": list(run.requirements)}
+    properties |= _counts(findings)
+    if run.comparison:
+        properties["coverageComparison"] = asdict(run.comparison)
     invocation: dict[str, object] = {"layers": layers(run)}
     if run.observations is not None:
         properties["observations"] = list(run.observations)
@@ -120,8 +160,8 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
     return json.dumps(log, sort_keys=True, separators=(",", ":")) + "\n"
 
 
-def summary(findings: Sequence[Finding], levels: Mapping[str, str]) -> str:
-    """Return the human summary: the percentages, each level, then each finding."""
+def summary(findings: Sequence[Finding], levels: Mapping[str, str], comparison: Comparison | None = None) -> str:
+    """Return the human summary: the percentages, each level, each finding, then any limit of the comparison."""
     shares = percentages(levels)
     head = (
         f"traced {shares['traced']}%, judged {shares['judged']}%, evidenced {shares['evidenced']}%;"
@@ -132,8 +172,11 @@ def summary(findings: Sequence[Finding], levels: Mapping[str, str]) -> str:
         *(f"  {req}: {level}" for req, level in sorted(levels.items())),
         *(f"{f.path}:{f.line}: {f.level} {f.rule}: {f.message}" for f in sorted(findings)),
     ]
+    if comparison and comparison.status != "available":
+        lines.append(f"coverage comparison: {comparison.status}: {'; '.join(comparison.reasons)}")
     errors = sum(1 for finding in findings if finding.level == "error")
     lines.append(f"findings: {len(findings)}, errors: {errors}")
+    lines[-1] += "".join(f", {name}: {count}" for name, count in _counts(findings).items())
     return "\n".join(lines) + "\n"
 
 
@@ -162,8 +205,10 @@ def _result(finding: Finding) -> dict[str, object]:
 
 
 RECORD = ".earnest/assessment.json"
-VERSION = 3
-_KNOWN = frozenset({"version", "judge", "evidence"})
+VERSION = 4
+_LEGACY_MAIN = 3
+_SCOPED = frozenset({"changeScopes", "mainVersion"})
+_KNOWN = _SCOPED | {"version", "judge", "evidence"}
 _VERSION_1_ONLY = frozenset({"runs", "bodies", "coverage", "calibration"})  # read and dropped
 
 
@@ -175,14 +220,34 @@ class RecordError(Exception):
 class Record:
     """The assessment record: the judge's entry for each requirement, under `judge["requirements"]`, and the evidence.
 
-    `extra` holds the top-level keys another tool added, so a write does not lose them. `Record()` is the empty record.
+    `extra` holds extensions in this scope. `Record()` is the empty main record.
     """
 
-    version: int = VERSION
+    version: int = VERSION  # Keep the source version for the judge. Only a write upgrades the record.
     judge: dict[str, object] = field(default_factory=lambda: {"requirements": {}})
     # each requirement's evidence entry, by id: its key and result
     evidence: dict[str, dict[str, object]] = field(default_factory=dict)
     extra: dict[str, object] = field(default_factory=dict)
+    scope: str = "main"
+
+
+def valid_change_name(name: str) -> bool:
+    """Recognize one visible change name shared by the spec reader and the assessment."""
+    return (
+        bool(name)
+        and name.isprintable()
+        and name == name.strip()
+        and name != "archive"
+        and not name.startswith(".")
+        and "/" not in name
+        and "\\" not in name
+    )
+
+
+def _require_change(scope: str) -> None:
+    if not scope.startswith("change:") or not valid_change_name(scope.removeprefix("change:")):
+        msg = f"{RECORD} has an invalid change scope: {scope!r}"
+        raise RecordError(msg)
 
 
 def canonical(obj: object) -> str:
@@ -205,46 +270,83 @@ def _refuse_symlink(root: Path) -> None:
             raise OSError(msg)
 
 
-def read_record(root: Path) -> Record:
-    """Return the assessment record under root; a missing file is the empty record.
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            msg = "duplicate JSON key"
+            raise ValueError(msg)
+        result[key] = value
+    return result
+
+
+def read_record(root: Path, scope: str = "main") -> Record:
+    """Return the active assessment under root. A missing file or scope has no history.
 
     Raises:
         RecordError: the file does not parse, has the wrong shape, or has a newer `version` than this release reads.
         OSError: the file cannot be read, or `.earnest` or the record file is a symlink.
     """
+    if scope != "main":
+        _require_change(scope)
+    return _history(root).get(scope, Record(scope=scope))
+
+
+def _history(root: Path) -> dict[str, Record]:
     _refuse_symlink(root)
     try:
-        record = _record(json.loads((root / RECORD).read_text(encoding="utf-8")))
+        return _records(json.loads((root / RECORD).read_text(encoding="utf-8"), object_pairs_hook=_unique_object))
     except FileNotFoundError:
-        return Record()
+        return {"main": Record()}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
         msg = f"{RECORD} is not an assessment record: {type(error).__name__}: {error}"
         raise RecordError(msg) from error
-    return record
+
+
+def _slot(record: Record) -> dict[str, object]:
+    return {**record.extra, "judge": record.judge, "evidence": record.evidence}
 
 
 def write_record(root: Path, record: Record) -> None:
-    """Replace the assessment record under root with record, whole or not at all.
+    """Replace the active scope atomically, retaining the latest main and sibling slots.
 
-    The text goes to a temporary file in `.earnest/` and replaces the record, so a crash or a second writer leaves a
-    whole file. The record is committed, so `.earnest/` holds nothing else; a `.gitignore` from an earlier release stays
-    as it is.
+    Lock the directory because replacing the record changes its inode. Only the read, merge and
+    replacement need the lock. Readers see a whole file and never need to wait.
 
     Raises:
+        RecordError: the current assessment cannot be read or the scope is invalid.
+        BlockingIOError: another writer already holds the directory lock.
         OSError: the directory or the file cannot be written, or `.earnest` or the record file is a symlink; the old
             record stays and no temporary file does.
     """
+    if record.scope != "main":
+        _require_change(record.scope)
     _refuse_symlink(root)
     directory = root / ".earnest"
     directory.mkdir(exist_ok=True)
-    body = {
-        **record.extra,
-        "version": VERSION,
-        "judge": record.judge,
-        "evidence": record.evidence,
-    }
+    lock = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            msg = f"{RECORD} is busy: another writer is updating the assessment"
+            raise BlockingIOError(msg) from error
+        _merge_and_replace(root, record)
+    finally:
+        os.close(lock)
+
+
+def _merge_and_replace(root: Path, record: Record) -> None:
+    history = _history(root)
+    history[record.scope] = record
+    main = history.pop("main")
+    body = {**_slot(main), "version": VERSION}
+    if history:
+        body["changeScopes"] = {name: _slot(view) for name, view in history.items()}
+        if record.scope != "main" and main.version == _LEGACY_MAIN:
+            body["mainVersion"] = _LEGACY_MAIN
     # ponytail: mkstemp makes the file mode 0600 (Git tracks 100644 either way); chmod if that ever matters
-    descriptor, name = tempfile.mkstemp(dir=directory, prefix="assessment.", suffix=".tmp")
+    descriptor, name = tempfile.mkstemp(dir=root / ".earnest", prefix="assessment.", suffix=".tmp")
     temp = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -267,23 +369,55 @@ def _integers_only(obj: object) -> None:
             _integers_only(value)
 
 
-def _record(data: object) -> Record:
-    # ponytail: shallow validation, so `version: true` or an answer that is no object passes; type-check every field when
-    # something other than Earnest writes the record
-    if not isinstance(data, dict) or not isinstance(data["version"], int) or data["version"] < 1:
+def _object(value: object, slot: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        msg = f"{slot} must be a JSON object"
+        raise TypeError(msg)
+    return value
+
+
+def _records(data: object) -> dict[str, Record]:
+    if not isinstance(data, dict) or type(data["version"]) is not int or data["version"] < 1:
         msg = "the file is not a JSON object with a version"
         raise TypeError(msg)
     if data["version"] > VERSION:
         msg = f"{RECORD} has version {data['version']}, and this release reads up to version {VERSION}: update earnest"
         raise RecordError(msg)
     _integers_only(data)  # a float would pass the read and crash the next write
-    known = _KNOWN | _VERSION_1_ONLY if data["version"] == 1 else _KNOWN
+    version = data["version"]
+    if version != VERSION and _SCOPED.intersection(data):
+        msg = "only version 4 supports scoped history"
+        raise TypeError(msg)
+    changes = _object(data.get("changeScopes", {}), "changeScopes")
+    if "mainVersion" in data:
+        if data["mainVersion"] != _LEGACY_MAIN or not changes:
+            msg = "mainVersion must be 3 during a selected-first migration"
+            raise TypeError(msg)
+        version = _LEGACY_MAIN
+    records = {"main": _view(data, "main", version)}
+    for scope, value in changes.items():
+        _require_change(scope)
+        records[scope] = _view(_object(value, scope), scope, VERSION)
+    return records
+
+
+def _view(data: dict[str, object], scope: str, version: int) -> Record:
+    if scope != "main" and (_SCOPED.intersection(data) or "version" in data):
+        msg = f"{scope} cannot override the assessment version or scopes"
+        raise TypeError(msg)
+    known = _KNOWN | _VERSION_1_ONLY if version == 1 else _KNOWN
     extra = {key: value for key, value in data.items() if key not in known}
-    if data["version"] < VERSION:  # the slots key on IDs with `~N` and the old prompt, so the next check judges in full
-        return Record(version=data["version"], extra=extra)
+    if version in (1, 2):  # Only these slots use IDs with `~N` and the old prompt.
+        return Record(version=version, extra=extra)
+    judge = _object(data["judge"], "judge")
+    requirements = _object(judge.get("requirements", {}), "judge.requirements")
+    for req, entry in requirements.items():
+        _object(entry, f"judge.requirements.{req}")
+    evidence = _object(data["evidence"], "evidence")
     return Record(
-        version=data["version"],
-        judge=dict(data["judge"]),
-        evidence={req: dict(entry) for req, entry in data["evidence"].items()},
+        version=version,
+        judge=judge,
+        evidence={req: _object(entry, f"evidence.{req}") for req, entry in evidence.items()},
         extra=extra,
+        scope=scope,
     )

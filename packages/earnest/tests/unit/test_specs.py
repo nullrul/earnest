@@ -1,5 +1,7 @@
 """Tests for earnest.specs: how the main specs become requirements and scenarios, one rule at a time (C1 to C4)."""
 
+import re
+
 import pytest
 
 from earnest import specs
@@ -203,20 +205,6 @@ def test_the_words_shall_and_must_count_whole_and_in_capitals(files_repo, statem
 
 
 # Problems, one row of the table at a time.
-
-
-def test_a_requirement_with_no_statement_is_reported_at_its_heading_with_its_fix(files_repo):
-    found = read(files_repo, requirement(statement="The system works."))
-    assert summary(found) == [
-        ("no-statement", 9, "shop-req-1", "write what the system does with the word SHALL or MUST")
-    ]
-
-
-def test_a_requirement_with_no_scenario_is_reported_at_its_heading_with_its_fix(files_repo):
-    body = "### Requirement: Work\n\n`shop-req-1`\n\nThe system SHALL work.\n"
-    assert summary(read(files_repo, body)) == [
-        ("no-scenario", 9, "shop-req-1", "add a `#### Scenario:` with an ID line")
-    ]
 
 
 def test_a_block_with_no_id_is_reported_at_its_heading_with_the_id_to_write(files_repo):
@@ -553,7 +541,218 @@ def test_an_override_under_an_item_with_a_mistyped_project_is_told_the_projects_
     assert miss.fix == fix
 
 
-@pytest.mark.parametrize("line", ["Needs: utest", OVERRIDE])
+FINGERPRINT = "3f9a1c07be4258d6019ce7a4b2f80d35"
+MARK = f"Equivalent: shop-req-1 at {FINGERPRINT}, both branches return ten"
+
+
+def bold(line):
+    """Write the key as OpenSpec's metadata, `**Key**: value`, which its limit on a requirement's text leaves out."""
+    return re.sub(r"^(\w+):", r"**\1**:", line)
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("form", [str, bold], ids=["plain", "bold"])
+def test_a_mark_is_kept_with_its_place_and_is_no_part_of_the_statement(files_repo, form):
+    found = read(files_repo, keyed(form(MARK), form(OVERRIDE)))
+    (mark,) = found.items[0].marks
+    assert (str(mark.target), mark.fingerprint, mark.reason) == (
+        "shop-req-1",
+        FINGERPRINT,
+        "both branches return ten",
+    )
+    assert (mark.path, mark.line) == (SPEC, 15)
+    assert len(found.items[0].overrides) == 1
+    assert found.near_misses == ()
+    assert found.items[0].statement == "The system SHALL work."
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "value",
+    [
+        "shop-req-1 at *, why",
+        f"shop-req-1 at {FINGERPRINT} {FINGERPRINT[::-1]}, why",
+        f"shop-req-1 at {FINGERPRINT[:12]}, why",
+        f"shop-req-1 at {FINGERPRINT}0, why",
+        f"shop-req-1 at {FINGERPRINT.upper()}, why",
+        f"shop-req-1 implemented at {FINGERPRINT}, why",
+        f"shop-req-1 at {FINGERPRINT}",
+        f"shop-req-1 at {FINGERPRINT}, <reason>",
+        f"shop-req-1 at {FINGERPRINT}, <reason>.",
+        f"shop-req-1 at {FINGERPRINT}, .",
+        f"shop-req-1 at {FINGERPRINT}, \u200b",
+        f"shop-req-1 at {FINGERPRINT}, <!-- why -->",
+        f"shop-req-*  at {FINGERPRINT}, why",
+    ],
+)
+@pytest.mark.parametrize("key", ["Equivalent", "**Equivalent**"])
+def test_a_mark_that_names_no_single_mutant_or_gives_no_reason_is_a_near_miss(files_repo, key, value):
+    found = read(files_repo, keyed(f"{key}: {value}"))
+    (miss,) = found.near_misses
+    assert (miss.line, miss.text) == (15, value)
+    assert "one surviving mutant" in miss.fix
+    assert found.items[0].marks == ()
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "key",
+    [
+        "**Equivalent:**",
+        "**Equivalent** :",
+        "**Equivalent*:",
+        "**Equivalent:",
+        "Equivalent**:",
+        "*Equivalent*:",
+        "__Equivalent__:",
+        "***Equivalent***:",
+        "**equivalent**:",
+        "- **Equivalent**:",
+        " **Equivalent**:",
+    ],
+)
+def test_a_mark_with_any_other_formatting_of_its_key_is_a_near_miss(files_repo, key):
+    line = MARK.replace("Equivalent:", key)
+    found = read(files_repo, keyed(line))
+    fix = "write the key exactly as `**Equivalent**: ` or `Equivalent: `, with a capital, no other formatting and one"
+    assert misses(found) == [(15, line, f"{fix} space after the colon")]
+    assert found.items[0].marks == ()
+
+
+# [utest->earnest-req-61]
+def test_a_bold_mark_without_a_space_after_the_colon_or_a_value_is_a_near_miss(files_repo):
+    found = read(files_repo, keyed(bold(MARK).replace(": ", ":"), "**Equivalent**:"))
+    assert [miss.line for miss in found.near_misses] == [15, 17]
+    assert found.items[0].marks == ()
+
+
+def test_a_bold_needs_line_is_a_near_miss(files_repo):
+    found = read(files_repo, keyed("**Needs**: utest"))
+    assert [miss.line for miss in found.near_misses] == [15]
+    assert found.items[0].needs is None
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("<!--", bold(MARK), "-->"),
+        ("<!--", MARK, "-->"),
+        ("<!-- was", f"{MARK} -->"),
+        ("<!-- open", "", MARK),
+        ("<!--", "Equivalent: x", "-->"),
+    ],
+)
+def test_a_mark_inside_a_comment_is_no_mark(files_repo, lines):
+    found = read(files_repo, keyed(*lines))
+    assert found.items[0].marks == ()
+    assert found.near_misses == ()
+
+
+# [utest->earnest-req-61]
+def test_a_comment_beside_a_mark_hides_nothing(files_repo):
+    (mark,) = read(files_repo, keyed("<!-- see below -->", MARK, "<!-- end -->")).items[0].marks
+    assert mark.line == 17
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    ("text", "visible"),
+    [
+        ("Handles `<!--` openers.", True),
+        ("Handles `` ` <!-- `` openers.", True),
+        (r"Handles \<!-- openers.", True),
+        ("Handles `<!--` openers. <!-- hidden", False),
+        ("Handles ``` <!-- `` openers.", False),
+        (r"Handles \`<!--` openers.", False),
+        ("A stray ` opens\n\nnothing <!-- here `", False),
+        ("A stray ` opens\n- nothing <!-- here `", False),
+        ("A stray ` opens\n<!-- nothing `", False),
+    ],
+)
+def test_only_a_comment_that_a_reader_would_not_see_hides_a_mark_or_an_override(files_repo, text, visible):
+    item = read(files_repo, keyed(text, MARK, OVERRIDE)).items[0]
+    assert (len(item.marks), len(item.overrides)) == ((1, 1) if visible else (0, 0))
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("line", [MARK, bold(MARK), OVERRIDE])
+@pytest.mark.parametrize(
+    ("above", "fault"),
+    [
+        ("A stray ` opens\n---\nnothing <!-- here `\n", 17),
+        ("A stray ` opens\n***\nnothing <!-- here `\n", 17),
+        ("<div>`<!--`\n", 15),
+        ("<div>\n```\n<!--\n```\n\n", 15),
+        ("text\n    ~~~\n<!--\n    ~~~\n\n", 17),
+        ('See <a title="`">x</a> <!-- `\n', 15),
+        ("See <http://x.y/`> <!-- `\n", 15),
+        ('<a title="\n', 15),
+        ("<?x\n\n", 15),
+        ("<!X\n\n", 15),
+        ("<template>\n\n", 15),
+        ("</p>\n\n", 15),
+        ("a ` b\n`<template>`\n\n", 16),
+        ("Handles `an opener\n<such as> <!--` over two lines.\n\n", 16),
+        ("a `\r- ` `<!--` b\n\n", 15),
+        ("<!-- a --> `<template>`\n\n", 15),
+        ("<!--> <template> -->\n\n", 15),
+        ("1. <!--\\\n---> \n\n", 15),
+        ('[//]: # "\n', 0),
+        ("[label\n", 0),
+        ('See [a](/b "\n', 0),
+        ('[//]: # "\n\u00a0\n', 0),
+        ('See [a](/b "\r\r\n', 0),
+        (f'{OVERRIDE} [a](/b "\n', 0),
+        (f'{OVERRIDE} `\n{OVERRIDE} `[a](/b "`\n', 0),
+    ],
+)
+def test_a_line_that_a_reader_might_not_see_is_an_error_and_counts_for_nothing(files_repo, above, fault, line):
+    found = read(files_repo, keyed(f"{above}{line}"))
+    lost = found.near_misses[-1]
+    number = 15 + above.count("\n")
+    assert (lost.line, lost.text) == (number, line)
+    place = f"line {fault} " if fault else "put a blank line above it"
+    assert place in lost.fix
+    item = found.items[0]
+    assert all(each.line != number for each in (*item.marks, *item.overrides))
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "above",
+    [
+        "At n < 3 or n <= 4, `<div>` and `` ` <!-- `` stay.\n\n",
+        "```text\nplain ` tick\n```\n\n`<b>`\n\n",
+        f"{OVERRIDE} as `list[<T>]` has it\n",
+        "See [a](/b).\n\nPlain text right above.\n",
+        " <!-- note -->\n \t\n",
+        "Handles \\<b> and \\`.\n",
+    ],
+)
+def test_plain_text_code_and_whole_comments_above_a_mark_leave_it_in_force(files_repo, above):
+    found = read(files_repo, keyed(f"{above}{MARK}"))
+    assert found.near_misses == ()
+    assert len(found.items[0].marks) == 1
+
+
+@pytest.mark.parametrize("line", [OVERRIDE, "Override: shop-req-1"])
+def test_an_override_inside_a_comment_is_text(files_repo, line):
+    found = read(files_repo, keyed("<!--", line, "-->"))
+    assert found.items[0].overrides == ()
+    assert found.near_misses == ()
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("target", ["shop-req-2", "zz-req-1", "shop-scn-1"])
+def test_a_mark_naming_another_item_is_a_near_miss(files_repo, target):
+    found = read(files_repo, keyed(MARK.replace("shop-req-1", target)))
+    (miss,) = found.near_misses
+    assert miss.fix == f"name the item the mark sits under, `shop-req-1`, or move it under `{target}`"
+    assert found.items[0].marks == ()
+
+
+@pytest.mark.parametrize("line", ["Needs: utest", OVERRIDE, MARK, bold(OVERRIDE), bold(MARK)])
 def test_a_key_line_under_a_scenario_is_a_near_miss_that_says_to_move_it_up(files_repo, line):
     body = requirement() + f"{line}\n"
     found = read(files_repo, body)
@@ -586,3 +785,19 @@ def test_a_byte_order_mark_and_bytes_that_are_not_utf_8_move_no_line(files_repo)
     repo = files_repo({SPEC: ""})
     (repo / SPEC).write_bytes(b"\xef\xbb\xbf# Caf\xe9\n" + (HEAD + requirement()).split("\n", 1)[1].encode())
     assert [item.line for item in specs.read(repo).items] == [9, 15]
+
+
+# [utest->earnest-req-13]
+def test_a_requirement_with_no_statement_is_reported_at_its_heading_with_its_fix(files_repo):
+    found = read(files_repo, requirement(statement="The system works."))
+    assert [problem.path for problem in found.problems] == [SPEC]
+    assert summary(found) == [
+        ("no-statement", 9, "shop-req-1", "write what the system does with the word SHALL or MUST")
+    ]
+
+
+def test_a_requirement_with_no_scenario_is_reported_at_its_heading_with_its_fix(files_repo):
+    body = "### Requirement: Work\n\n`shop-req-1`\n\nThe system SHALL work.\n"
+    found = read(files_repo, body)
+    assert [problem.path for problem in found.problems] == [SPEC]
+    assert summary(found) == [("no-scenario", 9, "shop-req-1", "add a `#### Scenario:` with an ID line")]

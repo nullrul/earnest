@@ -1,38 +1,49 @@
-"""Measure the production statements executed by each requirement's tagged tests."""
+"""Measure the production lines that each requirement's linked cases execute, and report those that no case runs."""
 
 import argparse
 import inspect
-import json
-import os
 import shlex
-import sys
 import tempfile
 import tokenize
 import warnings
-import xml.etree.ElementTree as ET
 from bisect import bisect_right
-from collections import defaultdict
-from collections.abc import Iterator
-from dataclasses import replace
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import asdict, replace
+from fnmatch import fnmatch
+from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 from types import CodeType
+from uuid import uuid4
 
 import pytest
 from _pytest.config.findpaths import locate_config
+from coverage import Coverage, CoverageException
 
-from earnest import evidence
-from earnest.index import Id, Index, Link, Region
+from earnest import adapters, evidence, jest_runner, judge, pytest_runner
+from earnest.evidence import Source
+from earnest.index import BddNode, Id, Index, Link, Region, digest, has_marks
+from earnest.judge.change import Part, entry_parts
+from earnest.reporter import VERSION, Comparison, ComparisonStatus, Finding, Record, canonical
 
 
-_NO_TESTS = 5  # pytest's exit status for an empty collection
+_JAVASCRIPT = frozenset({".js", ".jsx", ".mjs", ".cjs"})  # code that no adapter reads
+_NO_JEST = Source(reason="no tag or feature binding names a Jest test, so Jest did not run")
+_LEFT_OUT = "it is now left out, as a test file is, or it has the name of one and no test runs its code"
+_UNMEASURED = "a file that the main assessment measured has no measurement now"
+_BLOCKED = "mandatory evidence is unmet, so a line can lack a test only until that is fixed"
 
 
-def _project_options(copy: Path) -> list[str]:
-    """Keep pytest's project options except coverage settings that conflict with the measurement."""
+def _project_options(copy: Path, folder: str) -> list[str]:
+    """Keep pytest's project options except coverage settings that conflict with the measurement.
+
+    Settings above a named folder are refused. pytest would find them there but read their `testpaths` from the folder.
+    """
+    base = copy / folder
     try:
         # Use pytest's own discovery order for pytest.ini, pyproject.toml, setup.cfg, and native TOML.
-        config = locate_config(copy, [copy])[2]
+        _, file, config, *_ = locate_config(base, [base])
         options = _arguments(config["addopts"].value) if "addopts" in config else []
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
         parser.add_argument("--cov", nargs="?")
@@ -44,6 +55,12 @@ def _project_options(copy: Path) -> list[str]:
     except (argparse.ArgumentError, ValueError, pytest.UsageError, pytest.fail.Exception) as error:
         msg = f"coverage: cannot read pytest options: {error}"
         raise evidence.EvidenceError(msg) from error
+    if folder != "." and config and file is not None and file.parent != base:
+        msg = (
+            f"coverage: the pytest settings in {file.name} lie above {folder}, the folder in {adapters.SETTINGS}:"
+            " move them into that folder, with paths that hold from there"
+        )
+        raise evidence.EvidenceError(msg)
     return _enabled_plugins(remaining)
 
 
@@ -69,153 +86,545 @@ def _enabled_plugins(options: list[str]) -> list[str]:
     return kept
 
 
-def discover(root: Path, index: Index) -> tuple[Index, tuple[str, ...]]:
-    """Run pytest once in a temporary copy and return its coverage-derived index and failures."""
+def attempt_binding(root: Path, version: str, scope: str = "main") -> str:
+    """Bind this measurement to a fresh attempt, the project, active scope and current inputs."""
+    key = (uuid4().hex, str(root.resolve()), scope, version)
+    return digest(canonical(key).encode("ascii"))
+
+
+def discover(
+    root: Path,
+    index: Index,
+    required: tuple[evidence.RequiredCase, ...] | None = None,
+    *,
+    binding: str | None = None,
+    version: str | None = None,
+) -> evidence.Measurement:
+    """Run each applicable runner once on the same inputs and retain each case's hits alongside the grouped regions.
+
+    Jest runs when a tag or a feature binding names a TypeScript test. pytest runs unless such a project has no Python.
+    """
+    evidence.test_folder(root)  # refuses a wrong setting before any test runs, also when only Jest does
+    if version is None:
+        version = evidence.input_version(root, index.scope)
+    if required is None:
+        required = evidence.required_cases(root, index)
+    if binding is None:
+        binding = attempt_binding(root, version, index.scope)
+    nodes: dict[str, set[Id]] = defaultdict(set)
+    for case in required:
+        if case.node is not None:
+            nodes[case.node].add(case.item.id)
+
+    inputs = jest_runner.prepare(root, index, required, version)  # names a missing tool before any test runs
+    jest = None if inputs is None else _run_jest(root, inputs, binding)
+    result = pytest_runner.RunnerResult((), {}, (), set())
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
-        directory = Path(temporary)
-        copy = evidence._copy(root, directory / "tree")
-        junit = directory / "junit.xml"
-        report = directory / "coverage.json"
-        env = evidence._environment() | {"COVERAGE_FILE": str(directory / "coverage.db")}
-        command = [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-p",
-            "pytest_cov",
-            "--cov=.",
-            "--cov-context=test",
-            "--cov-report=",
-            f"--cov-config={os.devnull}",
-            f"--junitxml={junit}",
-            "-o",
-            "junit_family=xunit1",
-            "-p",
-            "no:cacheprovider",
-            "-o",
-            f"addopts={shlex.join(_project_options(copy))}",
-            "-q",
-        ]
-        run = evidence._process(command, copy, env)
-        if run is None:
-            msg = f"coverage: pytest timed out after {evidence.RUN_TIMEOUT} s"
-            raise evidence.EvidenceError(msg)
-        if run.returncode == _NO_TESTS:  # pytest collected no tests
-            return index, ()
-        if run.returncode not in (0, 1):
-            msg = f"coverage: pytest exited {run.returncode}: {(run.stdout + run.stderr).decode(errors='replace')[-1000:]}"
-            raise evidence.EvidenceError(msg)
-        failing = tuple(evidence.failures(junit))
-        command = [
-            sys.executable,
-            "-m",
-            "coverage",
-            "json",
-            "--show-contexts",
-            f"--rcfile={os.devnull}",
-            "-o",
-            str(report),
-        ]
-        if evidence._run(command, copy, env) != 0:
-            msg = "coverage: could not read test coverage contexts"
-            raise evidence.EvidenceError(msg)
-        tests = _collected_files(junit)
-        nodes: dict[str, set[Id]] = defaultdict(set)
-        for tag, ids in evidence._test_tags(root, index, index.defined.keys()):
-            for node in ids:
-                nodes[node].add(tag.target)
-        regions = _read_regions(copy, report, nodes, tests)
+        copy = Path(temporary) / "tree"
+        if jest is None or _has_python(root, index.scope):
+            evidence._copy(root, copy, index.scope)
+            evidence.verify_inputs(copy, version, index.scope)
+            folder = evidence.test_folder(copy)
+            result = pytest_runner.run(copy, _project_options(copy, folder), binding, folder)
+            evidence.verify_inputs(copy, version, index.scope)
+        # Both runners' executions count before one is matched, so a second claim in either language is ambiguous.
+        bdd_nodes, incomplete = _bdd_nodes(required, replace(result, bdd=result.bdd + _jest_executions(jest)))
+        regions, hits = _read_regions(copy, result, nodes, bdd_nodes)
+        sources = _python_sources(root, copy, result, {path for lines in hits.values() for path, _ in lines})
+    if jest is None:
+        measured = _with_regions(index, regions, bdd_nodes)
+        sources.update(dict.fromkeys(jest_runner.production(root), _NO_JEST))
+        return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete, sources=sources)
+    cases = _owned_cases(jest, nodes, bdd_nodes)
+    phases = jest_runner.phases(jest)
+    return evidence.Measurement(
+        _with_regions(index, [*regions, *_jest_regions(cases)], bdd_nodes),
+        result.phases + phases,
+        {**hits, **{case.node: case.hits for case in jest.cases if case.status in ("passed", "failed")}},
+        tuple(sorted({*result.failing, *(evidence.test_name(p.node) for p in phases if p.outcome == "failed")})),
+        incomplete,
+        jest,
+        tuple(_unresolved(cases)),
+        {**sources, **jest.sources},
+    )
+
+
+def _with_regions(index: Index, regions: list[Region], bdd_nodes: tuple[BddNode, ...]) -> Index:
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
-    return replace(index, links=index.links + links, regions=index.regions + tuple(regions)), failing
+    return replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes)
 
 
-def _collected_files(junit: Path) -> set[str]:
-    try:
-        suite = ET.parse(junit).getroot()  # noqa: S314 - pytest's temporary report
-    except (OSError, ET.ParseError, ValueError) as error:
-        msg = f"coverage: cannot read collected test paths: {error}"
-        raise evidence.EvidenceError(msg) from error
-    if suite.tag not in {"testsuite", "testsuites"}:
-        msg = "coverage: cannot read collected test paths: expected a JUnit test suite"
-        raise evidence.EvidenceError(msg)
-    return {case.get("file", "") for case in suite.iter("testcase")}
+def _has_python(root: Path, scope: str) -> bool:
+    return any(path.endswith(".py") for path in evidence._project_paths(root, inputs_only=True, scope=scope))
 
 
-def _line_numbers(value: object) -> set[int]:
-    if not isinstance(value, list) or not all(type(number) is int and number > 0 for number in value):
-        msg = "invalid statement line numbers"
-        raise ValueError(msg)
-    return set(value)
+def _run_jest(root: Path, inputs: jest_runner.Inputs, binding: str) -> jest_runner.Result:
+    """Run the original TypeScript tests in a copy of their own, which pytest cannot have written to."""
+    with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
+        copy = evidence._copy(root, Path(temporary) / "tree", inputs.scope)
+        evidence.verify_inputs(copy, inputs.version, inputs.scope)
+        result = jest_runner.run(copy, inputs, binding)
+        evidence.verify_inputs(copy, inputs.version, inputs.scope)
+    return result
 
 
-def _contexts(value: object) -> dict[str, list[str]]:
-    if not isinstance(value, dict):
-        msg = "missing per-line test contexts"
-        raise TypeError(msg)
-    for number, names in value.items():
-        if not number.isdecimal() or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-            msg = "invalid per-line test contexts"
-            raise ValueError(msg)
-    return value
+def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.BddExecution, ...]:
+    """Give each `earnestScenario` that names an expected row the shape of a pytest-bdd execution."""
+    found = []
+    for case in jest.cases if jest else ():
+        feature = case.feature
+        if feature is None or feature.line is None or feature.title is None:
+            continue  # no expected row, so it binds nothing and the row it meant stays unmet
+        if scripts := [path for path in case.loaded if Path(path).suffix in _JAVASCRIPT]:
+            msg = (
+                f"jest: the binding of {feature.id} in {case.file} loads {scripts[0]}, which is no TypeScript file,"
+                " so Earnest cannot tell when its code changes"
+            )
+            raise evidence.EvidenceError(msg)
+        found.append(
+            pytest_runner.BddExecution(
+                case.node,
+                feature.path,
+                feature.line,
+                (feature.id,),
+                feature.title,
+                feature.steps,
+                # Step and helper code, as for pytest-bdd. Data files are bound by neither.
+                tuple(sorted({case.file, *(p for p in case.loaded if Path(p).suffix in adapters.TYPESCRIPT)})),
+                bool(feature.steps) and feature.completed == feature.steps,
+            )
+        )
+    return tuple(found)
 
 
-def _read_regions(root: Path, report: Path, nodes: dict[str, set[Id]], tests: set[str]) -> list[Region]:
+def _owned_cases(
+    jest: jest_runner.Result, nodes: dict[str, set[Id]], bdd_nodes: tuple[BddNode, ...]
+) -> dict[Id, list[jest_runner.Case]]:
+    """Group the measured Jest cases by the requirements whose tags or examples they are."""
+    owners = {node: set(targets) for node, targets in nodes.items()}
+    for match in bdd_nodes:
+        owners.setdefault(match.node, set()).add(match.owner)
+    found: dict[Id, list[jest_runner.Case]] = defaultdict(list)
+    for case in jest.cases:
+        for owner in owners.get(case.node, ()):
+            found[owner].append(case)
+    return found
+
+
+def _jest_regions(owned: dict[Id, list[jest_runner.Case]]) -> Iterator[Region]:
+    """Merge each owner's hits and their supporting declarations into runs of consecutive original lines."""
+    for owner, cases in sorted(owned.items(), key=lambda pair: str(pair[0])):
+        lines: dict[str, set[int]] = defaultdict(set)
+        for path, line in {place for case in cases for place in case.hits | case.context}:
+            lines[path].add(line)
+        for path, numbers in sorted(lines.items()):
+            for _, group in groupby(enumerate(sorted(numbers)), key=lambda entry: entry[1] - entry[0]):
+                run = [line for _, line in group]
+                yield Region(owner, path, run[0], run[-1])
+
+
+def _unresolved(owned: dict[Id, list[jest_runner.Case]]) -> Iterator[str]:
+    """Name each line that would show the judge an arm that none of the owner's cases on that line ran."""
+    for owner, cases in sorted(owned.items(), key=lambda pair: str(pair[0])):
+        for path, arm, line in sorted({entry for case in cases for entry in case.excluded}):
+            if all((path, arm, line) in case.excluded for case in cases if (path, line) in case.hits):
+                yield (
+                    f"jest: {path}:{line} holds a branch that the tests of {owner} run and one that they do not:"
+                    " cover both branches or put them on separate lines"
+                )
+
+
+def _bdd_nodes(
+    required: tuple[evidence.RequiredCase, ...], result: pytest_runner.RunnerResult
+) -> tuple[tuple[BddNode, ...], dict[tuple[Id, Id, int], str]]:
+    """Match rendered examples to unique executions, without inferring rows from test names or run order."""
+    observed: dict[tuple[str, int, str, tuple[str, ...]], list[pytest_runner.BddExecution]] = defaultdict(list)
+    for event in result.bdd:
+        # Count incomplete attempts too. One success beside another binding is still ambiguous.
+        observed[event.path, event.line, event.title, event.steps].append(event)
+
+    matches = []
+    unfinished = set()
+    for case in required:
+        pair, row = case.pair, case.example
+        if case.kind != "bdd" or pair is None or row is None or pair.parent != case.item:
+            continue
+        candidates = observed.get((pair.case.path, pair.case.line, row.title, row.steps))
+        if not candidates or len(candidates) != 1:
+            continue
+        event = candidates[0]
+        tags = [tag for tag in event.tags if has_marks(tag.lower())]
+        if tags == [str(pair.scenario.id)]:
+            matches.append(BddNode(case.item.id, pair.scenario.id, row.line, event.node, event.paths))
+            if not event.complete:
+                unfinished.add(event.node)
+
+    # A full node can supply only one obligation, even if two rows rendered identically.
+    counts = Counter(match.node for match in matches)
+    unique = [match for match in matches if counts[match.node] == 1]
+    incomplete = {(m.owner, m.scenario, m.example): m.node for m in unique if m.node in unfinished}
+    return tuple(m for m in unique if m.node not in unfinished), incomplete
+
+
+def _read_regions(
+    root: Path, result: pytest_runner.RunnerResult, nodes: dict[str, set[Id]], bdd_nodes: tuple[BddNode, ...] = ()
+) -> tuple[list[Region], dict[str, frozenset[tuple[str, int]]]]:
     root = root.resolve()
+    bdd_owners = {binding.node: {binding.owner} for binding in bdd_nodes}
     regions: list[Region] = []
+    observed: dict[str, set[tuple[str, int]]] = {}
     try:
-        files = json.loads(report.read_text(encoding="utf-8"))["files"]
-        for name, data in sorted(files.items()):
+        for name, data in sorted(result.files.items()):
             path = (root / name).resolve()
             if not path.is_relative_to(root):
                 continue
-            relative = path.relative_to(root).as_posix()
-            # Project testpaths govern pytest discovery. They can point at a whole application or source tree.
-            if (
-                relative in tests
-                or path.name == "conftest.py"
-                or {"test", "tests"}.intersection(Path(relative).parts[:-1])
-            ):
+            project_path = path.relative_to(root)
+            relative = project_path.as_posix()
+            cases = _hits(data.contexts)
+            # A context can measure a case without showing that it executed any production code.
+            for node in cases:
+                observed.setdefault(node, set())
+            # The copy can contain generated files that the input version does not bind.
+            if not cases or not _is_production(project_path, result.tests):
                 continue
-            statements = sorted(_line_numbers(data["executed_lines"]) | _line_numbers(data["missing_lines"]))
-            regions.extend(_regions(root, relative, statements, _contexts(data["contexts"]), nodes))
-    except (OSError, ValueError, KeyError, AttributeError, TypeError, SyntaxError, tokenize.TokenError) as error:
-        msg = f"coverage: cannot read measured source or coverage report: {error}"
+            # Contexts name physical lines. A multiline statement can execute on a continuation line.
+            source = path.read_bytes()
+            ends = _logical_ends(source, relative, data.statements)
+            executed = {
+                physical: statement
+                for physical in map(int, data.contexts)
+                if (statement := _statement_line(physical, data.statements, ends)) in data.executed
+            }
+            grouped: dict[Id, set[int]] = defaultdict(set)
+            for node, lines in cases.items():
+                valid = lines.intersection(executed)
+                if not valid:
+                    continue
+                observed[node].update((relative, line) for line in valid)
+                # Ordinary tags cover a parametrized function. A BDD match owns only the exact example node.
+                targets = nodes.get(node, set()) | nodes.get(evidence.test_name(node), set())
+                for target in targets | bdd_owners.get(node, set()):
+                    grouped[target].update(executed[line] for line in valid)
+            if grouped:
+                imports = _import_statements(source, relative, data.contexts, executed)
+                regions.extend(_regions(relative, data.statements, ends, grouped, imports))
+    except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
+        msg = f"coverage: cannot read measured source: {error}"
         raise evidence.EvidenceError(msg) from error
-    return regions
+    return regions, {node: frozenset(lines) for node, lines in observed.items()}
 
 
-def _logical_ends(path: Path) -> dict[int, int]:
+def _is_production(path: Path, tests: set[str]) -> bool:
+    return (
+        evidence._input(path)
+        and path.as_posix() not in tests
+        and path.name != "conftest.py"
+        and not {"test", "tests"}.intersection(path.parts[:-1])
+    )
+
+
+def _python_sources(
+    root: Path, copy: Path, result: pytest_runner.RunnerResult, hit: Collection[str]
+) -> dict[str, Source]:
+    """Read the statements of each production file, from the pytest report or, for a file outside it, by parsing.
+
+    A file that has the name of a test is production only when a case ran code of it.
+    """
+    copy = copy.resolve()
+    reported = {(copy / name).resolve(): data for name, data in result.files.items()}
+    parser = Coverage(data_file=None, config_file=False)
+    sources = {}
+    for name in adapters.source_paths(root):
+        path, file = Path(name), copy / name
+        test = fnmatch(path.name, "test_*.py") or path.name.endswith("_test.py")
+        test = test and name not in hit
+        if path.suffix != ".py" or test or not _is_production(path, result.tests) or not file.is_file():
+            continue
+        data = reported.get(file)
+        sources[name] = _parsed_source(parser, file, name) if data is None else _measured_source(file, name, data)
+    return sources
+
+
+def _parsed_source(parser: Coverage, file: Path, name: str) -> Source:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            return Source(frozenset(parser.analysis2(str(file))[1]))
+    except (CoverageException, SyntaxError, ValueError) as error:
+        return Source(reason=f"no test loads it, and Python refuses it: {str(error).replace(str(file), name)}")
+    except (RecursionError, MemoryError) as error:
+        return Source(reason=f"no test loads it, and it is too large to parse: {type(error).__name__}")
+
+
+def _measured_source(file: Path, name: str, data: pytest_runner.FileCoverage) -> Source:
+    """Take a statement as run if a case ran any of its lines, or if it is a module or class statement that loaded.
+
+    A definition whose body a case ran has run too, also when that was before the measurement began.
+    """
+    lines = frozenset(data.statements)
+    if not data.executed:
+        return Source(lines)
+    try:
+        source = file.read_bytes()
+        ends, code = _logical_ends(source, name, data.statements), _compiled(source, name)
+    except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
+        msg = f"coverage: cannot read measured source: {error}"
+        raise evidence.EvidenceError(msg) from error
+    declarations = set(_import_lines(code))
+    hit = {int(number) for number, names in data.contexts.items() if any(names)}
+    loaded = {int(number) for number in data.contexts}.intersection(declarations)
+    ran = {_statement_line(line, data.statements, ends) for line in hit | loaded}
+    defined = {_statement_line(line, data.statements, ends) for line in _defined_lines(code, hit)}
+    return Source(lines, (data.executed & ran) | (lines & defined))
+
+
+def _defined_lines(code: CodeType, hit: set[int]) -> Iterator[int]:
+    """Yield the lines from the first decorator to the body of each function or class in which a hit line lies."""
+    for constant in code.co_consts:
+        if isinstance(constant, CodeType) and not hit.isdisjoint(_all_lines(constant)):
+            first = constant.co_firstlineno
+            body = min((line for _, _, line in constant.co_lines() if line and line > first), default=first)
+            yield from range(first, max(body, first + 1))
+            yield from _defined_lines(constant, hit)
+
+
+def _all_lines(code: CodeType) -> Iterator[int]:
+    yield from (line for _, _, line in code.co_lines() if line is not None)
+    for constant in code.co_consts:
+        if isinstance(constant, CodeType):
+            yield from _all_lines(constant)
+
+
+def gaps(measured: evidence.Measurement) -> dict[str, frozenset[int]]:
+    """Return the executable lines of each file that no case ran and that did not run on load."""
+    hits = frozenset[tuple[str, int]]().union(*measured.hits.values())
+    found = {
+        path: frozenset(line for line in source.lines - source.ran if (path, line) not in hits)
+        for path, source in measured.sources.items()
+    }
+    return {path: lines for path, lines in found.items() if lines}
+
+
+def compare(
+    root: Path, measured: evidence.Measurement, main: Record, *, blocked: bool
+) -> tuple[list[Finding], Comparison | None]:
+    """Report each gap, and tell the code that lost its last test since the main assessment from the other gaps.
+
+    Without a gap or a measured file that now lacks a measurement there is no comparison.
+    """
+    parts, unavailable = ([], _BLOCKED) if blocked else _saved_parts(main)
+    owners: dict[str, set[str]] = defaultdict(set)
+    for owner, part in parts:
+        owners[part.path].add(owner)
+    absent = [path for path in sorted(owners) if path not in measured.sources]
+    present = [path for path in absent if (root / path).is_file()]
+    unmeasured = {path: source.reason for path, source in measured.sources.items() if source.reason}
+    unmeasured.update(dict.fromkeys(present, _LEFT_OUT))
+    findings = [
+        Finding(path, 1, "earnest/unmeasured", path, _unmeasured(reason, owners.get(path, ())))
+        for path, reason in unmeasured.items()
+    ]
+    uncovered = gaps(measured)
+    lost = not owners.keys().isdisjoint(unmeasured)
+    if not uncovered and not lost:
+        return findings, None
+    places = _places(root, parts, measured.sources)
+    gone = next((path for path in absent if path not in present), None)
+    reasons = {unavailable, _UNMEASURED if lost else ""}
+    for path, lines in sorted(uncovered.items()):
+        source = measured.sources[path]
+        outcomes = {
+            line: ((), unavailable) if unavailable else _history(line, places.get(path, []), source.mixed, gone)
+            for line in lines
+        }
+        for outcome, group in groupby(sorted(source.lines), key=outcomes.get):
+            if outcome is not None:
+                region = list(group)
+                findings.append(_gap(path, region[0], region[-1], *outcome))
+                reasons.add(outcome[1])
+    reasons.discard("")
+    status: ComparisonStatus = "unavailable" if unavailable else "partial" if reasons else "available"
+    return findings, Comparison(status, tuple(sorted(reasons)))
+
+
+def keep_unjudged(root: Path, index: Index, main: Record) -> None:
+    """Save the regions of each measured requirement that main left unjudged, so that the next comparison knows them.
+
+    Such an entry has no verdicts and names no judge, so it answers no question.
+    """
+    entries = main.judge["requirements"]
+    if not isinstance(entries, dict):
+        return
+    for item in index.defined.values():
+        if item.id.kind == "req" and str(item.id) not in entries and (parts := judge._parts(root, index, item)):
+            entries[str(item.id)] = {"regions": [asdict(part) for part in parts], "verdicts": {}}
+
+
+def _saved_parts(main: Record) -> tuple[list[tuple[str, Part]], str]:
+    """Return the measured code of each requirement in the main assessment, or the reason why it is of no use."""
+    if main.version < VERSION:
+        return [], f"the main assessment has version {main.version}, and a comparison needs version {VERSION}"
+    entries = main.judge.get("requirements")
+    if not isinstance(entries, dict) or not entries:
+        return [], "there is no main assessment"
+    found: list[tuple[str, Part]] = []
+    for owner, entry in sorted(entries.items()):
+        parts = entry_parts(entry.get("regions"))
+        if parts is None or not all(judge._valid_part(part) for part in parts):
+            return [], f"the main assessment holds malformed regions of `{owner}`"
+        found.extend((owner, part) for part in parts if part.type == "impl")
+    return found, ""
+
+
+# Where the saved regions of one file stand now, each with its owner, or None for one whose text has no single place.
+type _Places = list[tuple[str, range] | None]
+
+
+def _places(root: Path, parts: Iterable[tuple[str, Part]], sources: Mapping[str, Source]) -> dict[str, _Places]:
+    """Find each saved region at its saved lines, or else at the only other place in its file that holds its text.
+
+    Such a text can also be an untested twin of code that was edited. So a region that moved must keep its order among
+    the other regions of the file, and the code that it is nested in must be saved too, or, outside Python, have run on load.
+    """
+    files: dict[str, list[tuple[str, Part]]] = defaultdict(list)
+    for owner, part in parts:
+        if part.path in sources:
+            files[part.path].append((owner, part))
+    places: dict[str, _Places] = {}
+    for path, held in files.items():
+        text = (root / path).read_bytes().decode(errors="replace").split("\n")
+        standing = {part: place for _, part in held if (place := _standing(text, part))}
+        kept = {
+            part
+            for part, place in standing.items()
+            if part.first == place.start
+            or (
+                all(_same_order(part, place, *other) for other in standing.items())
+                and _nested_in_saved(text, place.start, sources[path], path.endswith(".py"), standing.values())
+            )
+        }
+        places[path] = [(owner, standing[part]) if part in kept else None for owner, part in held]
+    return places
+
+
+def _standing(text: list[str], part: Part) -> range | None:
+    wanted = part.text.split("\n")
+    firsts = [part.first]
+    if text[part.first - 1 : part.last] != wanted:
+        firsts = [at + 1 for at in range(len(text)) if text[at : at + len(wanted)] == wanted]
+    return range(firsts[0], firsts[0] + len(wanted)) if len(firsts) == 1 else None
+
+
+def _same_order(part: Part, place: range, other: Part, beside: range) -> bool:
+    """Return whether two regions still follow each other, or overlap by the same lines, as they were saved."""
+    if part.last < other.first:
+        return place.stop <= beside.start
+    if other.last < part.first:
+        return beside.stop <= place.start
+    return place.start - part.first == beside.start - other.first
+
+
+def _nested_in_saved(text: list[str], first: int, source: Source, python: bool, saved: Collection[range]) -> bool:
+    """Return whether the nearest code above a line that is indented less is saved, or whether there is none.
+
+    Outside Python such a line can also have run on load, because no region ever saves it. A Python `def` that ran on
+    load says nothing about its body, which may be an untested twin.
+    """
+    indent = _indent(text[first - 1])
+    for at in range(first - 1, 0, -1):
+        if text[at - 1].strip() and _indent(text[at - 1]) < indent:
+            if any(at in place for place in saved):
+                return True
+            if at in source.lines:
+                return at in source.ran and not python
+    return True
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _history(line: int, places: _Places, mixed: Collection[int], gone: str | None) -> tuple[tuple[str, ...], str]:
+    """Return the requirements whose tests ran an uncovered line, or why nobody can tell, or neither for an old gap."""
+    owners = tuple(sorted({place[0] for place in places if place and line in place[1]}))
+    if owners and line in mixed:
+        return (), "the line also holds a declaration, and the main assessment does not tell the two apart"
+    if owners:
+        return owners, ""
+    if None in places:
+        return (), "the code that the main assessment measured in this file has changed"
+    if not places and gone:
+        return (), f"{gone} of the main assessment is gone, and this file may be its new name"
+    return (), ""
+
+
+def _names(owners: Iterable[str]) -> str:
+    return ", ".join(f"`{owner}`" for owner in sorted(owners))
+
+
+def _unmeasured(reason: str, owners: Collection[str]) -> str:
+    message = f"this file has no coverage measurement: {reason}"
+    if owners:
+        message += f"; tests of {_names(owners)} ran it in the main assessment, and nobody can tell what was lost"
+    return message
+
+
+def _gap(path: str, first: int, last: int, owners: tuple[str, ...], reason: str) -> Finding:
+    lines = f"line {first}" if first == last else f"lines {first} to {last}"
+    if owners:
+        message = (
+            f"no measured test runs {lines} of this file any more:"
+            f" in the main assessment, tests of {_names(owners)} did"
+        )
+        return Finding(path, first, "earnest/newly-uncovered", path, message)
+    message = f"no measured test runs {lines} of this file"
+    if reason:
+        message += f"; its comparison is unavailable: {reason}"
+    return Finding(path, first, "earnest/uncovered", path, message)
+
+
+def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict[int, int]:
     """Map physical lines to the end of their Python statement or compound header, never to the end of its suite."""
     ends: dict[int, int] = {}
     first = 1
-    with path.open("rb") as source:
-        for token in tokenize.tokenize(source.readline):
-            if token.type == tokenize.NEWLINE:
-                last = token.start[0]
-                ends.update((line, last) for line in range(first, last + 1))
-                first = last + 1
+    for token in tokenize.tokenize(BytesIO(source).readline):
+        if token.type == tokenize.NEWLINE:
+            last = token.start[0]
+            ends.update((line, last) for line in range(first, last + 1))
+            first = last + 1
+    # Statement lines are sorted and the map spans every line through the final statement.
+    if statements and statements[-1] not in ends:
+        msg = f"{path}: reported statement line {statements[-1]} lies beyond the last source statement"
+        raise ValueError(msg)
     return ends
 
 
+def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]], executed: dict[int, int]) -> set[int]:
+    """Share only module and class statements common to every observed load context."""
+    declarations = set(_import_lines(_compiled(source, path)))
+    loads: dict[str, set[int]] = defaultdict(set)
+    for number, names in contexts.items():
+        line = int(number)
+        if line in declarations and line in executed:
+            for name in names:
+                loads[name].add(executed[line])
+    # A lazy import may have just one loader. Separate loads can take different branches.
+    return set.intersection(*loads.values()) if loads else set()
+
+
+def _compiled(source: bytes, path: str) -> CodeType:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        return compile(source, path, "exec", dont_inherit=True)
+
+
 def _regions(
-    root: Path, path: str, statements: list[int], contexts: dict[str, list[str]], nodes: dict[str, set[Id]]
+    path: str, statements: tuple[int, ...], ends: dict[int, int], hits: dict[Id, set[int]], imports: set[int]
 ) -> list[Region]:
     """Merge consecutive covered statements, including import-only lines of a file exercised by that test."""
-    hits, imports = _hits(contexts, nodes)
-    if not hits:
-        return []
-    ends = _logical_ends(root / path)
-    if imports:
-        # D17 includes module-level import statements when a tagged test executes another line in that file.
-        # Collection can call functions too. Exclude their bodies from import-only attribution.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
-            module = compile((root / path).read_bytes(), path, "exec", dont_inherit=True)
-        imports.intersection_update(_import_lines(module))
-
     regions: list[Region] = []
     for target, lines in sorted(hits.items(), key=lambda hit: str(hit[0])):
-        covered = {_statement_line(line, statements, ends) for line in lines | imports}
+        covered = lines | imports
         for executed, group in groupby(enumerate(statements), key=lambda entry: entry[1] in covered):
             if executed:
                 run = list(group)
@@ -227,24 +636,20 @@ def _regions(
     return regions
 
 
-def _hits(contexts: dict[str, list[str]], nodes: dict[str, set[Id]]) -> tuple[dict[Id, set[int]], set[int]]:
-    """Group physical lines by the tagged tests that reached them, keeping collection-only lines separately."""
-    hits: dict[Id, set[int]] = defaultdict(set)
-    imports: set[int] = set()
+def _hits(contexts: dict[str, list[str]]) -> dict[str, set[int]]:
+    """Keep raw physical lines by full pytest node."""
+    hits: dict[str, set[int]] = defaultdict(set)
     for number, names in contexts.items():
         physical = int(number)
         if not physical:  # coverage can record line zero for an empty module
             continue
-        if names == [""]:
-            imports.add(physical)
         for name in names:
-            node = name.rpartition("|")[0].partition("[")[0]
-            for target in nodes.get(node, set()):
-                hits[target].add(physical)
-    return hits, imports
+            if name:
+                hits[name.rpartition("|")[0]].add(physical)
+    return hits
 
 
-def _statement_line(physical: int, statements: list[int], ends: dict[int, int]) -> int:
+def _statement_line(physical: int, statements: tuple[int, ...], ends: dict[int, int]) -> int:
     """Map physical context lines back to canonical statement lines reported by coverage."""
     position = bisect_right(statements, physical) - 1
     if position >= 0:
@@ -258,5 +663,8 @@ def _import_lines(code: CodeType) -> Iterator[int]:
     """Yield statement lines of the module and its class bodies, including method definitions but excluding calls."""
     yield from (line for _, _, line in code.co_lines() if line is not None)
     for constant in code.co_consts:
-        if isinstance(constant, CodeType) and not constant.co_flags & inspect.CO_NEWLOCALS:
+        # The body of `class A[T]` lies in the scope of its parameters, which runs on load too.
+        if isinstance(constant, CodeType) and (
+            not constant.co_flags & inspect.CO_NEWLOCALS or constant.co_name.startswith("<generic parameters")
+        ):
             yield from _import_lines(constant)

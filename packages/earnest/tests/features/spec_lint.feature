@@ -92,3 +92,58 @@ Feature: Spec lint
     And the finding at "openspec/specs/lockout/spec.md" line 43 says "has no statement with SHALL or MUST"
     And the assessment record is the same as before the run
     And the check exits with code 1
+
+  @earnest-scn-46
+  Scenario: A tagged test with no production hits leaves a gap at the requirement
+    Given the repo maintainer has a linked test that passes without running production code
+    When the coding agent confirms the link with lint and runs earnest check
+    Then the SARIF log holds exactly these findings:
+      | rule        | file                          | line | level |
+      | earnest/gap | openspec/specs/orders/spec.md | 9    | error |
+    And the finding at "openspec/specs/orders/spec.md" line 9 says "test_example"
+    And the SARIF log gives each requirement one trace level:
+      | requirement | level     |
+      | shop-req-1  | untraced |
+    And the check exits with code 1
+
+  @earnest-scn-105
+  Scenario: Every spec scenario and BDD scenario without its match is a finding
+    Given the repo maintainer has a unit-tested requirement with no BDD match
+    And one BDD scenario names an undefined ID and another is in a file with no tags
+    When the coding agent runs lint and check with a recording offline judge
+    Then both reports locate exactly these link errors:
+      | rule              | file                          | line |
+      | earnest/gap       | openspec/specs/orders/spec.md | 15   |
+      | earnest/orphaned  | tests/shop_scn_9.feature      | 3    |
+      | earnest/no-id     | tests/untagged.feature        | 3    |
+    And both explain how to repair each scenario link
+    And both exit 1 with the requirement untraced and no judgement
+
+  @earnest-scn-106
+  Scenario: Duplicate and ambiguous scenario claims cannot establish a match
+    Given the coding agent has separate projects with a repeated BDD claim, two IDs on one case and a repeated spec ID
+    When the agent runs earnest lint in each project
+    Then lint exits 1 and locates both sides of each conflict
+    And none of the conflicting claims traces a parent requirement
+
+  @earnest-scn-107
+  Scenario: A malformed tag or a mismatched title or project breaks the link
+    Given the coding agent has an unfinished selected addition with a matching BDD scenario
+    When the agent lints separate copies with these changes to the BDD scenario:
+      | original                | replacement             | rule                  | line |
+      | @shop-scn-1             | @shop-scn-01            | earnest/near-miss     | 3    |
+      | @shop-scn-1             | @shop-scn-1~2           | earnest/near-miss     | 3    |
+      | @shop-scn-1             | @shop-req-1             | earnest/near-miss     | 3    |
+      | @shop-scn-1             | @other-scn-1            | earnest/other-project | 3    |
+      | Scenario: Count 1 works | Scenario: count 1 works | earnest/unwanted      | 4    |
+    Then lint locates each broken claim and the missing match as errors
+    And each copy exits 1 with the added requirement untraced
+
+  @earnest-scn-108
+  Scenario: Equal titles in different capabilities match by ID
+    Given the repo maintainer has two unit-tested capabilities with identical scenario titles and distinct IDs
+    And each BDD scenario has its own matching ID and title alongside an unrelated tag
+    And excluded generated folders and a nested project contain copies of the BDD scenarios
+    When the CI pipeline runs earnest lint without a judge
+    Then lint traces both requirements without findings and exits 0
+    And lint runs no tests and leaves the project unchanged

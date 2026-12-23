@@ -7,8 +7,7 @@ name = "earnest"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "anthropic>=2.3.0",
-    "pytest>=9,<10",
+    "pytest>=9,<9.2",  # pytest-bdd 8.1.0 reads a FixtureManager attribute that 9.2.0 removed
     "pytest-cov>=7,<8",
     "mutmut>=3.8,<4",
 ]
@@ -75,6 +74,7 @@ paths = ["src/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]  # `earnest check` measures a copy, whose tests must import the copy and not this checkout
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 bdd_features_base_dir = "tests/features"

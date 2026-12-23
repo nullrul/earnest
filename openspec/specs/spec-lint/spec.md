@@ -11,8 +11,10 @@ broken ID, cannot be checked, or lack a required test.
 
 `earnest-req-9`
 
-`earnest lint` and `earnest check` SHALL take their requirements, with their scenarios, from every `spec.md` below
-`openspec/specs/`.
+`earnest lint` and `earnest check` SHALL read requirements and scenarios from every `spec.md` below
+`openspec/specs/` by default. With `--change <name>`, both SHALL check the effective specs after applying
+only the named open change to main, including additions when no main spec exists. Neither command
+requires Git.
 
 #### Scenario: A project whose specs, code and tests agree has no findings
 
@@ -28,9 +30,10 @@ broken ID, cannot be checked, or lack a required test.
 
 `earnest-req-10`
 
-`earnest lint` SHALL report an error, at the file and line, for each requirement and each scenario in the main specs that
-has no ID on the first non-blank line under its heading, or a malformed one, or a number that another one of its kind
-already has, or a project name other than the one that the project's IDs start with.
+For each effective requirement and scenario, `earnest lint` SHALL report an error at the file and line for a
+missing or malformed ID in backticks on the first non-blank line under its heading, a repeated number of its
+kind or a wrong project name. It SHALL suggest restoring a lost ID and suggest new project IDs in sequence
+from one above the highest number of each kind in main, open changes and the archive.
 
 #### Scenario: Every broken ID and every gap in the main specs is a finding at its file and line
 
@@ -56,8 +59,10 @@ already has, or a project name other than the one that the project's IDs start w
 
 `earnest-req-11`
 
-`earnest lint` SHALL report an error, at the file and line of the requirement, for each kind of tag that a requirement
-needs and no tag gives it. A requirement SHALL need a unit test by default, or the test kinds that its `Needs:` line lists.
+Each effective requirement SHALL need a unit test by default or the kinds listed by `Needs:`. `earnest lint`
+SHALL report each missing tag kind as an error at the requirement's file and line unless the link is pending
+on work affected by a selected change with an unticked task. `earnest check` SHALL report an error there
+naming each passing required test that runs no production code, even when another test runs it.
 
 #### Scenario: A Needs line sets what a requirement needs
 
@@ -68,12 +73,30 @@ needs and no tag gives it. A requirement SHALL need a unit test by default, or t
 - **THEN** an error at the requirement's line says that it needs an integration test
 - **AND** an error at the unit test's tag says that the requirement does not need it
 
+#### Scenario: A tagged test with no production hits leaves a gap at the requirement
+
+`earnest-scn-46`
+
+- **GIVEN** the repo maintainer has a correctly tagged test that passes without executing production code
+- **WHEN** the coding agent runs `earnest lint` and then `earnest check` with the offline judge
+- **THEN** lint accepts the link and the check reports a gap at the requirement's file and line
+- **AND** the requirement is untraced and the check exits 1
+
+#### Scenario: A passing sibling cannot hide an empty production measurement
+
+`earnest-scn-62`
+
+- **GIVEN** the repo maintainer has two passing required tests for one requirement and only one runs production code
+- **WHEN** the coding agent runs `earnest check` with an offline judge
+- **THEN** a gap at the requirement's file and line identifies the test that ran no production code
+- **AND** the requirement is untraced and the check exits 1 before judgement, reuse or mutation
+
 ### Requirement: Every requirement has a statement and a scenario
 
 `earnest-req-13`
 
-`earnest lint` SHALL report an error, at the file and line of the requirement, for each requirement in the main specs that
-has no statement with the word SHALL or MUST, and for each that has no scenario.
+`earnest lint` SHALL report an error at each effective requirement's file and line if its statement contains
+neither SHALL nor MUST. It SHALL report a separate error there if the requirement has no scenario.
 
 #### Scenario: A requirement without a statement or a scenario is a finding
 
@@ -89,8 +112,10 @@ has no statement with the word SHALL or MUST, and for each that has no scenario.
 
 `earnest-req-14`
 
-`earnest lint` and `earnest check` SHALL exit with code 2, and say on stderr what is missing, in a folder that holds
-neither a main spec nor an open change.
+With neither a main spec nor an open change, `earnest lint` and `earnest check` SHALL explain what is
+missing on stderr and exit 2. In a project with only a proposal, default lint SHALL report zero requirements
+and exit 0. Both commands SHALL reject invalid selections with a nonzero exit. An empty scope SHALL never
+certify completion.
 
 #### Scenario: A folder without specs or changes cannot be checked
 
@@ -128,3 +153,52 @@ without a model and without a test run. It SHALL leave every file of the project
 - **THEN** the SARIF log holds the error for the requirement that has no SHALL statement
 - **AND** the assessment record is the same as before the run
 - **AND** the check exits with code 1
+
+### Requirement: Each spec scenario has exactly one matching BDD scenario
+
+`earnest-req-43`
+
+Both commands SHALL match each effective spec scenario to exactly one project `.feature` scenario
+and vice versa by one plain `@<project>-scn-<number>` tag and the same title. They SHALL report missing,
+duplicate, ambiguous, malformed and unmatched links at the affected files and lines. Only unique valid
+matches contribute to tracing the parent requirement. Eligible missing links may be pending.
+
+#### Scenario: Every spec scenario and BDD scenario without its match is a finding
+
+`earnest-scn-105`
+
+- **GIVEN** the repo maintainer has a unit-tested requirement with a scenario lacking a BDD match
+- **AND** one BDD scenario names an undefined ID and another is in a file with no tags
+- **WHEN** the coding agent runs `earnest lint` and `earnest check` with an offline judge
+- **THEN** both report errors at the unmatched spec heading, the orphan tag and the untagged BDD heading
+- **AND** each finding identifies the affected scenario and how to fix its link
+- **AND** both leave the incomplete requirement untraced and exit 1
+
+#### Scenario: Duplicate and ambiguous scenario claims cannot establish a match
+
+`earnest-scn-106`
+
+- **GIVEN** the coding agent has separate projects with two BDD scenarios claiming one spec ID, one BDD scenario carrying two scenario IDs or two spec scenarios claiming one ID
+- **WHEN** the agent runs `earnest lint` in each project
+- **THEN** each report identifies the conflicting claims by file and line and lint exits 1
+- **AND** no ambiguous claim supplies a match to either side or traces its parent requirement
+
+#### Scenario: A malformed tag or a mismatched title or project breaks the link
+
+`earnest-scn-107`
+
+- **GIVEN** the coding agent has a selected change with an unchecked task and a scenario with a matching BDD test
+- **WHEN** the agent runs lint in separate copies after giving the tag a leading zero, a revision suffix, a requirement ID or another project's name, or changing only the BDD title
+- **THEN** each report locates the invalid tag or mismatched heading and identifies the missing match
+- **AND** each error remains an error during authoring, the requirement stays untraced and lint exits 1
+
+#### Scenario: Equal titles in different capabilities match by ID
+
+`earnest-scn-108`
+
+- **GIVEN** the repo maintainer has two unit-tested requirements in different capabilities with identical scenario titles and distinct scenario IDs
+- **AND** each BDD scenario has its own matching ID and title alongside an unrelated tag
+- **AND** excluded generated folders and a nested project contain copies of the BDD scenarios
+- **WHEN** the CI pipeline runs `earnest lint` without a judge
+- **THEN** lint traces both requirements without duplicate or unmatched findings and exits 0
+- **AND** it runs no tests and leaves the project unchanged

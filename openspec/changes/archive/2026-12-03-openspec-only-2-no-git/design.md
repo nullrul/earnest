@@ -4,17 +4,17 @@ This change removes `git.py`. earnest lists the files itself, and an override is
 
 ## Maps to
 
-- [Components](/openspec/changes/openspec-only-0-design/design/architecture.md#components): Scanner walks the folders, Judge
+- [Components](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components): Scanner walks the folders, Judge
   checks overrides by fingerprint, and Evidence copies the files without Git.
-- [File tree](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree): `git.py`, `adapters/__init__.py` and
+- [File tree](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree): `git.py`, `adapters/__init__.py` and
   `conftest.py`.
-- [D6](/openspec/changes/openspec-only-0-design/design/architecture.md#d6),
-  [D9](/openspec/changes/openspec-only-0-design/design/architecture.md#d9) and
-  [D10](/openspec/changes/openspec-only-0-design/design/architecture.md#d10) are carried out here. The requirement IDs in an
+- [D6](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d6),
+  [D9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d9) and
+  [D10](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d10) are carried out here. The requirement IDs in an
   override keep their present form until change 3.
 
 [C2](#c2) settles a point that the architecture had left to this change: which folders the evidence copy holds.
-[D9](/openspec/changes/openspec-only-0-design/design/architecture.md#d9) now gives the answer.
+[D9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d9) now gives the answer.
 
 ## Structure
 

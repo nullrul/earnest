@@ -9,41 +9,6 @@ from earnest import specs
 from tests.spec_text import HEAD, SPEC, requirement
 
 
-def test_every_spec_md_below_the_specs_folder_is_read_at_any_depth_and_in_path_order(files_repo):
-    one = requirement()
-    found = specs.read(
-        files_repo(
-            {
-                "openspec/specs/z/spec.md": HEAD + one.replace("shop-req-1", "shop-req-3").replace("scn-1", "scn-3"),
-                "openspec/specs/billing/spec.md": HEAD + one,
-                "openspec/specs/billing/refunds/spec.md": HEAD
-                + one.replace("shop-req-1", "shop-req-2").replace("scn-1", "scn-2"),
-                "openspec/specs/build/dist/spec.md": HEAD + one.replace("req-1", "req-4").replace("scn-1", "scn-4"),
-            }
-        )
-    )
-    assert [(item.path, str(item.id)) for item in found.items if item.id.kind == "req"] == [
-        ("openspec/specs/billing/refunds/spec.md", "shop-req-2"),
-        ("openspec/specs/billing/spec.md", "shop-req-1"),
-        ("openspec/specs/build/dist/spec.md", "shop-req-4"),
-        ("openspec/specs/z/spec.md", "shop-req-3"),
-    ]
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "openspec/specs/spec.md",
-        "openspec/specs/a/notes.md",
-        "openspec/specs/.hidden/spec.md",
-        "openspec/changes/x/specs/a/spec.md",
-    ],
-)
-def test_a_file_that_is_no_spec_of_a_capability_adds_nothing(files_repo, path):
-    found = specs.read(files_repo({SPEC: HEAD + requirement(), path: HEAD + requirement("shop-req-9", "shop-scn-9")}))
-    assert [str(item.id) for item in found.items] == ["shop-req-1", "shop-scn-1"]
-
-
 @pytest.mark.skipif(os.name == "nt", reason="symlinks")
 def test_a_symlinked_spec_is_read_like_any_spec(files_repo):
     repo = files_repo({SPEC: HEAD + requirement(), "outside/spec.md": HEAD + requirement("shop-req-9", "shop-scn-9")})
@@ -123,6 +88,7 @@ def test_a_folder_that_cannot_be_read_stops_the_read(files_repo):
         folder.chmod(mode)
 
 
+# [utest->earnest-req-14]
 def test_a_folder_with_no_openspec_folder_cannot_be_read(files_repo):
     with pytest.raises(specs.SpecsError, match="no OpenSpec specs or changes"):
         specs.read(files_repo({"src/a.py": "x = 1\n"}))
@@ -150,3 +116,44 @@ def test_one_open_change_is_enough_and_gives_no_item(files_repo):
 
 def test_a_main_spec_is_enough_without_a_change(files_repo):
     assert specs.read(files_repo({SPEC: HEAD + requirement()})).project == "shop"
+
+
+# [utest->earnest-req-9]
+def test_every_spec_md_below_the_specs_folder_is_read_at_any_depth_and_in_path_order(files_repo):
+    one = requirement()
+    found = specs.read(
+        files_repo(
+            {
+                "openspec/specs/z/spec.md": HEAD + one.replace("shop-req-1", "shop-req-3").replace("scn-1", "scn-3"),
+                "openspec/specs/billing/spec.md": HEAD + one,
+                "openspec/specs/billing/refunds/spec.md": HEAD
+                + one.replace("shop-req-1", "shop-req-2").replace("scn-1", "scn-2"),
+                "openspec/specs/build/dist/spec.md": HEAD + one.replace("req-1", "req-4").replace("scn-1", "scn-4"),
+            }
+        )
+    )
+    paths = [
+        ("openspec/specs/billing/refunds/spec.md", 2),
+        ("openspec/specs/billing/spec.md", 1),
+        ("openspec/specs/build/dist/spec.md", 4),
+        ("openspec/specs/z/spec.md", 3),
+    ]
+    assert [(item.path, str(item.id)) for item in found.items] == [
+        (path, f"shop-{kind}-{number}") for path, number in paths for kind in ("req", "scn")
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "openspec/specs/spec.md",
+        "openspec/specs/a/notes.md",
+        "openspec/specs/.hidden/spec.md",
+        "openspec/changes/x/specs/a/spec.md",
+        "openspec/changes/archive/2026-01-01-x/specs/a/spec.md",
+        "README.md",
+    ],
+)
+def test_a_file_that_is_no_spec_of_a_capability_adds_nothing(files_repo, path):
+    found = specs.read(files_repo({SPEC: HEAD + requirement(), path: HEAD + requirement("shop-req-9", "shop-scn-9")}))
+    assert [str(item.id) for item in found.items] == ["shop-req-1", "shop-scn-1"]

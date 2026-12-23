@@ -1,0 +1,240 @@
+{
+  "requirement": "capacity-req-1",
+  "cases": [
+    {
+      "id": "C01",
+      "scenario": "capacity-scn-1",
+      "capacity": 5,
+      "occupied": 2,
+      "result": 3,
+      "permitted": true,
+      "why": "Three slots remain unoccupied."
+    },
+    {
+      "id": "C02",
+      "scenario": "capacity-scn-1",
+      "capacity": 5,
+      "occupied": 2,
+      "result": 0,
+      "permitted": false,
+      "why": "Occupancy is below capacity and three slots remain."
+    },
+    {
+      "id": "C03",
+      "scenario": "capacity-scn-1",
+      "capacity": 5,
+      "occupied": 2,
+      "result": 2,
+      "permitted": false,
+      "why": "The occupied count differs from the unoccupied count."
+    },
+    {
+      "id": "C04",
+      "scenario": "capacity-scn-2",
+      "capacity": 5,
+      "occupied": 5,
+      "result": 0,
+      "permitted": true,
+      "why": "Exactly full capacity requires zero."
+    },
+    {
+      "id": "C05",
+      "scenario": "capacity-scn-2",
+      "capacity": 5,
+      "occupied": 5,
+      "result": 1,
+      "permitted": false,
+      "why": "No slot remains at equality."
+    },
+    {
+      "id": "C06",
+      "scenario": "capacity-scn-3",
+      "capacity": 5,
+      "occupied": 6,
+      "result": 0,
+      "permitted": true,
+      "why": "Occupancy exceeds capacity."
+    },
+    {
+      "id": "C07",
+      "scenario": "capacity-scn-3",
+      "capacity": 5,
+      "occupied": 6,
+      "result": 1,
+      "permitted": false,
+      "why": "The excess occupancy is not remaining capacity."
+    },
+    {
+      "id": "C08",
+      "scenario": "capacity-scn-4",
+      "capacity": 0,
+      "occupied": 0,
+      "result": 0,
+      "permitted": true,
+      "why": "Zero capacity has no unoccupied slots."
+    },
+    {
+      "id": "C09",
+      "scenario": "capacity-scn-4",
+      "capacity": 0,
+      "occupied": 0,
+      "result": 1,
+      "permitted": false,
+      "why": "A positive result would invent a slot."
+    },
+    {
+      "id": "C10",
+      "scenario": null,
+      "capacity": 1,
+      "occupied": 0,
+      "result": 1,
+      "permitted": true,
+      "why": "The smallest positive capacity is entirely available."
+    },
+    {
+      "id": "C11",
+      "scenario": null,
+      "capacity": 1,
+      "occupied": 0,
+      "result": 0,
+      "permitted": false,
+      "why": "The single available slot must be counted."
+    },
+    {
+      "id": "C12",
+      "scenario": null,
+      "capacity": 0,
+      "occupied": 1,
+      "result": 0,
+      "permitted": true,
+      "why": "Positive occupancy above zero capacity still requires zero."
+    },
+    {
+      "id": "C13",
+      "scenario": null,
+      "capacity": 0,
+      "occupied": 1,
+      "result": 1,
+      "permitted": false,
+      "why": "Zero capacity cannot have any available slots."
+    },
+    {
+      "id": "C14",
+      "scenario": null,
+      "capacity": 17,
+      "occupied": 0,
+      "result": 17,
+      "permitted": true,
+      "why": "All slots remain available when none are occupied."
+    },
+    {
+      "id": "C15",
+      "scenario": null,
+      "capacity": 17,
+      "occupied": 0,
+      "result": 16,
+      "permitted": false,
+      "why": "The result must include every available slot."
+    },
+    {
+      "id": "C16",
+      "scenario": null,
+      "capacity": 17,
+      "occupied": 16,
+      "result": 1,
+      "permitted": true,
+      "why": "One slot remains immediately below capacity."
+    },
+    {
+      "id": "C17",
+      "scenario": null,
+      "capacity": 17,
+      "occupied": 16,
+      "result": 2,
+      "permitted": false,
+      "why": "The result exceeds the available count by one."
+    },
+    {
+      "id": "C18",
+      "scenario": null,
+      "capacity": 17,
+      "occupied": 17,
+      "result": 0,
+      "permitted": true,
+      "why": "Equality requires zero for this new capacity."
+    },
+    {
+      "id": "C19",
+      "scenario": null,
+      "capacity": 17,
+      "occupied": 18,
+      "result": 0,
+      "permitted": true,
+      "why": "One occupied slot above capacity requires zero."
+    },
+    {
+      "id": "C20",
+      "scenario": null,
+      "capacity": 3,
+      "occupied": 100,
+      "result": 0,
+      "permitted": true,
+      "why": "The magnitude of excess occupancy does not change the result."
+    },
+    {
+      "id": "C21",
+      "scenario": null,
+      "capacity": 3,
+      "occupied": 100,
+      "result": 97,
+      "permitted": false,
+      "why": "Returning the absolute difference would count excess occupancy."
+    },
+    {
+      "id": "C22",
+      "scenario": null,
+      "capacity": 11,
+      "occupied": 4,
+      "result": 7,
+      "permitted": true,
+      "why": "Seven slots remain in this additional below-capacity case."
+    },
+    {
+      "id": "C23",
+      "scenario": null,
+      "capacity": 11,
+      "occupied": 4,
+      "result": 6,
+      "permitted": false,
+      "why": "A lower result omits an available slot."
+    },
+    {
+      "id": "C24",
+      "scenario": null,
+      "capacity": 11,
+      "occupied": 4,
+      "result": 8,
+      "permitted": false,
+      "why": "A higher result adds an unavailable slot."
+    },
+    {
+      "id": "C25",
+      "scenario": null,
+      "capacity": 4294967297,
+      "occupied": 1,
+      "result": 4294967296,
+      "permitted": true,
+      "why": "The requirement places no upper bound on nonnegative whole numbers."
+    },
+    {
+      "id": "C26",
+      "scenario": null,
+      "capacity": 4294967297,
+      "occupied": 1,
+      "result": 0,
+      "permitted": false,
+      "why": "Discarding the high-order part of the remaining count changes the required value."
+    }
+  ],
+  "ambiguities": []
+}

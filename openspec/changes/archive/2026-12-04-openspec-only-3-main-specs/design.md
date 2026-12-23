@@ -5,19 +5,19 @@ code and tests, and the checks and the judge work from that index as they do now
 
 ## Maps to
 
-- [Components](/openspec/changes/openspec-only-0-design/design/architecture.md#components): Spec reader (new), Scanner, Index,
+- [Components](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components): Spec reader (new), Scanner, Index,
   ID checks and Judge.
-- [File tree](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree): `specs.py`, `index.py`,
+- [File tree](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree): `specs.py`, `index.py`,
   `structural.py`, `adapters/`, `ears.py`, `judge/` and the fixtures.
-- [D1](/openspec/changes/openspec-only-0-design/design/architecture.md#d1) and
-  [D11](/openspec/changes/openspec-only-0-design/design/architecture.md#d11) are carried out here.
+- [D1](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d1) and
+  [D11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d11) are carried out here.
 
 This change settled two points that the high-level design now states:
 
 - The Spec reader calls the Scanner's `walk`, so that one function lists folders ([C1](#c1)). The
-  [Layers](/openspec/changes/openspec-only-0-design/design/architecture.md#layers) table allows it.
+  [Layers](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#layers) table allows it.
 - `adapters/gherkin.py` is deleted here, and change 5 brings back the part it needs ([C5](#c5)).
-  Its entry in the [Change sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence) says so.
+  Its entry in the [Change sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence) says so.
 
 ## Structure
 

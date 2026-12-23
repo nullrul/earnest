@@ -1,16 +1,22 @@
 """Command surface: `earnest lint`, the checks of the files, and `earnest check`, which adds the judge and the evidence."""
 
 import argparse
+import json
 import os
 import signal
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypedDict
 
 from earnest import adapters, coverage, evidence, judge, reporter, specs, structural
-from earnest.index import Index, build_index
+from earnest.index import TYPES, Id, Index, build_index
+from earnest.judge import equivalent
 from earnest.reporter import Finding, Record, Run
+
+
+OBSERVED_INTERRUPT = 130  # Private checks distinguish interruption from an ordinary tool error.
 
 
 @dataclass(frozen=True)
@@ -22,13 +28,62 @@ class _Result:
     code: int
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+class CasePlan(TypedDict):
+    """The owner and static identity of a mandatory test or one scenario example."""
+
+    owner: str
+    kind: str
+    path: str
+    line: int
+    node: str
+    scenario: str
+    example: int
+
+
+class CheckPlan(TypedDict):
+    """Current project inputs and obligations before any tests run."""
+
+    project: str
+    scope: str
+    version: str
+    requirements: list[str]
+    cases: list[CasePlan]
+
+
+class _Observation(TypedDict):
+    """Only the current facts the supervisor can use, even on an early return."""
+
+    plan: CheckPlan | None
+    binding: str
+    pending: bool
+    outcomes: tuple[evidence.CaseOutcome, ...]
+    verdicts: list[dict[str, object]]
+    mutations: dict[str, object]
+    equivalents: list[str]
+
+
+def observe_check(correlation: str, change: str | None = None) -> int:
+    """Run one private check from the project root and emit only its correlated observations."""
+    facts = _Observation(plan=None, binding="", pending=False, outcomes=(), verdicts=[], mutations={}, equivalents=[])
+    args = ["check"] if change is None else ["check", f"--change={change}"]
+    pairs = judge.completed_pairs.set(facts["verdicts"])
+    survivors = evidence.verified_survivors.set(facts["mutations"])
+    try:
+        code = main(args, _observation=facts)
+    finally:
+        evidence.verified_survivors.reset(survivors)
+        judge.completed_pairs.reset(pairs)
+    sys.stdout.write(json.dumps({"correlation": correlation, "exit": code, **facts}) + "\n")
+    return code
+
+
+def main(argv: Sequence[str] | None = None, *, _observation: _Observation | None = None) -> int:
     """Run the command line and return its exit code.
 
-    The exit code is 0 when no finding is error-level, 1 when one is, and 2 when the command cannot run: the folder has
+    An error or blocked mandatory evidence exits 1. An empty check or a command that cannot run exits 2: the folder has
     no OpenSpec specs or changes, a folder, a file or the record cannot be read or written, the record is corrupt or
-    newer, `earnest check` has no model in `EARNEST_JUDGE` or the model or mutmut cannot run, or the reader of the log or
-    the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
+    newer, `earnest check` has no model in `EARNEST_JUDGE` or the model, mutmut or Jest cannot run, or the reader of the
+    log or the summary goes away. An interrupt (Ctrl-C, SIGTERM or SIGHUP) also exits 2, after the run's cleanup.
     """
     if sys.stdout is None or sys.stderr is None:  # Python leaves a closed fd 1 or 2 as None, with nowhere to write
         return 2
@@ -39,8 +94,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     for number in changed:
         signal.signal(number, signal.default_int_handler)
     try:
-        return _main(argv)
+        return _main(argv, _observation)
     except KeyboardInterrupt:  # raised after the run's processes and temp copy are cleaned up on the way out
+        if _observation is not None:
+            return OBSERVED_INTERRUPT
         _say("interrupted")
         return 2
     finally:  # the caller, such as a test run calling main in-process, gets its own handlers back
@@ -69,24 +126,39 @@ def _quiet() -> None:
     os.dup2(devnull, sys.stderr.fileno())
 
 
-def _main(argv: Sequence[str] | None) -> int:
+def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -> int:
     parser = argparse.ArgumentParser(prog="earnest", description="Requirements traceability for LLM-written code.")
     # main never dispatches on the bare command, so a bare `earnest` must stop here rather than run a command
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser(
+    lint = commands.add_parser(
         "lint",
+        allow_abbrev=False,
         help="check the files of the project in this folder, with no model; SARIF 2.1.0 on stdout, a summary on stderr",
     )
-    commands.add_parser(
+    check = commands.add_parser(
         "check",
-        help="lint, measure the code each tagged test runs, ask the model named by EARNEST_JUDGE, and run mutmut",
+        allow_abbrev=False,
+        help="lint, measure the code each tagged test runs, ask the model named by EARNEST_JUDGE, and change that "
+        "code: pytest and mutmut run Python tests, and the project's own Jest 30 runs TypeScript tests; also report the "
+        "code that no test runs, and warn where it lost its last test since the main assessment",
     )
+    for command in (lint, check):
+        command.add_argument(
+            "--change", action="append", metavar="NAME", help="apply one open change to the main specs"
+        )
     args = parser.parse_args(argv)
+    if args.change and len(args.change) > 1:
+        parser.error("--change selects one open change and can only be given once")
+    change = args.change[0] if args.change else None
     try:
         root = Path.cwd()
-        result = _lint(root) if args.command == "lint" else _check(root)
+        if observation is not None and args.command == "check":
+            return _check(root, change, observation).code
+        handler = _lint if args.command == "lint" else _check
+        result = handler(root) if change is None else handler(root, change)
     except (OSError, specs.SpecsError, reporter.RecordError, judge.JudgeError, evidence.EvidenceError) as error:
-        _say(str(error))
+        if observation is None:
+            _say(str(error))
         return 2
     try:
         sys.stdout.write(result.log)
@@ -102,41 +174,199 @@ def _main(argv: Sequence[str] | None) -> int:
     return result.code
 
 
-def _read(root: Path) -> tuple[Index, dict[str, str], list[Finding], Record]:
+def _read(root: Path, change: str | None = None) -> tuple[Index, dict[str, str], list[Finding], Record]:
     """Read the specs, the code and the record, and return the index, its trace levels, the ID findings and the record."""
-    found = specs.read(root)
-    sources = adapters.scan(root)
-    record = reporter.read_record(root)
-    index = build_index(found, sources)
+    found = specs.read(root, change)
+    index = build_index(found, adapters.scan(root))
+    record = reporter.read_record(root) if change is None else reporter.read_record(root, index.scope)
     levels = structural.traced(index)
     return index, levels, structural.check(index), record
 
 
-def _lint(root: Path) -> _Result:
+def _requirements(index: Index) -> tuple[Mapping[str, object], ...]:
+    """List the preview in spec order with the current tag locations in scan order."""
+    tests: dict[Id, list[dict[str, object]]] = {}
+    for link in index.links:
+        if link.type in TYPES and index.resolutions[link.target].item is not None:
+            tests.setdefault(link.target, []).append({"kind": link.type, "path": link.path, "line": link.line})
+    for pair in sorted(index.pairing.pairs, key=lambda match: (match.case.path, match.tag_line)):
+        if pair.parent is not None:
+            tests.setdefault(pair.parent.id, []).append(
+                {"kind": "bdd", "scenarioId": str(pair.scenario.id), "path": pair.case.path, "line": pair.tag_line}
+            )
+    return tuple(
+        {"id": str(item.id), "heading": item.name, "scenarioIds": item.scenario_ids, "tests": tests.get(item.id, [])}
+        for item in index.defined.values()
+        if item.id.kind == "req"
+    )
+
+
+def _report(
+    index: Index,
+    levels: Mapping[str, str],
+    findings: Sequence[Finding],
+    run: Run | None = None,
+    *,
+    blocked: bool = False,
+) -> _Result:
+    """Keep the same scope on every report, including stops before judgement."""
+    run = run or Run()
+    if index.scope != "main":
+        run = replace(run, scope=index.scope, requirements=_requirements(index))
+    summary = reporter.summary(findings, levels, run.comparison)
+    code = int(index.invalid or any(f.level == "error" for f in findings))
+    if blocked and not code:
+        if levels:
+            summary += "earnest: pending required test links prevent judgement\n"
+            code = 1
+        else:
+            summary += "earnest: no requirements to check in this scope\n"
+            code = 2
+    return _Result(reporter.sarif(findings, levels, run), summary, code)
+
+
+def _lint(root: Path, change: str | None = None) -> _Result:
     """Run the checks of the files, with the evidence levels the record holds, and write nothing."""
-    index, levels, findings, record = _read(root)
-    current = evidence.keys(root, index, record.evidence, recorded=record.judge)
-    levels = evidence.evidenced(levels, record.evidence, current, judged=False)
-    code = 1 if any(found.level == "error" for found in findings) else 0
-    return _Result(reporter.sarif(findings, levels, Run()), reporter.summary(findings, levels), code)
+    index, levels, findings, record = _read(root, change)
+    if levels and not index.invalid:
+        current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
+        levels = evidence.evidenced(levels, record.evidence, current, judged=False)
+        findings += equivalent.recorded(index, levels, record.judge)
+    return _report(index, levels, findings)
 
 
-def _check(root: Path) -> _Result:
-    """Run the lint step, the judge and the evidence, and write the record."""
+def _case_plan(case: evidence.RequiredCase) -> CasePlan:
+    pair, link = case.pair, case.link
+    return CasePlan(
+        owner=str(case.item.id),
+        kind=case.kind,
+        path=pair.case.path if pair else link.path if link else "",
+        line=pair.tag_line if pair else link.line if link else 0,
+        node=case.node or "",
+        scenario=str(pair.scenario.id) if pair else case.missing_scenario,
+        example=case.example.line if case.example else 0,
+    )
+
+
+def matches_case_node(case: CasePlan, node: str) -> bool:
+    """Check a reported node against a static test or a dynamically bound BDD example."""
+    base = evidence.test_name(node)
+    path, *names = base.split("::")
+    if not path or not names or not all(names):
+        return False
+    if case["kind"] == "bdd":
+        # The observed child binds the executable to a specific feature, scenario and example.
+        return bool(case["scenario"] and case["example"] > 0)
+    return base == case["node"]
+
+
+def _expected(root: Path, index: Index, levels: Mapping[str, str]) -> tuple[evidence.RequiredCase, ...]:
+    """Bind the same obligations in preflight and in the current check, including absent links."""
+    return () if index.invalid or not levels else evidence.required_cases(root, index)
+
+
+def _plan(
+    root: Path, index: Index, version: str, required: tuple[evidence.RequiredCase, ...]
+) -> tuple[CheckPlan, tuple[evidence.RequiredCase, ...]]:
+    """Number obligations identically across processes without relying on scan or set iteration order."""
+    rows = [(_case_plan(case), case) for case in required]
+    rows.sort(key=lambda row: reporter.canonical(row[0]))
+    plan = CheckPlan(
+        project=str(root.resolve()),
+        scope=index.scope,
+        version=version,
+        requirements=sorted(str(item.id) for item in index.defined.values() if item.id.kind == "req"),
+        cases=[identity for identity, _ in rows],
+    )
+    return plan, tuple(case for _, case in rows)
+
+
+def plan_check(root: Path, change: str | None = None) -> CheckPlan:
+    """Resolve the current scope and mandatory cases without running tests, judging or writing an assessment."""
+    root = root.resolve()
+    scope = "main" if change is None else f"change:{change}"
+    version = evidence.input_version(root, scope)
+    index, levels, _, _ = _read(root, change)
+    plan, _ = _plan(root, index, version, _expected(root, index, levels))
+    evidence.verify_inputs(root, version, scope)
+    return plan
+
+
+def _settled(
+    root: Path,
+    index: Index,
+    proof: evidence.Evidence,
+    model: judge.Model | judge.claude_code.ClaudeCode,
+    record: Record,
+) -> tuple[evidence.Evidence, equivalent.Settled]:
+    """Settle the marks of equivalent mutants, and take the saved answers that this check replaces out of the record."""
+    history = {equivalent.SLOT: record.judge.pop(equivalent.SLOT, None)}
+    if proof.failing:  # no mutation ran, so no mark can be told stale
+        kept = equivalent.rejections(index, history)
+        return proof, equivalent.Settled(slot={equivalent.SLOT: kept} if kept else {})
+    marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history)
+    return evidence.settled(proof, marks), marks
+
+
+def _check(root: Path, change: str | None = None, observation: _Observation | None = None) -> _Result:
+    """Require current test passes before judgement or reuse, then save the completed mutation check."""
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
-    index, levels, findings, record = _read(root)
-    index, failing = coverage.discover(root, index)
-    findings.extend(structural.measured(index, levels))
+    scope = "main" if change is None else f"change:{change}"
+    version = evidence.input_version(root, scope)
+    index, levels, findings, record = _read(root, change)
+    main = record if change is None else reporter.read_record(root)
+    required = _expected(root, index, levels)
+    ordered = required
+    if observation is not None:
+        observation["plan"], ordered = _plan(root, index, version, required)
+        observation["pending"] = index.unfinished
+    if index.invalid or not levels:
+        return _report(index, levels, findings, blocked=True)
+    binding = coverage.attempt_binding(root, version, scope)
+    if observation is not None:
+        observation["binding"] = binding
+    measured = coverage.discover(root, index, required, binding=binding, version=version)
+    validation = evidence.validate(root, version, ordered, measured, scope)
+    if observation is not None:
+        observation["outcomes"] = validation.outcomes
+    index = measured.index
+    gaps = structural.measured(index, levels, validation.empty)
+    findings.extend(validation.findings)
+    findings.extend(gaps)
+    uncovered, comparison = coverage.compare(root, measured, main, blocked=validation.blocked)
+    findings.extend(uncovered)
+    if validation.blocked:
+        return _report(index, levels, findings, Run(comparison=comparison), blocked=True)
+
+    evidence.verify_tools(root, measured)
+    evidence.verify_mutable(root, index, levels)
     judged = judge.judge(index, levels, model, root, record)
-    proof = evidence.gather(root, index, judged.levels, failing=failing)
+    evidence.verify_inputs(root, version, scope)
+    evidence.verify_tools(root, measured)
+    proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest)
+    proof, marks = _settled(root, index, proof, model, record)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
+    if observation is not None and proof.mutants:
+        observation["mutations"] = {req: entry["result"] for req, entry in kept.items()}
+        observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
-    current = evidence.keys(root, index, entries)  # a held key counts only when the tree still gives it
+    # a held key counts only when the tree still gives it
+    current = evidence.keys(root, index, entries, equivalents=proof.equivalents)
     levels = evidence.evidenced(judged.levels, entries, current, judged=True)
-    findings = [*findings, *judged.findings, *failed]
-    record.judge, record.evidence = judged.slot, entries
+    findings = [*findings, *judged.findings, *marks.findings, *failed]
+    record.judge.update({**judged.slot, **marks.slot})
+    if change is None:
+        coverage.keep_unjudged(root, index, record)
+    record.evidence = entries
+    evidence.verify_inputs(root, version, scope)
+    evidence.verify_tools(root, measured)
     reporter.write_record(root, record)
-    run = Run(model=model.id, prompt=judge.PROMPT_HASH, observations=tuple(judged.observations), evidence=True)
-    code = 1 if any(found.level == "error" for found in findings) else 0
-    return _Result(reporter.sarif(findings, levels, run), reporter.summary(findings, levels), code)
+    run = Run(
+        model=model.id,
+        prompt=judge.PROMPT_HASH,
+        observations=tuple(judged.observations),
+        evidence=True,
+        comparison=comparison,
+    )
+    return _report(index, levels, findings, run)

@@ -6,7 +6,8 @@ Feature: Trace check
   Background:
     Given the repo maintainer's "broken-links" repository, with a broken link of every kind
 
-  Scenario: Two checks of an unchanged repository write the same SARIF log (SC1)
+  @earnest-scn-92
+  Scenario: Two checks of an unchanged repository write the same SARIF log
     When the coding agent runs earnest lint twice
     Then both runs write the same SARIF log
 
@@ -25,6 +26,7 @@ Feature: Trace check
       | earnest/gap           | openspec/specs/sign-in/spec.md    | 41   |
       | earnest/duplicate     | openspec/specs/sign-in/spec.md    | 55   |
       | earnest/duplicate     | openspec/specs/sign-in/spec.md    | 61   |
+      | earnest/duplicate     | tests/sign_in.feature             | 3    |
       | earnest/orphaned      | tests/test_auth.py                | 19   |
       | earnest/near-miss     | tests/test_auth.py                | 20   |
       | earnest/unwanted      | tests/test_auth.py                | 13   |
@@ -45,24 +47,26 @@ Feature: Trace check
       | openspec/specs/sign-in/spec.md  | 41   | tag a unit test that verifies it with `[utest->shop-req-5]`               |
       | openspec/specs/sign-in/spec.md  | 55   | already defined at openspec/specs/sign-in/spec.md:41: give one of them another number |
       | openspec/specs/sign-in/spec.md  | 61   | already defined at openspec/specs/sign-in/spec.md:18: give one of them another number |
+      | tests/sign_in.feature           | 3    | give each scenario a unique ID                                            |
       | tests/test_auth.py              | 19   | name a requirement that a spec defines, or add it to a spec               |
       | tests/test_auth.py              | 20   | write `->` between the artifact type and the ID                           |
       | tests/test_auth.py              | 13   | use a type it needs, or add `itest` to its `Needs:` line                  |
 
-  Scenario: Each requirement lands at exactly one trace level (SC3)
+  @earnest-scn-93
+  Scenario: Each requirement lands at exactly one trace level
     When the coding agent runs earnest lint
     Then the SARIF log gives each requirement one trace level:
       | requirement    | level    |
-      | shop-req-1   | traced     |
+      | shop-req-1   | untraced   |
       | shop-req-2   | untraced   |
       | shop-req-3   | traced     |
       | shop-req-5   | untraced   |
       | shop-req-6   | traced     |
       | shop-req-7   | traced     |
       | other-req-8  | traced     |
-    And each untraced requirement has a located finding that names it
-    And the SARIF log gives the traced percentage as 71
-    And the summary leads with "traced 71%, judged 0%, evidenced 0%; requirements: 7"
+    And each untraced requirement has a located finding for itself or its unpaired scenario
+    And the SARIF log gives the traced percentage as 57
+    And the summary leads with "traced 57%, judged 0%, evidenced 0%; requirements: 7"
 
   @earnest-scn-2
   Scenario: An error-level finding fails the check
@@ -93,6 +97,7 @@ Feature: Trace check
       | earnest/gap           | openspec/specs/sign-in/spec.md    | 41   |
       | earnest/duplicate     | openspec/specs/sign-in/spec.md    | 55   |
       | earnest/duplicate     | openspec/specs/sign-in/spec.md    | 61   |
+      | earnest/duplicate     | tests/sign_in.feature             | 3    |
       | earnest/orphaned      | tests/test_auth.py                | 19   |
       | earnest/near-miss     | tests/test_auth.py                | 20   |
       | earnest/unwanted      | tests/test_auth.py                | 13   |

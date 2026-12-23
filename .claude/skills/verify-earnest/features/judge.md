@@ -1,51 +1,159 @@
 # judge
 
-`earnest check` runs lint and measures which source lines each tagged test executes, then asks the judge whether each requirement is implemented and tested, then runs mutation checks against covered code and writes the record. The judge asks only about what changed since the requirement's entry in the record. When the text of a requirement changed, the change question comes first. The only model is the stub, `EARNEST_JUDGE=stub:<verdicts.json>`, which answers from a canned file. The record keeps the answers.
+`earnest check` measures the current tests before judging, reusing verdicts or checking mutations. Missing or
+failing mandatory evidence blocks all three. Use the explicit offline stub for every manual judgement.
+The [offline process example](#offline-process-example) uses a fake Claude Code process.
+
+The seeded project requires `pytest-bdd` in Earnest's environment. Every linked scenario, required
+unit test and required integration test must pass with its own production hits. A Scenario Outline has
+one static link and one execution per example row. Rows can share a title if their rendered steps
+distinguish them. Each needs its own full pytest node ID and all steps must succeed in order,
+including the Background. Missing, skipped, deselected, failing or empty cases block the check,
+even with saved verdicts. If no execution matches, check the plugin version with
+[Doctor](../SKILL.md#doctor) and the binding in the fixture. A missing plugin can also prevent
+pytest from loading the bindings.
+
+The judge receives the OpenSpec statement and scenario steps, the production code reached by those tests
+and BDD cases, and the tagged test bodies. Each mutation run uses only that requirement's linked tests
+and BDD nodes. A kill by an unrelated case earns no credit. After an edit to a linked feature,
+binding or step file, lint must withhold the old mutation evidence for the affected requirement.
+An unchanged judge verdict alone cannot restore that evidence.
 
 ## Sub-features
 
 - `judge-verdicts` turns canned answers into `earnest/judge-not-satisfied` findings.
-- `judge-record` keeps one entry per requirement under `judge.requirements` in `.earnest/assessment.json` and reuses its verdicts on a rerun.
-- `judge-change` asks the change question when the text of a requirement changed and Git gives its old text. The stub answers it from the `change` key.
-- `judge-no-model` exits 2 when `EARNEST_JUDGE` is unset, before it reads a file.
-- `judge-missing-answer` exits 2 when the canned file lacks an answer, also the `change` answer when the question is asked.
+- `judge-record` stores each judged requirement under `judge.requirements` and reuses valid verdicts on unchanged inputs.
+- `judge-change` compares edited statements or steps with verified prior text. The stub supplies the `change` answer.
+- `judge-no-model` exits 2 when `EARNEST_JUDGE` is unset, before reading project files.
+- `judge-missing-answer` exits 2 if the stub lacks a requested verdict or comparison.
 
-## The canned file
+### The canned file
 
-One JSON object. Each key is a requirement ID, and its value has up to three keys:
+Use one JSON object keyed by requirement ID. Each entry takes up to four fields.
 
-- `implemented` and `tested`: a verdict with `location`, `reasoning` and `result` (`satisfied` or `not-satisfied`).
-- `change`: the answer to the change question, the string `"yes"` or `"no"`. Any other value exits 2. earnest reads the key only when it asks the question, so a file without it works until the text of a requirement changes.
+- `implemented` and `tested` each hold a verdict with `location`, `reasoning` and `result` (`satisfied` or `not-satisfied`).
+- `change` takes the string `"yes"` or `"no"`. Omit it only if no comparison is needed.
+- `equivalent` maps the fingerprint of a [marked mutant](../../../../README.md#mark-an-equivalent-mutant) to an object with
+  `result` (`equivalent` or `not-equivalent`) and `reasoning`. Without a usable answer the mutant still counts, exit 1.
 
 ```json
-"checkout-req-2": {
-  "tested": {"location": {"file": "tests/test_auth.py", "line": 11}, "reasoning": "...", "result": "satisfied"},
-  "change": "no"
+{
+  "checkout-req-2": {
+    "tested": {"location": {"file": "tests/test_auth.py", "line": 11}, "reasoning": "Checks the notice.", "result": "satisfied"},
+    "change": "no"
+  }
 }
 ```
 
 ## How to get to it (user POV)
 
-- Run `EARNEST_JUDGE=stub:<verdicts.json> earnest check` inside the project's top folder.
+Run `EARNEST_JUDGE="stub:$V" earnest check` from the fixture's top folder with the absolute path to the
+canned file in `V`. Use the helper below to capture evidence.
 
 ## Driving it with run-earnest.sh
 
-Preconditions: `build-fixture.sh override` folder; `V=packages/earnest/tests/fixtures/seeded-change/judge-verdicts.json` as an absolute path; `export EARNEST_JUDGE=stub:$V`.
+Use the variables from [Launch](../SKILL.md#launch) and create [the evidence directory](../SKILL.md#drive).
+For this recipe, use `REPO=$("$SK/scripts/build-fixture.sh" override)` in place of the bare build.
+Run from the repository root. The fixture deliberately produces exit `1`.
 
-- **Run.** `run-earnest.sh "$REPO" "$EV" judge1 check`. Exit `1`.
-- **Findings.** `judge1.stdout` results are, in order: `earnest/no-statement` (error, `openspec/specs/lockout/spec.md:43`, `checkout-req-3` has no SHALL or MUST, the reason for exit 1) and `earnest/judge-not-satisfied` (warning, `tests/test_auth.py:6`, `checkout-req-1` tested, naming the tested fingerprint). `judge1.stderr` starts `traced 100%, judged 33%, evidenced 33%` and ends `findings: 2, errors: 1`. `judge1.stdout` lists the layers `trace`, `judge` and `evidence`.
-- **Record.** `judge1.record.json` has `version` `3`, `judge.requirements` with an entry for `checkout-req-1` and one for `checkout-req-2`, and `evidence` with an entry for `checkout-req-2`. Each judge entry has `commit`, `model`, `prompt`, `regions`, `text` and `verdicts`. Its `commit` is `null`, because the fixture folder is not a Git repository. A second run (`judge2`) exits `1` with a byte-identical `.stdout` (`rtk proxy diff` exit `0`).
-- **Override.** In `$REPO/openspec/specs/lockout/spec.md`, add below the `checkout-req-1` implemented override a blank line and the override shown in the tested finding, followed by a reason Run `judge3`. Exit `1`, stderr starts `traced 100%, judged 66%, evidenced 33%`, ends `findings: 1, errors: 1`, and `judge3.stdout` has no `earnest/judge-not-satisfied`.
-- **No model.** `unset EARNEST_JUDGE`, then `run-earnest.sh "$REPO" "$EV" nojudge check`. Exit `2`, empty stdout, stderr `earnest: earnest needs a model: set EARNEST_JUDGE to anthropic:<model> or stub:<path of a canned-verdict file>`.
-- **Change key, answered.** The change question needs a Git folder. Build a new `override` folder `$G`. In `$G`, run `git init`, `git add -A` and `git -c user.name=x -c user.email=x@x.invalid commit -m init`, with `GIT_CONFIG_GLOBAL=/dev/null`, so that the folder has one commit of its files. Copy `judge-verdicts.json` to `$EV/change.json` and add `"change": "no"` to `checkout-req-2`. Set `EARNEST_JUDGE=stub:$EV/change.json`. Run `run-earnest.sh "$G" "$EV" change1 check`: exit `1`, and in `change1.record.json` the two entries of `judge.requirements` have a `commit` of 40 hex digits, the commit that you made. In `$G/openspec/specs/lockout/spec.md`, change the statement of `checkout-req-2` only, not that of `checkout-req-1`: write `SHALL, within one second,` for `SHALL`. Run `change2` with the same stub file. Exit `1`, stderr starts `traced 100%, judged 33%, evidenced 33%`, and the entry of `checkout-req-2` has a new `text` and a `commit` of `null`, because the edit is not committed.
-- **Change key, missing.** Repeat the last bullet in a new Git folder with `$EV/no-change.json`, a plain copy of `judge-verdicts.json`, in both runs. `change1` exits `1`. `change2` exits `2`, with empty stdout and stderr ``earnest: the stub model's file holds no answer to `checkout-req-2` change``.
+```bash
+V="$PWD/packages/earnest/tests/fixtures/seeded-change/judge-verdicts.json"
+export EARNEST_JUDGE="stub:$V"
+"$SK/scripts/run-earnest.sh" "$REPO" "$EV" judge1 check
+```
+
+- **Findings.** Expect `earnest/no-statement` at `openspec/specs/lockout/spec.md:43` (error, `checkout-req-3`
+  lacks SHALL or MUST), then `earnest/judge-not-satisfied` at `tests/test_auth.py:6` (warning, `checkout-req-1`,
+  with the tested fingerprint). Check `judge1.stdout` for the `trace`, `judge` and `evidence` layers. Expect
+  `judge1.stderr` to start with `traced 100%, judged 33%, evidenced 33%` and end with `findings: 2, errors: 1`.
+- **Record.** Expect version `4` in `judge1.record.json`, with entries for `checkout-req-1` and `checkout-req-2` under
+  `judge.requirements` and evidence for `checkout-req-2`. Each entry has `scope`, `schema`, `scenario_ids`, `commit`,
+  `model`, `prompt`, `regions`, `text` and `verdicts`. Here `commit` is `null`. Only the `tested` verdicts are saved.
+  Matching implementation overrides supply the two other observations.
+- **Repeat.** Run `"$SK/scripts/run-earnest.sh" "$REPO" "$EV" judge2 check` without any edits.
+  Expect exit `1` again. Check for identical SARIF with `cmp "$EV/judge1.stdout" "$EV/judge2.stdout"`.
+  Use the [recording controls](#measurements-and-reuse) to count calls independently of displayed observations.
+- **Override.** In `$REPO/openspec/specs/lockout/spec.md`, insert
+  `Override: checkout-req-1 tested at <fingerprint>, <reason>` immediately under the first override, using the
+  fingerprint from the warning and a reason. Run with label `judge3`. Expect exit `1`, summary starting
+  `traced 100%, judged 66%, evidenced 33%`, ending `findings: 1, errors: 1` and no `earnest/judge-not-satisfied`.
+- **No model.** Run `unset EARNEST_JUDGE`, then `"$SK/scripts/run-earnest.sh" "$REPO" "$EV" nojudge check`.
+  Expect exit `2`, empty stdout and stderr `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
+  A copied record from an earlier run supplies no evidence of a new write.
+- **Change key, answered.** Build a new `override` fixture `$G`. In that scratch folder only, set
+  `GIT_CONFIG_GLOBAL=/dev/null` for `git init`, `git add -A` and `git -c user.name=x -c user.email=x@x.invalid commit -m init`.
+  Copy `$V` to `$EV/change.json` and add `"change": "no"` to `checkout-req-2`. Run
+  `export EARNEST_JUDGE="stub:$EV/change.json"`, then `"$SK/scripts/run-earnest.sh" "$G" "$EV" change1 check`.
+  Expect exit `1` and both entries to name that commit. In `$G/openspec/specs/lockout/spec.md`, reword
+  `tell the member` to `inform the member` in the second statement. Run again with label `change2`.
+  Expect exit `1`, unchanged verdicts and a new `text` digest with `commit` set to `null` for `checkout-req-2`.
+- **Change key, missing.** Repeat in a new Git fixture using `export EARNEST_JUDGE="stub:$EV/no-change.json"`
+  with an unmodified copy of `$V` for both runs. Use fresh labels. Expect exit `1` then `2`, empty stdout on the
+  second run and stderr ``earnest: the stub model's file holds no answer to `checkout-req-2` change``.
+
+## Missing binding
+
+From the repository root, leave the three feature tags intact and put only the binding file aside
+in a fresh copy. Use the [evidence directory](../SKILL.md#drive) for both commands.
+
+```bash
+unset EARNEST_JUDGE
+UNBOUND=$("$SK/scripts/build-fixture.sh" evidence)
+mv "$UNBOUND/tests/test_lockout_bdd.py" "$UNBOUND/tests/test_lockout_bdd.py.saved"
+"$SK/scripts/run-earnest.sh" "$UNBOUND" "$EV" linked lint
+EARNEST_JUDGE="stub:$PKG/tests/fixtures/seeded-change/evidence-verdicts.json" \
+  "$SK/scripts/run-earnest.sh" "$UNBOUND" "$EV" unbound check
+```
+
+Expect lint to exit `0` because all three IDs and titles match. Expect check to exit `1` and name
+each missing execution at `tests/lockout.feature` lines 4, 10 and 16. Look for only the `trace` layer
+in `unbound.stdout`, zero judged and evidenced credit, and no `.earnest/assessment.json` in `$UNBOUND`.
+The only other finding is the `earnest/uncovered` note at `src/checkout/auth.py:28`. Its comparison is unavailable
+because mandatory evidence is unmet.
+Follow [Cleanup](../SKILL.md#cleanup) for `$UNBOUND`.
+
+## Measurements and reuse
+
+From the repository root, run these offline behavior tests to distinguish recorded questions from
+observations carried forward in the report.
+
+```bash
+unset EARNEST_JUDGE
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_bdd_evidence.py
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_bdd_mutations.py
+```
+
+Expect three passing scenarios in the first module, two in the second and exit `0` for each. The unchanged pair measures all three required cases
+twice. The stub receives two questions on the first run and zero on the repeat. Both reports show
+the same two observations. The other controls check each outline row's own branch and verify that
+only an owner's linked tests and BDD cases can detect mutations for that owner.
+
+## Offline process example
+
+From the repository root, use this focused scenario to exercise the adapter. The test puts a fake executable
+on an isolated path with a synthetic home. Never invoke the installed Claude Code executable from this recipe.
+
+```bash
+unset EARNEST_JUDGE
+uv run --project packages/earnest pytest packages/earnest/tests/steps/test_judge_check.py -k one_valid_cli_response_supplies_both_verdicts_and_an_unchanged_repeat_makes_no_call
+```
+
+Expect one passing scenario and exit `0`. One fake status process confirms a subscription login, then one
+bounded print request sends the statement, scenarios, measured code and linked tests with tools and session
+persistence disabled. A valid pair without reported model identity gives two observations. The repeat
+remeasures the tests and keeps both observations with no additional status or print process. This tests the
+protocol offline. It cannot verify an installed login.
 
 ## Gotchas
 
-- The canned `judge-verdicts.json` is keyed to the `override` overlay, whose `Override:` lines it honours. On a bare build the run exits 2 with ``earnest: the stub model's file holds no answer to `checkout-req-1` implemented``; that is a failed precondition, not a feature bug.
-- Use only `stub:`; never an `anthropic:` model.
-- Each `earnest check` runs the fixture's tests and mutmut in a temporary copy, so it takes seconds more than `earnest lint`.
-- An override names the 12 hex digits that the finding prints. After any edit to the code or tests, take them from the new finding.
-- An edit to the code or a test of a requirement asks its `implemented` and `tested` questions again, with each changed region as a diff.
-- The change question comes only when the text of a requirement changed and Git gives its old text. A folder that is not a Git repository, as every `build-fixture.sh` folder is, judges a changed requirement in full and reads no `change` key.
-- The record keeps the model as `stub:` and a digest of the canned file. Edit that file between two runs, and the next run asks every question again with no change question, so the stub file must keep its bytes across the runs of one recipe.
+- The canned `judge-verdicts.json` assumes the `override` overlay. A bare fixture exits 2 with
+  ``earnest: the stub model's file holds no answer to `checkout-req-1` implemented``. Check the overlay first.
+- Each configured check runs tests in a temporary copy. A matching override suppresses its verdict question.
+  If code or tests change, review the new fingerprint before updating an override.
+- An unchanged obligation permits diffs for changed code and tests. A new demand or missing prior text needed
+  for comparison requires full judgement. The scratch fixture starts outside Git, so a statement edit there
+  requires full judgement without a `change` answer.
+- The stub's `model` value includes a digest of its file. Changing the bytes invalidates reuse. Keep the same
+  file contents for both runs of a comparison. Stub verdicts cannot satisfy Claude Code requests.
+- A failed login check, timeout, refusal or malformed answer must stop the adapter without retry, fallback
+  or replacement of the prior record. Never use a live request to investigate a failing fixture.

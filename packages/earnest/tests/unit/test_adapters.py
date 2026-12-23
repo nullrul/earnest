@@ -12,7 +12,7 @@ from tests.sarif import write
 TAG = "# [utest->shop-req-1]\n"
 
 
-def test_only_python_and_typescript_files_are_read(tmp_path):
+def test_only_python_typescript_and_feature_files_are_read(tmp_path):
     files = {
         "a.md": "[utest->shop-req-1]\n",
         "b.py": TAG + "x = 1\n",
@@ -20,7 +20,7 @@ def test_only_python_and_typescript_files_are_read(tmp_path):
         "d.mts": "// [utest->shop-req-1]\n",
         "e.cts": "// [utest->shop-req-1]\n",
         "f.tsx": "// [utest->shop-req-1]\n",
-        "g.feature": "@shop-scn-1\nScenario: S\n",
+        "g.feature": "Feature: Orders\n  @shop-scn-1\n  Scenario: S\n    Then an order is placed\n",
         "h.txt": "[utest->shop-req-1]\n",
     }
     for name, text in files.items():
@@ -32,7 +32,174 @@ def test_only_python_and_typescript_files_are_read(tmp_path):
         ("d.mts", 1),
         ("e.cts", 1),
         ("f.tsx", 1),
+        ("g.feature", 0),
     ]
+
+
+def test_unmarked_feature_keeps_both_heading_forms_and_their_steps(tmp_path):
+    path = "tests/notes.feature"
+    write(
+        tmp_path,
+        path,
+        """Feature: Notes
+
+  Scenario: Add a note
+    When I add a note
+    Then it is visible
+
+  Example: Delete a note
+    When I delete a note
+    Then it disappears
+""",
+    )
+    (source,) = adapters.scan(tmp_path)
+    assert source.path == path
+    assert [(s.path, s.line, s.title, s.tags) for s in source.scenarios] == [
+        (path, 3, "Add a note", ()),
+        (path, 7, "Delete a note", ()),
+    ]
+    assert [(e.line, e.title, e.steps) for s in source.scenarios for e in s.examples] == [
+        (3, "Add a note", ("I add a note", "it is visible")),
+        (7, "Delete a note", ("I delete a note", "it disappears")),
+    ]
+
+
+def test_a_claim_without_a_title_keeps_direct_repeated_and_malformed_tags_at_their_lines(tmp_path):
+    write(
+        tmp_path,
+        "orders.feature",
+        """@shop-scn-9
+Feature: Orders
+
+  @shop-scn-1 @shop-scn-1
+  # @shop-scn-8
+  @shop-scn-1 @shop-scn-02 @shop-scn-3~1 @shop-req-4
+  Scenario:
+    Then an order is placed
+""",
+    )
+    (source,) = adapters.scan(tmp_path)
+    (claim,) = source.scenarios
+    assert (claim.path, claim.line, claim.title) == ("orders.feature", 7, "")
+    assert claim.tags == (
+        Line(4, "shop-scn-1"),
+        Line(4, "shop-scn-1"),
+        Line(6, "shop-scn-1"),
+        Line(6, "shop-scn-02"),
+        Line(6, "shop-scn-3~1"),
+        Line(6, "shop-req-4"),
+    )
+
+
+@pytest.mark.parametrize("delimiter", ['"""', "```"])
+def test_comments_doc_strings_and_tables_cannot_claim_scenarios_or_add_steps(tmp_path, delimiter):
+    write(
+        tmp_path,
+        "notes.feature",
+        f"""Feature: Notes
+  # Scenario: In a comment
+  # @shop-scn-7
+  @shop-scn-2
+  Scenario: Store text
+    Given the text
+      {delimiter}
+      @shop-scn-3
+      Scenario: In a note
+      Then an invented step
+      {delimiter}
+    And the labels
+      | label                |
+      | @shop-scn-4          |
+      | Scenario: In a table |
+      | Then another step    |
+    Then the note is saved
+  Scenario: Next
+    Then the note is visible
+""",
+    )
+    (source,) = adapters.scan(tmp_path)
+    stored, following = source.scenarios
+    assert (stored.title, stored.tags) == ("Store text", (Line(4, "shop-scn-2"),))
+    (example,) = stored.examples
+    assert example.steps == ("the text", "the labels", "the note is saved")
+    assert (following.line, following.title, following.tags) == (18, "Next", ())
+
+
+@pytest.mark.parametrize("delimiter", ['"""', "```"])
+def test_a_quoted_feature_description_cannot_hide_an_untagged_case(tmp_path, delimiter):
+    write(
+        tmp_path,
+        "notes.feature",
+        f"""Feature: Notes
+  {delimiter}Help text{delimiter}
+  Scenario: Store text
+    Given the text
+      {delimiter}text
+      @shop-scn-3
+      Scenario: Inside the text
+      Then an invented step
+      {delimiter}
+    Then the note is saved
+  @shop-scn-2
+  Scenario: Read text
+    Then the note is visible
+""",
+    )
+    (source,) = adapters.scan(tmp_path)
+    assert [(s.line, s.title, s.tags) for s in source.scenarios] == [
+        (3, "Store text", ()),
+        (12, "Read text", (Line(11, "shop-scn-2"),)),
+    ]
+    (example,) = source.scenarios[0].examples
+    assert example.steps == ("the text", "the note is saved")
+
+
+@pytest.mark.parametrize("heading", ["Scenario Outline", "Scenario Template"])
+def test_outline_renders_background_title_and_steps_for_each_row_of_both_examples_blocks(tmp_path, heading):
+    write(
+        tmp_path,
+        "count.feature",
+        f"""Feature: Counters
+  Background:
+    Given the <side> counter
+    And a member
+
+  @shop-scn-5
+  {heading}: Read <side>
+    When I read <side>
+    Then I see <count>
+
+    Examples: Front
+      | side  | count |
+      | left  | 1     |
+      | right | 2     |
+
+    @shop-scn-6
+    Examples: Back
+      | side | count |
+      | rear | 3     |
+""",
+    )
+    (source,) = adapters.scan(tmp_path)
+    (outline,) = source.scenarios
+    assert (outline.path, outline.line, outline.title) == ("count.feature", 7, "Read <side>")
+    assert outline.tags == (Line(6, "shop-scn-5"),)
+    assert [(e.line, e.title, e.steps) for e in outline.examples] == [
+        (13, "Read left", ("the left counter", "a member", "I read left", "I see 1")),
+        (14, "Read right", ("the right counter", "a member", "I read right", "I see 2")),
+        (19, "Read rear", ("the rear counter", "a member", "I read rear", "I see 3")),
+    ]
+
+
+def test_features_follow_the_same_project_boundaries_as_code(tmp_path):
+    feature = "Feature: Orders\n  @shop-scn-1\n  Scenario: Place an order\n    Then an order is placed\n"
+    for folder in ("tests", ".hidden", "build", "dist", "node_modules", "mutants", "env", "nested", "src/mutants"):
+        write(tmp_path, f"{folder}/orders.feature", feature)
+    write(tmp_path, "env/pyvenv.cfg", "home = /usr/bin\n")
+    (tmp_path / "nested/openspec").mkdir()
+    (tmp_path / "copy.feature").symlink_to("tests/orders.feature")
+    (tmp_path / "binary.feature").write_bytes(feature.encode() + b"\0")
+    assert [s.path for s in adapters.scan(tmp_path)] == ["src/mutants/orders.feature", "tests/orders.feature"]
 
 
 @pytest.mark.parametrize("tag", ["# [utest->shop-req-1]", "# [utest->shop-scn-1]"])
@@ -117,6 +284,23 @@ def test_walk_raises_on_a_folder_it_cannot_read_and_names_it(tmp_path):
         (tmp_path / "locked").chmod(0o755)
 
 
+def test_source_carries_line_count_as_git_counts_it(tmp_path):
+    files = {"a.py": b"# -req-\n# -req-\n", "b.py": b"# -req-\n# -req-", "c.py": b"# -req-\r# -req-\n"}
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
+    counts = {source.path: source.line_count for source in adapters.scan(tmp_path)}
+    assert counts == {"a.py": 2, "b.py": 2, "c.py": 1}
+
+
+def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
+    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [utest->shop-req-1]\nlet x = 1;\n"}
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    found = {source.path: source.code_lines for source in adapters.scan(tmp_path)}
+    assert found == {"a.py": {2}, "a.ts": {2}}
+
+
+# [utest->earnest-req-8]
 @pytest.mark.parametrize("folder", [".agent", "node_modules", "build", "dist", "env", "shop"])
 @pytest.mark.parametrize("above", ["", "packages/app/"])
 def test_scan_leaves_out_generated_folders_and_nested_projects(tmp_path, above, folder):
@@ -137,19 +321,3 @@ def test_scan_reads_the_project_it_is_given_with_its_own_openspec_folder(tmp_pat
     root = tmp_path / "build"
     plant(root, "openspec/tools/a.py", "src/a.py")
     assert [source.path for source in adapters.scan(root)] == ["openspec/tools/a.py", "src/a.py"]
-
-
-def test_source_carries_line_count_as_git_counts_it(tmp_path):
-    files = {"a.py": b"# -req-\n# -req-\n", "b.py": b"# -req-\n# -req-", "c.py": b"# -req-\r# -req-\n"}
-    for name, data in files.items():
-        (tmp_path / name).write_bytes(data)
-    counts = {source.path: source.line_count for source in adapters.scan(tmp_path)}
-    assert counts == {"a.py": 2, "b.py": 2, "c.py": 1}
-
-
-def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
-    files = {"a.py": TAG + "x = 1\n", "a.ts": "// [utest->shop-req-1]\nlet x = 1;\n"}
-    for name, text in files.items():
-        (tmp_path / name).write_text(text, encoding="utf-8")
-    found = {source.path: source.code_lines for source in adapters.scan(tmp_path)}
-    assert found == {"a.py": {2}, "a.ts": {2}}

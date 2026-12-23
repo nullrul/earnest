@@ -1,7 +1,7 @@
 # Proposal
 
-Part of [openspec-only-0-design](/openspec/changes/openspec-only-0-design/design.md), as change 4 of its
-[Change sequence](/openspec/changes/openspec-only-0-design/design.md#change-sequence).
+Part of [openspec-only-0-design](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md), as change 4 of its
+[Change sequence](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design.md#change-sequence).
 
 Depends on: openspec-only-3-main-specs
 
@@ -17,29 +17,29 @@ answer, and it asks the model only about what changed.
 
 - **BREAKING**: IDs lose the revision. `earnest-req-12~1` becomes `earnest-req-12`, in ID lines, tags and overrides. Each
   requirement and scenario keeps its number
-  ([D5](/openspec/changes/openspec-only-0-design/design/architecture.md#d5),
-  [D11](/openspec/changes/openspec-only-0-design/design/architecture.md#d11)).
+  ([D5](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d5),
+  [D11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d11)).
 - **BREAKING**: the two requirements that exist only for the revision are removed, with their scenarios:
   [earnest-req-12](specs/spec-lint/spec.md#requirement-tags-name-the-current-revision) and
   [earnest-req-3](specs/judge-check/spec.md#requirement-an-override-holds-for-one-revision). Their numbers stay retired.
 - `earnest lint` is new. It runs the checks that need the files only: the IDs, the form of each requirement, and the tags
   in code and tests. It needs no model and no test run, and it writes no file
-  ([D3](/openspec/changes/openspec-only-0-design/design/architecture.md#d3)).
+  ([D3](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d3)).
 - **BREAKING**: `earnest check` runs the lint step, then the judge, then the evidence, each time. The `--judge` and
   `--evidence` options are removed. `earnest check` needs the model that `EARNEST_JUDGE` names, and exits with code 2 and
   says what to set when it has none. Exit codes stay: 1 for an error finding, 2 when the command cannot run.
 - `earnest check` keeps the saved verdicts of a requirement whose text, code and tests are the ones it last judged, and
   asks the model nothing about it. The text of a requirement is its SHALL statement and the steps of its scenarios.
-  Changed code or tests are judged again ([D13](/openspec/changes/openspec-only-0-design/design/architecture.md#d13)),
+  Changed code or tests are judged again ([D13](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d13)),
   and that question sends the current statement and the diff of each changed region since the last verdict.
 - When the text of a requirement changed, `earnest check` first asks the model one small question with only the old and
   the new statement and scenario steps: does the change alter what the requirement demands? No: the verdicts stay.
   Yes: the judge judges the requirement again in full. It asks whether the code does,
   and whether the tests check, what the new statement demands, with the full code and test regions
-  ([D14](/openspec/changes/openspec-only-0-design/design/architecture.md#d14)).
+  ([D14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14)).
 - The old statement and scenario steps come from Git. Per requirement, the assessment record keeps a commit whose spec
   holds the text it last judged, and the digest of that text, and no spec text. earnest reads the old text with
-  `git show <commit>:<spec path>` ([D9](/openspec/changes/openspec-only-0-design/design/architecture.md#d9), [D15](/openspec/changes/openspec-only-0-design/design/architecture.md#d15)). When the record has no commit for a requirement, as
+  `git show <commit>:<spec path>` ([D9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d9), [D15](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d15)). When the record has no commit for a requirement, as
   in a record from an earlier release, or Git cannot give the file at that commit, the requirement is judged in full.
 - **BREAKING**: the assessment record keeps the text of each code and test region that it judged, and earnest makes the
   diff from that text. earnest reads no code or test from Git. For a region with no text in the record, the question
@@ -48,15 +48,15 @@ answer, and it asks the model only about what changed.
 ## Who it is for
 
 The repo maintainer, the coding agent and the CI pipeline, as the
-[design change](/openspec/changes/openspec-only-0-design/proposal.md#who-it-is-for) defines them.
+[design change](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#who-it-is-for) defines them.
 
 ## Success criteria
 
 This change serves these criteria of the design change:
 
-- [SC10](/openspec/changes/openspec-only-0-design/proposal.md#sc10), for the command: `earnest lint` runs the ID checks of
+- [SC10](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc10), for the command: `earnest lint` runs the ID checks of
   the main specs without a model or a test run, and fails when it finds a problem.
-- [SC11](/openspec/changes/openspec-only-0-design/proposal.md#sc11), for statements edited in a main spec.
+- [SC11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/proposal.md#sc11), for statements edited in a main spec.
 
 ## Scope
 
@@ -73,7 +73,7 @@ This change serves these criteria of the design change:
 ## Future directions
 
 Change 5 reads the deltas of open changes. For a requirement in an open change it takes the old text from the main
-spec, as [D14](/openspec/changes/openspec-only-0-design/design/architecture.md#d14) says. Change 7 gives the scenarios to
+spec, as [D14](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d14) says. Change 7 gives the scenarios to
 the judge's own questions. Change 8 runs `earnest lint` in this repository's Makefile, pre-commit
 hook and CI.
 
@@ -121,8 +121,8 @@ saved verdicts stay only when code and tests are unchanged. The design's flow ch
 ### Choice: spec text comes from Git
 
 Decided by the owner, 2026-12-05: spec text comes from Git. The specs are versioned in Git. earnest reads the old
-statement and scenario steps of a requirement from Git, and the record keeps no spec text ([D9](/openspec/changes/openspec-only-0-design/design/architecture.md#d9),
-[D15](/openspec/changes/openspec-only-0-design/design/architecture.md#d15), [earnest-req-30](specs/judge-check/spec.md#requirement-the-old-text-of-a-requirement-comes-from-git)).
+statement and scenario steps of a requirement from Git, and the record keeps no spec text ([D9](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d9),
+[D15](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d15), [earnest-req-30](specs/judge-check/spec.md#requirement-the-old-text-of-a-requirement-comes-from-git)).
 
 Inferred, for review: the mechanism and the fallback.
 

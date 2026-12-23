@@ -4,11 +4,11 @@ This change removes code. What is left is one command, and this file shows the p
 
 ## Maps to
 
-- [Components](/openspec/changes/openspec-only-0-design/design/architecture.md#components): Command surface, Judge, Evidence
+- [Components](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#components): Command surface, Judge, Evidence
   and Reporter lose their AI-DLC and calibration parts. Scanner loses the AI-DLC file rules. ID checks loses the plan rules.
-- [File tree](/openspec/changes/openspec-only-0-design/design/structure.md#file-tree): the entries for `plan.py`,
+- [File tree](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/structure.md#file-tree): the entries for `plan.py`,
   `evidence.py`, the four deleted feature files, the demo, the skill and `calibration-dev`.
-- [D12](/openspec/changes/openspec-only-0-design/design/architecture.md#d12) is carried out here.
+- [D12](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d12) is carried out here.
 
 Git, the EARS check and the present ID form stay until changes 2 and 3 remove them.
 

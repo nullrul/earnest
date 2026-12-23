@@ -11,65 +11,521 @@ make          # full build: install + build + lint + test
 
 ## Usage
 
+Run Earnest from the project root containing `openspec/`. In this checkout, use the commands below with
+`/path/to/verdicts.json` replaced by the path to your [offline verdicts](.claude/skills/verify-earnest/features/judge.md#the-canned-file).
+
 ```bash
 uv run --project packages/earnest earnest lint
-uv run --project packages/earnest earnest check
+EARNEST_JUDGE=stub:/path/to/verdicts.json uv run --project packages/earnest earnest check
 ```
 
-Run a command in the project's top folder. It checks that folder.
+Lint reads files without running tests or a judge. Check requires a [judge selector](#choosing-a-judge).
 
-earnest reads the requirements and scenarios of every `spec.md` below `openspec/specs/`. Each has an ID on the line under
+By default, both commands read every `spec.md` under `openspec/specs/`. Each requirement and scenario has an ID on the line under
 its heading, such as `shop-req-12` for a requirement and `shop-scn-3` for a scenario. A requirement has a statement with
-SHALL or MUST and at least one scenario. A test names the requirement it checks. Earnest finds the implementation from the lines that test executes.
+SHALL or MUST and at least one scenario. Give the requirement a tagged unit test (`utest`) by default.
+Use `Needs: itest` for an integration test or `Needs: utest, itest` for both. Earnest finds implementation
+lines from the individual tests that execute them.
+
+### Link a scenario to an executable case
+
+Suppose `shop-req-12` has the OpenSpec scenario `#### Scenario: New counter` with ID `shop-scn-3`.
+In `tests/counter.feature`, put the same ID directly above a scenario with the same title.
+
+```gherkin
+Feature: Counters
+
+  @shop-scn-3
+  Scenario: New counter
+    Then the initial value is one
+```
+
+For a Python project with `initial` in `counter.py`, put the tagged test in `tests/test_counter.py`.
 
 ```python
+from counter import initial
+
+
 # [utest->shop-req-12]
-def test_lock_out(): ...
+def test_initial():
+    assert initial() == 1
 ```
 
-A requirement needs a unit test (`utest`) by default. For a requirement covered by an integration test, write `Needs: itest`.
-A finding for a missing ID gives the ID to write. A folder with no main spec and no open change exits 2.
+Bind the feature to an executable test in `tests/test_counter_bdd.py`.
 
-`earnest lint` checks the files. It needs no model and writes no file. Set `EARNEST_JUDGE` to `stub:<path>` or `anthropic:<model>` for `earnest check`.
-The check runs tests with per-test coverage and supplies the code each requirement's tests exercise to the judge and mutation checks.
+```python
+from pytest_bdd import scenario, then
+from counter import initial
 
-The judge asks only about what changed. `earnest check` keeps one entry for each requirement in the record,
-`.earnest/assessment.json`: its commit, a digest of its text, the code and test regions it judged, and its verdicts. Then:
 
-- A requirement with the same text, code and tests keeps its verdicts. The judge asks nothing.
-- When code or a test changed, the judge asks `implemented` and `tested` again. It shows each changed region as a diff.
-- When the text changed, the change question comes first: did the demand of the requirement change? "no" keeps the
-  verdicts of the regions that did not change. "yes" judges the requirement in full.
-- A requirement with no usable entry is judged in full. So is a requirement whose old text Git cannot give.
+@scenario("counter.feature", "New counter")
+def test_new_counter():
+    pass
 
-The old text of a spec comes from Git, at the commit of the entry. Code and tests never come from Git. A folder that is
-not a Git repository has no commit to keep, so each requirement whose text changed is judged in full.
 
-Commit the record with the specs. A CI run then keeps the committed verdicts and asks only about what changed. earnest
-writes no `.earnest/.gitignore`. Delete by hand a `.earnest/.gitignore` that an earlier release wrote, or Git ignores the
-record.
+@then("the initial value is one")
+def check_initial():
+    assert initial() == 1
+```
 
-Both commands write SARIF 2.1.0 to stdout and a summary to stderr. They exit 0 when no finding is error-level, 1 when
-one is, and 2 when they cannot run. `earnest check` also exits 2 when `EARNEST_JUDGE` is not set.
+Lint checks the one-to-one link using the direct tag and trimmed title. Equal titles alone cannot match.
+Keep the tag on the case, even if the feature has tags too. For a missing tag, lint suggests a specific ID
+only when the title has one matching spec scenario and no BDD case already claims that ID.
+
+Check needs [pytest-bdd](https://pytest-bdd.readthedocs.io/en/8.1.0/#hooks) in the environment running
+Earnest. This checkout includes it for development. Without the plugin or a working binding, a linked
+case cannot supply evidence. In an English Scenario Outline, make every Examples row distinguishable
+by its rendered title or steps. Each row must pass and execute production code on its own. A missing,
+skipped, failed or empty case blocks the entire check even if every other test passes.
+
+Keep test helpers separate from production files. Earnest excludes each binding, step and recognized
+decorator source from production hits. Prefer `functools.wraps` for decorators. A plain closure can
+also identify one captured callback. Indirection through globals or custom dispatch is outside this
+check. Edits to the recorded sources invalidate saved detection credit.
+
+### Check a package below the top folder
+
+`earnest check` runs pytest and mutmut in the folder that holds `openspec/`. If the package and its pytest settings lie
+below it, name that folder in `earnest.toml` beside `openspec/`, as [this repository does](earnest.toml):
+
+```toml
+[pytest]
+folder = "packages/shop"
+```
+
+Both tools then start there and use its settings, and pytest's root folder is that folder. Reports keep the paths from the
+top folder. `folder` is the only setting. Nothing in the file changes what counts as evidence, and a wrong file stops the
+check with exit 2 before any test runs. `earnest.toml` must be a file of its own, not a link.
+
+Everything that pytest needs must lie in the named folder:
+
+- Keep the pytest settings there. The check stops with exit 2 when pytest would take them from a folder above.
+- One check runs pytest in one folder, so a linked test outside it counts as missing. If the settings make pytest collect
+  a test from outside, the check stops with exit 2, because pytest can give that test the name of one inside.
+- Code outside it is measured, but mutmut cannot change it. A requirement whose tests run such code stops the check with
+  exit 2 before the judge is asked.
+
+Earnest leaves out `mutants/` at the top and in the named folder, where your own mutmut runs keep their results. During mutation the tests run in a copy one folder deeper, `mutants/`, which holds only the named folder.
+
+The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
+let pytest find the copy, for example with `pythonpath = ["src"]`.
+
+### Know the limit of pytest hooks
+
+Earnest credits a test with all project code that runs during it. That includes pytest hooks that your project defines,
+for example in `conftest.py`. A hook that calls production code gives every test those hits, and a hook that fails can
+count as detecting a mutation, even if the test itself checks nothing. Earnest cannot tell the two apart, so keep
+production calls and assertions out of hooks. Earnest's own hooks never count.
+
+### Know the limit of mutation checks
+
+When the measured code of a requirement holds nothing to mutate, no mutation check runs for it. That is code that mutmut
+cannot change, or TypeScript without the [operators Earnest changes](#check-typescript-with-jest). A test that runs such
+code without asserting anything then passes `earnest check` with exit 0, and the requirement shows as judged, not
+evidenced, when the judge accepts it.
+
+### Mark an equivalent mutant
+
+Some mutants behave exactly like the original code, so no test can kill them. The error of a surviving mutant shows what
+it changes and prints the line that marks it:
+
+```text
+src/shop/limit.py:2: error earnest/evidence-failed: ... x_limit__mutmut_1 turns `if n > 10:` into `if n >= 10:`: ...
+`**Equivalent**: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, <reason>`
+```
+
+First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text, above its
+first scenario, and replace `<reason>` with yours. It needs at least one letter or digit:
+
+```text
+**Equivalent**: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, at exactly 10 both branches return 10
+```
+
+The bold key keeps the line out of the 500 characters that `openspec validate --strict` allows a requirement's text. The
+plain `Equivalent:` works too. An override can likewise start with `Override:` or `**Override**:`.
+
+The next `earnest check` asks the judge one question for this mark: are the two versions functionally equivalent? The
+judge sees the whole file and both versions, but not your reason. Only the answer `equivalent` stops the mutant from
+counting.
+
+| What happened | Result |
+| --- | --- |
+| The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. |
+| The judge rejects it, fails or gives a malformed answer | The mutant still counts, the check exits 1 and the error says why. Earnest does not retry. After a failed Claude Code request it asks no further equivalence question in that run. |
+| Different changes in the requirement's survivors share the fingerprint | All still count, the judge is not asked and the error says why. One mark covers survivors with the identical change. |
+| No surviving mutant has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
+
+- One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on. A line
+  inside an HTML comment marks nothing, and an `Override:` line there overrides nothing.
+- A mark or override that a reader might not see is an error. Anywhere above it in the file, even in a code fence, write
+  each comment on a line of its own, and `<` before a letter, `/`, `!` or `?` only in a code span that closes on the same
+  line. If a `[` stands in the lines directly above it, put a blank line between them.
+- The fingerprint covers the path, the function with its name, the changed line's place in it and the mutated function.
+  Any edit to the function voids the mark. Moving the function within its file does not. In TypeScript the whole file
+  takes the function's place, so any edit to the file voids the mark.
+- The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
+  another `EARNEST_JUDGE`, asks again. A rejection stays saved when you remove the mark, so writing it again does not ask
+  again. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while the mark, the saved
+  answer, the file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
+- A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
+  function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
+- A requirement still needs one detected mutation to be evidenced. Marks alone leave it judged.
+
+The judge can be wrong. It can miss the input that tells both versions apart, or misjudge code in other files, which it does
+not see. Earnest also cannot tell who wrote a mark. Review each `**Equivalent**:` line like any other change to the specs.
+
+### Check TypeScript with Jest
+
+Earnest measures each Jest test on its own, as it does with pytest. The project supplies the tools in its root
+`node_modules`: Node, Jest 30 (`jest`, `jest-circus`, `jest-environment-node`, `babel-jest`) and Babel 7
+(`@babel/core`, `@babel/parser`, `@babel/preset-typescript`, `@babel/plugin-transform-modules-commonjs`).
+Earnest installs nothing. Lint reads the files and never starts Node.
+
+Tag a direct `test` or `it` call in a `.ts`, `.tsx`, `.mts` or `.cts` file. For `shop-req-12` with the scenario
+`shop-scn-3` at line 4 of `tests/sign.feature`, bind the feature with the global `earnestScenario` that Earnest supplies.
+
+```ts
+import { sign } from "../src/sign";
+
+// [utest->shop-req-12]
+test("labels a negative number", () => {
+  expect(sign(-1)).toBe("negative");
+});
+
+earnestScenario("tests/sign.feature", "shop-scn-3", 4, [
+  ["a negative number is labelled", () => expect(sign(-1)).toBe("negative")],
+]);
+```
+
+The third argument is the line of the `Scenario:` heading, or of the row in an Examples table. List every step with its
+rendered text, including Background steps. Earnest awaits each callback in order. A step you leave out keeps the scenario unmet.
+
+Run the same command as for Python, from the project's top folder. Use Earnest's checkout as it is, or install the
+package from there to have `earnest` on your path. In both cases Earnest uses the `node_modules` of the folder it runs in.
+
+```bash
+EARNEST_JUDGE=stub:/path/to/verdicts.json uv run --project /path/to/earnest/packages/earnest earnest check
+
+uv tool install /path/to/earnest/packages/earnest
+EARNEST_JUDGE=stub:/path/to/verdicts.json earnest check
+```
+
+Only original lines that a test body runs count as its hits. Imports, hooks, setup and helpers do not.
+Put helpers under `test`, `tests`, `__tests__` or `__mocks__`. Earnest then runs the requirement's own cases without the
+other tests, and again for each executed operator (`+` and `-`, comparisons, equality) with that operator changed. An
+assertion must fail in a case that ran the changed operator. A change that passes is an error at its line. A timeout or
+another kind of error makes the check exit 2.
+
+An assertion is a failed `expect`, snapshot or `node:assert` in a test file or a helper under one of those folders. One
+that any other code throws is a runtime error, so test it with `expect(() => ...).toThrow()`. Passing a matcher straight into
+production code counts as a production assertion; wrap it in an arrow function, as in `(value) => expect(value).toBe(2)`.
+
+| Message or result | What to do |
+| --- | --- |
+| A line holds a branch that the tests run and one that they do not (exit 2) | Cover both branches or put them on separate lines, also for `&&`, `\|\|`, `??` and `if (x) return y;`. |
+| A tagged `it.each`, `.concurrent` or `.failing`, or a tagged call that a loop registers twice or more (exit 2) | Write each required case as its own `test` or `it` call. |
+| A test below a tag that is registered through another name, such as `const check = test.skip`, or a helper (exit 2) | Call `test` or `it` there. Move a test that needs no tag above the first tag or to a file without tags. |
+| A tagged `test.skip`, `xit` or `xtest` (exit 1) | A skipped case is not a pass. Enable or remove it. |
+| The tests of a requirement pass only together with other tests (exit 2) | Let each case set up what it needs. |
+| A test ran again after `jest.retryTimes`, or work of one test's body runs in the next one (exit 2) | Remove the retry, or await the work. |
+| Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
+| A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
+
+Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
+are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.
+
+Know these limits:
+
+- Every `*.test.ts` and `*.spec.ts` file and every TypeScript file under `__tests__` runs, tagged or not. A Playwright or
+  other file that is not for Jest, a `@jest-environment` docblock or a `test.concurrent` stops the check, also without a tag.
+- Lint notices edits to the code, to the tagged tests, and to the feature bindings with their TypeScript helpers. An edit
+  to a helper, to imported test data, to a snapshot file or to an import path that only a tagged test uses keeps the
+  requirement evidenced until the next check. The same holds for pytest.
+- A change that makes a loop endless runs until the time limit of 15 minutes and then stops the check.
+- Work that a hook starts and does not await counts for the test whose body runs at that moment. Earnest cannot tell it
+  from a server that a hook started and the body calls. Await such work in the hook.
+- Jest's stack does not tell that a test only awaits. An assertion with no frame where it is thrown, as in a production
+  `promise.then(assert.ok)`, counts as the test's own when the test awaits it, and so does a production
+  `return assert.rejects(...)`.
+
+### Preview one open change
+
+Pass `--change NAME` once, using the folder name under `openspec/changes/`. A first addition works even
+without main specs. This offline example assumes a disposable project with `earnest` on your path,
+an addition in `openspec/changes/first/specs/orders/spec.md`, linked tests and canned verdicts in `stub.json`.
+
+```bash
+earnest lint --change first
+EARNEST_JUDGE=stub:stub.json earnest check --change first
+```
+
+Earnest applies renames, removals, modifications and additions in memory, keeping unaffected requirements.
+Match the full capability path and exact trimmed heading. After a rename, modify the new heading and keep
+existing IDs. Other open changes and archived deltas count only when assigning new IDs.
+A preview leaves the specs untouched. OpenSpec still validates the change at archive time.
+
+### Reports and exit codes
+
+Both commands write SARIF 2.1.0 to stdout and a summary to stderr. For the preview above, `runs[0].properties`
+contains `scope` set to `change:first` and `requirements` listing headings, requirement and scenario IDs,
+and each linked test's kind, tag file and line. A matched BDD entry adds `kind: bdd` and `scenarioId`.
+Missing targets, conflicting edits, lost IDs and malformed scenarios are errors at the offending file and line.
+
+An unchecked task in the selected `tasks.md` allows `earnest/pending` notes for missing links on added or
+modified work and for tags pointing to removed requirements or scenarios. The summary counts these separately.
+Conflicting IDs, malformed claims and mismatched titles remain errors.
+A rename alone leaves gaps unchanged. Ticking the last task restores ordinary errors. Pending notes supply
+no evidence. A missing required link still stops `check` before judgement, reuse or mutation.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | No errors. Lint can pass with pending notes or zero requirements. |
+| 1 | An error finding or blocked mandatory evidence, including a pending required link during `check`. |
+| 2 | Earnest cannot run. Check the selection, inputs and judge configuration. |
+
+Both commands exit 2 for an invalid or repeated selection or when the project has neither main specs nor
+an open change. Each selected `spec.md` must be readable and contain a delta operation. A valid removal
+can leave zero requirements. With zero requirements and no errors, `lint` exits 0 and `check` exits 2.
+
+### Find code that no test runs
+
+`earnest check` also reports the Python and TypeScript production code that no measured pytest or Jest case runs, linked
+or not. These findings never change the exit code, a trace level or your files. Lint does not report them.
+
+| Rule | Level | Meaning |
+| --- | --- | --- |
+| `earnest/uncovered` | note | No test runs these lines. This includes a file that no test loads, which Earnest reads without running it. |
+| `earnest/newly-uncovered` | warning | The same, but tests of the named requirements ran them in the last main assessment. Code can stay behind like this when a scenario is removed. |
+| `earnest/unmeasured` | note | The file has no measurement, for the reason given: it does not parse, it is too large to parse, it holds JSX, or no tag or binding makes Jest run. If tests ran it in the last main assessment, the note names their requirements. |
+
+The baseline is always the last completed check of the main specs, also with `--change NAME`. So a loss stays a warning
+on every check of the change and on the first main check after archiving. That check becomes the new baseline, and the
+next one reports an ordinary gap. Moved code is still compared if its text is unchanged and stands only once in its file,
+in the same order as the other measured code. A copy inside a function that no test ran is not taken for it.
+
+`coverageComparison` in the SARIF run properties holds a `status` and its `reasons` whenever there is uncovered code,
+or a file that the main assessment measured and this check could not. It is
+`unavailable` without a version 4 main assessment, with a malformed one, or while mandatory evidence is unmet. It is
+`partial` if some lines cannot be compared, for example because the measured code of their file was edited or the last Jest
+test was removed. The summary
+repeats both states, and the notes on those lines give the reason. An unavailable comparison does not mean that nothing was lost.
+
+Know these limits:
+
+- One line is the unit. A line counts as run when some code on it ran, even if another branch on it did not.
+- Module and class statements that ran on import count as run. A function body that ran only on import or in a Jest hook
+  does not. A module-level TypeScript initializer such as `const a = b ? 1 : 2` counts as a whole, and so does each
+  top-level statement of a file whose load failed.
+- In a Python module that pytest imports before the measurement starts, such as a plugin named with `-p`, a definition
+  counts as run only if a test runs its body. The other module and class statements show as gaps.
+- Code that a test runs in another process shows as a gap.
+- Python follows coverage.py's default exclusions, such as `# pragma: no cover`. TypeScript types, enums, imports and
+  re-exports are never a gap.
+- Test files, helpers, typings, generated folders and nested projects are left out. A Python file outside a test folder
+  that is named `test_*.py` or `*_test.py` is included only if a test in another file runs its code.
+
+### Choosing a judge
+
+`earnest check` requires an explicit `EARNEST_JUDGE` even when verdicts are saved.
+
+- `stub:<path>` reads [canned verdicts](.claude/skills/verify-earnest/features/judge.md#the-canned-file) offline.
+- `claude-code:<full-id>` uses the installed `claude` on your path. Supply the full model ID starting with
+  `claude-`. Earnest passes it unchanged. Before each fresh request, `claude auth status` must confirm the
+  existing subscription login. When set, `HOME` and `CLAUDE_CONFIG_DIR` must each be an absolute path.
+  Claude Code manages authentication, policy and plan selection. Earnest never uses an API key, switches
+  accounts or falls back to another provider, the SDK or the stub.
+
+Without a selector, the check exits 2 and prints `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
+
+### What a check sends and saves
+
+For a valid, nonempty scope, `check` measures tests again. Every required case must run, pass and execute
+production code before any login check, judgement, verdict reuse or mutation testing. A matching override
+settles its own verdict question.
+
+With Claude Code selected, Earnest sends one request per requirement needing fresh verdicts. It includes
+the statement, all current OpenSpec scenario steps, measured code and the tagged unit or integration tests.
+A BDD case contributes the production lines it executes. Its feature and separate bindings add no tagged
+test regions. The request is time-limited and
+noninteractive, with tools and session persistence disabled. Each requested verdict (`implemented` or `tested`)
+needs a result, reasoning and a citation in the corresponding code or tests. A valid negative verdict
+produces a warning.
+
+A [marked equivalent mutant](#mark-an-equivalent-mutant) adds one request of its own after the mutation checks. If that
+request fails, the mutant counts and the check completes. For every other question,
+if login cannot be confirmed, the CLI fails, refuses or times out, or any answer is invalid, Earnest exits 2
+without retrying or replacing the assessment. A missing or different reported model ID alone has no effect.
+
+After judgement and mutation checks, Earnest writes `.earnest/assessment.json` (version 4). Each judged
+requirement has an entry with its text digest, scenario IDs, measured code, linked tests and verdicts.
+Main keeps the top-level `judge` and `evidence` maps. Each preview has its own pair under `changeScopes`,
+keyed by `change:<name>`. A check updates only its scope. Even identical changes have separate history.
+
+Each requirement's mutation check uses its own linked tests and executed BDD cases. Lint withholds
+saved detection credit after edits to the feature, Python binding or step files, or when their recorded
+evidence is incomplete. Check measures again even when it can reuse the verdicts.
+
+- With unchanged inputs, scope, requested judge, prompt and schema, valid verdicts are reused. Neither
+  a status check nor a model request runs.
+- With compatible history, editing a statement or step or adding a scenario triggers a separate question
+  about whether the obligation changed. That request contains only the verified prior and current statements
+  and steps. A wording edit alone preserves compatible verdicts. Removing a scenario alone can also preserve them.
+- When the obligation stays the same but code or tests change, the judge sees the changed regions as diffs.
+  A new obligation, incompatible history or missing prior text needed for comparison requires full judgement.
+
+Git supplies only the old spec text at the entry's recorded commit, when available. Code and tests always come
+from the working files. Commit the assessment with the specs so other checks can reuse compatible verdicts.
+
+### Supervise a local attempt
+
+From the [disposable preview project](#preview-one-open-change), run this with the Python
+interpreter that has Earnest and the project's test dependencies. Use a passing `first` change
+with both verdicts satisfied in `stub.json` and a writable parent folder. This offline example
+creates a reference file and an empty records directory outside the project.
+
+```python
+import os
+import sys
+import time
+from pathlib import Path
+from tempfile import mkdtemp
+
+from earnest.outputs import Output
+from earnest.supervisor import Attempt, supervise
+
+os.environ["EARNEST_JUDGE"] = "stub:stub.json"
+root = Path.cwd()
+scratch = Path(mkdtemp(prefix="earnest-", dir=root.parent))
+records = scratch / "records"
+records.mkdir()
+reference = scratch / "expected.txt"
+reference.write_bytes(b"2")
+
+worker = """
+from pathlib import Path
+orders = ["book", "pen"]
+Path("count.txt").write_text(str(len(orders)))
+"""
+validate = """
+import sys
+from pathlib import Path
+expected, actual = map(Path, sys.argv[1:])
+print("accepted" if actual.read_bytes() == expected.read_bytes() else "rejected")
+"""
+validator = (sys.executable, "-I", "-c", validate, str(reference))
+job = Attempt(
+    run="orders", attempt="first", worker="counter", deadline=time.time() + 180,
+    command=(sys.executable, "-I", "-c", worker),
+    inputs=(reference,),
+    outputs=(Output(path="count.txt", validator=validator),),
+)
+done = supervise(root, job, records, change="first")
+print(done.status, done.reasons, done.receipt)
+```
+
+Expect **Complete**. Under `records/orders/first/`, Earnest saves `plan.json` before launch,
+starts the worker in an empty `out/` and writes the decision to `result.json`. Use a new attempt
+ID to run again in the same records directory. Omit `change` to check main.
+
+Use trusted local commands with absolute executable paths. Declare reference files and validator
+scripts in `inputs` by absolute path. Pass those same absolute paths in the validator command.
+Earnest appends the output's absolute path. The validator starts in the worker's `out/` directory.
+Choose distinct relative output names even when the filesystem ignores case or normalizes Unicode.
+The validator must exit 0 and print exactly `accepted` or `rejected`. Any other response leaves
+validation unavailable. Local supervision provides no sandbox or proof of remote cancellation.
+
+The check reuses answers from `.earnest/assessment.json`, so the worker must leave that file alone. If the file differs
+from its version at launch or cannot be read, the attempt is **Incomplete** and no check runs. That includes a worker that
+runs `earnest check` itself. Earnest puts the version from launch back, also after a failed or interrupted worker or
+output validation. If the restore fails or is interrupted, a reason starts with `Saved assessment not restored`.
+
+Earnest cannot do this when the machine stops or a signal that it does not handle ends the supervisor, such as SIGKILL or
+SIGQUIT, or SIGTERM or SIGHUP when `supervise` runs off the main thread. Then the file keeps the edit and the attempt has
+no `result.json`. Restore the file yourself before another attempt.
+
+Run no other check of the project during an attempt, not even for another `--change`: its result would be undone and the
+attempt Incomplete. The file must not be a link. The last comparison runs just before the check, so a process that the
+worker leaves behind can still edit the file later.
+
+One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
+Completion requires timely success, fresh accepted files, measured passes for every required case,
+both verdicts satisfied per requirement and detected mutations. A stall, interruption or timeout
+is **Incomplete**, even after an earlier rejection. A timely attempt is **Failed** for a worker error,
+a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a surviving
+mutation. Otherwise, missing output, validation or evidence leaves it **Incomplete**.
+
+### Verify the capacity counter with Lean
+
+Run this offline example from the repository root with `uv`, the development environment
+(including pytest-bdd) and the Lean 4.19.0 release binary (commit `6caaee842e94`) on `PATH`.
+Use a fresh directory outside the project for each attempt.
+
+```bash
+parent=$(mktemp -d) &&
+uv run --project packages/earnest python examples/capacity-counter/prove.py run "$parent/run"
+```
+
+Earnest saves the five planned cases in `plan.json` before launch. Look for **Verified** (exit 0)
+in the printed receipt and `$parent/run/result.json`. All three sections must succeed.
+
+- `validation` rechecks the [frozen contract](examples/capacity-counter/frozen-v1/Contract.lean)
+  against its review and 26 independent cases, including challenges to weak and overstrict alternatives.
+- `proof` records Lean's check that [the counter](examples/capacity-counter/Counter.lean) satisfies
+  the contract for all natural inputs. Lean must report no axioms or exactly `[propext]`, the
+  [standard axiom](https://lean-lang.org/doc/reference/latest/Axioms) used by the two natural
+  subtraction lemmas. Earnest rejects `sorry` and extra assumptions.
+- `behavior` requires one test pass and one correct call per case on the same compiled module
+  the proof imports. The unit test checks that 17 slots with 16 occupied leave one. The other
+  four tests run the [OpenSpec scenarios](examples/capacity-counter/openspec/specs/remaining-capacity/spec.md).
+
+Optionally resubmit the proof in a new attempt. Earnest only compares the file byte for byte
+with the current generated proof. Lean checks the regenerated source.
+
+```bash
+uv run --project packages/earnest python examples/capacity-counter/prove.py run "${parent:?}/again" --candidate "$parent/run/out/Proof.lean"
+```
+
+Changes to the spec, challenges, contract, review, implementation, tests, proof, build or toolchain
+invalidate earlier evidence. A stopped or expired run is **Incomplete** (2). In a finished run,
+a rejected contract or proof, failed test or wrong result gives **Failed** (1), even alongside
+missing evidence. Otherwise missing or stale evidence gives **Incomplete** (2).
+
+To see why a proof alone cannot pass, run the real Lean exit test. Expect one passing test
+(exit 0). It verifies the full run, then withholds the over-capacity BDD test in a copy.
+The proof still checks and that attempt returns **Incomplete** (2).
+
+Earnest stops a Lean step that takes more than 30 seconds, and the proof then stays unverified.
+
+```bash
+EARNEST_TEST_REAL_LEAN=1 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_capacity_proof.py -k lean_verifies_the_actual_executable_counter_while_missing_behavior_evidence_still_blocks_completion
+```
+
+This command supports only the capacity example. It runs no judge, leaves the assessment
+unchanged and grants no project completion credit. Proving arbitrary applications is outside its scope.
 
 ## Upgrading
 
 - Put the requirements in `openspec/specs/<capability>/spec.md`.
 - Give each requirement and scenario an ID line such as `shop-req-12`, and write each requirement as a statement with
   SHALL or MUST, with a scenario.
+- [Pair each scenario](#link-a-scenario-to-an-executable-case) with its own executable case. Keep the required
+  unit and integration links. Rerun check to refresh detection evidence for the new pairings.
 - Remove implementation tags from source and the `impl` entry from any `Needs:` lines. Update test tags to the new IDs.
 - Move each `Override:` line into the requirement's text, above its first scenario. Give it the new ID and a new
   fingerprint, which a finding of `earnest check` prints.
 - ID lines in other Markdown files have no effect: delete them.
 - Remove `~N` from every ID, test tag and override. For example, `[utest->shop-req-12~1]` becomes `[utest->shop-req-12]`.
 - Delete a `.earnest/.gitignore` that an earlier release wrote, and commit the record (see [Usage](#usage)).
-- The first `earnest check` after the upgrade asks every question again. It reads no answer of an earlier record, and it
-  writes the record again in the new form.
+- Replace the retired `anthropic:<model>` selector with `claude-code:<full-id>` or select `stub:<path>` explicitly.
+  Neither SDK nor stub verdicts satisfy a Claude Code request. Changing the requested model also requires fresh verdicts.
+- Keep the existing record. Version 3 history belongs to main. Checking a change first preserves that history
+  with `mainVersion: 3` until a completed main check migrates it. Lint leaves the record untouched.
 
 ## Structure
 
 ```text
 packages/     # all sub-projects
+earnest.toml  # the folder in which `earnest check` runs the tests
 docs/         # documentation
 ```
 
@@ -78,10 +534,28 @@ docs/         # documentation
 | Command | Description |
 | --- | --- |
 | `make` | Full build (install + build + lint + test) |
-| `make lint` | Lint all sub-projects |
+| `make lint` | Lint this repository's specs and all sub-projects |
+| `make lint-specs` | Run `earnest lint` on [this repository's own specs](#this-repositorys-own-lint) |
 | `make test` | Test all sub-projects |
 | `make -C packages/<name> <target>` | Run target for single sub-project |
 | `make package` | Package all distributable artifacts |
+
+### This repository's own lint
+
+`make lint-specs` runs `earnest lint` on the specs and tests of this repository. `make lint`, the pre-commit hook
+`earnest-lint` and the CI job `lint-python` run the same target. It exits 0 without an error. A broken ID, scenario tag
+or test tag makes it fail and prints a line such as this one on stderr:
+
+```text
+openspec/specs/spec-lint/spec.md:159: error earnest/near-miss: `earnest-req-43~1` does not parse: remove `~` and the revision
+```
+
+While a change is open and has spec deltas, the target lints the main specs with that change applied, because the
+change's tests name IDs that reach the main specs on archive. It also lints main alone and fails on a broken ID or
+block there, which the change could otherwise hide. Several open changes are linted one at a time. Tests of one are
+then errors in the run of the other, so two open changes that both have tests fail each other: give tests to only one
+change at a time. While a change is open, a tag that names a pending or planned ID can pass. The hook also runs on a
+commit that only deletes files. It lints the working tree, not the staged files, so CI is the backstop.
 
 ## Pre-commit Hooks
 

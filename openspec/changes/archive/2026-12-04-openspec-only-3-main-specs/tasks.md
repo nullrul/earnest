@@ -55,7 +55,7 @@ carriage returns alone reads as one line.
 
 ## 8. Verification fixes
 
-- [x] 8.1 `structural.py`: each finding about a requirement or scenario with an ID shows its heading beside the ID, as [D11](/openspec/changes/openspec-only-0-design/design/architecture.md#d11) says. `index.py` and `specs.py` keep the heading's name for it. Check with `test_structural.py` and `test_specs.py`
+- [x] 8.1 `structural.py`: each finding about a requirement or scenario with an ID shows its heading beside the ID, as [D11](/openspec/changes/archive/2026-12-22-openspec-only-0-design/design/architecture.md#d11) says. `index.py` and `specs.py` keep the heading's name for it. Check with `test_structural.py` and `test_specs.py`
 - [x] 8.2 `index.py`: `Id.of` gives an ID the project's name. The fixes for a gap, for a tag at another revision and for an override under an item with a mistyped project use it, like those that already named the project. Check with `test_structural.py` and `test_specs.py`
 - [x] 8.3 `specs.py`: an ID line in capitals, or with zeros before its number, keeps its number from being given to a block with no ID. Check with `test_specs.py`
 - [x] 8.4 `specs.py`: a link at `openspec/specs/` is followed, as OpenSpec follows it, and a `spec.md` linked to a pipe holds no text and is not waited for. Check with `test_specs.py`
