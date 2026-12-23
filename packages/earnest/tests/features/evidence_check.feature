@@ -96,12 +96,12 @@ Feature: Evidence check
     And the check exits with code 0
 
   @earnest-scn-192
-  Scenario: A test without an assertion over code with nothing to mutate is reported
+  Scenario: A test without an assertion over code with nothing to mutate fails the check
     Given the coding agent has a project whose test calls a function that only returns its argument
     When the coding agent runs earnest check
-    Then the log holds an earnest/unmutated warning at line 1 of the code that says "can check nothing"
+    Then the log holds an earnest/evidence-failed error at line 1 of the code that says "can check nothing"
     And the requirement stays judged
-    And the check exits with code 0
+    And the check exits with code 1
 
   @earnest-scn-193
   Scenario: A project that imports only through PYTHONPATH is mutated

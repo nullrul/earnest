@@ -889,7 +889,7 @@ def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
 def _unchecked(root: Path, req: str, code: Sequence[Region], mutants: Sequence[Mutant]) -> list[Finding]:
     """Return what mutation testing left unchecked in one requirement's measured code.
 
-    An error for each line where a pragma hides a mutant, and else a warning when no mutant lies in that code at all.
+    An error for each line where a pragma hides a mutant, and else one when no mutant lies in that code at all.
     Otherwise a warning for each function that mutmut skips for its decorators.
     """
     pragmas, decorated = _hidden(root, [region for region in code if region.path.endswith(".py")])
@@ -908,8 +908,7 @@ def _unchecked(root: Path, req: str, code: Sequence[Region], mutants: Sequence[M
         if decorated:
             names = ", ".join(f"`{name}` at {path}:{line}" for (path, name), line in decorated.items())
             cause += f": mutmut changes no decorated function, and here that is {names}"
-        message = f"`{req}` is not evidenced at {first.path}:{first.first}: {cause}"
-        return [Finding(first.path, first.first, "earnest/unmutated", req, message)]
+        return [_failed(first.path, first.first, req, cause)]
     return found + [
         Finding(
             path,

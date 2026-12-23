@@ -134,7 +134,7 @@ A mutation check only says something about code that gets mutated. Earnest repor
 | --- | --- |
 | A `# pragma: no mutate` comment, in any form, that hides a mutant | An `earnest/evidence-failed` error at each hidden line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
 | A decorated function with code that mutmut would change without the decorator | An `earnest/unmutated` warning. The requirement stays judged, never evidenced, and the exit code does not change. |
-| Nothing at all to mutate, in Python and TypeScript together | An `earnest/unmutated` warning: nothing shows that the tests check anything. The requirement stays judged, never evidenced, and the exit code does not change. It names the decorated functions when they are why. |
+| Nothing at all to mutate, in Python and TypeScript together | An `earnest/evidence-failed` error, exit 1: nothing shows that the tests check anything. It names the decorated functions when they are why. |
 
 mutmut 3.8 skips every decorated function, with the functions nested in it, except one whose only decorator is
 `staticmethod` or `classmethod`. A pragma that hides nothing is no finding. A check with a failing test runs no mutation

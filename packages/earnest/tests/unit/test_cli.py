@@ -500,7 +500,7 @@ def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
     repo = fixture_repo("seeded-change")
     seed_evidence(repo, {"checkout-req-1": STALE, "checkout-req-3": STALE})
     code, out, err = run(repo, monkeypatch, capsys, "check")
-    assert code == 0, err
+    assert code == 1, err
     assert err.count("mutation testing can check nothing") == 2
     assert sarif_run(out)["properties"]["traceLevels"] == {
         "checkout-req-1": "judged",

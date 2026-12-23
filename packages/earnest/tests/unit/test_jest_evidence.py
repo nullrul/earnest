@@ -410,7 +410,7 @@ def test_an_empty_operator_inventory_gives_no_detection(project, node, capsys):
     for each in node.original:
         each["sites"] = []
     run = invoke(project, capsys, "check")
-    assert run.code == 0
+    assert run.code == 1
     assert run.err.count("mutation testing can check nothing") == 2
     assert run.levels == {REQ: "judged", REST: "judged"}
     assert saved(project) == {}
