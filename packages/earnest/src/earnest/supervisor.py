@@ -300,7 +300,7 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
         and check["exit"] == code
         and all(_shape(row, outcome) for row in check["outcomes"])
         and all(_shape(row, verdict) for row in check["verdicts"])
-        and all(value in ("passed", "failed") for value in check["mutations"].values())
+        and all(value in ("passed", "failed", "cleared") for value in check["mutations"].values())
         and all(type(note) is str for note in [*check["equivalents"], *check["unchecked"]])
     )
 

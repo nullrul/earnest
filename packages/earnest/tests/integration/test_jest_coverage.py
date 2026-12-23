@@ -293,7 +293,7 @@ def test_setup_teardown_load_time_and_helpers_supply_no_hits(tmp_path, capsys):
     cases = one_cases((7, 8), (7, 8))
     project.script(*cases)
     check = project.check(capsys)
-    assert check.result.code == 0, check.result.err
+    nothing_to_mutate(check)
     for case in cases:
         assert check.hits(case.node(project.root)) == {(SOURCE, 7), (SOURCE, 8)}
     assert set(check.judged(FIRST)) == {SOURCE}
@@ -323,6 +323,14 @@ def test_the_cases_of_one_owner_can_cover_both_arms_of_a_line(tmp_path, capsys):
     assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
 
 
+def nothing_to_mutate(check):
+    """The measured code has no operator: each requirement stays judged, and that is the only error."""
+    assert (check.result.code, check.result.levels) == (1, {FIRST: "judged"}), check.result.err
+    errors = [each["message"]["text"] for each in check.result.results if each["level"] == "error"]
+    assert errors, check.result.err
+    assert all("mutation testing can check nothing" in text for text in errors), errors
+
+
 DONE = 'export function work(): string {\n  return "done";\n}\n'
 IS_DONE = 'expect(work()).toBe("done");'
 
@@ -336,7 +344,7 @@ def done_project(folder):
 
 def test_code_without_an_eligible_operator_earns_no_detection(tmp_path, capsys):
     check = done_project(tmp_path).check(capsys)
-    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+    nothing_to_mutate(check)
     assert not check.changes
     assert not check.proof.mutants
 
@@ -655,7 +663,7 @@ def test_code_that_a_module_runs_as_it_loads_in_a_body_supplies_no_hit(tmp_path,
     cases = one_cases((), ())
     project.script(*cases)
     check = project.check(capsys)
-    assert check.result.code == 0, check.result.err
+    nothing_to_mutate(check)
     for case in cases:
         assert check.hits(case.node(project.root)) == {(SOURCE, 7), (SOURCE, 8)}
 
@@ -731,7 +739,7 @@ afterAll(() => { server.close(); });
     cases = one_cases((1, 2), (1, 2))
     project.script(*cases)
     check = project.check(capsys)
-    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+    nothing_to_mutate(check)
     assert check.hits(cases[0].node(project.root)) == {(SOURCE, 1), (SOURCE, 2)}
 
 
@@ -761,7 +769,7 @@ def test_a_focused_fit_is_a_test_at_its_own_place(tmp_path, capsys):
     tagged, row = one_cases((1, 2), (1, 2))
     project.script(replace(tagged, call='fit("works"'), row)
     check = project.check(capsys)
-    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+    nothing_to_mutate(check)
 
 
 ALIAS = "const check = test.skip;\n"
@@ -789,7 +797,7 @@ def test_an_alias_outside_every_tagged_region_is_left_alone(tmp_path, capsys, fi
     tagged, row = one_cases((1, 2), (1, 2))
     project.script(tagged, Case(file, 'check("fails"', {}, status="skipped", located=False), row)
     check = project.check(capsys)
-    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+    nothing_to_mutate(check)
 
 
 @real_only
@@ -824,7 +832,7 @@ def test_each_above_a_tag_stays_usable(tmp_path, capsys):
     project.edit(UNIT, "\n// [utest", f"{each}\n// [utest")
     project.script(*one_cases((1, 2), (1, 2)))
     check = project.check(capsys)
-    assert (check.result.code, check.result.levels) == (0, {FIRST: "judged"}), check.result.err
+    nothing_to_mutate(check)
 
 
 @real_only

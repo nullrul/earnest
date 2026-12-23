@@ -131,8 +131,8 @@ only for timely success with fresh validated outputs and all required checks sat
 For completion the supervisor SHALL require a fresh Earnest check for the bound project,
 nonempty scope and inputs. It SHALL require a measured pass for every mandatory case,
 both effective verdicts satisfied for every requirement after applicable overrides,
-and conclusive mutation detection. Pending work and prior reports SHALL supply no
-completion credit.
+and conclusive mutation detection, which a requirement that a confirmed `Unmutable` mark clears does not need. Pending
+work and prior reports SHALL supply no completion credit.
 
 #### Scenario: An empty or pending selection cannot finish a run
 

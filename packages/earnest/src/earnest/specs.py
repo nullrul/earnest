@@ -55,14 +55,15 @@ _ID_LINE = re.compile(r"`([^`]*)`")
 # The number an ID line takes, with or without a leftover `~N`, in any case and after any zeros: its fix keeps it.
 _NUMBERED = re.compile(r"-(req|scn)-0*([1-9][0-9]{0,8})(?:~|$)", re.IGNORECASE | re.ASCII)
 _SHALL = re.compile(r"\b(?:SHALL|MUST)\b")
-_KEY_NAME = "(Needs|Override|Equivalent)"
+_KEY_NAME = "(Needs|Override|Equivalent|Unmutable)"
 # A key line as written, or decorated: indentation, list and quote markers and emphasis may come before its key. Its
 # letters fold case in ASCII alone, so a letter such as the long s, which Unicode folds to `s`, stands in for none.
 _KEY = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|>[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII)
 # OpenSpec takes a `**Key**: value` line for metadata and leaves it out of the requirement text whose length it limits.
-_KEY_LINE = re.compile(r"(Needs|Override|Equivalent|\*\*(?:Override|Equivalent)\*\*):(?: (\S.*))?")
+_KEY_LINE = re.compile(r"(Needs|Override|Equivalent|Unmutable|\*\*(?:Override|Equivalent|Unmutable)\*\*):(?: (\S.*))?")
 _OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
 _MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{32}),\s*(\S.*)")
+_UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{12}),\s*(\S.*)")
 _NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)  # what alone gives no reason
 _KEY_FIX = "write the key exactly as `{}: `, with a capital, no {}formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
@@ -74,6 +75,10 @@ _OVERRIDE_FIX = (
 _MARK_FIX = (
     "rewrite it as `<project>-req-<number> at <fingerprint>, <reason>`, with the 32 hex digits that the error of the"
     " one surviving mutant prints and your own reason why it behaves like the original"
+)
+_UNMUTABLE_FIX = (
+    "rewrite it as `<project>-req-<number> at <fingerprint>, <reason>`, with the 12 hex digits that the error of code"
+    " with nothing to mutate prints and your own reason why no test can change that"
 )
 _KIND_FIX = "a requirement's ID has `req`, and a scenario's has `scn`"
 _MISPLACED_FIX = "move it into the requirement's text, above its first scenario"
@@ -950,7 +955,11 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
     if fix := _obscured(file, line.number):
         file.misses.append(NearMiss(file.path, line.number, text, fix))
         return None
-    read = (_override if name == "Override" else _mark)(file, line.number, owner, value or text)
+    read: Override | Mark | NearMiss
+    if name == "Override":
+        read = _override(file, line.number, owner, value or text)
+    else:
+        read = _mark(file, line.number, owner, value or text, unmutable=name == "Unmutable")
     if isinstance(read, NearMiss):
         file.misses.append(read)
         return None
@@ -975,16 +984,17 @@ def _override(file: _File, number: int, owner: Id, value: str) -> Override | Nea
     return Override(target, kind, fingerprint, reason.strip(), file.path, number)
 
 
-def _mark(file: _File, number: int, owner: Id, value: str) -> Mark | NearMiss:
-    """Read an `Equivalent:` value under owner: a mark of one mutant of owner, or a near-miss."""
-    parsed = _MARK.fullmatch(value)
+def _mark(file: _File, number: int, owner: Id, value: str, *, unmutable: bool) -> Mark | NearMiss:
+    """Read an `Equivalent:` or `Unmutable:` value under owner: a mark of owner, or a near-miss."""
+    pattern, fix = (_UNMUTABLE, _UNMUTABLE_FIX) if unmutable else (_MARK, _MARK_FIX)
+    parsed = pattern.fullmatch(value)
     if parsed is None or not _NO_REASON.sub("", parsed.group(5)):
-        return NearMiss(file.path, number, value, _MARK_FIX)
+        return NearMiss(file.path, number, value, fix)
     target = to_id(parsed)
     if fix := _misplaced(file, owner, target, "mark"):
         return NearMiss(file.path, number, value, fix)
     fingerprint, reason = parsed.group(4, 5)
-    return Mark(target, fingerprint, reason.strip(), file.path, number)
+    return Mark(target, fingerprint, reason.strip(), file.path, number, unmutable)
 
 
 def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:

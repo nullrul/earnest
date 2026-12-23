@@ -178,6 +178,13 @@ class ClaudeCode:
             raise CLIError(_INVALID)
         return data["answer"] == "yes"
 
+    def unmutable(self, _subject: str, text: str, tests: Sequence[Region]) -> _Fields:
+        """Ask whether the tests would fail on wrong code, and return a verdict that cites one of them."""
+        fields = validated_verdict(_request(self.id.removeprefix("claude-code:"), text, _SCHEMA), tests)
+        if fields is None:
+            raise CLIError(_INVALID)
+        return fields
+
     def equivalent(self, text: str) -> tuple[str, str]:
         """Ask whether one mutant behaves like the original code, and return the result and its reasoning."""
         fields = validated_equivalence(_request(self.id.removeprefix("claude-code:"), text, EQUIVALENT_SCHEMA))
