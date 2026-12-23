@@ -335,7 +335,8 @@ def _observe_mutations(
     if proof.mutants:
         found = entries(replace(proof, unchecked=errors))
         observation["mutations"] = {req: entry["result"] for req, entry in found.items()}
-        observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
+    # outside the branch: a run tries only measured mutants, and confirmed marks can take out every one of them
+    observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
     # a confirmed `Unmutable` mark leaves no mutation result to have, and completion does not wait for one
     observation["mutations"] = {**observation["mutations"], **dict.fromkeys(marks.cleared, "cleared")}
 

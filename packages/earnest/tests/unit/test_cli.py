@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from earnest import adapters, cli, evidence, judge, reporter, specs
+from earnest.judge import equivalent
 from tests.bdd_support import pair
 from tests.conftest import lay_over, location_cell, verdicts_file
 from tests.judge_support import answer, cli_result, fake_claude
@@ -977,3 +978,12 @@ def test_check_runs_the_layers_in_order_and_reports_their_findings_together(fixt
         located(f) for f in shown["results"] if f["ruleId"] == "earnest/evidence-failed"
     ]
     assert held_evidence(repo)["checkout-req-2"]["result"] == "failed"
+
+
+def test_the_supervisor_keeps_the_equivalent_notes_when_marks_take_out_every_mutant():
+    observation = {"mutations": {}, "equivalents": [], "unchecked": []}
+    note = reporter.Finding("openspec/specs/a/spec.md", 4, "earnest/equivalent", "shop-req-1", "confirmed")
+    cli._observe_mutations(
+        observation, evidence.Evidence(None, (), ()), equivalent.Settled(findings=(note,)), lambda _proof: {}
+    )
+    assert observation["equivalents"] == ["confirmed"]
