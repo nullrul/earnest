@@ -18,9 +18,10 @@ BDD = "tests/test_lockout_bdd.py"
 RATE = f"{BDD}::test_a_member_is_locked_out_after_five_failed_logins"
 NOTICE = f"{BDD}::test_a_lockedout_member_is_told_when_to_try_again"
 AUDIT = f"{BDD}::test_a_lockout_is_recorded"
-RATE_SELECTION = ["./tests/test_auth.py::test_count_failed_logins", f"./{RATE}"]
-NOTICE_SELECTION = ["./tests/test_auth.py::test_lockout_message", f"./{NOTICE}"]
-AUDIT_SELECTION = ["./tests/test_auth.py::test_audit_lockout", f"./{AUDIT}"]
+UNITS = ("test_count_failed_logins", "test_lockout_message", "test_audit_lockout")
+EVERY_LINKED_TEST = sorted(
+    [*(f"./tests/test_auth.py::{name}" for name in UNITS), *(f"./{n}" for n in (RATE, NOTICE, AUDIT))]
+)
 
 
 @pytest.fixture
@@ -146,7 +147,7 @@ def test_a_default_counts_even_when_no_call_of_its_function_is_seen(files_repo, 
     assert entries["shop-req-1"]["result"] == "failed"
 
 
-def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campaigns):
+def test_only_requirements_with_mutable_lines_hold_mutants_of_the_one_run(fixture_repo, campaigns):
     """The three requirements share one file. Only the message has a mutation target."""
     repo = fixture_repo("seeded-change")
     measured = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
@@ -159,7 +160,7 @@ def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campa
     ]
     levels = dict.fromkeys(structural.traced(index), "judged")
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert campaigns == [NOTICE_SELECTION]
+    assert campaigns == [EVERY_LINKED_TEST]
     assert {mutant.subject for mutant in found.mutants} == {"checkout-req-2"}
     fresh = evidence.entries(repo, index, levels, found, evidence.evidence_failed(repo, index, found))
     assert {key: value["result"] for key, value in fresh.items()} == {"checkout-req-2": "passed"}
@@ -176,7 +177,7 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     index = measured.index
     levels = structural.traced(index)
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert sorted(campaigns) == sorted([RATE_SELECTION, NOTICE_SELECTION, AUDIT_SELECTION])
+    assert campaigns == [EVERY_LINKED_TEST]
     region = [
         mutant
         for mutant in found.mutants
@@ -187,12 +188,11 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     ]
     assert {(mutant.path, mutant.line) for mutant in region} == {("src/checkout/auth.py", 10)}
     assert all(mutant.code in evidence._KILLED for mutant in region)
-    missed = [item for item in evidence.evidence_failed(repo, index, found) if item.line == 10]
-    assert [(item.path, item.subject) for item in missed] == [("src/checkout/auth.py", "checkout-req-3")]
-    assert any(
-        mutant.code == 0 and mutant.subject == "checkout-req-3" and mutant.key in {hit.key for hit in region}
-        for mutant in found.mutants
-    )
+    shared = [mutant for mutant in found.mutants if mutant.subject == "checkout-req-3" and mutant.line == 10]
+    assert [mutant.key for mutant in shared] == [mutant.key for mutant in region]
+    assert all(mutant.code in evidence._KILLED for mutant in shared)  # the audit tests miss them, the limit's do not
+    assert not [item for item in evidence.evidence_failed(repo, index, found) if item.line == 10]
+    assert found.own["checkout-req-1"]
 
 
 def test_notice_questions_use_the_measured_production_and_linked_test_bodies(fixture_repo, monkeypatch, capsys):

@@ -3,11 +3,11 @@ Feature: Measure and challenge TypeScript with each Jest case
   Ordinary runs script the runner. The release exit requires the real Jest packages.
 
   @earnest-scn-132
-  Scenario: Only the owning Jest cases can detect a TypeScript mutation
+  Scenario: A requirement needs a detection by its own Jest cases
     Given the repo maintainer tests the cart total and shipping while another requirement tests exactly 50
     When the CI pipeline checks the cart with its addition and its threshold changed in separate runs
     Then the total test detects the first change and only the other requirement detects the threshold change
-    And the check exits 1 with a single surviving mutant, for shipping at line 14 of the cart
+    And the check exits 1 with a single error, for shipping's own tests at line 14 of the cart
     And only shipping stays judged while the other two requirements are evidenced
     And adding 50 to the shipping test makes the repeat exit 0 with all three evidenced
 
@@ -32,7 +32,7 @@ Feature: Measure and challenge TypeScript with each Jest case
   Scenario: A changed Jest binding invalidates its saved detection evidence
     Given the coding agent has completed a TypeScript check with detection evidence for two requirements
     When the coding agent edits only the first feature binding and runs earnest lint
-    Then the first requirement loses its detection credit and the second keeps it
+    Then both requirements lose their detection credit
     And lint runs neither tests nor a judge and leaves the assessment unchanged
 
   @earnest-scn-136

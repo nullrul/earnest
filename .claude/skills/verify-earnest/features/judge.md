@@ -125,10 +125,10 @@ uv run --project packages/earnest pytest packages/earnest/tests/steps/test_bdd_e
 uv run --project packages/earnest pytest packages/earnest/tests/steps/test_bdd_mutations.py
 ```
 
-Expect three passing scenarios in the first module, two in the second and exit `0` for each. The unchanged pair measures all three required cases
+Expect three passing scenarios in the first module, seven in the second and exit `0` for each. The unchanged pair measures all three required cases
 twice. The stub receives two questions on the first run and zero on the repeat. Both reports show
 the same two observations. The other controls check each outline row's own branch and verify that
-only an owner's linked tests and BDD cases can detect mutations for that owner.
+only linked tests and BDD cases can detect mutations, and each requirement needs one detection by its own.
 
 ## Offline process example
 

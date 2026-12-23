@@ -21,6 +21,13 @@ Feature: Try only the measured mutants, within limits that never turn a failure 
     When the agent runs earnest check on the weak tests
     Then the check calls the run incomplete, saves nothing and exits 2
 
+  @earnest-scn-345
+  Scenario: A failed requirement does not end the tries for another
+    Given the maintainer has a weak requirement that also runs a function which another requirement tests exactly
+    When the agent runs earnest check on the weak tests
+    Then only mutants of the first function were not tried and those of the second were all detected
+    And only the other requirement is evidenced and the check exits 1
+
   @earnest-scn-283
   Scenario: The option for all mutants gives the full list of survivors
     Given the maintainer has a requirement whose weak tests let more than 20 mutants survive

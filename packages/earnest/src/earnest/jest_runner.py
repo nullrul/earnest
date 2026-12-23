@@ -668,10 +668,13 @@ def sites(result: Result, nodes: Collection[str]) -> tuple[Site, ...]:
     return tuple(sorted({site for case in result.cases if case.node in nodes for site in case.sites}))
 
 
-def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidence.Mutant]:
+def campaign(
+    original: Result, owner: str, nodes: Sequence[str], changes: Sequence[Site] | None = None, *, first: bool = False
+) -> list[evidence.Mutant]:
     """Change each operator that the owner's cases executed, in a fresh copy, and run those cases alone.
 
-    They first run alone without a change. A case that then fails would fail under any change too.
+    They first run alone without a change. A case that then fails would fail under any change too. changes names some
+    of these operators, or all without it. With first, the campaign ends at the first detection.
 
     Raises:
         EvidenceError: the cases do not all pass alone, or a change gives no complete result. No other detection
@@ -679,7 +682,7 @@ def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidenc
     """
     selected = sorted(set(nodes))
     found: list[evidence.Mutant] = []
-    changes = sites(original, selected)
+    changes = sites(original, selected) if changes is None else changes
     if not changes:
         return found
     try:
@@ -701,6 +704,8 @@ def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidenc
             _stop(f"the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}")
         change = _change(original.inputs.project, site)
         found.append(evidence.Mutant(site.path, site.line, site.key, int(detected), owner, change=change))
+        if first and detected:
+            break
     return found
 
 

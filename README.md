@@ -145,8 +145,8 @@ happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError
 `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
 `os._exit(1)`. Check that code in a fixture or a test instead.
 
-A mutation run is not the full run of your tests: mutmut starts only the tests that reach the changed function, the
-fastest first. Earnest tries all mutants with the same tests one after another. Right before the first and right after the
+A mutation run is not the full run of your tests: it starts only the tests that reach the changed function, one
+requirement's tests at a time, the fastest first. Earnest tries all mutants with the same tests one after another. Right before the first and right after the
 last of them it runs exactly these tests in this order on the unchanged Python code, and twice after a single mutant, to
 notice a test that fails every second time. If one of them fails, the check stops with exit 2 and names it, because it
 could fail for every mutant, whatever it checks. Let each test pass alone and in any order, set up what it needs in a
@@ -205,13 +205,35 @@ mutant. Its requirement can then be evidenced although no test checks that code:
 One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
 requirement with another killed mutant completes although `earnest check` does not count it as evidenced.
 
+### See which tests catch a mutant
+
+A mutant on the lines that a requirement's tests ran is caught when a linked test of any requirement fails under it. A
+linked test is a tagged test or a matched BDD case. No other test counts. So code that many requirements run needs one
+exact test, not one for each requirement:
+
+| Result | What happens |
+| --- | --- |
+| No linked test catches a mutant | An `earnest/evidence-failed` error for each requirement whose tests run its line, exit 1. |
+| Only the tests of other requirements catch the mutants of a requirement | An `earnest/evidence-failed` error for that requirement, exit 1: nothing shows that its own tests check anything. |
+| Every mutant is caught, at least one by the requirement's own tests | The requirement can be evidenced. A catch in Python or TypeScript is enough. |
+
+A catch can come from any linked test. So `earnest lint` withholds the saved evidence of every requirement after a change
+to a linked test of any of them, also one that you add or remove, until the next `earnest check`.
+
+To list the uncaught mutants of one Python file while you write tests, run the script below at the project root. It asks no
+judge, saves nothing and is no evidence. In another project, put the path of your Earnest checkout before both paths.
+
+```bash
+uv run --project packages/earnest python scripts/uncaught.py <file>
+```
+
 ### Set the pace of the mutation run
 
-Mutation testing is the slow part of `earnest check`: every mutant that survives reruns all tests that reach it. For Python
-code Earnest tries only the mutants on the lines that the requirement's tests ran, and it stops a requirement's run after
-20 survivors, since the requirement has failed by then. The error says how many mutants were not tried. A
-[marked mutant](#mark-an-equivalent-mutant) does not count toward the 20 and is always tried first. A stopped requirement
-always fails, whatever the judge says about its survivors.
+Mutation testing is the slow part of `earnest check`: every mutant that survives reruns all linked tests that reach it.
+One run covers the Python code of all requirements, and tries only the mutants on lines that their tests ran. A
+requirement with 20 survivors has failed, so a mutant that only such requirements hold is not tried. The error says how
+many were left out. A [marked mutant](#mark-an-equivalent-mutant) does not count toward the 20 and is always tried. A
+requirement with a mutant left out always fails, whatever the judge says about its survivors.
 
 To see every survivor, for example before you write the missing tests, run:
 
@@ -222,12 +244,12 @@ earnest check --all-mutants
 The option follows the same rules, so it never turns a failure into a pass. A check that stopped early can still
 exit 2 with it, when one of the remaining mutants gives no clear result.
 
-Two settings in `earnest.toml` change how fast and how long a requirement's Python mutants are tried:
+Two settings in `earnest.toml` change how fast and how long Python mutants are tried:
 
 ```toml
 [mutation]
-workers = 4  # processes that share the mutants of a requirement, 1 if not set
-time_limit = 7200  # seconds for the mutation run of one requirement, 14400 (4 hours) if not set
+workers = 4  # processes that share the mutants, 1 if not set
+time_limit = 7200  # seconds for each requirement whose tests run Python code, all in one sum, 14400 (4 hours) if not set
 ```
 
 Each of several workers has its own copy of the project and its own temporary folder (`TMPDIR`), so tests that write files
@@ -235,14 +257,14 @@ there do not meet. Earnest cannot separate anything else that tests share: netwo
 fixed absolute paths such as `/tmp/shop.db`. Keep one worker if your tests use those. Otherwise a mutant can count as
 detected because two workers disturbed each other, and a requirement can pass that would fail with one: the runs on the
 unchanged code see only what is there at that moment. Each worker also runs the tests without a mutation, all of them
-twice at the start and then [each set of tests](#know-the-limit-of-pytest-hooks) twice more, three times if the worker has
-only one mutant for it, or up to six times if it has a marked mutant. So more workers help only when there are many mutants or slow tests. With an early stop, the number of workers can change which
-survivors are shown, and whether a mutant without a clear result is reached (exit 2 instead of 1). An early stop never
-makes a pass.
+twice at the start and then [each set of tests](#know-the-limit-of-pytest-hooks) twice more each time its turn comes, or
+three times if there is only one mutant for it. So more workers help only when there are many mutants or slow tests. When
+mutants are left out, the number of workers can change which survivors are shown, and whether a mutant without a clear
+result is reached (exit 2 instead of 1). It never makes a pass.
 
-A check stops with exit 2 and saves nothing when a worker finishes neither a mutant nor a run without one for 15 minutes,
-or when the requirement's run takes longer than `time_limit`. Neither is ever a pass. Every other run of pytest or a tool has 15 minutes in total,
-and so does each run of [Jest](#check-typescript-with-jest), whose changes these settings do not touch.
+A check stops with exit 2 and saves nothing when a worker finishes neither a test nor a mutant for 15 minutes, or when the
+whole run takes longer than `time_limit` times the number of requirements whose tests run Python code. Neither is ever a pass. Every
+other run of pytest or a tool has 15 minutes in total, and so does each run of [Jest](#check-typescript-with-jest), whose changes these settings do not touch.
 
 ### Mark an equivalent mutant
 
@@ -290,7 +312,7 @@ counting.
   answer, the file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
 - A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
   function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
-- A requirement still needs one detected mutation to be evidenced. Marks alone leave it judged.
+- A requirement still needs one mutation that its own tests detect to be evidenced. Marks alone leave it judged.
 
 The judge can be wrong. It can miss the input that tells both versions apart, or misjudge code in other files, which it does
 not see. Earnest also cannot tell who wrote a mark. Review each `**Equivalent**:` line like any other change to the specs.
@@ -532,7 +554,7 @@ requirement has an entry with its text digest, scenario IDs, measured code, link
 Main keeps the top-level `judge` and `evidence` maps. Each preview has its own pair under `changeScopes`,
 keyed by `change:<name>`. A check updates only its scope. Even identical changes have separate history.
 
-Each requirement's mutation check uses its own linked tests and executed BDD cases. Lint withholds
+A mutation check uses the linked tests and executed BDD cases [of all requirements](#see-which-tests-catch-a-mutant). Lint withholds
 saved detection credit after edits to the feature, Python binding or step files, or when their recorded
 evidence is incomplete. Check measures again even when it can reuse the verdicts.
 
@@ -626,8 +648,8 @@ Completion requires timely success, fresh accepted files, measured passes for ev
 both verdicts satisfied per requirement and detected mutations, or a confirmed
 [`Unmutable` mark](#mark-code-that-nothing-can-mutate) where nothing can be mutated. A stall, interruption or timeout
 is **Incomplete**, even after an earlier rejection. A timely attempt is **Failed** for a worker error,
-a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a surviving
-mutation. Otherwise, missing output, validation or evidence leaves it **Incomplete**.
+a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a failed
+mutation check. Otherwise, missing output, validation or evidence leaves it **Incomplete**.
 
 ### Verify the capacity counter with Lean
 

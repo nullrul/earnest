@@ -180,15 +180,15 @@ def shared_line(files_repo, monkeypatch):
         }
     )
     imports = "from pkg.value import value"
-    # Only the second unit test catches 2 here. In test_bdd_mutations only the second BDD case catches it.
+    # Only the second unit test catches 2 here. In test_bdd_mutations only the second BDD case catches a change.
     pair(repo, "shop-scn-1", "Initial count works", imports=imports, assertion="assert value() > 0")
     pair(repo, "shop-scn-2", "Default count works", imports=imports, assertion="assert value() > 0")
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     return repo
 
 
-@then("only the weak requirement misses the mutation on the shared line")
-def one_survivor(repo, run):
+@then("only the weak requirement fails, because its own tests detect nothing on the shared line")
+def no_own_detection(repo, run):
     assert run.returncode != 2, run.stderr
     levels = sarif_run(run.stdout)["properties"]["traceLevels"]
     assert levels == {"shop-req-1": "judged", "shop-req-2": "evidenced"}
@@ -196,6 +196,7 @@ def one_survivor(repo, run):
     assert finding["ruleId"] == "earnest/evidence-failed"
     assert located(finding) == ("src/pkg/value.py", 2)
     assert finding["properties"]["observations"][0]["subject"] == "shop-req-1"
+    assert "its own linked tests catch none of the 1 mutants" in finding["message"]["text"]
     assert {req: row["result"] for req, row in record(repo)["evidence"].items()} == {
         "shop-req-1": "failed",
         "shop-req-2": "passed",

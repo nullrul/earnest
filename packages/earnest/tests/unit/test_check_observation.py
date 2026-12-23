@@ -176,20 +176,22 @@ def test_later_judge_error_keeps_only_the_completed_pair(two_requirements, capsy
 
 # [utest->earnest-req-46]
 @pytest.mark.parametrize("unavailable", [False, True], ids=["completed", "later-error"])
-def test_later_campaign_error_keeps_the_first_verified_survivor(two_requirements, capsys, unavailable):
+@pytest.mark.parametrize("cause", ["survivor", "no catch of its own"])
+def test_a_later_error_keeps_the_verified_failure_of_a_finished_run(two_requirements, capsys, unavailable, cause):
     path, key = "src/pkg/value.py", "pkg.value.x_value__mutmut_1"
-    first = [evidence.Mutant(path, 2, key, 0, REQ)]
-    second = (
-        evidence.EvidenceError("private campaign detail") if unavailable else [evidence.Mutant(path, 2, key, 1, SECOND)]
-    )
-    with patch.object(evidence, "_campaign", side_effect=[first, second]) as campaign:
+    code, own = (0, {SECOND: True}) if cause == "survivor" else (1, {REQ: False, SECOND: True})
+    found = evidence._Found([evidence.Mutant(path, 2, key, code, REQ), evidence.Mutant(path, 2, key, 1, SECOND)], own)
+    later = evidence.EvidenceError("private later detail") if unavailable else None
+    failing = patch.object(evidence, "_hidden", side_effect=later, wraps=evidence._hidden)
+    with patch.object(evidence, "_campaign", return_value=found) as campaign, failing:
         facts = observe(two_requirements, capsys, 2 if unavailable else 1)
-    assert [call.args[1] for call in campaign.call_args_list] == [REQ, SECOND]
+    campaign.assert_called_once()
+    assert set(campaign.call_args.args[1]) == {REQ, SECOND}
     assert len(facts["verdicts"]) == 4
     assert {v["result"] for v in facts["verdicts"]} == {"satisfied"}
     if unavailable:
         assert not (two_requirements / reporter.RECORD).exists()
-        assert "private campaign detail" not in json.dumps(facts)
+        assert "private later detail" not in json.dumps(facts)
         assert facts["mutations"] == {REQ: "failed"}
     else:
         assert facts["mutations"] == {REQ: "failed", SECOND: "passed"}

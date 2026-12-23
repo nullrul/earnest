@@ -294,7 +294,7 @@ def measured_branches(checked):
 @then("the completed check reports and saves the mutation missed by the weaker test")
 def surviving_mutation(checked):
     assert checked.code == 1, checked.err
-    assert checked.stages.count("mutmut") == 2
+    assert checked.stages.count("mutmut") == 1  # one run covers both requirements
     assert (CODE, 3) in [located(row) for row in checked.log["results"] if row["ruleId"] == "earnest/evidence-failed"]
     saved = json.loads(checked.after)["evidence"]
     assert {req: entry["result"] for req, entry in saved.items()} == {FIRST: "failed", SECOND: "passed"}

@@ -91,7 +91,7 @@ EARNEST_JUDGE="stub:$PKG/tests/fixtures/seeded-change/evidence-verdicts.json" \
 ```
 
 Expect exit `1` and stderr starting with `traced 100%, judged 66%, evidenced 33%`. In `evidence.stdout`,
-look for surviving mutations at `src/checkout/auth.py` lines 5, 10, 15 and 19 and a warning at
+look for surviving mutations at `src/checkout/auth.py` lines 5, 15 and 19 and a warning at
 `tests/test_auth.py:17`. The two notice checks only test the prefix, so a change to the duration can survive.
 The unused function at line 28 has only an `earnest/uncovered` note, whose message says that there is no main
 assessment to compare with. The same reason stands in `coverageComparison` under `runs[0].properties` and in the

@@ -7,6 +7,7 @@ process with a new pytest run for each mutant.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -30,6 +31,12 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         with Path(__file__).with_name("failures").open("a", encoding="utf-8") as output:
             # the random name marks the line as this plugin's own
             output.write(f"{__name__} {_RUN['mutant'] or report.nodeid}\n")
+
+
+def pytest_runtest_logfinish() -> None:
+    """Show Earnest, which stops a run in which nothing finishes, that one more test has finished."""
+    with contextlib.suppress(OSError):  # this says nothing about the tests, so it never changes their result
+        Path(__file__).with_name("finished").touch()
 
 
 def pytest_sessionfinish(exitstatus: int) -> None:
