@@ -124,13 +124,17 @@ Approved (Claude under owner delegation, 2026-12-22)
 - **Bind lint to the question's rules.** Lint has no mutant to render the question from, so each answer also saves a digest
   of the prompt and schema. Its judge must be the one of the requirement's verdicts, and its path that of the evidence.
 - **Stop when a supervised worker changes the assessment.** The input version leaves that file out, so an edited answer
-  could pass as the judge's. The supervisor compares it after every worker exit and again before the check. It
-  puts the bytes of the launch back, since the next attempt would trust the edit.
+  could pass as the judge's. The supervisor compares it after the worker and after output validation, also when either is
+  interrupted. It puts the bytes of the launch back, since the next attempt would trust the edit. After a SIGKILL of the
+  supervisor itself nothing can.
 - **Count a default that only ran at import.** An earlier version left it out when mutmut saw no call of the function. A test
   can still use it: in a subprocess, through `inspect.signature` or in a coroutine that is never awaited. A person can mark
   it instead.
 - **Ignore marks and overrides in HTML comments,** which a reader of the rendered spec would not see. A code span that
   shows `<!--` opens no comment.
+- **Reject marks and overrides that anything else could hide.** Finding every such place takes a complete Markdown parser.
+  A stricter rule for the text above the line needs none: no `<` that could open HTML outside a code span or whole comment
+  on one line, and no `[` since the last blank line.
 - **Show comments to the judge.** Stripping them needs a TypeScript parser too, and docstrings would remain. The prompt
   tells the judge to ignore what they claim.
 - **Ask one question per request.** A batch would save requests, but one wrong answer would then void the others.

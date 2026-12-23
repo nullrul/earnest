@@ -94,8 +94,12 @@ Non-obvious rules:
   takes that mutant out of the evidence. A failed or malformed answer leaves it counting and never stops the check. Different
   changes with one fingerprint all count. Keep a rejection in the record when its mark goes. Each
   saved answer holds a hash of the prompt and schema, which lint requires.
-- A supervised attempt stops if the worker changed `.earnest/assessment.json`, which `input_version` leaves out. It puts
-  the launch version back on every worker exit, because the next attempt would trust the edit.
+- A supervised attempt stops if `.earnest/assessment.json`, which `input_version` leaves out, changed or became unreadable
+  before the check. It puts the launch version back after the worker and after output validation, also when either is
+  interrupted, because the next attempt would trust the edit. A failed or interrupted restore leaves a "not restored"
+  reason. Nothing can cover a SIGKILL of the supervisor itself: the edit stays and no `result.json` is written.
+- An override or mark that a reader might not see is a near-miss (`specs._obscured`). The rule is stricter than Markdown on
+  purpose. Do not loosen it by emulating a parser.
 - Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without
   a call that mutmut sees.
   Never add a mark on your own: a person decides on each one.

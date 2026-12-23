@@ -157,6 +157,9 @@ counting.
 
 - One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on. A line
   inside an HTML comment marks nothing, and an `Override:` line there overrides nothing.
+- A mark or override that a reader might not see is an error. Anywhere above it in the file, even in a code fence, write
+  each comment on a line of its own, and `<` before a letter, `/`, `!` or `?` only in a code span that closes on the same
+  line. If a `[` stands in the lines directly above it, put a blank line between them.
 - The fingerprint covers the path, the function with its name, the changed line's place in it and the mutated function.
   Any edit to the function voids the mark. Moving the function within its file does not. In TypeScript the whole file
   takes the function's place, so any edit to the file voids the mark.
@@ -431,12 +434,17 @@ Choose distinct relative output names even when the filesystem ignores case or n
 The validator must exit 0 and print exactly `accepted` or `rejected`. Any other response leaves
 validation unavailable. Local supervision provides no sandbox or proof of remote cancellation.
 
-The check reuses answers from `.earnest/assessment.json`, so the worker must leave that file alone. If it differs from its
-version at launch, the attempt is **Incomplete**, no check runs and Earnest puts the version from launch back, however the
-worker ended. That includes a worker that runs `earnest check` itself. Run no other check of the project during an
-attempt, not even for another `--change`: its result would be undone and the attempt Incomplete. The file must not be a
-link. The last comparison runs just before the check, so a process that the worker leaves behind can still edit the
-file later.
+The check reuses answers from `.earnest/assessment.json`, so the worker must leave that file alone. If the file differs
+from its version at launch or cannot be read, the attempt is **Incomplete** and no check runs. That includes a worker that
+runs `earnest check` itself. Earnest puts the version from launch back, also after a failed or interrupted worker or
+output validation. If the restore fails or is interrupted, a reason starts with `Saved assessment not restored`.
+
+Earnest cannot do this when the supervisor itself is killed with SIGKILL or the machine stops. Then the file keeps the
+edit and the attempt has no `result.json`. Restore the file yourself before another attempt.
+
+Run no other check of the project during an attempt, not even for another `--change`: its result would be undone and the
+attempt Incomplete. The file must not be a link. The last comparison runs just before the check, so a process that the
+worker leaves behind can still edit the file later.
 
 One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
 Completion requires timely success, fresh accepted files, measured passes for every required case,

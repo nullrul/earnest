@@ -33,6 +33,7 @@ _Status = Literal["Incomplete", "Failed", "Complete"]
 _Argv = tuple[str, ...]
 _Check = dict[str, Any]
 _ASSESSMENT_CHANGED = "Saved assessment changed or unreadable"
+_NOT_RESTORED = "Saved assessment not restored, restore it before another attempt"
 _OBSERVE = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -147,7 +148,15 @@ def _inputs(job: Attempt) -> dict[str, str | None]:
 def _assessment(project: Path) -> str | None:
     """Return the version of the saved assessment: None without one, and an empty text if it cannot be read safely."""
     path = project / reporter.RECORD
-    return outputs.fingerprint(path) or ("" if os.path.lexists(path) else None)
+    if version := outputs.fingerprint(path):
+        return version
+    try:
+        path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError:  # it may be there
+        return ""
+    return ""
 
 
 def _launch_assessment(project: Path) -> tuple[str | None, bytes | None]:
@@ -161,24 +170,30 @@ def _launch_assessment(project: Path) -> tuple[str | None, bytes | None]:
 
 def _protect_assessment(plan: _Plan, observed: _Observed) -> None:
     """Stop an attempt that changed the saved assessment and put the old one back, since a later check would trust it."""
-    if _assessment(plan.project) == plan.assessment:
-        return
-    observed.stops.append(_ASSESSMENT_CHANGED)
+    observed.stops.append(_NOT_RESTORED)  # an interrupt from here on leaves this warning
+    if _assessment(plan.project) != plan.assessment:
+        observed.stops.insert(-1, _ASSESSMENT_CHANGED)
+        try:
+            _restore_assessment(plan)
+        except OSError as error:
+            observed.stops[-1] = f"{_NOT_RESTORED}: {error}"
+            return
+    observed.stops.remove(_NOT_RESTORED)
+
+
+def _restore_assessment(plan: _Plan) -> None:
     path = plan.project / reporter.RECORD
     folder = path.parent
-    try:
-        if folder.is_symlink() or not folder.is_dir():
-            folder.unlink(missing_ok=True)
-        if plan.saved is not None:
-            folder.mkdir(exist_ok=True)
-        if folder.exists():
-            folder.chmod(folder.stat().st_mode | stat.S_IRWXU)  # the worker may have locked the folder
-        if plan.saved is None:
-            path.unlink(missing_ok=True)
-        else:
-            _replace(path, plan.saved)
-    except OSError as error:
-        observed.stops.append(f"Saved assessment not restored, restore it before another attempt: {error}")
+    if folder.is_symlink() or not folder.is_dir():
+        folder.unlink(missing_ok=True)
+    if plan.saved is not None:
+        folder.mkdir(exist_ok=True)
+    if folder.exists():
+        folder.chmod(folder.stat().st_mode | stat.S_IRWXU)  # the worker may have locked the folder
+    if plan.saved is None:
+        path.unlink(missing_ok=True)
+    else:
+        _replace(path, plan.saved)
 
 
 def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> _Plan:
@@ -400,9 +415,11 @@ def _inspect(plan: _Plan, observed: _Observed) -> None:
             return None, b""
         return _run(argv, plan)
 
-    observed.files = outputs.verify(plan.folder / "out", plan.job.outputs, validate)
-    # The check trusts the saved answers, and the input version leaves them out. Later the check itself replaces them.
-    _protect_assessment(plan, observed)
+    try:
+        observed.files = outputs.verify(plan.folder / "out", plan.job.outputs, validate)
+    finally:
+        # The check trusts the saved answers, and the input version leaves them out. Later the check itself replaces them.
+        _protect_assessment(plan, observed)
     if observed.stops:
         return
     if _changed(plan, observed):

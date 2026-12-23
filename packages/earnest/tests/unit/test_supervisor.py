@@ -20,6 +20,8 @@ from tests.sarif import write
 
 REQ = "shop-req-1"
 ARTIFACT = "count.txt"
+HONEST = '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}'
+CHANGED = "Saved assessment changed or unreadable"
 
 
 def _passing_check(plan):
@@ -242,6 +244,102 @@ def test_a_worker_cannot_keep_the_old_assessment_from_coming_back(local, tmp_pat
         assert len(done.reasons) == 1
         assert not folder.is_symlink()
         assert path.read_text() == honest
+
+
+# [utest->earnest-req-44]
+def test_an_assessment_edited_between_its_version_and_its_copy_stops_the_attempt(local, monkeypatch):
+    """The copy would bring the edit back, so no worker starts without the bytes that the version names."""
+    path = local.project / ".earnest/assessment.json"
+    write(local.project, ".earnest/assessment.json", HONEST)
+    fingerprint = local.supervisor.outputs.fingerprint
+
+    def edited_after(target):
+        version = fingerprint(target)
+        if target == path:
+            path.write_text(HONEST + " ")
+        return version
+
+    monkeypatch.setattr(local.supervisor.outputs, "fingerprint", edited_after)
+    done = local.run()
+    assert (done.status, done.reasons) == ("Incomplete", (CHANGED,))
+    assert json.loads((local.folder / "plan.json").read_bytes())["assessment"] == ""
+    assert not local.calls
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("error", [PermissionError, OSError])
+def test_an_assessment_that_cannot_be_looked_up_is_unreadable_and_not_absent(local, monkeypatch, error):
+    path = local.project / ".earnest/assessment.json"
+    lstat = Path.lstat
+
+    def refused(self):
+        if self == path:
+            raise error
+        return lstat(self)
+
+    def lock():
+        monkeypatch.setattr(Path, "lstat", refused)
+        return 0
+
+    done = local.run(worker_ends=lock)
+    assert (done.status, done.reasons) == ("Incomplete", (CHANGED,))
+    assert not any("-I" in call for call in local.calls)
+
+
+# [utest->earnest-req-44]
+def test_a_worker_that_hides_the_assessment_behind_a_link_loop_is_stopped(local):
+    folder = local.project / ".earnest"
+
+    def loop():
+        folder.symlink_to(folder)
+        return 0
+
+    done = local.run(worker_ends=loop)
+    assert (done.status, done.reasons) == ("Incomplete", (CHANGED,))
+    assert not folder.is_symlink()
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("saved", [True, False], ids=["saved", "absent"])
+def test_a_forged_assessment_is_undone_when_the_validation_is_interrupted(local, saved):
+    path = local.project / ".earnest/assessment.json"
+    if saved:
+        write(local.project, ".earnest/assessment.json", HONEST)
+
+    def forge():
+        write(local.project, ".earnest/assessment.json", HONEST + " ")
+        raise KeyboardInterrupt
+
+    done = local.run(before_check=forge)
+    assert (done.status, done.reasons) == ("Incomplete", (CHANGED, "Attempt interrupted"))
+    assert (path.read_text() if path.exists() else None) == (HONEST if saved else None)
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("during", ["worker_ends", "before_check"])
+@pytest.mark.parametrize("step", ["_replace", "_assessment"])
+def test_a_second_interrupt_during_the_restore_leaves_a_warning(local, monkeypatch, during, step):
+    write(local.project, ".earnest/assessment.json", HONEST)
+
+    def interrupted(*_args):
+        raise KeyboardInterrupt
+
+    def forge():
+        write(local.project, ".earnest/assessment.json", HONEST + " ")
+        replace = local.supervisor._replace
+        broken = (
+            interrupted
+            if step == "_assessment"
+            else lambda path, data: interrupted() if path.name == "assessment.json" else replace(path, data)
+        )
+        monkeypatch.setattr(local.supervisor, step, broken)
+        raise KeyboardInterrupt
+
+    done = local.run(**{during: forge})
+    assert done.status == "Incomplete"
+    assert "Saved assessment not restored, restore it before another attempt" in done.reasons
+    assert "Attempt interrupted" in done.reasons
+    assert (CHANGED in done.reasons) == (step == "_replace")
 
 
 # [utest->earnest-req-44]

@@ -46,6 +46,10 @@ _MAPPING_KEY = re.compile(r"""(?:"[^"]+"|'[^']+'|[\w.-]+)\s*:(?:\s|$)""")
 _BREAK = r"\n[ \t]*(?:\n|\Z|<!--|>|#{1,6}[ \t]|(?:[-*+]|[0-9]{1,9}[.)])[ \t])"
 # From left to right: an escaped character, a code span, backticks that open none, or a comment, which alone is hidden.
 _COMMENT = re.compile(rf"\\.|(`+)(?!`)(?:(?!{_BREAK}).)+?(?<!`)\1(?!`)|`+|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL)
+# In one line: an escaped character, a code span or a backtick that opens none.
+_CODE = re.compile(r"\\.|(?P<run>`+)(?!`).+?(?<!`)(?P=run)(?!`)|(?P<stray>`+)")
+_OPENER = re.compile(r"<[A-Za-z/!?]")  # what can start a comment, a tag or other raw HTML
+_WHOLE_COMMENT = re.compile(r"[ \t]*<!--[^<`]*-->[ \t]*")
 _SCENARIO_FIX = "write `#### Scenario: <name>` with an ID and steps under a requirement"
 _ID_LINE = re.compile(r"`([^`]*)`")
 # The number an ID line takes, with or without a leftover `~N`, in any case and after any zeros: its fix keeps it.
@@ -557,6 +561,30 @@ def _visible_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
     return _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m["comment"] else m[0], text).split("\n")
 
 
+def _obscured(file: _File, number: int) -> str:
+    """Return how to fix what could hide an override or mark at a line from a reader, or an empty text.
+
+    This is stricter than Markdown, so that no parser has to agree with it. Above the line, `<` before a letter, `/`, `!`
+    or `?` may stand only in a code span or a whole comment on one line, even in a fence. All other ways to hide a line
+    start at a `[` and end at a blank line.
+    """
+    stray = bracket = False  # since the last blank line: an unpaired backtick, and a `[` outside code
+    for line in file.lines[: number - 1]:
+        for text in line.text.removesuffix("\r").split("\r"):  # Markdown ends a line there too
+            if not text.strip(" \t"):
+                stray = bracket = False
+                continue
+            bare = text if stray else _CODE.sub(lambda m: "`" if m["stray"] else " ", text)
+            if _OPENER.search(bare) and not _WHOLE_COMMENT.fullmatch(text):
+                return (
+                    f"line {line.number} could hide it from a reader: move it above that line, or there write each `<`"
+                    " in a code span and each comment alone, both closed on the same line"
+                )
+            stray = stray or "`" in bare
+            bracket = bracket or "[" in bare
+    return "put a blank line above it, since the `[` before it could hide it from a reader" if bracket else ""
+
+
 def _unfinished(text: str) -> bool:
     lines = split_lines(text)
     masked, _ = _fenced(lines, delta=True)
@@ -918,6 +946,9 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
             file.misses.append(NearMiss(file.path, line.number, text, _NEEDS_FIX))
         return types
     if owner is None:  # the block has no ID yet, and the line has nothing to stand under
+        return None
+    if fix := _obscured(file, line.number):
+        file.misses.append(NearMiss(file.path, line.number, text, fix))
         return None
     read = (_override if name == "Override" else _mark)(file, line.number, owner, value or text)
     if isinstance(read, NearMiss):

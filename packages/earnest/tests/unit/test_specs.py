@@ -661,7 +661,6 @@ def test_a_comment_beside_a_mark_hides_nothing(files_repo):
     [
         ("Handles `<!--` openers.", True),
         ("Handles `` ` <!-- `` openers.", True),
-        ("Handles `an opener\n<such as> <!--` over two lines.", True),
         (r"Handles \<!-- openers.", True),
         ("Handles `<!--` openers. <!-- hidden", False),
         ("Handles ``` <!-- `` openers.", False),
@@ -674,6 +673,67 @@ def test_a_comment_beside_a_mark_hides_nothing(files_repo):
 def test_only_a_comment_that_a_reader_would_not_see_hides_a_mark_or_an_override(files_repo, text, visible):
     item = read(files_repo, keyed(text, MARK, OVERRIDE)).items[0]
     assert (len(item.marks), len(item.overrides)) == ((1, 1) if visible else (0, 0))
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize("line", [MARK, bold(MARK), OVERRIDE])
+@pytest.mark.parametrize(
+    ("above", "fault"),
+    [
+        ("A stray ` opens\n---\nnothing <!-- here `\n", 17),
+        ("A stray ` opens\n***\nnothing <!-- here `\n", 17),
+        ("<div>`<!--`\n", 15),
+        ("<div>\n```\n<!--\n```\n\n", 15),
+        ("text\n    ~~~\n<!--\n    ~~~\n\n", 17),
+        ('See <a title="`">x</a> <!-- `\n', 15),
+        ("See <http://x.y/`> <!-- `\n", 15),
+        ('<a title="\n', 15),
+        ("<?x\n\n", 15),
+        ("<!X\n\n", 15),
+        ("<template>\n\n", 15),
+        ("</p>\n\n", 15),
+        ("a ` b\n`<template>`\n\n", 16),
+        ("Handles `an opener\n<such as> <!--` over two lines.\n\n", 16),
+        ("a `\r- ` `<!--` b\n\n", 15),
+        ("<!-- a --> `<template>`\n\n", 15),
+        ("<!--> <template> -->\n\n", 15),
+        ("1. <!--\\\n---> \n\n", 15),
+        ('[//]: # "\n', 0),
+        ("[label\n", 0),
+        ('See [a](/b "\n', 0),
+        ('[//]: # "\n\u00a0\n', 0),
+        ('See [a](/b "\r\r\n', 0),
+        (f'{OVERRIDE} [a](/b "\n', 0),
+        (f'{OVERRIDE} `\n{OVERRIDE} `[a](/b "`\n', 0),
+    ],
+)
+def test_a_line_that_a_reader_might_not_see_is_an_error_and_counts_for_nothing(files_repo, above, fault, line):
+    found = read(files_repo, keyed(f"{above}{line}"))
+    lost = found.near_misses[-1]
+    number = 15 + above.count("\n")
+    assert (lost.line, lost.text) == (number, line)
+    place = f"line {fault} " if fault else "put a blank line above it"
+    assert place in lost.fix
+    item = found.items[0]
+    assert all(each.line != number for each in (*item.marks, *item.overrides))
+
+
+# [utest->earnest-req-61]
+@pytest.mark.parametrize(
+    "above",
+    [
+        "At n < 3 or n <= 4, `<div>` and `` ` <!-- `` stay.\n\n",
+        "```text\nplain ` tick\n```\n\n`<b>`\n\n",
+        f"{OVERRIDE} as `list[<T>]` has it\n",
+        "See [a](/b).\n\nPlain text right above.\n",
+        " <!-- note -->\n \t\n",
+        "Handles \\<b> and \\`.\n",
+    ],
+)
+def test_plain_text_code_and_whole_comments_above_a_mark_leave_it_in_force(files_repo, above):
+    found = read(files_repo, keyed(f"{above}{MARK}"))
+    assert found.near_misses == ()
+    assert len(found.items[0].marks) == 1
 
 
 @pytest.mark.parametrize("line", [OVERRIDE, "Override: shop-req-1"])
