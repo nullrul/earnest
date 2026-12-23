@@ -12,7 +12,9 @@ from pytest_bdd import given, scenarios, then, when
 
 scenarios("capacity_contract.feature")
 
-EXAMPLE = Path(__file__).resolve().parents[4] / "examples/capacity-counter"
+_EXAMPLE = "examples/capacity-counter"
+# mutmut runs a copy of the tests one folder deeper, so the depth of this file is not fixed.
+EXAMPLE = next(top / _EXAMPLE for top in Path(__file__).resolve().parents if (top / _EXAMPLE).is_dir())
 SPEC = "openspec/specs/remaining-capacity/spec.md"
 CASES = "IndependentCases.json"
 VERSION = "Lean (version 4.19.0, x86_64-unknown-linux-gnu, commit 6caaee842e94, Release)"
