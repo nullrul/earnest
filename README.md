@@ -108,7 +108,16 @@ Everything that pytest needs must lie in the named folder:
 Earnest leaves out `mutants/` at the top and in the named folder, where your own mutmut runs keep their results. During mutation the tests run in a copy one folder deeper, `mutants/`, which holds only the named folder.
 
 The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
-let pytest find the copy, for example with `pythonpath = ["src"]`.
+let pytest find the copy, for example with `pythonpath = ["src"]` or with `PYTHONPATH`.
+
+`PYTHONPATH` works for both tools. Relative entries resolve against the top folder, where you run the check. An entry
+that names a part of the project points into the copy instead, and during mutation into the tree that mutmut changes.
+Other entries stay as they are, as do folders that the copy leaves out, such as a virtual environment. Both runs see your
+other `PYTHON*` variables.
+
+mutmut names each mutant by its file's path from the test folder, less a leading `src/`. So import each module under that
+name: keep the packages at the top of the test folder or under `src/`. With another source folder, such as `lib/`, the
+check stops with exit 2.
 
 ### Know the limit of pytest hooks
 
@@ -137,10 +146,31 @@ fixture counts for every test that it runs in.
 
 ### Know the limit of mutation checks
 
-When the measured code of a requirement holds nothing to mutate, no mutation check runs for it. That is code that mutmut
-cannot change, or TypeScript without the [operators Earnest changes](#check-typescript-with-jest). A test that runs such
-code without asserting anything then passes `earnest check` with exit 0, and the requirement shows as judged, not
-evidenced, when the judge accepts it.
+A mutation check only says something about code that gets mutated. Earnest reports what it can tell was left out:
+
+| What the measured code holds | Result |
+| --- | --- |
+| A `# pragma: no mutate` comment, in any form, that hides a mutant | An `earnest/evidence-failed` error at each hidden line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
+| A decorated function with code that mutmut would change without the decorator | An `earnest/unmutated` warning. The requirement stays judged, never evidenced, and the exit code does not change. |
+| Nothing at all to mutate, in Python and TypeScript together | An `earnest/unmutated` warning: nothing shows that the tests check anything. The requirement stays judged, never evidenced, and the exit code does not change. It names the decorated functions when they are why. |
+
+mutmut 3.8 skips every decorated function, with the functions nested in it, except one whose only decorator is
+`staticmethod` or `classmethod`. A pragma that hides nothing is no finding. A check with a failing test runs no mutation
+and reports none of this.
+
+Other code that mutmut or Earnest does not change raises no finding of its own, as long as the requirement has some other
+mutant. Its requirement can then be evidenced although no test checks that code:
+
+- Functions and classes defined under a module-level `if`, `try` or other block, and the methods of a nested class.
+- Module-level and class-level statements, and `__new__`, `__getattribute__` and `__setattr__`.
+- Calls to `len` and `isinstance` with their arguments, type annotations, and default values that are not a name, a number
+  or a string.
+- TypeScript without the [operators Earnest changes](#check-typescript-with-jest).
+- Lines that coverage excludes, by default those under `# pragma: no cover`. Earnest does not measure them, so no test
+  has to run or check them.
+
+One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
+requirement with another killed mutant completes although `earnest check` does not count it as evidenced.
 
 ### Mark an equivalent mutant
 
@@ -152,6 +182,7 @@ src/shop/limit.py:2: error earnest/evidence-failed: ... x_limit__mutmut_1 turns 
 `**Equivalent**: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, <reason>`
 ```
 
+A `# pragma: no mutate` comment is no substitute: a mutant that it hides in measured code is an error.
 First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text, above its
 first scenario, and replace `<reason>` with yours. It needs at least one letter or digit:
 

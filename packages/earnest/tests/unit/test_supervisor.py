@@ -47,6 +47,7 @@ def _passing_check(plan):
         ],
         "mutations": {REQ: "passed"},
         "equivalents": [],
+        "unchecked": [],
     }
 
 

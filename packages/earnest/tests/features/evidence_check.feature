@@ -78,3 +78,34 @@ Feature: Evidence check
     When the coding agent runs earnest check
     Then only the weak requirement misses the mutation on the shared line
     And the check exits with code 1
+
+  @earnest-scn-190
+  Scenario: A pragma that hides a mutant in measured code fails the check
+    Given the coding agent has a project whose exact test runs a comparison under a no mutate pragma
+    When the coding agent runs earnest check
+    Then the log holds an earnest/evidence-failed error at line 2 of the code that says "pragma: no mutate"
+    And the requirement stays judged
+    And the check exits with code 1
+
+  @earnest-scn-191
+  Scenario: A decorated function is reported and keeps the requirement judged
+    Given the coding agent has a project whose test runs a plain function and a decorated one
+    When the coding agent runs earnest check
+    Then the log holds an earnest/unmutated warning at line 11 of the code that says "`double`"
+    And the requirement stays judged
+    And the check exits with code 0
+
+  @earnest-scn-192
+  Scenario: A test without an assertion over code with nothing to mutate is reported
+    Given the coding agent has a project whose test calls a function that only returns its argument
+    When the coding agent runs earnest check
+    Then the log holds an earnest/unmutated warning at line 1 of the code that says "can check nothing"
+    And the requirement stays judged
+    And the check exits with code 0
+
+  @earnest-scn-193
+  Scenario: A project that imports only through PYTHONPATH is mutated
+    Given the coding agent has a project whose package only PYTHONPATH puts on the import path
+    When the coding agent runs earnest check with an exact test and then with a test that asserts nothing
+    Then the exact test detects the mutations and the requirement is evidenced with exit 0
+    And the other test lets them survive at their line and the check exits 1

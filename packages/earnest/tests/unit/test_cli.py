@@ -350,7 +350,7 @@ def recording(monkeypatch):
     def record(command, root, env):
         if command[1:3] == ["-m", "pytest"]:
             calls.append(command)
-        if command[1:4] == ["-I", "-m", "mutmut"]:
+        if command[1:5] == ["-P", "-s", "-m", "mutmut"]:
             calls.append(command)
             cfg = configparser.ConfigParser()
             cfg.read(root / "setup.cfg")
@@ -383,7 +383,7 @@ def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture
     assert code == 0, err
     suite, *campaigns = calls
     assert any(part.startswith("--junitxml=") for part in suite)
-    assert [cmd[1:] for cmd in campaigns] == [["-I", "-m", "mutmut", "run", "--max-children", "1"]] * len(CANNED)
+    assert [cmd[1:] for cmd in campaigns] == [["-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]] * len(CANNED)
     calls.clear()
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
@@ -501,6 +501,7 @@ def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
     seed_evidence(repo, {"checkout-req-1": STALE, "checkout-req-3": STALE})
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
+    assert err.count("mutation testing can check nothing") == 2
     assert sarif_run(out)["properties"]["traceLevels"] == {
         "checkout-req-1": "judged",
         "checkout-req-2": "evidenced",
@@ -577,7 +578,7 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
         assert claim["paths"] == ["tests/test_lockout_bdd.py"]
         assert claim["node"].startswith("tests/test_lockout_bdd.py::test_")
         assert claim["digest"].startswith("sha256:")
-        assert entry["key"]["detection"] == "linked-test-failure-v3"
+        assert entry["key"]["detection"] == "linked-test-failure-v4"
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check")
     assert (repo / ASSESSMENT).read_bytes() == first
