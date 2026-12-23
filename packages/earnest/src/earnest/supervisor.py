@@ -246,17 +246,23 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
 
 
 def _run(
-    argv: _Argv, plan: _Plan | _CounterAttempt, *, project: Path | None = None, capture: bool = True
+    argv: _Argv,
+    plan: _Plan | _CounterAttempt,
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    stdout: int = subprocess.PIPE,
 ) -> tuple[int | None, bytes]:
+    """Run argv until the deadline, by default in the output folder and with nothing of the caller's environment."""
     if plan.remaining() <= 0:
         return None, b""
     try:
         process = subprocess.Popen(  # noqa: S603
             argv,
-            cwd=project or plan.folder / "out",
-            env=dict(os.environ) if project else {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
+            cwd=cwd or plan.folder / "out",
+            env=env or {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+            stdout=stdout,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
@@ -264,7 +270,7 @@ def _run(
         return None, b""
     with process:
         try:
-            stdout, _ = process.communicate(timeout=max(0, plan.remaining()))
+            data, _ = process.communicate(timeout=max(0, plan.remaining()))
         except BaseException as error:
             _stop(process)
             if isinstance(error, subprocess.TimeoutExpired):
@@ -272,7 +278,7 @@ def _run(
             raise
         if plan.remaining() <= 0:
             return None, b""
-        return process.returncode, stdout or b""
+        return process.returncode, data or b""
 
 
 def _shape(value: object, schema: dict[str, type]) -> bool:
@@ -314,7 +320,7 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
 def _observe(plan: _Plan, observed: _Observed) -> _Check | None:
     package = str(Path(__file__).resolve().parents[1])
     argv = (sys.executable, "-I", "-c", _OBSERVE, package, plan.correlation, json.dumps(plan.change))
-    code, data = _run(argv, plan, project=plan.project)
+    code, data = _run(argv, plan, cwd=plan.project, env=dict(os.environ))
     if code is None:
         return None
     if code < 0:
@@ -448,7 +454,7 @@ def _execute(plan: _Plan, observed: _Observed) -> None:
         observed.stops.append(_ASSESSMENT_CHANGED)
         return
     try:
-        code, _ = _run(plan.job.command, plan, capture=False)
+        code, _ = _run(plan.job.command, plan, stdout=subprocess.DEVNULL)
     finally:
         _protect_assessment(plan, observed)
     observed.worker_exit = code

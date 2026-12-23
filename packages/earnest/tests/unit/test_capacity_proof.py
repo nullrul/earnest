@@ -12,7 +12,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -816,10 +816,12 @@ def evidence():
     return plan, *_observations(plan)
 
 
-def _gap(evidence, case):
-    failures, gaps = outputs.assess_counter(*evidence)
-    assert not failures
-    assert case in " ".join(gaps)
+def _incomplete(kind, *cases):
+    return [f"{case}: expected one complete current result for {kind}" for case in cases]
+
+
+def _gap(evidence, kind, case):
+    assert outputs.assess_counter(*evidence) == ([], _incomplete(kind, case))
 
 
 # [utest->earnest-req-49]
@@ -828,22 +830,140 @@ def test_one_pass_and_one_current_call_for_each_case_are_matched_independently_o
     assert outputs.assess_counter(*evidence) == ([], [])
 
 
+# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("kind", ["tests", "calls"])
 @pytest.mark.parametrize("problem", ["absent", "duplicate", "other-zero", "node", "id", "binding", "build"])
 def test_missing_duplicate_unrelated_and_stale_observations_do_not_count(evidence, kind, problem):
     rows = evidence[2][kind]
+    gaps = _incomplete(kind, "capacity-scn-3")
     if problem == "absent":
         rows.pop(3)
     elif problem == "duplicate":
         rows.append(rows[3].copy())
     elif problem == "other-zero":
         rows[3] = rows[2].copy()
+        gaps = _incomplete(kind, "capacity-scn-2", "capacity-scn-3")
     else:
         rows[3][problem] = digest(b"unrelated")
-    _gap(evidence, "capacity-scn-3")
+    if problem in ("absent", "duplicate"):
+        gaps.insert(0, f"Unexpected number of counter {kind}")
+    assert outputs.assess_counter(*evidence) == ([], gaps)
 
 
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("kind", ["tests", "calls"])
+@pytest.mark.parametrize("rows", [None, {}, ["passed"] * 5], ids=["absent", "no-list", "no-records"])
+def test_observations_without_records_bind_no_result_to_any_case(evidence, kind, rows):
+    evidence[2][kind] = rows
+    count = [] if rows else [f"Unexpected number of counter {kind}"]
+    assert outputs.assess_counter(*evidence) == ([], count + _incomplete(kind, *CASES))
+
+
+# Results count only for a checked build and the five planned cases, each with a test of its own.
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    "problem",
+    ["unchecked", "no-build", "no-binding", "no-cases", "missing-case", "other-case", "repeated-case", "shared-test"],
+)
+def test_results_without_a_checked_build_or_a_complete_plan_are_bound_to_nothing(evidence, problem):
+    plan, proof, _ = evidence
+    cases = plan["cases"]
+    if problem == "unchecked":
+        proof["status"] = "stale"
+    elif problem == "no-build":
+        del proof["build"]
+    elif problem == "no-binding":
+        del plan["binding"]
+    elif problem == "no-cases":
+        del plan["cases"]
+    elif problem == "missing-case":
+        cases.pop()
+    elif problem == "other-case":
+        cases[4]["id"] = "capacity-scn-5"
+    elif problem == "repeated-case":
+        cases.append({**cases[4], "node": "tests/test_counter.py::test_again"})
+    else:
+        cases[4]["node"] = cases[3]["node"]
+    assert outputs.assess_counter(*evidence) == ([], ["Missing counter plan or checked build"])
+
+
+# A failure counts as one only for the attempt and the build that it was observed on.
+# [utest->earnest-req-48]
+@pytest.mark.parametrize("stale", [None, "binding", "build"])
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [
+        ("tests", {"setup": "failed", "call": "missing"}),
+        ("tests", {"call": "failed"}),
+        ("tests", {"call": "skipped", "teardown": "failed"}),
+        ("calls", {"output": "0\n"}),
+        ("calls", {"exit": 1}),
+    ],
+)
+def test_a_failure_decides_only_against_the_version_that_it_was_observed_on(evidence, kind, change, stale):
+    evidence[2][kind][1].update(change)
+    if stale is None:
+        assert outputs.assess_counter(*evidence) == ([f"capacity-scn-1: counter {kind} failed"], [])
+    else:
+        evidence[2][kind][1][stale] = digest(b"earlier")
+        _gap(evidence, kind, "capacity-scn-1")
+
+
+def _with_optional_test(evidence, **change):
+    """Add the record of a skipped test outside the plan, as pytest leaves it for this very attempt and build."""
+    plan, proof, behavior = evidence
+    bound = {"binding": plan["binding"], "build": proof["build"]}
+    phases = {"setup": "passed", "call": "skipped", "teardown": "passed"}
+    behavior["tests"].append({"node": "tests/test_display.py::test_display", "id": "", **bound, **phases, **change})
+    return outputs.assess_counter(*evidence)
+
+
+# [utest->earnest-req-48]
+# [utest->earnest-req-49]
+@pytest.mark.parametrize(
+    "phases",
+    [("skipped", "missing", "passed"), ("passed", "skipped", "passed"), ("passed", "passed", "skipped")],
+)
+def test_an_optional_test_that_skips_on_the_checked_build_leaves_its_evidence_complete(evidence, phases):
+    change = dict(zip(("setup", "call", "teardown"), phases, strict=True))
+    assert _with_optional_test(evidence, **change) == ([], [])
+
+
+# A skip is set aside only if its record names this attempt, the checked build and a test that the plan does not bind.
+# [utest->earnest-req-48]
+# [utest->earnest-req-49]
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"binding": digest(b"earlier")},
+        {"build": digest(b"another build")},
+        {"id": "capacity-scn-3"},
+        {"node": CASES["capacity-req-1"].node},
+        {"node": CASES["capacity-scn-4"].node},
+        {"node": "test_display"},
+        {"node": "::test_display"},
+        {"node": "tests/test_display.py::"},
+        {"node": None},
+        {"args": [5, 2]},
+    ],
+    ids=lambda change: "-".join(f"{key}={str(value)[:24]}" for key, value in change.items()),
+)
+def test_a_skip_that_is_not_bound_to_this_build_and_outside_the_plan_leaves_a_gap(evidence, change):
+    assert _with_optional_test(evidence, **change) == ([], ["Unexpected number of counter tests"])
+
+
+# [utest->earnest-req-49]
+@pytest.mark.parametrize(
+    "phases",
+    [("passed", "passed", "passed"), ("skipped", "passed", "passed"), ("passed", "skipped", "skipped")],
+)
+def test_a_test_outside_the_plan_that_did_not_simply_skip_leaves_a_gap(evidence, phases):
+    change = dict(zip(("setup", "call", "teardown"), phases, strict=True))
+    assert _with_optional_test(evidence, **change) == ([], ["Unexpected number of counter tests"])
+
+
+# [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
 @pytest.mark.parametrize("outcome", ["skipped", "missing", None])
@@ -853,30 +973,31 @@ def test_the_unit_call_alone_cannot_cover_an_incomplete_test_phase(evidence, pha
         del test[phase]
     else:
         test[phase] = outcome
-    _gap(evidence, "capacity-req-1")
+    _gap(evidence, "tests", "capacity-req-1")
 
 
+# [utest->earnest-req-48]
 # [utest->earnest-req-49]
-@pytest.mark.parametrize("change", [{"args": [5, 6]}, {"args": [False, 0]}, {"exit": False}, {"output": None}])
+@pytest.mark.parametrize(
+    "change", [{"args": [5, 6]}, {"args": [False, 0]}, {"exit": False}, {"output": None}, {"note": "unplanned"}]
+)
 def test_a_zero_answer_for_the_wrong_inputs_or_malformed_call_is_a_gap(evidence, change):
     evidence[2]["calls"][4].update(change)
-    _gap(evidence, "capacity-scn-4")
+    _gap(evidence, "calls", "capacity-scn-4")
 
 
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("code", [1, 2, 5, None, False])
 def test_an_unsuccessful_or_malformed_pytest_exit_alone_cannot_establish_a_failed_test(evidence, code):
     evidence[2]["exit"] = code
-    failures, gaps = outputs.assess_counter(*evidence)
-    assert not failures
-    assert gaps
+    assert outputs.assess_counter(*evidence) == ([], ["No successful pytest exit"])
 
 
 # [utest->earnest-req-50]
 @pytest.mark.parametrize(("kind", "change"), [("tests", {"call": "failed"}), ("calls", {"output": "0\n"})])
 def test_failure_from_an_earlier_attempt_does_not_decide_the_current_one(evidence, kind, change):
     evidence[2][kind][1].update(change, binding=digest(b"earlier"))
-    _gap(evidence, "capacity-scn-1")
+    _gap(evidence, kind, "capacity-scn-1")
 
 
 # [utest->earnest-req-50]
@@ -1581,7 +1702,7 @@ def test_an_attempt_keeps_its_records_in_a_folder_of_its_own_outside_the_project
     assert not (tmp_path / "elsewhere").exists()
 
 
-def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_compiler=False):
+def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_compiler=False, edit=lambda _: None):
     project, inputs, command = _declared(tmp_path)
     folder = tmp_path / "attempt"
 
@@ -1599,6 +1720,7 @@ def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_comp
                 behavior["tests"].pop(3)
             if wrong:
                 behavior["calls"][1]["output"] = "0\n"
+            edit(behavior)
             reply.update(proof=proof, behavior=behavior)
         return 0, json.dumps(reply).encode()
 
@@ -1613,6 +1735,69 @@ def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_comp
     return result
 
 
+# The plan names no environment, terminal or standard input, so a command that saw them could depend on something that
+# no version binds. Its own messages must not mix with the receipt either.
+# [utest->earnest-req-48]
+def test_a_launched_command_sees_nothing_of_the_caller_that_the_plan_does_not_bind(tmp_path, monkeypatch, capfd):
+    project, inputs, command = _declared(tmp_path)
+    inputs["generator"].write_text("""import json, os, sys
+seen = {"env": dict(os.environ), "stdin": sys.stdin.read(), "leader": os.getsid(0) == os.getpid()}
+with open("seen.json", "w") as out:
+    json.dump(seen, out)
+print("a message of the generator", file=sys.stderr)
+""")
+    monkeypatch.setenv("LEAN_PATH", "/another/build")
+    text = tmp_path / "stdin"
+    text.write_text("an answer of the caller")
+    saved = os.dup(0)
+    try:
+        with text.open("rb") as stream:
+            os.dup2(stream.fileno(), 0)
+        result = supervisor.supervise_counter(
+            project, tmp_path / "attempt", command=command, inputs=inputs, cases=_cases(), deadline=time.time() + 60
+        )
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+    assert result["reasons"] == ["Missing or invalid validation response"]
+    seen = json.loads((tmp_path / "attempt/out/seen.json").read_bytes())
+    for added in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING"):  # by Python or macOS at the start of a process
+        seen["env"].pop(added, None)
+    assert seen == {
+        "env": {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
+        "stdin": "",
+        "leader": True,
+    }
+    assert capfd.readouterr().err == ""
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("before", "after", "data", "result"),
+    [
+        (0.5, 0.5, b"reply", (0, b"reply")),
+        (0.5, 0.5, b"", (0, b"")),
+        (0, 0, b"reply", (None, b"")),
+        (0.5, 0, b"reply", (None, b"")),
+    ],
+    ids=["in-time", "silent", "expired-before", "expired-after"],
+)
+def test_a_reply_is_bound_to_the_plan_only_before_its_deadline(tmp_path, monkeypatch, *, before, after, data, result):
+    # No process stands behind this one. A mock's own pid counts as 1, and a stop would signal the group of init.
+    process = MagicMock(returncode=0, pid=None)
+    monkeypatch.setattr(supervisor, "_stop", Mock(side_effect=AssertionError("must not signal a process")))
+    process.communicate.return_value = (data, None)
+    process.__exit__.return_value = None
+    launch = Mock(return_value=process)
+    monkeypatch.setattr(supervisor.subprocess, "Popen", launch)
+    plan = Mock(folder=tmp_path)
+    plan.remaining.side_effect = [before, before, after]
+    assert supervisor._run(("generate",), plan) == result
+    assert launch.called == (before > 0)
+    if before > 0:
+        process.communicate.assert_called_once_with(timeout=before)
+
+
 # [utest->earnest-req-48]
 def test_a_well_formed_build_for_another_toolchain_cannot_verify_this_attempt(tmp_path, monkeypatch):
     result = _supervised(tmp_path, monkeypatch, other_compiler=True)
@@ -1620,6 +1805,70 @@ def test_a_well_formed_build_for_another_toolchain_cannot_verify_this_attempt(tm
     assert result["behavior"]["status"] == "incomplete"
     assert result["status"] == "Incomplete"
     assert result["reasons"] == ["Checked proof toolchain differs from the planned Lean executable"]
+
+
+def _failed_test(behavior):
+    behavior["tests"][1]["call"] = "failed"
+
+
+# The receipt keeps the proof of the checked build, but verifies the attempt only with results of that very build.
+# [utest->earnest-req-48]
+# [utest->earnest-req-50]
+@pytest.mark.parametrize(
+    ("edit", "status", "behavior_status", "reasons"),
+    [
+        pytest.param(lambda _: None, "Verified", "passed", [], id="current"),
+        pytest.param(
+            lambda behavior: behavior["calls"][1].update(build=digest(b"another build")),
+            "Incomplete",
+            "incomplete",
+            _incomplete("calls", "capacity-scn-1"),
+            id="other-build",
+        ),
+        pytest.param(
+            lambda behavior: (_failed_test(behavior), behavior["calls"].pop(3)),
+            "Failed",
+            "failed",
+            [
+                "capacity-scn-1: counter tests failed",
+                "Unexpected number of counter calls",
+                *_incomplete("calls", "capacity-scn-3"),
+            ],
+            id="failed-and-missing",
+        ),
+        pytest.param(
+            lambda behavior: behavior.update(note="unplanned"),
+            "Incomplete",
+            "incomplete",
+            ["Unexpected behavior metadata"],
+            id="unknown-field",
+        ),
+        pytest.param(
+            lambda behavior: (_failed_test(behavior), behavior.update(exit=2)),
+            "Incomplete",
+            "incomplete",
+            [
+                "capacity-scn-1: counter tests failed",
+                "No successful pytest exit",
+                "pytest interrupted after proof checking",
+            ],
+            id="interrupted",
+        ),
+        pytest.param(
+            lambda behavior: behavior.update(exit=2.0),
+            "Incomplete",
+            "incomplete",
+            ["No successful pytest exit"],
+            id="malformed-exit",
+        ),
+    ],
+)
+def test_a_checked_proof_is_verified_only_by_complete_results_of_its_own_build(
+    tmp_path, monkeypatch, *, edit, status, behavior_status, reasons
+):
+    result = _supervised(tmp_path, monkeypatch, edit=edit)
+    assert (result["status"], result["proof"]["status"]) == (status, "checked")
+    assert (result["behavior"]["status"], result["reasons"]) == (behavior_status, reasons)
 
 
 # [utest->earnest-req-50]
