@@ -47,6 +47,11 @@ RUN_TIMEOUT = 900
 MUTATION_TIMEOUT = 4 * 60 * 60
 SURVIVOR_LIMIT = 20  # this many survivors fail a requirement as surely as all of them, and each reruns all its tests
 _POLL = 0.5  # seconds between two looks at a mutation run
+# The names of the runs' temporary folders. A Unix socket below tmp_path has a short limit on its path. A campaign's
+# pytest folders reach `pytest-10` and beyond, so its name stays at least 3 characters shorter than the original run's.
+# Else a path that just fits in the original run fails under a mutation, and counts as a detected mutation.
+ORIGINAL_PREFIX = "earn-"
+CAMPAIGN_PREFIX = "m-"
 _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
@@ -118,6 +123,20 @@ _INCOMPLETE: dict[int | None, str] = {
 def _environment() -> dict[str, str]:
     """Return Earnest's environment less the variables of a test run already going, for the runs Earnest starts."""
     return {name: value for name, value in os.environ.items() if not name.startswith(_INHERITED)}
+
+
+@contextlib.contextmanager
+def private_folder(prefix: str) -> Iterator[str]:
+    """Make a temporary folder for the block, and then delete as much of it as Python can.
+
+    What the tests leave in it can make the deletion raise, despite `ignore_cleanup_errors`. That changes no result.
+    """
+    folder = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
+    try:
+        yield folder.name
+    finally:
+        with contextlib.suppress(OSError, RecursionError):
+            folder.cleanup()
 
 
 def _refuse_setting(reason: str) -> NoReturn:
@@ -1149,39 +1168,43 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
     """
     started = time.monotonic()
     children: list[subprocess.Popen[bytes]] = []
-    try:
-        for part in parts:
-            with (part.observer / "output").open("wb") as output:
-                children.append(  # an interrupt must find those already started
-                    subprocess.Popen(  # noqa: S603
-                        part.command,
-                        cwd=part.copy,
-                        env=part.env,
-                        stdin=subprocess.DEVNULL,
-                        stdout=output,  # where mutmut says why the unmutated tests fail
-                        stderr=subprocess.STDOUT,
-                        start_new_session=True,
+    with contextlib.ExitStack() as folders:  # around the `finally`, so the processes end before their folders go
+        try:
+            for part in parts:
+                # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one
+                # can fail, so each worker has its own place.
+                temporary = folders.enter_context(private_folder(CAMPAIGN_PREFIX))
+                with (part.observer / "output").open("wb") as output:
+                    children.append(  # an interrupt must find those already started
+                        subprocess.Popen(  # noqa: S603
+                            part.command,
+                            cwd=part.copy,
+                            env=part.env | {"PYTEST_DEBUG_TEMPROOT": temporary},
+                            stdin=subprocess.DEVNULL,
+                            stdout=output,  # where mutmut says why the unmutated tests fail
+                            stderr=subprocess.STDOUT,
+                            start_new_session=True,
+                        )
                     )
-                )
-        last = [(started, _progress(part, files)) for part in parts]
-        while running := [at for at, child in enumerate(children) if child.returncode is None]:
-            for at in running:
-                try:
-                    status = children[at].wait(timeout=_POLL)
-                except subprocess.TimeoutExpired:
-                    now, progress = time.monotonic(), _progress(parts[at], files)
-                    if progress != last[at][1]:
-                        last[at] = now, progress
-                    _require_time(req, now - last[at][0], now - started, time_limit)
-                    continue
-                _end(children[at])  # at once, while no new group can have its number
-                if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
-                    msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
-                    raise EvidenceError(msg + _last_lines(parts[at].observer / "output"))
-    finally:
-        for child in children:
-            if child.returncode is None:
-                _end(child)
+            last = [(started, _progress(part, files)) for part in parts]
+            while running := [at for at, child in enumerate(children) if child.returncode is None]:
+                for at in running:
+                    try:
+                        status = children[at].wait(timeout=_POLL)
+                    except subprocess.TimeoutExpired:
+                        now, progress = time.monotonic(), _progress(parts[at], files)
+                        if progress != last[at][1]:
+                            last[at] = now, progress
+                        _require_time(req, now - last[at][0], now - started, time_limit)
+                        continue
+                    _end(children[at])  # at once, while no new group can have its number
+                    if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
+                        msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
+                        raise EvidenceError(msg + _last_lines(parts[at].observer / "output"))
+        finally:
+            for child in children:
+                if child.returncode is None:
+                    _end(child)
 
 
 def _end(child: subprocess.Popen[bytes]) -> None:

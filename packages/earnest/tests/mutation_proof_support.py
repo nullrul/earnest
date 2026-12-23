@@ -1,8 +1,10 @@
 """Projects whose linked cases run the code without checking it, unless a named part of the project fails them."""
 
-from tests.own_package_support import FOLDER
+from getpass import getuser
+
+from tests.own_package_support import FOLDER, small_package
 from tests.project_hooks_support import CONFTEST, unchecked_project
-from tests.sarif import write
+from tests.sarif import read, write
 
 
 KEEP = "import builtins; builtins.result = value()"
@@ -47,3 +49,54 @@ def failing_fixture(root, check):
     return ended_without_failure(
         root, f"import pytest\n\n\n@pytest.fixture(autouse=True)\ndef checked(request):\n{check}"
     )
+
+
+# When a test of the project puts the leftover among pytest's shared temporary folders.
+LEFTOVER = {"in every run": "True", "only under a mutation": "'__mutmut_' in os.environ.get('MUTANT_UNDER_TEST', '')"}
+_DEPTH = 1100  # rmtree gives up on it at Python's recursion limit or the limit of open files
+
+
+def unremovable_leftover(root, shared, when):
+    """Give a project whose tests check nothing a leftover in shared that every pytest there fails to delete.
+
+    Two pytest runs that delete one old folder at the same time fail in the same way, but only by chance.
+    """
+    unchecked_project(root, KEEP)
+    folder = shared / "leftover"
+    folder.mkdir(parents=True)
+    for _ in range(_DEPTH):
+        folder /= "d"
+        folder.mkdir()
+    place = shared / f"pytest-of-{getuser()}"
+    place.mkdir(mode=0o700)
+    body = f"import os\n    if {when} and os.path.exists({str(shared / 'leftover')!r}):\n"
+    body += f"        os.rename({str(shared / 'leftover')!r}, {str(place / 'garbage-0')!r})\n    {KEEP}"
+    write(root, UNIT, read(root, UNIT).replace(KEEP, body).replace("test_unit()", "test_unit(tmp_path)"))
+    return root
+
+
+# Which runs of a passing test leave a tree in tmp_path that Python 3.12 cannot delete.
+DEEP_TREE = {
+    "in the original run": "'MUTANT_UNDER_TEST' not in os.environ",
+    "in a mutation campaign": "'MUTANT_UNDER_TEST' in os.environ",
+}
+
+
+def deep_tree(root, when):
+    """Give a checked project whose unit test passes and, when `when` holds, leaves a deep tree in tmp_path."""
+    small_package(root)
+    body = f"assert value() == 1\n    import os\n    if {when}:\n        folder = tmp_path\n"
+    body += f"        for _ in range({_DEPTH}):\n            folder /= 'd'\n            folder.mkdir()"
+    test = read(root, UNIT).replace("assert value() == 1", body).replace("test_unit()", "test_unit(tmp_path)")
+    write(root, UNIT, test)
+    return root
+
+
+def remove_leftover(shared):
+    """Delete the leftover from the inside out, so that no later pytest run stops at it."""
+    for path, folders, files in shared.walk(top_down=False):
+        for entry in [path / name for name in (*files, *folders)]:
+            if entry.is_symlink() or entry.is_file():
+                entry.unlink()
+            else:
+                entry.rmdir()

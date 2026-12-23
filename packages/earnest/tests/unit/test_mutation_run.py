@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -380,6 +381,46 @@ def test_an_ended_run_leaves_no_process_behind(tmp_path, started, code):
     with refused:
         mutate([process(tmp_path, "one", script)])
     assert ended(started[0])
+
+
+# Stands for mutmut: it notes its temporary folder, and fails if the folder goes while it still runs.
+NOTING = """
+import os, sys, time
+from pathlib import Path
+folder = Path(os.environ["PYTEST_DEBUG_TEMPROOT"])
+Path("temproot").write_text(str(folder))
+time.sleep(float(sys.argv[1]))
+sys.exit(0 if folder.is_dir() else 3)
+"""
+
+
+# [utest->earnest-req-73]
+def test_each_worker_has_a_private_folder_for_pytest_until_it_ends(tmp_path, started):
+    parts = [process(tmp_path, "one", NOTING, "0"), process(tmp_path, "two", NOTING, "0.3")]
+    mutate(parts)
+    one, two = (Path((part.copy / "temproot").read_text()) for part in parts)
+    assert one != two
+    assert {one.name[:2], two.name[:2]} == {evidence.CAMPAIGN_PREFIX}
+    assert not one.exists()
+    assert not two.exists()
+
+
+# [utest->earnest-req-73]
+def test_the_workers_end_before_their_folders_are_deleted(tmp_path, started, monkeypatch):
+    folder, running = evidence.private_folder, []
+
+    @contextlib.contextmanager
+    def watched(prefix):
+        with folder(prefix) as path:
+            try:
+                yield path
+            finally:
+                running.append([child.pid for child in started if child.returncode is None])
+
+    monkeypatch.setattr(evidence, "private_folder", watched)
+    with pytest.raises(evidence.EvidenceError, match="exited with 3"):
+        mutate([process(tmp_path, "one", SAVING, "600"), process(tmp_path, "two", "raise SystemExit(3)")])
+    assert running == [[], []]
 
 
 # [utest->earnest-req-105]
