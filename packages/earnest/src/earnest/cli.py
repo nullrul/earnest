@@ -5,7 +5,7 @@ import json
 import os
 import signal
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
@@ -60,11 +60,14 @@ class _Observation(TypedDict):
     verdicts: list[dict[str, object]]
     mutations: dict[str, object]
     equivalents: list[str]
+    unchecked: list[str]
 
 
 def observe_check(correlation: str, change: str | None = None) -> int:
     """Run one private check from the project root and emit only its correlated observations."""
-    facts = _Observation(plan=None, binding="", pending=False, outcomes=(), verdicts=[], mutations={}, equivalents=[])
+    facts = _Observation(
+        plan=None, binding="", pending=False, outcomes=(), verdicts=[], mutations={}, equivalents=[], unchecked=[]
+    )
     args = ["check"] if change is None else ["check", f"--change={change}"]
     pairs = judge.completed_pairs.set(facts["verdicts"])
     survivors = evidence.verified_survivors.set(facts["mutations"])
@@ -308,6 +311,24 @@ def _settled(
     return evidence.settled(proof, marks), marks
 
 
+def _observe_mutations(
+    observation: _Observation,
+    proof: evidence.Evidence,
+    marks: equivalent.Settled,
+    entries: Callable[[evidence.Evidence], Mapping[str, Mapping[str, object]]],
+) -> None:
+    """Give the supervisor the mutation facts of this check.
+
+    Its completion does not block on the warnings: it reads the results as if there were none.
+    """
+    errors = tuple(each for each in proof.unchecked if each.rule == "earnest/evidence-failed")
+    observation["unchecked"] = [each.message for each in errors]
+    if proof.mutants:
+        found = entries(replace(proof, unchecked=errors))
+        observation["mutations"] = {req: entry["result"] for req, entry in found.items()}
+        observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
+
+
 def _check(root: Path, change: str | None = None, observation: _Observation | None = None) -> _Result:
     """Require current test passes before judgement or reuse, then save the completed mutation check."""
     model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
@@ -347,9 +368,10 @@ def _check(root: Path, change: str | None = None, observation: _Observation | No
     proof, marks = _settled(root, index, proof, model, record)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
-    if observation is not None and proof.mutants:
-        observation["mutations"] = {req: entry["result"] for req, entry in kept.items()}
-        observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
+    if observation is not None:
+        _observe_mutations(
+            observation, proof, marks, lambda read: evidence.entries(root, index, judged.levels, read, failed)
+        )
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
     # a held key counts only when the tree still gives it
     current = evidence.keys(root, index, entries, equivalents=proof.equivalents)

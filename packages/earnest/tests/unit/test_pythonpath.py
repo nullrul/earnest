@@ -69,3 +69,16 @@ def test_mutants_of_code_imported_through_pythonpath_are_killed_or_survive(
         assert sarif_run(run.stdout)["properties"]["traceLevels"] == {REQ: expected}, run.stderr
         survivors = {located(finding) for finding in results(run) if finding["ruleId"] == "earnest/evidence-failed"}
         assert survivors == ({(code, 5)} if expected == "judged" else set()), run.stderr
+
+
+# [utest->earnest-req-70]
+def test_the_mutation_run_sees_the_python_variables_that_the_original_run_sees(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    monkeypatch.setenv("PYTHON_ENV", "test")
+    root = tmp_path / "repo"
+    project(root, tmp_path / "outside", "src/", "", STRONG)
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(["src", str(tmp_path / "outside")]))
+    write(root, "tests/conftest.py", 'import os\n\nassert os.environ["PYTHON_ENV"] == "test"\n')
+    run = run_earnest(root, "check")
+    assert run.returncode == 0, run.stderr
+    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {REQ: "evidenced"}, run.stderr

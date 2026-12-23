@@ -1,10 +1,14 @@
 """Measured code that no mutation checked: hidden by a pragma, decorated, or with nothing to change. Real mutmut."""
 
 import json
+import subprocess
+import sys
+import time
 from textwrap import indent
 
 import pytest
 
+from earnest import supervisor
 from tests.bdd_support import pair
 from tests.equivalent_support import MARK, YES, run
 from tests.judge_support import answer
@@ -76,6 +80,7 @@ def test_a_pragma_that_hides_a_mutant_in_measured_code_is_an_error_at_its_line(t
     for finding in results(found):
         assert REQ in finding["message"]["text"]
         assert "pragma: no mutate" in finding["message"]["text"]
+        assert "remove the pragma, then add tests" in finding["message"]["text"]
     assert level(found) == "judged"
     assert held(root) != "passed"
     assert level(run(root, "lint")) == "traced"
@@ -106,13 +111,13 @@ ADD = "def add(a):\n    return a + 1\n\n\n"
         (
             DECORATOR + ADD + "class Box:\n    @property\n    def size(self):\n        return 1 + 1\n",
             "Box().size",
-            "size",
+            "Box.size",
             12,
         ),
         (
             DECORATOR + ADD + "class Box:\n    @staticmethod\n    @deco\n    def size():\n        return 1 + 1\n",
             "Box.size()",
-            "size",
+            "Box.size",
             13,
         ),
         (
@@ -147,8 +152,9 @@ def test_a_decorated_function_that_mutmut_skips_is_a_warning_and_keeps_the_requi
     [
         DECORATOR + ADD + "@deco\ndef same(a):\n    return a\n",
         ADD + "class Box:\n    @staticmethod\n    def same():\n        return 1 + 1\n",
+        ADD + "def deco(c):\n    return c\n\n\n@deco\nclass Box:\n    def same():\n        return 1 + 1\n",
     ],
-    ids=["nothing mutable", "single staticmethod"],
+    ids=["nothing mutable", "single staticmethod", "decorated class"],
 )
 def test_a_decorated_function_with_nothing_that_mutmut_skips_is_no_finding(tmp_path, source):
     body = "assert add(1) == 2\n" + ("assert Box.same() == 2" if "Box" in source else "same(1)")
@@ -157,6 +163,80 @@ def test_a_decorated_function_with_nothing_that_mutmut_skips_is_no_finding(tmp_p
     assert found.returncode == 0, found.stderr + found.stdout
     assert not mutation_findings(found)
     assert level(found) == "evidenced"
+
+
+# [utest->earnest-req-68]
+def test_decorated_functions_of_one_name_are_each_reported_with_their_class(tmp_path):
+    sizes = "class {}:\n    @property\n    def size(self):\n        return 1 + 1\n\n\n"
+    source = DECORATOR + ADD + sizes.format("A") + sizes.format("B")
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\nA().size\nB().size", names="add, A, B")
+    found = results(run(root))
+    first, second = (each["message"]["text"] for each in found if each["ruleId"] == "earnest/unmutated")
+    assert "`A.size` at src/pkg/code.py:12 " in first
+    assert "`B.size` at src/pkg/code.py:18 " in second
+
+
+# [utest->earnest-req-68]
+def test_many_decorated_functions_are_looked_at_without_a_probe_for_each(tmp_path):
+    names = [f"f{number}" for number in range(180)]
+    source = DECORATOR + ADD + "".join(f"@deco\ndef {name}(a):\n    return a + 1\n\n\n" for name in names)
+    body = "assert add(1) == 2\n" + "\n".join(f"{name}(1)" for name in names)
+    root = project(tmp_path / "repo", source, body, names=", ".join(["add", *names]))
+    started = time.monotonic()
+    found = run(root)
+    assert time.monotonic() - started < 90  # a probe for each function takes many minutes
+    assert len(mutation_findings(found)) == len(names)
+
+
+def completion(root):
+    """Return the failures and gaps that supervised completion draws from one observed check."""
+    code = "import sys\nfrom earnest.cli import observe_check\nsys.exit(observe_check('attempt'))"
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False)
+    observed = supervisor._Observed(check=json.loads(done.stdout.splitlines()[-1]))
+    supervisor._evaluate(observed.check["plan"], observed)
+    return observed.failures, observed.gaps
+
+
+UNPROVEN = "Missing or unrelated mutation evidence"
+
+
+# The expected completion is that of the release before the warning, from the same project.
+# [utest->earnest-req-68]
+def test_a_decorator_warning_leaves_supervised_completion_as_it_was(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = DECORATOR + ADD + "@deco\ndef d(a):\n    return a * 2\n"
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\nd(1)", names="add, d")
+    assert completion(root) == ([], [])
+    assert held(root) != "passed"
+
+
+# [utest->earnest-req-69]
+@pytest.mark.parametrize(
+    "case",
+    [
+        (DECORATOR + "@deco\ndef d(a):\n    return a * 2\n", "d(1)", "d"),
+        ("def same(value):\n    return value\n", "same(1)", "same"),
+    ],
+    ids=["only decorated", "nothing to mutate"],
+)
+def test_nothing_to_mutate_fails_supervised_completion_with_its_reason(tmp_path, monkeypatch, case):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source, body, names = case
+    root = project(tmp_path / "repo", source, body, names=names)
+    (failure,), gaps = completion(root)
+    assert NOTHING in failure
+    assert REQ in failure
+    assert UNPROVEN in gaps
+
+
+# [utest->earnest-req-67]
+def test_a_hidden_mutant_fails_supervised_completion_with_its_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = ADD + "def limit(n):\n    if n > 10:  # pragma: no mutate\n        return 10\n    return n\n"
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\n" + STRONG, names="add, limit")
+    (failure,), _ = completion(root)
+    assert "src/pkg/code.py:6: a `# pragma: no mutate` comment hides a mutant here" in failure
+    assert REQ in failure
 
 
 # [utest->earnest-req-69]
@@ -170,6 +250,7 @@ def test_measured_code_with_nothing_to_mutate_is_an_error(tmp_path):
     assert NOTHING in error["message"]["text"]
     assert REQ in error["message"]["text"]
     assert "decorated" not in error["message"]["text"]
+    assert "needs a test that runs code mutation testing can change" in error["message"]["text"]
     assert level(found) == "judged"
     assert held(root) is None
 
