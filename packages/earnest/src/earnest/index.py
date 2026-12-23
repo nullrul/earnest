@@ -163,9 +163,11 @@ class Item:
     The statement, the overrides, the marks, `shall`, the heading's name and the steps derive from the lines, so they take no part
     in equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
     MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
-    scenario's body after its ID line, as written, blank lines left out. Neither the statement nor the steps hold an
-    HTML comment that every reader of the rendered spec is spared, because the judge reads them. Its `scenario_ids` follow the same order,
+    scenario's body after its ID line, as written, blank lines left out. Its `scenario_ids` follow the same order,
     with an empty string for a missing ID. A scenario itself has neither steps nor nested IDs.
+
+    `shown_statement` and `shown_steps` are the same texts without the HTML comments that no reader of the rendered spec
+    sees. Only the judge uses them. None means that they equal the texts as written.
     """
 
     id: Id
@@ -180,6 +182,8 @@ class Item:
     scenario_ids: tuple[str, ...] = field(default=(), compare=False)
     marks: tuple[Mark, ...] = field(default=(), compare=False)
     retained: bool = field(default=False, compare=False)  # A modified body kept this ID from its main owner.
+    shown_statement: str | None = field(default=None, compare=False)
+    shown_steps: tuple[tuple[str, ...], ...] | None = field(default=None, compare=False)
 
     @property
     def from_delta(self) -> bool:

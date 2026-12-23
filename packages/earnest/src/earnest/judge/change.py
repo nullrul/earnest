@@ -51,10 +51,21 @@ class Comparison:
     pairs: tuple[Pair, ...]
 
 
+def _statement(item: Item) -> str:
+    return item.statement if item.shown_statement is None else item.shown_statement
+
+
+def _steps(item: Item) -> tuple[tuple[str, ...], ...]:
+    return item.steps if item.shown_steps is None else item.shown_steps
+
+
 def judged_text(item: Item) -> str:
-    """Return the statement and the steps of each scenario, a blank line between the statement and each scenario."""
+    """Return the statement and the steps of each scenario, a blank line between the statement and each scenario.
+
+    Both come without the HTML comments that no reader sees.
+    """
     # shortcut: a statement with a blank line and no scenario reads as a statement with a scenario; lint reports it
-    return "\n\n".join([item.statement, *("\n".join(steps) for steps in item.steps)])
+    return "\n\n".join([_statement(item), *("\n".join(steps) for steps in _steps(item))])
 
 
 def text_digest(item: Item) -> str:
@@ -75,8 +86,8 @@ def matches_scenario_ids(entry: Mapping[str, object], item: Item) -> bool:
 
 def scenarios_reassigned(old: Item, new: Item) -> bool:
     """Detect replaced IDs or an intact body moving between surviving IDs."""
-    before = dict(zip(old.scenario_ids, old.steps, strict=True))
-    after = dict(zip(new.scenario_ids, new.steps, strict=True))
+    before = dict(zip(old.scenario_ids, _steps(old), strict=True))
+    after = dict(zip(new.scenario_ids, _steps(new), strict=True))
     if before.keys() - after.keys() and after.keys() - before.keys():
         return True
     changed = [key for key in before.keys() & after.keys() if before[key] != after[key]]
@@ -86,9 +97,9 @@ def scenarios_reassigned(old: Item, new: Item) -> bool:
 
 def scenarios_removed(old: Item, new: Item) -> bool:
     """Return whether the statements are equal and each current scenario has the steps of its own old scenario."""
-    earlier = Counter(zip_longest(old.scenario_ids, old.steps))
-    current = Counter(zip_longest(new.scenario_ids, new.steps))
-    return old.statement == new.statement and not current - earlier
+    earlier = Counter(zip_longest(old.scenario_ids, _steps(old)))
+    current = Counter(zip_longest(new.scenario_ids, _steps(new)))
+    return _statement(old) == _statement(new) and not current - earlier
 
 
 def compare(

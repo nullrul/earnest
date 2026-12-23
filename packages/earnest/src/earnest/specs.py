@@ -137,7 +137,8 @@ class SpecsError(Exception):
 class Block:
     """A requirement or scenario as OpenSpec sees it: its heading, and the ID on the line under it, if it has one.
 
-    A scenario's `steps` are the lines of its body after its ID line, without blank lines and hidden comments.
+    A scenario's `steps` are the lines of its body after its ID line, blank lines left out. Its `shown_steps` are those
+    lines without hidden comments.
     """
 
     kind: str
@@ -147,6 +148,7 @@ class Block:
     id: Id | None
     scenarios: tuple["Block", ...] = ()
     steps: tuple[str, ...] = ()
+    shown_steps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -938,6 +940,7 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
     blocks = tuple(_scenario(file, heads, child, stated=shall) for child in scenarios)
     if found is not None:
         steps = tuple(block.steps for block in blocks)
+        shown_steps = tuple(block.shown_steps for block in blocks)
         scenario_ids = tuple(str(block.id) if block.id else "" for block in blocks)
         file.items.insert(
             slot,
@@ -946,13 +949,15 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
                 file.path,
                 head.number,
                 needs,
-                _statement(_shown(file, kept)),
+                _statement([line.text for line in kept]),
                 overrides,
                 shall,
                 name,
                 steps,
                 scenario_ids,
                 marks,
+                shown_statement=_statement(_shown(file, kept)),
+                shown_steps=shown_steps,
             ),
         )
     return Block("req", name, file.path, head.number, found, blocks)
@@ -968,11 +973,12 @@ def _scenario(file: _File, heads: Sequence[_Heading], index: int, *, stated: boo
             file.misses.append(NearMiss(file.path, line.number, line.text.rstrip(), _MISPLACED_FIX))
     if found is not None:
         file.items.append(Item(found, file.path, head.number, name=name))
-    steps = tuple(text for text in _shown(file, rest) if text.strip())
-    if stated and not steps and any(line.text.strip() for line in rest):
+    steps = tuple(line.text for line in rest if line.text.strip())
+    shown = tuple(text for text in _shown(file, rest) if text.strip())
+    if stated and steps and not shown:
         subject, beside = (str(found), name) if found else (name, "")
         file.problems.append(Problem("hidden-steps", file.path, head.number, subject, _HIDDEN_STEPS_FIX, beside))
-    return Block("scn", name, file.path, head.number, found, steps=steps)
+    return Block("scn", name, file.path, head.number, found, steps=steps, shown_steps=shown)
 
 
 def _shown(file: _File, lines: Sequence[Line]) -> list[str]:

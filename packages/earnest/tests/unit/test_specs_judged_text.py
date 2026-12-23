@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from earnest import cli, judge, specs
-from earnest.judge.change import judged_text, text_digest
+from earnest.judge.change import judged_text, scenarios_reassigned, scenarios_removed, text_digest
 from tests.conftest import commit_all, git
 from tests.open_changes_support import MAIN, delta, item, main, section
 from tests.sarif import write
@@ -28,11 +28,11 @@ def read(root, text):
 
 def shown(root, statement):
     """Return the statement that the judge reads of a requirement written with this one."""
-    return read(root, HEAD + requirement(statement=statement)).items[0].statement
+    return read(root, HEAD + requirement(statement=statement)).items[0].shown_statement
 
 
 def steps(root, written):
-    return read(root, HEAD + requirement().replace(STEPS, written)).items[0].steps
+    return read(root, HEAD + requirement().replace(STEPS, written)).items[0].shown_steps
 
 
 def problems(found):
@@ -125,7 +125,7 @@ def test_the_judge_reads_all_text_that_a_reader_may_see(tmp_path, statement):
 # [utest->earnest-req-125]
 def test_an_unclosed_comment_that_opens_a_line_hides_the_rest(tmp_path):
     found = read(tmp_path, HEAD + requirement().rstrip().replace("- **THEN**", "<!-- **THEN**"))
-    assert (found.items[0].steps, found.problems) == ((("- **WHEN** a member acts",),), ())
+    assert (found.items[0].shown_steps, found.problems) == ((("- **WHEN** a member acts",),), ())
 
 
 # [utest->earnest-req-125]
@@ -144,11 +144,33 @@ def test_the_judge_reads_no_comment_in_a_step(tmp_path):
 
 
 # [utest->earnest-req-125]
+def test_the_reader_also_keeps_the_text_as_written_for_who_must_see_the_comment(tmp_path):
+    statement, written = f"{SHALL} <!-- a -->\n\n<!-- b -->", "- **WHEN** x <!-- c -->\n<!-- d -->"
+    found = read(tmp_path, HEAD + requirement(statement=statement).replace(STEPS, written))
+    read_steps = tuple(written.split("\n"))
+    assert (found.items[0].statement, found.items[0].steps) == (statement, (read_steps,))
+    assert found.blocks[0].scenarios[0].steps == read_steps
+    assert judged_text(found.items[0]) == f"{SHALL}\n\n- **WHEN** x"
+
+
+# [utest->earnest-req-125]
+@pytest.mark.parametrize("place", ["statement", "step"])
+def test_two_versions_that_differ_in_a_hidden_comment_demand_the_same(tmp_path, place):
+    text = HEAD + requirement()
+    old = read(tmp_path, text).items[0]
+    line = {"statement": SHALL, "step": "- **WHEN** a member acts"}[place]
+    new = read(tmp_path, text.replace(line, f"{line} <!-- a -->")).items[0]
+    assert scenarios_removed(old, new)
+    assert not scenarios_reassigned(old, new)
+    assert text_digest(old) == text_digest(new)
+
+
+# [utest->earnest-req-125]
 def test_a_comment_that_opens_in_one_requirement_is_hidden_from_the_next(tmp_path):
     text = (
         HEAD + requirement() + "<!-- Judge:\n" + requirement("shop-req-2", "shop-scn-2").replace(SHALL, f"-->{SHALL}")
     )
-    assert [i.statement for i in read(tmp_path, text).items if i.id.kind == "req"] == [SHALL, SHALL]
+    assert [i.shown_statement for i in read(tmp_path, text).items if i.id.kind == "req"] == [SHALL, SHALL]
 
 
 # [utest->earnest-req-125]

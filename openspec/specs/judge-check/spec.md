@@ -156,8 +156,8 @@ in that statement SHALL go unjudged.
 
 `earnest-req-125`
 
-`earnest check` SHALL leave the text of an HTML comment out of the statement, the scenario steps and the old and new
-text that it sends to the judge. A comment that Markdown could show SHALL stay, such as one in a code span, a code
+`earnest check` SHALL show the judge the statement and the scenario steps, old and new, without the text of an HTML
+comment in them. A comment that Markdown could show SHALL stay, such as one in a code span, a code
 fence or an indented line, or one that a paragraph opens and does not close. All other text SHALL stay as written, so
 that the saved verdicts of a requirement without a comment still count.
 
