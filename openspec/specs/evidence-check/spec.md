@@ -691,11 +691,17 @@ this rule.
 `earnest-req-72`
 
 `earnest check` SHALL count a mutation as detected only when a linked test reports a failed setup, call or teardown in
-that mutation's run. A run that ends with exit 1 without one SHALL stop the check with exit 2 as incomplete. Its message
-SHALL name the mutant, its line and what to do instead. No setting SHALL change this rule.
+its run. A run that ends with exit 1 without one SHALL stop the check with exit 2 and name the mutant and its line. The
+same tests in the same order SHALL also pass on the unchanged Python code right before their first mutation and right
+after their last, with no other test between. Else the check SHALL exit 2 and name the test. No setting SHALL change it.
 
-**Chosen behaviour**: such a run is incomplete, not a survivor, because pytest stopped before the tests could pass or
-fail.
+**Chosen behaviour**: both are incomplete runs, not survivors, because nothing shows what the tests say about a mutation.
+
+**Reason**: mutmut runs only the tests that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
+
+**Chosen behaviour**: after a single mutation the last pass runs twice, because a test that fails every second time would pass once. Each worker counts its own mutations.
+
+**Limit**: a run that stops after 20 survivors skips the last pass, because its requirement fails anyway. A failure can still count as a detection when it comes from time or chance, or from something that workers share outside their copies. So can that of a test that fails for as many runs in a row as its set has mutations in a worker and then recovers, or that trips over what a real detection left, if this is gone before the last pass.
 
 #### Scenario: A hook that ends the mutation run detects nothing
 
@@ -724,6 +730,16 @@ fail.
   that checks the code after each test
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the requirement reaches evidenced and the check exits 0
+
+#### Scenario: A test that needs another test first detects nothing
+
+`earnest-scn-197`
+
+- **GIVEN** the repo maintainer has a slow BDD case and a fast unit test that run the production code without checking it
+- **AND** the unit test passes only after the BDD case, which is their order in the original run
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message names the unit test and says that it does not pass on the unchanged code in a mutation run's order
+- **AND** no assessment is saved and the check exits 2
 
 ### Requirement: A mutation run tries only measured mutants and ends once it has failed
 
@@ -810,8 +826,8 @@ SHALL NOT change which mutants count or what detects them. A setting that is not
 
 `earnest-req-106`
 
-`earnest check` SHALL stop a requirement's Python mutation run when one of its workers finishes no mutant for 900
-seconds, or when the run takes longer in total than `time_limit` under `[mutation]` in `earnest.toml`, by default 14400
+`earnest check` SHALL stop a requirement's Python mutation run when one of its workers finishes neither a mutant
+nor a run on the unchanged code for 900 seconds, or when the run takes longer in total than `time_limit` under `[mutation]` in `earnest.toml`, by default 14400
 seconds. It SHALL then end every process of the run, save nothing and exit 2 with the limit that was passed. Every other
 run of a tool SHALL keep its total of 900 seconds.
 

@@ -512,7 +512,7 @@ def version_3(tmp_path):
         "judge": {"requirements": {"checkout-req-2": {**V3_JUDGE_ENTRY, "note": "kept"}}, "source": "review"},
         "evidence": {
             "checkout-req-2": {
-                "key": {**ENTRY["key"], "detection": "linked-test-failure-v6"},
+                "key": {**ENTRY["key"], "detection": "linked-test-failure-v7"},
                 "result": "passed",
                 "details": {"detected": [11]},
             },

@@ -10,6 +10,7 @@ from tests.sarif import read, write
 KEEP = "import builtins; builtins.result = value()"
 TEARDOWN = "    from pkg.value import value\n    yield\n    assert value() == 1\n"  # the body of a fixture
 UNIT = f"{FOLDER}/tests/test_unit.py"
+STEPS = f"{FOLDER}/tests/steps/test_work.py"
 WRONG = "from pkg.value import value\n    if value() != 1:\n        "
 # mutmut first makes every changed function raise, and stops for a conftest.py that lets this through.
 SWALLOWED = """from pkg.value import value
@@ -30,11 +31,97 @@ NO_FAILURE = {
     "UsageError in sessionstart": f"import pytest\n\n\ndef pytest_sessionstart():\n    {WRONG}raise pytest.UsageError\n",
     "shouldfail in modifyitems": "def pytest_collection_modifyitems(session):\n"
     f"    {WRONG}session.shouldfail = 'wrong'\n",
+    "interrupt in conftest.py": f"{SWALLOWED}if wrong():\n    raise KeyboardInterrupt\n",
     "failing cleanup": "def check():\n    from pkg.value import value\n    assert value() == 1\n\n\n"
     "def pytest_configure(config):\n    config.add_cleanup(check)\n",
     "import of conftest.py": f"{SWALLOWED}assert not wrong()\n",
     "collection": f"{SWALLOWED}def pytest_generate_tests():\n    assert not wrong()\n",
 }
+
+
+_VALUE = "from pkg.value import value\n    "
+_SHARED = "import pytest\n\n\n@pytest.fixture(scope='session')\ndef ran():\n    return []\n"
+_SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest test, and pytest with the BDD case
+_HELD = "from pathlib import Path; held = Path('held'); held.mkdir()"
+_OTHER = "\n\ndef other():\n    return 1\n"
+_COUNT = "from pathlib import Path; count = len(list(Path().glob('*.log'))); Path(str(count) + '.log').touch()"
+_TOGGLE = "from pathlib import Path; out = Path('out'); there = out.exists(); (out.rmdir if there else out.mkdir)()"
+EVERY_SECOND = "fails every second time until another test cleans up"
+_LATER = f"{_SLOW}from pathlib import Path; from pkg.value import other\n    "
+_ROWS = """Feature: Work
+
+  @shop-scn-1
+  Scenario Outline: Work works
+    Then it works in <n>
+
+    Examples:
+      | n |
+      | 1 |
+      | 2 |
+"""
+# Tests that pass together in the configured order and check nothing about a mutant, as a unit test, a BDD step and more
+# production code. They share the list `ran` for as long as one pytest run takes.
+ORDER = {
+    "needs a test that then runs later": (f"assert ran; {_VALUE}value()", f"{_SLOW}ran.append(1); {_VALUE}value()", ""),
+    "fails after a test that then runs earlier": (
+        f"ran.append(1); {_VALUE}value()",
+        f"{_SLOW}assert not ran; {_VALUE}value()",
+        "",
+    ),
+    "needs a test that is not selected": (
+        f"assert ran; {_VALUE}value()",
+        "from pkg.value import other\n    ran.append(1); assert other() == 1",
+        _OTHER,
+    ),
+    # The first mutant is detected, but its failed test leaves the folder for the mutant of `other`.
+    "fails after a failed run": (
+        f"{_HELD}; from pkg.value import other, value\n    other(); assert value() == 1; held.rmdir()",
+        "from pkg.value import other, value\n    other(); value()",
+        _OTHER,
+    ),
+    # The last test runs only for the mutant of `other`, after that of `value`, and takes away what the first one left.
+    "fails after itself until another test cleans up": (
+        f"{_VALUE}value(); from pathlib import Path; Path('out').mkdir()",
+        f"{_LATER}[path.rmdir() for path in Path().glob('out')]; assert other() == 1",
+        _OTHER,
+    ),
+    EVERY_SECOND: (
+        f"{_TOGGLE}; {_VALUE}value(); assert not there",
+        f"{_LATER}[path.rmdir() for path in Path().glob('out')]; assert other() == 1",
+        _OTHER,
+    ),
+    "fails the third time until another test resets the count": (
+        f"{_COUNT}; {_VALUE}value(); assert count < 2",
+        f"{_LATER}assert other() == 1; [path.unlink() for path in Path().glob('*.log')]",
+        _OTHER,
+    ),
+}
+
+
+def order_dependent(root, unit, step, code):
+    """Give a project whose cases depend on what ran before them these bodies and more production code."""
+    small_package(root)
+    write(root, CONFTEST, _SHARED)
+    source = f"{FOLDER}/src/pkg/value.py"
+    write(root, source, read(root, source) + code)
+    for path, name, body in ((UNIT, "test_unit", unit), (STEPS, "works", step)):
+        test = read(root, path).replace(f"{_VALUE}assert value() == 1", body)
+        write(root, path, test.replace(f"{name}()", f"{name}(ran)"))
+    return root
+
+
+def order_dependent_rows(root):
+    """Give a project a BDD case whose second row needs the first one, which takes longer."""
+    order_dependent(root, f"{_VALUE}value()", "pass", "")
+    write(root, f"{FOLDER}/tests/features/work.feature", _ROWS)
+    body = f"import time; time.sleep(0.2 if n == '1' else 0)\n    assert n == '1' or ran\n    ran.append(n); {_VALUE}value()"
+    write(
+        root,
+        STEPS,
+        "from pytest_bdd import parsers, scenarios, then\n\n\nscenarios('work.feature')\n\n\n"
+        f"@then(parsers.parse('it works in {{n}}'))\ndef works(ran, n):\n    {body}\n",
+    )
+    return root
 
 
 def ended_without_failure(root, conftest):
