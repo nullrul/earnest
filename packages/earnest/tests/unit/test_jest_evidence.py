@@ -333,7 +333,7 @@ def test_a_check_changes_each_owners_operators_and_lint_reuses_the_result_from_f
         assert lint.after == run.after
     entry = saved(project)[REQ]
     assert entry["result"] == "passed"
-    assert entry["key"].keys() == {"regions", "tests", "tool", "detection", "bdd", "jest"}
+    assert entry["key"].keys() == {"regions", "tests", "tool", "detection", "pool", "bdd", "jest"}
     assert entry["key"]["tool"] == "jest 30.2.0"
     assert entry["key"]["jest"] == {"rule": jest_runner.RULE, "versions": VERSIONS, "tests": sorted([NEGATIVE, FIRST])}
     assert [part["node"] for part in entry["key"]["bdd"]] == [FIRST]
@@ -342,45 +342,92 @@ def test_a_check_changes_each_owners_operators_and_lint_reuses_the_result_from_f
     assert not repeat.questions
 
 
+def undetected(each, _):
+    return each
+
+
 # [utest->earnest-req-4]
-def test_a_survivor_is_reported_at_its_original_line_for_its_owner_only(project, node, capsys):
+# [utest->earnest-req-127]
+def test_a_survivor_is_reported_at_its_original_line_for_each_owner(project, node, capsys):
+    node.changed = undetected
+    run = invoke(project, capsys, "check")
+    assert run.code == 1
+    assert [located(finding) for finding in run.results] == [(SIGN, 3)] * 2
+    for req, finding in zip((REQ, REST), run.results, strict=True):
+        assert req in finding["message"]["text"]
+        assert "the mutant < to >= (column 13) survives the tests" in finding["message"]["text"]
+    assert run.levels == {REQ: "judged", REST: "judged"}
+    assert {req: entry["result"] for req, entry in saved(project).items()} == {REQ: "failed", REST: "failed"}
+
+
+# [utest->earnest-req-128]
+def test_an_owner_whose_cases_detect_nothing_fails_although_others_detect_the_change(project, node, capsys):
     node.changed = lambda each, _: each if each["node"] in (NEGATIVE, FIRST) else detected(each, _)
     run = invoke(project, capsys, "check")
     assert run.code == 1
     (finding,) = run.results
     assert located(finding) == (SIGN, 3)
-    assert REQ in finding["message"]["text"]
-    assert "the mutant < to >= (column 13) survives the tests" in finding["message"]["text"]
+    assert f"`{REQ}`" in finding["message"]["text"]
+    assert "its own linked tests catch none of the 1 mutants" in finding["message"]["text"]
     assert run.levels == {REQ: "judged", REST: "evidenced"}
     assert {req: entry["result"] for req, entry in saved(project).items()} == {REQ: "failed", REST: "passed"}
+
+
+# [utest->earnest-req-127]
+# [utest->earnest-req-128]
+@pytest.mark.parametrize("weak", [(NEGATIVE, FIRST), (POSITIVE, SECOND)], ids=["first", "second"])
+def test_a_change_that_one_owner_detects_counts_for_another_that_detects_a_second_one(project, node, capsys, weak):
+    write(project, SIGN, SOURCE.replace("value < 0", "value - 1 < 0 - 1"))
+    text = "value - 1 < 0 - 1"
+    changes = [
+        {**CHANGE, "operator": operator, "replacement": other, "column": CHANGE["column"] - 6 + at}
+        for operator, other, at in [
+            ("-", "+", text.index("-")),
+            ("<", ">=", text.index("<")),
+            ("-", "+", text.rindex("-")),
+        ]
+    ]
+    for each in node.original:
+        each["sites"] = changes
+    node.changed = lambda each, mutation: (
+        each if each["node"] in weak and mutation["operator"] == "<" else detected(each, mutation)
+    )
+    run = invoke(project, capsys, "check")
+    assert run.code == 0, run.err
+    assert run.levels == {REQ: "evidenced", REST: "evidenced"}
 
 
 # [utest->earnest-req-61]
 # [utest->earnest-req-62]
 def test_a_typescript_survivor_is_marked_confirmed_and_shown_like_a_python_one(project, node, capsys):
-    node.changed = lambda each, _: each if each["node"] in (NEGATIVE, FIRST) else detected(each, _)
+    node.changed = undetected
     text = invoke(project, capsys, "check").results[0]["message"]["text"]
     assert "turns `if (value < 0) {` into `if (value >= 0) {`" in text
     fingerprint = re.search(rf"`\*\*Equivalent\*\*: {REQ} at ([0-9a-f]{{32}}), <reason>`", text)[1]
     write(
         project,
         SPEC,
-        FILES[SPEC].replace("`shop-req-1`\n", f"`shop-req-1`\n\n**Equivalent**: {REQ} at {fingerprint}, same\n"),
+        FILES[SPEC]
+        .replace("`shop-req-1`\n", f"`shop-req-1`\n\n**Equivalent**: {REQ} at {fingerprint}, same\n")
+        .replace("`shop-req-2`\n", f"`shop-req-2`\n\n**Equivalent**: {REST} at {fingerprint}, same\n"),
     )
     answers = json.loads((project / "stub.json").read_text())
-    answers[REQ]["equivalent"] = {fingerprint: {"result": "equivalent", "reasoning": "It is."}}
+    for req in (REQ, REST):
+        answers[req]["equivalent"] = {fingerprint: {"result": "equivalent", "reasoning": "It is."}}
     write(project, "stub.json", json.dumps(answers))
     with patch.object(judge.Stub, "equivalent", autospec=True, side_effect=judge.Stub.equivalent) as asked:
         run = invoke(project, capsys, "check")
-    ((_, subject, name, question),) = [call.args for call in asked.call_args_list]
+    (_, subject, name, question), other = [call.args for call in asked.call_args_list]
     assert (subject, name) == (REQ, fingerprint)
+    assert other[1:3] == (REST, fingerprint)
     assert SOURCE in question
     assert SOURCE.replace("value < 0", "value >= 0").rstrip() in question
     assert run.code == 0, run.err
-    (note,) = run.results
-    assert note["ruleId"] == "earnest/equivalent"
-    assert f"{SIGN}:3" in note["message"]["text"]
-    assert run.levels == {REQ: "judged", REST: "evidenced"}  # no test detected any change for REQ
+    for note in run.results:
+        assert note["ruleId"] == "earnest/equivalent"
+        assert f"{SIGN}:3" in note["message"]["text"]
+    assert len(run.results) == 2
+    assert run.levels == {REQ: "judged", REST: "judged"}  # no test detected any change
     write(project, SIGN, SOURCE + "// edited\n")
     run = invoke(project, capsys, "check")
     assert run.code == 1
@@ -388,7 +435,7 @@ def test_a_typescript_survivor_is_marked_confirmed_and_shown_like_a_python_one(p
 
 
 # [utest->earnest-req-4]
-def test_a_later_error_keeps_only_a_finished_owners_survivor(project, node, capsys):
+def test_an_error_in_the_cases_of_a_later_owner_leaves_a_survivor_open(project, node, capsys):
     def change(each, _):
         return each if each["node"] in (NEGATIVE, FIRST) else {**each, **failure(assertion=False)}
 
@@ -401,7 +448,7 @@ def test_a_later_error_keeps_only_a_finished_owners_survivor(project, node, caps
         evidence.verified_survivors.reset(token)
     assert run.code == 2
     assert run.after is None
-    assert survivors == {REQ: "failed"}
+    assert survivors == {}  # the later cases might have detected the change
 
 
 # [utest->earnest-req-5]
@@ -421,8 +468,8 @@ def test_an_empty_operator_inventory_gives_no_detection(project, node, capsys):
 def test_a_campaign_must_give_one_outcome_for_each_executed_operator(project, node, capsys, monkeypatch, omitted):
     campaign = jest_runner.campaign
 
-    def partial(*args):
-        found = campaign(*args)
+    def partial(*args, **options):
+        found = campaign(*args, **options)
         foreign = [evidence.Mutant(SIGN, 4, found[0].key, 1, found[0].subject)]
         return {"all": [], "one": found[1:], "repeated": found * 2, "foreign": foreign}[omitted]
 
@@ -434,12 +481,13 @@ def test_a_campaign_must_give_one_outcome_for_each_executed_operator(project, no
 
 
 # [utest->earnest-req-5]
-def test_a_binding_edit_or_another_package_version_invalidates_only_what_it_reaches(project, node, capsys):
+# [utest->earnest-req-129]
+def test_a_binding_edit_or_another_package_version_invalidates_every_result_that_rests_on_it(project, node, capsys):
     assert invoke(project, capsys, "check").code == 0
     node.programs.clear()
     evidenced = {REQ: "evidenced", REST: "evidenced"}
     write(project, STEPS, FILES[STEPS] + "// edit\n")
-    assert invoke(project, capsys, "lint").levels == {**evidenced, REQ: "traced"}
+    assert invoke(project, capsys, "lint").levels == {REQ: "traced", REST: "traced"}
     write(project, STEPS, FILES[STEPS])
     assert invoke(project, capsys, "lint").levels == evidenced
     for name, version in [("jest", "30.3.0"), ("@babel/core", "7.30.0"), ("babel-jest", "31.0.0")]:
@@ -557,16 +605,21 @@ def test_a_mixed_requirement_needs_both_campaigns(project, node, capsys, monkeyp
     with_python(project, REQ)
     seen = []
 
-    def campaign(copy, req, regions, selection):
-        seen.append((req, [region.path for region in regions], selection.nodes))
-        code = python if req == REQ else 1
-        return [evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x_allowed__mutmut_1", code, req)]
+    def campaign(copy, owners, selection):
+        seen.append(
+            {req: ([region.path for region in owner.regions], owner.tests.nodes) for req, owner in owners.items()}
+        )
+        mutants = [
+            evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x_allowed__mutmut_1", python if req == REQ else 1, req)
+            for req in owners
+        ]
+        return evidence._Found(mutants, {each.subject: True for each in mutants if each.code})
 
     monkeypatch.setattr(evidence, "_campaign", campaign)
     if not typescript:
-        node.changed = lambda each, _: each if each["node"] in (NEGATIVE, FIRST) else detected(each, _)
+        node.changed = undetected
     run = invoke(project, capsys, "check")
-    assert seen[0] == (REQ, ["src/pkg/limit.py"], ("tests/test_limit.py::test_limit",))
+    assert seen[0][REQ] == (["src/pkg/limit.py"], ("tests/test_limit.py::test_limit",))
     assert (REQ, [FIRST, NEGATIVE]) in [(REQ, request["selected"]) for request in node.requests]
     passed = bool(python and typescript)
     assert run.code == int(not passed), run.err
@@ -575,7 +628,7 @@ def test_a_mixed_requirement_needs_both_campaigns(project, node, capsys, monkeyp
     assert key["tool"] == evidence.tool()
     assert key["jest"]["tests"] == sorted([NEGATIVE, FIRST])
     places = {located(finding) for finding in run.results if REQ in finding["message"]["text"]}
-    assert len(run.results) == len(places)
+    assert len(run.results) == (2 if python and not typescript else len(places))  # the other owner's line too
     assert places == (set() if passed else {(SIGN, 3) if python else ("src/pkg/limit.py", 2)})
 
 
@@ -585,7 +638,10 @@ def test_an_omitted_typescript_campaign_after_a_python_detection_saves_nothing(p
     monkeypatch.setattr(
         evidence,
         "_campaign",
-        lambda _copy, req, *_: [evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x__mutmut_1", 1, req)],
+        lambda _copy, owners, _: evidence._Found(
+            [evidence.Mutant("src/pkg/limit.py", 2, "pkg.limit.x__mutmut_1", 1, req) for req in owners],
+            dict.fromkeys(owners, True),
+        ),
     )
     node.changed = lambda *_: None
     run = invoke(project, capsys, "check")
@@ -617,12 +673,12 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
     assert not [command for command in node.programs if "node" in Path(command[0]).name]
     entry = saved(root)[LIMIT]
     item = measured.index.defined["req", 3]
-    # The literal key of this project before Jest support. Another value would discard every saved Python detection.
+    # The literal key of this project. Another value would discard every saved Python detection.
     assert entry["key"] == {
         "regions": "sha256:8b4b80e14dbff1c9f1c24ebc7f6eef70d96828b2adea8be3dabd9a684a0777e9",
         "tests": "sha256:d77aaf14e4d347dabd07901fa3320ed1767367e03ce9fbf19a6bb791cc60cf59",
         "tool": evidence.tool(),
-        "detection": "linked-test-failure-v7",
+        "detection": "linked-test-failure-v8",
         "bdd": [
             {
                 "scenario": "shop-scn-3",
@@ -633,6 +689,19 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
                 "digest": "sha256:b44b947db39fd3a9b938f549c2286efe7161a0e7e301101df87282f6aae37560",
             }
         ],
+        "pool": {
+            "tests": "sha256:801ac61847bfd8212bb635dad8c4be9ecc92880012d7801b719b7233fb713645",
+            "files": [
+                {
+                    "path": "tests/limit.feature",
+                    "digest": "sha256:58caf72cdb00995734c240382bdfa1308ddae87bc9a85bea36880a90987eb5e4",
+                },
+                {
+                    "path": "tests/test_steps.py",
+                    "digest": "sha256:c96851551dbda000ef6679a318af141cb5e4e7d73732b840c707f3503b2e4e08",
+                },
+            ],
+        },
     }
     assert evidence._KeyInputs(root, measured.index, evidence.tool()).key(item) == entry["key"]
     assert run.levels[LIMIT] == "evidenced"

@@ -1,4 +1,4 @@
-"""Use real per-requirement mutation runs to distinguish shared code from shared detection."""
+"""Use real mutation runs over code that several requirements share."""
 
 import json
 from shutil import copytree, ignore_patterns
@@ -6,43 +6,13 @@ from unittest.mock import patch
 
 from pytest_bdd import given, scenarios, then, when
 
-from earnest import coverage, evidence
-from tests.bdd_support import pair
-from tests.judge_support import answer
+from earnest import coverage, evidence, reporter
+from tests.counts_support import FIRST, SECOND, SOURCE, counts
 from tests.open_changes_support import invoke
-from tests.sarif import located, read, write
-from tests.spec_text import SPEC, block, spec
+from tests.sarif import located, read, record, write
 
 
 scenarios("bdd_mutations.feature")
-
-SOURCE = "src/pkg/counts.py"
-FIRST, SECOND = "shop-req-1", "shop-req-2"
-IMPORT = "from pkg.counts import count"
-
-
-def counts(files_repo, body, cases):
-    requirements, files, answers = [], {}, {}
-    for number, (name, statement, unit, _) in enumerate(cases, 1):
-        requirement = f"shop-req-{number}"
-        scenario = f"shop-scn-{number}"
-        requirements.append(block(name, requirement, scenario, statement=statement))
-        path = f"tests/test_counter_{number}.py"
-        files[path] = f"{IMPORT}\n\n# [utest->{requirement}]\ndef test_count():\n    {unit}\n"
-        answers[requirement] = {"implemented": answer(file=SOURCE, line=2), "tested": answer(file=path, line=5)}
-    root = files_repo(
-        {
-            SPEC: spec(*requirements),
-            "src/pkg/__init__.py": "",
-            SOURCE: body,
-            "pytest.ini": "[pytest]\npythonpath = src\n",
-            "stub.json": json.dumps(answers),
-            **files,
-        }
-    )
-    for number, (name, _, _, example) in enumerate(cases, 1):
-        pair(root, f"shop-scn-{number}", f"{name} works", imports=IMPORT, assertion=example)
-    return root
 
 
 @given(
@@ -64,19 +34,52 @@ def branches(files_repo):
     )
 
 
+NEXT = "def count(n):\n    return n + 1\n"  # two mutants: `n - 1` and `n + 2`
+EXACT, HALF, NOTHING = "assert count(1) == 2", "assert count(1) > 1", "assert count(1) is not None"
+
+
+def shared(files_repo, first, second):
+    """Give two requirements one line. Each test text goes into both a unit test and a BDD case, or as a pair."""
+    texts = [each if isinstance(each, tuple) else (each, each) for each in (first, second)]
+    names = [("First count", "The first count SHALL be one more."), ("Next count", "The next count SHALL be one more.")]
+    return counts(files_repo, NEXT, [(*name, *text) for name, text in zip(names, texts, strict=True)])
+
+
 @given(
-    "the repo maintainer has two requirements for a shared count and only the second BDD case checks it exactly",
+    "the repo maintainer has a shared count that the first tests check in part and only the second BDD case exactly",
     target_fixture="repo",
 )
-def shared(files_repo):
-    return counts(
-        files_repo,
-        "def count():\n    return 1\n",
-        [
-            ("Initial count", "The initial count SHALL be one.", "assert count() > 0", "assert count() > 0"),
-            ("Default count", "The default count SHALL be one.", "assert count() > 0", "assert count() == 1"),
-        ],
-    )
+def shared_detection(files_repo):
+    return shared(files_repo, HALF, (HALF, EXACT))
+
+
+@given(
+    "the repo maintainer has two requirements whose tests miss the same change of a shared count", target_fixture="repo"
+)
+def shared_miss(files_repo):
+    return shared(files_repo, HALF, HALF)
+
+
+@given("a test without a tag checks that count exactly")
+def untagged(repo):
+    write(repo, "tests/test_free.py", f"from pkg.counts import count\n\ndef test_free():\n    {EXACT}\n")
+
+
+@given(
+    "the repo maintainer has two requirements for a shared count and only the tests of the second detect a change",
+    target_fixture="repo",
+)
+def no_own_detection(files_repo):
+    return shared(files_repo, NOTHING, EXACT)
+
+
+@given("the coding agent has checked two requirements that share a line and both are evidenced", target_fixture="repo")
+def both_checked(files_repo, capsys):
+    repo = shared(files_repo, HALF, EXACT)
+    result = invoke(repo, capsys, "check")
+    assert result.code == 0, result.err
+    assert invoke(repo, capsys, "lint").levels == {FIRST: "evidenced", SECOND: "evidenced"}
+    return repo
 
 
 @when("the coding agent checks the counts with the offline judge and real mutations", target_fixture="observed")
@@ -164,22 +167,96 @@ def bdd_failure(broken):
     assert result.before is result.after is None
 
 
-@then("the same mutation survives for the first requirement and is detected for the second")
+@then("both changes count as detected for both requirements")
 def owners(observed):
     _, _, mutants = observed
-    shared = [m for m in mutants if (m.path, m.line) == (SOURCE, 2)]
-    survivors = {m.key for m in shared if m.subject == FIRST and m.code == 0}
-    kills = {m.key for m in shared if m.subject == SECOND and m.code == 1}
-    assert survivors & kills
+    assert len(mutants) == 4
+    for req in (FIRST, SECOND):
+        assert [(m.path, m.line, m.code) for m in mutants if m.subject == req] == [(SOURCE, 2, 1)] * 2
 
 
-@then("only the first requirement gets a finding on the shared line and only the second reaches evidenced")
-def one_survivor(observed):
+@then("both requirements reach evidenced and the check exits 0")
+def both_evidenced(observed):
     result, _, _ = observed
-    (finding,) = result.results
-    assert finding["ruleId"] == "earnest/evidence-failed"
-    assert located(finding) == (SOURCE, 2)
-    assert finding["level"] == "error"
-    assert {obs["subject"] for obs in finding["properties"]["observations"]} == {FIRST}
+    assert result.code == 0, result.err
+    assert not result.results
+    assert result.levels == {FIRST: "evidenced", SECOND: "evidenced"}
+
+
+def subjects(result):
+    return [obs["subject"] for finding in result.results for obs in finding["properties"]["observations"]]
+
+
+@then("each requirement gets a surviving mutant error at the shared line")
+def missed_twice(observed):
+    result, _, _ = observed
+    assert sorted(subjects(result)) == [FIRST, SECOND]
+    for finding in result.results:
+        assert (finding["ruleId"], finding["level"]) == ("earnest/evidence-failed", "error")
+        assert located(finding) == (SOURCE, 2)
+        assert "survives the tests of every requirement" in finding["message"]["text"]
+
+
+@then("both requirements stay judged and the check exits 1")
+def both_judged(observed):
+    result, _, _ = observed
     assert result.code == 1, result.err
-    assert result.levels == {FIRST: "judged", SECOND: "evidenced"}
+    assert result.levels == {FIRST: "judged", SECOND: "judged"}
+
+
+@when("the coding agent checks it as it is, with --all-mutants and with three workers", target_fixture="runs")
+def each_way(repo, capsys):
+    found = [invoke(repo, capsys, "check"), invoke(repo, capsys, "check", "--all-mutants")]
+    write(repo, "earnest.toml", "[mutation]\nworkers = 3\n")
+    return [*found, invoke(repo, capsys, "check")]
+
+
+@then("each check reports only that the first requirement's own tests detect nothing, and exits 1")
+def only_own(runs):
+    for result in runs:
+        assert result.code == 1, result.err
+        assert subjects(result) == [FIRST]
+        assert located(result.results[0]) == (SOURCE, 2)
+        assert "its own linked tests catch none of the 2 mutants" in result.results[0]["message"]["text"]
+
+
+@then("only the second requirement reaches evidenced each time")
+def second_evidenced(runs):
+    assert [result.levels for result in runs] == [{FIRST: "judged", SECOND: "evidenced"}] * 3
+
+
+@when("the agent edits only the tagged test of the second requirement and runs earnest lint", target_fixture="linted")
+def edited_neighbour(repo, capsys):
+    path = "tests/test_counter_2.py"
+    write(repo, path, read(repo, path).replace("== 2", "== 2 and True"))
+    return invoke(repo, capsys, "lint")
+
+
+@then("both requirements are traced and the assessment is unchanged")
+def both_traced(linted):
+    assert linted.levels == {FIRST: "traced", SECOND: "traced"}
+    assert linted.before == linted.after
+
+
+@when(
+    "the saved list of linked tests of the first is removed, emptied or changed and earnest lint runs",
+    target_fixture="forged",
+)
+def forged_entries(repo, capsys):
+    held = record(repo)
+    key = held["evidence"][FIRST]["key"]
+    pool = key["pool"]
+    found = []
+    for wrong in (None, {}, [], {**pool, "tests": "sha256:0"}, {**pool, "files": []}, {**pool, "files": "x"}):
+        if wrong is None:
+            del key["pool"]
+        else:
+            key["pool"] = wrong
+        write(repo, reporter.RECORD, json.dumps(held))
+        found.append(invoke(repo, capsys, "lint"))
+    return found
+
+
+@then("the first requirement is traced each time and the second stays evidenced")
+def forgery_ignored(forged):
+    assert [run.levels for run in forged] == [{FIRST: "traced", SECOND: "evidenced"}] * len(forged)

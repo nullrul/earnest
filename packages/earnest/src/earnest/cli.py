@@ -152,8 +152,8 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
     check.add_argument(
         "--all-mutants",
         action="store_true",
-        help=f"try every mutant of the measured Python code, also after the {evidence.SURVIVOR_LIMIT} survivors that"
-        " otherwise end a requirement's run; the exit code follows the same rules",
+        help=f"try every mutant of the measured Python code, also one that only requirements with"
+        f" {evidence.SURVIVOR_LIMIT} survivors measure; the exit code follows the same rules",
     )
     args = parser.parse_args(argv)
     if args.change and len(args.change) > 1:

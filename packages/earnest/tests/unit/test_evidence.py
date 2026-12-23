@@ -372,7 +372,7 @@ def stub_run(monkeypatch, mutmut=None):
     """Replace mutmut's process by mutmut(copy), whose None stands for a run that takes too long."""
     calls = []
 
-    def mutate(parts, req, files, time_limit):
+    def mutate(parts, label, files, time_limit):
         for part in parts:
             root = part.copy
             calls.append((part.command, root, {path.relative_to(root).as_posix() for path in root.rglob("*")}))
@@ -840,6 +840,12 @@ def requirement(found, name):
 KILLED = (mutant("src/pkg/core.py", 3, 1), mutant("src/pkg/other.py", 3, 1, subject="shop-req-2"))
 
 
+def proven(*mutants):
+    """Return the evidence of a run in which each requirement with a killed mutant caught one itself."""
+    own = {each.subject: True for each in mutants if each.code == 1}
+    return evidence.Evidence("mutmut 3.8.0", (), mutants, own=own)
+
+
 def entries(repo, levels, proof):
     found = scanned(repo)
     return evidence.entries(repo, found, levels, proof, evidence.evidence_failed(repo, found, proof))
@@ -848,13 +854,19 @@ def entries(repo, levels, proof):
 def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its_tests_and_the_tool(files_repo):
     repo = files_repo(EVIDENCE)
     found = scanned(repo)
-    proof = evidence.Evidence("mutmut 3.8.0", (), (*KILLED, mutant("src/pkg/other.py", 3, 0, subject="shop-req-2")))
+    proof = proven(*KILLED, mutant("src/pkg/other.py", 3, 0, subject="shop-req-2"))
     held = entries(repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, proof)
     item = requirement(found, "shop-req-1")
     code = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["implemented"]))
     tests = evidence.region_hash(repo, judge.regions(found, item, judge.KINDS["tested"]))
     assert held["shop-req-1"] == {
-        "key": {"regions": code, "tests": tests, "tool": "mutmut 3.8.0", "detection": "linked-test-failure-v7"},
+        "key": {
+            "regions": code,
+            "tests": tests,
+            "tool": "mutmut 3.8.0",
+            "detection": "linked-test-failure-v8",
+            "pool": {"tests": held["shop-req-2"]["key"]["pool"]["tests"], "files": []},
+        },
         "result": "passed",
     }
     assert held["shop-req-2"]["result"] == "failed"
@@ -865,7 +877,7 @@ def test_only_a_judged_requirement_with_no_failure_passes_and_one_the_run_reache
     files_repo,
 ):
     repo = files_repo(EVIDENCE)
-    clean = evidence.Evidence("mutmut 3.8.0", (), KILLED)
+    clean = proven(*KILLED)
     assert set(entries(repo, {"shop-req-1": "traced", "shop-req-2": "judged"}, clean)) == {"shop-req-2"}
     failing = evidence.Evidence("mutmut 3.8.0", ("tests/test_core.py::test_one",), ())  # so mutmut never ran
     held = entries(repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, failing)
@@ -875,7 +887,7 @@ def test_only_a_judged_requirement_with_no_failure_passes_and_one_the_run_reache
 def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regions(files_repo):
     repo = files_repo(EVIDENCE)
     levels = {"shop-req-1": "judged", "shop-req-2": "judged"}
-    outside = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/other.py", 3, 1, subject="shop-req-2"),))
+    outside = proven(mutant("src/pkg/other.py", 3, 1, subject="shop-req-2"))
     assert {req: entry["result"] for req, entry in entries(repo, levels, outside).items()} == {"shop-req-2": "passed"}
     assert entries(repo, levels, evidence.Evidence("mutmut 3.8.0", (), ())) == {}
 
@@ -890,9 +902,7 @@ def test_a_requirement_with_no_impl_region_of_a_mutated_file_gets_no_entry(files
     repo = files_repo(
         {**EVIDENCE, "src/pkg/other.py": "def other():\n    return 3\n", "web/u.ts": "export const u = 2;\n"}
     )
-    held = entries(
-        repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED)
-    )
+    held = entries(repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, proven(*KILLED))
     assert set(held) == {"shop-req-1"}
 
 
@@ -940,30 +950,53 @@ def test_each_requirement_keeps_exactly_one_level():
 
 # [utest->earnest-req-4]
 @pytest.mark.parametrize(("weak", "strong"), [("shop-req-1", "shop-req-2"), ("shop-req-2", "shop-req-1")])
-def test_a_mutation_kill_belongs_only_to_its_own_requirement(files_repo, weak, strong):
+def test_a_survivor_or_a_catch_counts_only_for_the_requirement_it_is_listed_under(files_repo, weak, strong):
     repo = files_repo(REGIONS)
     path = "src/pkg/lines.py"
     killed = mutant(path, 8, 1, subject=strong)
     missed = mutant(path, 8, 0, subject=weak)
     assert raised(repo, killed, missed) == [(path, 8, "earnest/evidence-failed", weak)]
     levels = dict.fromkeys((weak, strong), "judged")
-    only_strong = evidence.Evidence("mutmut 3.8.0", (), (killed,))
+    only_strong = proven(killed)
     assert set(entries(repo, levels, only_strong)) == {strong}
-    both = evidence.Evidence("mutmut 3.8.0", (), (missed, killed))
+    both = proven(missed, killed)
     assert {req: data["result"] for req, data in entries(repo, levels, both).items()} == {
         strong: "passed",
         weak: "failed",
     }
 
 
+# [utest->earnest-req-128]
+def test_a_requirement_whose_own_tests_caught_nothing_fails_at_the_first_caught_line(files_repo):
+    repo = files_repo(REGIONS)
+    path = "src/pkg/lines.py"
+    killed = [mutant(path, line, 1, f"x_both__mutmut_{line}", subject=req) for req in LEVELS for line in (8, 7)]
+    levels = {"shop-req-1": "judged", "shop-req-2": "judged"}
+    proof = replace(proven(*killed), own={"shop-req-1": True, "shop-req-2": False})
+    (finding,) = evidence.evidence_failed(repo, scanned(repo), proof)
+    assert (finding.path, finding.line, finding.rule) == (path, 7, "earnest/evidence-failed")
+    assert finding.subject == "shop-req-2"
+    assert "its own linked tests catch none of the 2 mutants" in finding.message
+    assert {req: each["result"] for req, each in entries(repo, levels, proof).items()} == {
+        "shop-req-1": "passed",
+        "shop-req-2": "failed",
+    }
+
+
+# [utest->earnest-req-128]
+def test_a_kill_without_a_proven_catch_of_its_own_never_passes(files_repo):
+    repo = files_repo(EVIDENCE)
+    assert entries(repo, {"shop-req-1": "judged"}, replace(proven(*KILLED), own={})) == {}
+
+
 # [utest->earnest-req-5]
 def test_legacy_pass_matches_the_files_but_cannot_prove_test_detection(files_repo):
     repo = files_repo(EVIDENCE)
     req = "shop-req-1"
-    held = entries(repo, {req: "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
+    held = entries(repo, {req: "judged"}, proven(*KILLED))
     current = {req: held[req]["key"].copy()}
     assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "evidenced"}
-    for legacy in ("test-failure-v1", *(f"linked-test-failure-v{number}" for number in range(1, 7))):
+    for legacy in ("test-failure-v1", *(f"linked-test-failure-v{number}" for number in range(1, 8))):
         held[req]["key"]["detection"] = legacy
         assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
     held[req]["key"].pop("detection", None)
@@ -985,7 +1018,7 @@ def test_an_entry_counts_only_under_the_key_of_the_current_work_tree_and_the_ins
 ):
     repo = files_repo(EVIDENCE)
     floor = "judged" if judged else "traced"
-    held = entries(repo, {"shop-req-1": "judged"}, evidence.Evidence("mutmut 3.8.0", (), KILLED))
+    held = entries(repo, {"shop-req-1": "judged"}, proven(*KILLED))
     assert held["shop-req-1"]["result"] == "passed"
 
     def level():
@@ -1065,26 +1098,37 @@ def bound_cases(files_repo):
     return repo, replace(scanned(repo), bdd_nodes=nodes)
 
 
-# [utest->earnest-req-4]
-def test_each_mutation_campaign_selects_only_its_owners_tagged_tests_and_exact_examples(bound_cases, monkeypatch):
+# [utest->earnest-req-127]
+def test_the_mutation_run_links_each_requirement_to_its_own_tagged_tests_and_exact_examples(bound_cases, monkeypatch):
     repo, found = bound_cases
-    campaigns = {}
+    campaigns = []
 
-    def capture(copy, req, regions, selection):
-        assert req not in campaigns
-        campaigns[req] = selection
-        return ()
+    def capture(copy, owners, selection):
+        campaigns.append(({req: owner.tests for req, owner in owners.items()}, selection))
+        return evidence._Found()
 
     monkeypatch.setattr(evidence, "_tool", lambda: "mutmut 3.8.0")
     monkeypatch.setattr(evidence, "_campaign", capture)
     evidence.gather(repo, found, JUDGED, failing=())
-    assert campaigns == {
-        "shop-req-1": evidence._Selection(
-            tuple(sorted(["tests/test_core.py::test_one", "tests/test_core.py::test_size", *OUTLINE])),
-            frozenset(OUTLINE),
-        ),
-        "shop-req-2": evidence._Selection(("tests/test_other.py::test_other", U_NODE), frozenset({U_NODE})),
+    one = tuple(sorted(["tests/test_core.py::test_one", "tests/test_core.py::test_size", *OUTLINE]))
+    two = ("tests/test_other.py::test_other", U_NODE)
+    ((tests, selection),) = campaigns
+    assert tests == {
+        "shop-req-1": evidence._Selection(one, frozenset(OUTLINE)),
+        "shop-req-2": evidence._Selection(two, frozenset({U_NODE})),
     }
+    assert selection == evidence._Selection(tuple(sorted([*one, *two])), frozenset([*OUTLINE, U_NODE]))
+
+
+# [utest->earnest-req-127]
+def test_a_function_that_one_requirement_tags_selects_the_examples_of_another_only_once():
+    function = evidence.test_name(OUTLINE[0])
+    owners = {
+        "shop-req-1": evidence._Owner((), frozenset(), evidence._Selection(OUTLINE, frozenset(OUTLINE))),
+        "shop-req-2": evidence._Owner((), frozenset(), evidence._Selection((function, U_NODE), frozenset({U_NODE}))),
+    }
+    selection = evidence._union(owners, (), evidence._Effort())
+    assert selection == evidence._Selection((function, U_NODE), frozenset({U_NODE}))
 
 
 def test_mutation_confirmation_requires_exact_outline_suffixes_but_accepts_ordinary_parameter_groups(tmp_path):
@@ -1125,7 +1169,7 @@ def test_mutation_confirmation_requires_the_exact_plain_bdd_node(tmp_path, obser
 @pytest.fixture
 def binding_history(bound_cases, monkeypatch):
     repo, found = bound_cases
-    proof = evidence.Evidence("mutmut 3.8.0", (), KILLED)
+    proof = proven(*KILLED)
     held = evidence.entries(repo, found, JUDGED, proof, ())
     measured_code = {}
     for number, (path, value) in enumerate([("src/pkg/core.py", 1), ("src/pkg/other.py", 3)], start=1):
@@ -1142,11 +1186,12 @@ def binding_history(bound_cases, monkeypatch):
 
     static = build_index(specs.read(repo), adapters.scan(repo))
 
-    def lint(entries, *, implementation=None):
+    def lint(entries, *, implementation=None, rescan=False):
         recorded = deepcopy(measured_code)
         if implementation is not None:
             recorded["shop-req-1"]["regions"][0]["path"] = implementation
-        return evidence.keys(repo, static, entries, recorded={"requirements": recorded}, version=reporter.VERSION)
+        index = build_index(specs.read(repo), adapters.scan(repo)) if rescan else static
+        return evidence.keys(repo, index, entries, recorded={"requirements": recorded}, version=reporter.VERSION)
 
     return held, lint
 
@@ -1175,7 +1220,9 @@ def test_detection_key_binds_each_example_to_its_own_node_and_executable_sources
 
 
 @pytest.mark.parametrize("source", BINDING)
-def test_file_only_rehash_invalidates_only_the_owner_of_a_changed_binding_or_step(bound_cases, binding_history, source):
+def test_file_only_rehash_invalidates_every_requirement_after_an_edit_of_a_binding_or_step(
+    bound_cases, binding_history, source
+):
     repo, found = bound_cases
     held, lint = binding_history
     traced = dict.fromkeys(held, "traced")
@@ -1185,11 +1232,99 @@ def test_file_only_rehash_invalidates_only_the_owner_of_a_changed_binding_or_ste
     fresh = evidence._KeyInputs(repo, found, "mutmut 3.8.0").key(requirement(found, "shop-req-1"))
     old = held["shop-req-1"]["key"]
     assert fresh["bdd"] != old["bdd"]
-    assert {**fresh, "bdd": old["bdd"]} == old
-    assert evidence.evidenced(traced, held, lint(held), judged=False) == {
-        "shop-req-1": "traced",
-        "shop-req-2": "evidenced",
-    }
+    assert fresh["pool"] != old["pool"]
+    assert {**fresh, "bdd": old["bdd"], "pool": old["pool"]} == old
+    now = lint(held)
+    assert {**now["shop-req-2"], "pool": None} == {**held["shop-req-2"]["key"], "pool": None}
+    assert evidence.evidenced(traced, held, now, judged=False) == traced
+
+
+OTHER_TEST = "tests/test_other.py"
+CHANGES = {
+    "another requirement's test is edited": (OTHER_TEST, "assert other() == 3", "assert other() > 0"),
+    "another requirement's test moves": (OTHER_TEST, "from pkg", "\nfrom pkg"),
+    "a linked test is added": (
+        OTHER_TEST,
+        "\n# [utest",
+        "\n# [itest->shop-req-2]\ndef test_new():\n    pass\n# [utest",
+    ),
+    "a linked test is removed": (OTHER_TEST, "# [utest->shop-req-2]\n", ""),
+    "another requirement's step file is edited": ("tests/test_shop_scn_2.py", "== 3", "> 0"),
+    "another requirement's feature is edited": ("tests/shop_scn_2.feature", "Feature:", "Feature: New"),
+    "another requirement's scenario loses its tag": ("tests/shop_scn_2.feature", "@shop-scn-2", ""),
+    "another scenario leaves the spec": ("openspec/specs/pkg/spec.md", "`shop-scn-2`", "`shop-scn-9`"),
+}
+
+
+# [utest->earnest-req-129]
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_change_to_any_linked_test_takes_the_evidence_of_every_requirement(bound_cases, binding_history, change):
+    repo, _ = bound_cases
+    held, lint = binding_history
+    own = "shop-req-1"
+    assert lint(held, rescan=True)[own] == held[own]["key"]
+    path, old, new = CHANGES[change]
+    text = (repo / path).read_text()
+    assert old in text
+    (repo / path).write_text(text.replace(old, new, 1))
+    levels = evidence.evidenced({own: "traced"}, held, lint(held, rescan=True), judged=False)
+    assert levels == {own: "traced"}
+
+
+# [utest->earnest-req-129]
+def test_an_untagged_test_or_a_missing_step_file_keeps_or_drops_the_evidence(bound_cases, binding_history):
+    repo, _ = bound_cases
+    held, lint = binding_history
+    write(repo, "tests/test_free.py", "def test_free():\n    pass\n")
+    assert lint(held, rescan=True) == {req: entry["key"] for req, entry in held.items()}
+    (repo / "tests/test_shop_scn_2.py").unlink()
+    assert lint(held, rescan=True) == {}
+
+
+# [utest->earnest-req-129]
+def test_a_record_without_the_right_linked_tests_is_not_credited(bound_cases, binding_history):
+    _, found = bound_cases
+    held, lint = binding_history
+    owner = "shop-req-1"
+    key = held[owner]["key"]
+    pool, rows = key["pool"], key["pool"]["files"]
+    paths = sorted([*BINDING, "tests/a.feature", "tests/shop_scn_2.feature", "tests/test_shop_scn_2.py"])
+    assert [row["path"] for row in rows] == paths
+    zero = "sha256:" + "0" * 64
+    without = {field: value for field, value in key.items() if field != "pool"}
+    forged = [
+        without,
+        *[
+            {**key, "pool": bad}
+            for bad in (
+                None,
+                [],
+                {},
+                pool["tests"],
+                {"tests": pool["tests"]},
+                {**pool, "tests": zero},
+                {**pool, "tests": None},
+                {**pool, "extra": 1},
+                {**pool, "files": None},
+                {**pool, "files": []},
+                {**pool, "files": rows[1:]},
+                {**pool, "files": [*rows, rows[0]]},
+                {**pool, "files": rows[::-1]},
+                {**pool, "files": [{**rows[0], "digest": zero}, *rows[1:]]},
+                {**pool, "files": [{**rows[0], "path": 3}, *rows[1:]]},
+                {**pool, "files": [{**rows[0], "more": ""}, *rows[1:]]},
+                {**pool, "files": [*rows, {"path": "../outside.py", "digest": zero}]},
+            )
+        ],
+    ]
+    for bad in forged:
+        altered = {**held, owner: {"result": "passed", "key": bad}}
+        levels = evidence.evidenced({owner: "traced"}, altered, lint(altered), judged=False)
+        assert levels == {owner: "traced"}, bad
+    fresh = {owner: held[owner]}
+    malformed = {**held[owner], "key": {**key, "pool": []}}
+    assert evidence.merged({owner: {**malformed, "note": 1}}, {owner: malformed}, found, JUDGED)[owner] == malformed
+    assert evidence.merged({owner: {**fresh[owner], "note": 1}}, fresh, found, JUDGED)[owner]["note"] == 1
 
 
 def test_lint_rejects_legacy_incomplete_and_incompatible_binding_history(binding_history):

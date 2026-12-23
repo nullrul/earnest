@@ -244,7 +244,7 @@ def test_a_mark_does_not_replace_a_detected_mutation(tmp_path):
     campaign = evidence._campaign
 
     def undetected(*args):
-        return [each for each in campaign(*args) if each.code == 0]
+        return evidence._Found([each for each in campaign(*args).mutants if each.code == 0])
 
     with patch.object(evidence, "_campaign", undetected):
         found = run(root)
@@ -258,7 +258,12 @@ def test_a_mark_of_a_mutant_that_a_test_now_kills_is_reported(tmp_path):
     root = tmp_path / "project"
     confirmed(root)
     campaign = evidence._campaign
-    with patch.object(evidence, "_campaign", lambda *args: [replace(each, code=1) for each in campaign(*args)]):
+
+    def killed(*args):
+        found = campaign(*args)
+        return found._replace(mutants=[replace(each, code=1) for each in found.mutants])
+
+    with patch.object(evidence, "_campaign", killed):
         found = run(root)
     assert found.returncode == 0
     assert only(found, "earnest/equivalent-drift")["level"] == "warning"

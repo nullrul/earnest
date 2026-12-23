@@ -344,14 +344,15 @@ def _verdicts(test, line):
     return json.dumps({str(OWNER): {"implemented": answer(file=CODE, line=line), "tested": answer(file=test, line=4)}})
 
 
-def test_mutmut_runs_both_exact_outline_nodes_and_only_their_owners_tests(tmp_path, capsys, monkeypatch):
+def test_mutmut_runs_both_exact_outline_nodes_and_only_linked_tests(tmp_path, capsys, monkeypatch):
     _meters(tmp_path)
     write(tmp_path, "stub.json", _verdicts("tests/test_total.py", 7))
     campaign = evidence._campaign
     runs = []
 
-    def observe(copy, req, regions, tests):
-        found = campaign(copy, req, regions, tests)
+    def observe(copy, owners, tests):
+        found = campaign(copy, owners, tests)
+        (req,) = owners
         config = configparser.ConfigParser()
         config.read(copy / "setup.cfg")
         selected = config["mutmut"]["pytest_add_cli_args_test_selection"].strip().splitlines()
@@ -363,12 +364,12 @@ def test_mutmut_runs_both_exact_outline_nodes_and_only_their_owners_tests(tmp_pa
     checked = invoke(tmp_path, capsys, "check")
     assert checked.code == 0, checked.err
     assert checked.levels == {str(OWNER): "evidenced"}
-    ((owner, selected, executed, mutants),) = runs
+    ((owner, selected, executed, found),) = runs
     assert owner == str(OWNER)
     assert selected == [f"./{EAST}", f"./{WEST}", f"./{UNIT}"]
     assert executed == [EAST, WEST, UNIT]
     for line in (3, 4, 7):
-        codes = {m.code for m in mutants if (m.subject, m.path, m.line) == (owner, CODE, line)}
+        codes = {m.code for m in found.mutants if (m.subject, m.path, m.line) == (owner, CODE, line)}
         assert codes == {1}
 
 

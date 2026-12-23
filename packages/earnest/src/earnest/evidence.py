@@ -42,7 +42,7 @@ from earnest.reporter import Finding, canonical, evidence_message
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
 # Seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate. A mutation run may take them
-# for each mutant, up to the total of its requirement.
+# for each test and mutant, up to the total of its requirements.
 RUN_TIMEOUT = 900
 MUTATION_TIMEOUT = 4 * 60 * 60
 SURVIVOR_LIMIT = 20  # this many survivors fail a requirement as surely as all of them, and each reruns all its tests
@@ -56,7 +56,7 @@ _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
-_DETECTION = "linked-test-failure-v7"
+_DETECTION = "linked-test-failure-v8"
 _NO_COVER = DEFAULT_EXCLUDE[0]  # coverage's pattern of `# pragma: no cover`
 _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (U+01C1)
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
@@ -102,7 +102,7 @@ _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
 # Only a failed executable test proves detection. mutmut also labels pytest's internal error (3) a kill.
 _KILLED = frozenset({1})
 _NO_FAILURE = 256  # Earnest's own, above any exit code: the run ended with 1, but no test of it reported a failure
-_UNTRIED = 257  # Earnest's own too: enough others survived first, so the run stopped before this measured mutant
+_UNTRIED = 257  # Earnest's own too: each requirement of this measured mutant had failed, so the run left it out
 _OBSERVER = Path(__file__).with_name("mutmut_observer.py")
 _RUNNER = Path(__file__).with_name("mutmut_runner.py")
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
@@ -678,7 +678,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Mutant:
-    """One mutation outcome from the linked tests of a single requirement. None means unchecked."""
+    """One mutation outcome in a requirement's lines, from the linked tests of all requirements. None means unchecked."""
 
     path: str
     line: int
@@ -716,7 +716,9 @@ class Evidence:
     fingerprint, and `doubts` says why another marked mutant still counts. `unchecked` holds the errors and warnings
     about measured code that no mutation could check; a requirement they name is never evidenced. `blank` holds, apart
     from these, the errors of measured code with nothing to mutate, which only an `Unmutable` mark can clear: `check` asks
-    about those marks and moves the errors that stay into `unchecked`.
+    about those marks and moves the errors that stay into `unchecked`. `own` says whether a requirement's own linked
+    tests caught a mutant in its measured code. It lacks a requirement for which that was not settled, which then never
+    passes.
     """
 
     tool: str | None
@@ -727,6 +729,7 @@ class Evidence:
     doubts: Mapping[tuple[str, str], str] = field(default_factory=dict)
     unchecked: tuple[Finding, ...] = ()
     blank: tuple[Finding, ...] = ()
+    own: Mapping[str, bool] = field(default_factory=dict)
 
 
 def settled(found: Evidence, marks: equivalent.Settled) -> Evidence:
@@ -785,12 +788,13 @@ def gather(  # noqa: PLR0913 - the options are passed by name
     jest: "jest_runner.Result | None" = None,
     every: bool = False,
 ) -> Evidence:
-    """Measure each requirement with its own linked tests after the original run passes.
+    """Measure all requirements with the linked tests of all of them after the original run passes.
 
     mutmut runs only when failing, the failed tests of the original run, is empty, since mutmut's own stats run
     aborts on any failing test. A failing tagged test gives the result without mutmut. jest is the original Jest run
-    of a project with linked TypeScript tests. Each owner's TypeScript code is then changed under its Jest cases, and
-    mutmut is needed only for Python code. mutmut stops early on a requirement that fails anyway, unless every is set.
+    of a project with linked TypeScript tests. All linked TypeScript code is then changed under the Jest cases, and
+    mutmut is needed only for Python code. A mutant that lies only in requirements that failed anyway is not tried,
+    unless every is set.
 
     Raises:
         EvidenceError: mutmut is missing, of another major, or of another version in isolated mode; the copy's
@@ -811,52 +815,113 @@ def gather(  # noqa: PLR0913 - the options are passed by name
             raise EvidenceError(msg)
         return Evidence(name, tuple(failing), ())
 
-    mutants = []
+    python = {
+        req: (item, regions)
+        for req, (item, code) in selected.items()
+        if (regions := [region for region in code if region.path in files])
+    }
+    # Both languages must finish before a survivor in either one counts for its owner.
+    runs = [_python_campaign(source, python, inputs, every=every), _jest_campaign(index, selected, jest)]
+    mutants = [mutant for req in selected for run in runs for mutant in run.mutants if mutant.subject == req]
+    own = _own_catches(index, selected, mutants, runs)
     survivors = verified_survivors.get()
-    for req, (item, code) in selected.items():
-        regions = [region for region in code if region.path in files]
-        # Both languages must finish before a survivor in either one counts for this owner.
-        campaign = [
-            *(_python_campaign(source, item, regions, inputs[req], every=every) if regions else ()),
-            *_jest_campaign(index, item, jest),
-        ]
-        mutants.extend(campaign)
-        marked = {mark.fingerprint for mark in item.marks}  # these stay open until the judge has answered
-        if survivors is not None and any(
-            mutant.subject == req and mutant.fingerprint not in marked for mutant in counted(index, campaign)
-        ):
-            _verified_key(_KeyInputs(root, index, name), item, inputs[req])
+    if survivors is not None:
+        fresh = _KeyInputs(root, index, name)
+        for req in _open_survivors(index, selected, mutants).keys() | {
+            req for req, caught in own.items() if not caught
+        }:
+            _verified_key(fresh, selected[req][0], inputs[req])
             survivors[req] = "failed"
     hidden = _hidden(root, [region for _, code in selected.values() for region in code if region.path.endswith(".py")])
     checked = [_unchecked(req, code, mutants, hidden) for req, (_, code) in selected.items()]
     unchecked = tuple(each for found, _ in checked for each in found)
     blank = tuple(error for _, error in checked if error is not None)
-    return Evidence(name, (), tuple(mutants), inputs, unchecked=unchecked, blank=blank)
+    return Evidence(name, (), tuple(mutants), inputs, unchecked=unchecked, blank=blank, own=own)
+
+
+class _Found(NamedTuple):
+    """The mutants of a run, once for each requirement whose lines hold them, and which of these caught one itself."""
+
+    mutants: Sequence[Mutant] = ()
+    own: Mapping[str, bool] = {}
+
+
+def _open_survivors(
+    index: Index, selected: Mapping[str, tuple[Item, Sequence[Region]]], mutants: Iterable[Mutant]
+) -> Counter[str]:
+    """Count the survivors of each requirement that no mark names. The others stay open until the judge has answered."""
+    marks = {req: {mark.fingerprint for mark in item.marks} for req, (item, _) in selected.items()}
+    return Counter(
+        mutant.subject
+        for mutant in counted(index, mutants)
+        if not marks[mutant.subject] or mutant.fingerprint not in marks[mutant.subject]
+    )
+
+
+def _own_catches(
+    index: Index,
+    selected: Mapping[str, tuple[Item, Sequence[Region]]],
+    mutants: Iterable[Mutant],
+    runs: Iterable[_Found],
+) -> dict[str, bool]:
+    """Join both languages: one catch in either is enough. With a survivor the search for one stops, so it is open."""
+    failed = _open_survivors(index, selected, mutants)
+    own: dict[str, bool] = {}
+    for run in runs:
+        for req, caught in run.own.items():
+            own[req] = caught or own.get(req, False)
+    return {req: caught for req, caught in own.items() if caught or not failed[req]}
 
 
 def _python_campaign(
-    source: "_KeyInputs", item: Item, regions: Sequence[Region], expected: Mapping[str, object], *, every: bool
-) -> Sequence[Mutant]:
-    """Mutate one owner's Python code in a fresh copy that still matches the original inputs."""
+    source: "_KeyInputs",
+    selected: Mapping[str, tuple[Item, Sequence[Region]]],
+    expected: Mapping[str, Mapping[str, object]],
+    *,
+    every: bool,
+) -> _Found:
+    """Mutate the Python code of all requirements in one fresh copy that still matches the original inputs."""
+    if not selected:
+        return _Found()
     index = source.index
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         copy = _copy(source.root, Path(temporary).resolve() / "tree", index.scope)
-        _verified_key(_KeyInputs(copy, index, source.name, source.root), item, expected)
-        selection = _campaign_nodes(copy, index, item.id)
-        if not selection.nodes:  # an empty mutmut selection means the entire project
-            return ()
+        copied = _KeyInputs(copy, index, source.name, source.root)
+        for req, (item, _) in selected.items():
+            _verified_key(copied, item, expected[req])
         # mutmut runs in the test folder and names everything from there. Its results return with their full paths.
         found = settings(copy)
         folder = found.folder
-        local = [replace(region, path=within(folder, region.path)) for region in regions]
-        exact = frozenset(within(folder, node) for node in selection.exact)
+        owners = {}
+        for item in index.defined.values():
+            cases = _campaign_nodes(copy, index, item.id) if item.id.kind == "req" else _Selection((), frozenset())
+            if not cases.nodes:  # an empty mutmut selection means the entire project
+                continue
+            _, regions = selected.get(str(item.id), (item, ()))
+            owners[str(item.id)] = _Owner(
+                tuple(replace(region, path=within(folder, region.path)) for region in regions),
+                frozenset(mark.fingerprint for mark in item.marks),
+                _Selection(
+                    tuple(within(folder, node) for node in cases.nodes),
+                    frozenset(within(folder, node) for node in cases.exact),
+                ),
+            )
+        if not any(owner.regions for owner in owners.values()):
+            return _Found()
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
-        marks = frozenset(mark.fingerprint for mark in item.marks)
-        effort = _Effort(folder, marks, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
-        selection = _Selection(tuple(within(folder, node) for node in selection.nodes), exact, paths, effort)
+        effort = _Effort(folder, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
-        return [_from_root(folder, mutant) for mutant in _campaign(copy, str(item.id), local, selection)]
+        return _campaign(copy, owners, _union(owners, paths, effort))
+
+
+def _union(owners: Mapping[str, "_Owner"], paths: tuple[str, ...], effort: "_Effort") -> "_Selection":
+    """Select each linked case once. A function that one requirement tags holds the exact examples of another."""
+    functions = {node for owner in owners.values() for node in set(owner.tests.nodes) - owner.tests.exact}
+    exact = frozenset(
+        node for owner in owners.values() for node in owner.tests.exact if test_name(node) not in functions
+    )
+    return _Selection(tuple(sorted(functions | exact)), exact, paths, effort)
 
 
 def _from_root(folder: str, mutant: Mutant) -> Mutant:
@@ -864,20 +929,75 @@ def _from_root(folder: str, mutant: Mutant) -> Mutant:
     return replace(mutant, path=(PurePosixPath(folder) / mutant.path).as_posix())
 
 
-def _jest_campaign(index: Index, item: Item, jest: "jest_runner.Result | None") -> list[Mutant]:
-    """Change each operator the owner's Jest cases executed, and require exactly one outcome for each."""
-    nodes = _owned_jest_nodes(index, item)
-    if not nodes:
-        return []
+def _jest_campaign(
+    index: Index, selected: Mapping[str, tuple[Item, Sequence[Region]]], jest: "jest_runner.Result | None"
+) -> _Found:
+    """Change each operator that a linked Jest case executed, under one requirement's cases after the other.
+
+    A change that one of them detected needs no other. A requirement that detected none in its own lines then tries
+    those that others detected there.
+    """
+    owners = {
+        str(item.id): nodes
+        for item in index.defined.values()
+        if item.id.kind == "req" and (nodes := _owned_jest_nodes(index, item))
+    }
+    if not owners:
+        return _Found()
     if jest is None:
-        msg = f"jest: the original run of {item.id}'s TypeScript tests is missing, so no change can be checked"
+        msg = f"jest: the original run of {min(owners)}'s TypeScript tests is missing, so no change can be checked"
         raise EvidenceError(msg)
-    found = jest_runner.campaign(jest, str(item.id), nodes)
-    expected = [(site.path, site.line, site.key, str(item.id)) for site in jest_runner.sites(jest, nodes)]
-    if sorted((each.path, each.line, each.key, each.subject) for each in found) != sorted(expected):
-        msg = f"jest: the changes for {item.id} do not match the operators its tests ran, so its campaign is incomplete"
+    outcomes: dict[jest_runner.Site, Mutant] = {}
+    tried: dict[str, set[jest_runner.Site]] = {}
+    caught: dict[str, set[jest_runner.Site]] = {}
+    for req, nodes in owners.items():
+        sites = [
+            site
+            for site in jest_runner.sites(jest, nodes)
+            if site not in outcomes or outcomes[site].code not in _KILLED
+        ]
+        fresh = _jest_outcomes(jest, req, nodes, sites)
+        outcomes.update(fresh)
+        tried[req] = set(sites)
+        caught[req] = {site for site, mutant in fresh.items() if mutant.code in _KILLED}
+    mutants: list[Mutant] = []
+    own: dict[str, bool] = {}
+    for req in owners.keys() & selected.keys():
+        item, code = selected[req]
+        held = {site: replace(each, subject=req) for site, each in outcomes.items() if _inside(each, code)}
+        mutants += held.values()
+        killed = {site for site, mutant in held.items() if mutant.code in _KILLED}
+        if killed and not (caught[req] & killed or _open_survivors(index, {req: (item, code)}, held.values())):
+            open_ = sorted(killed.intersection(jest_runner.sites(jest, owners[req])) - tried[req])
+            found = _jest_outcomes(jest, req, owners[req], open_, first=True)
+            caught[req] |= {site for site, mutant in found.items() if mutant.code in _KILLED}
+        if killed:
+            own[req] = bool(caught[req] & killed)
+    return _Found(sorted(mutants, key=lambda mutant: (mutant.path, mutant.line, mutant.key)), own)
+
+
+def _jest_outcomes(
+    jest: "jest_runner.Result",
+    req: str,
+    nodes: Sequence[str],
+    sites: Sequence["jest_runner.Site"],
+    *,
+    first: bool = False,
+) -> "dict[jest_runner.Site, Mutant]":
+    """Try these changes under one requirement's cases, and require exactly one outcome for each.
+
+    With first, the changes after the first detected one are not tried.
+    """
+    if not sites:
+        return {}
+    found = jest_runner.campaign(jest, req, nodes, sites, first=first)
+    expected = [(site.path, site.line, site.key, req) for site in sites]
+    if first and found and found[-1].code in _KILLED:
+        expected = expected[: len(found)]
+    if [(each.path, each.line, each.key, each.subject) for each in found] != expected:
+        msg = f"jest: the changes for {req} do not match the operators its tests ran, so its campaign is incomplete"
         raise EvidenceError(msg)
-    return found
+    return dict(zip(sites, found, strict=False))
 
 
 def _owned_jest_nodes(index: Index, item: Item) -> list[str]:
@@ -897,8 +1017,7 @@ class _Effort(NamedTuple):
     """How a mutation run goes about its mutants. None of it changes which mutants count or what detects them."""
 
     folder: str = "."  # the test folder, from which the run names its files
-    marks: frozenset[str] = frozenset()  # the mutants a person marked, which are always tried: the judge needs them
-    limit: int = 0  # stop once this many mutants without a mark survive, or never
+    limit: int = 0  # a requirement has failed once this many mutants without a mark survive, or never before the end
     workers: int = 1
     time_limit: int = MUTATION_TIMEOUT
 
@@ -911,6 +1030,14 @@ class _Selection:
     exact: frozenset[str]
     pythonpath: tuple[str, ...] = field(default=(), compare=False)  # where the mutation run imports from
     effort: _Effort = field(default=_Effort(), compare=False)
+
+
+class _Owner(NamedTuple):
+    """A requirement in the mutation run, with its paths from the test folder."""
+
+    regions: tuple[Region, ...]  # its measured Python lines, or none if only its tests take part
+    marks: frozenset[str]  # the mutants a person marked for it, which are always tried: the judge needs them
+    tests: _Selection
 
 
 def _hidden(
@@ -1099,41 +1226,172 @@ class _Part(NamedTuple):
     env: dict[str, str]
 
 
-def _campaign(tree: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
-    """Run only this requirement's linked tests, and only on the mutants of its measured lines.
+@dataclass(frozen=True)
+class _Lines:
+    """Which requirements' measured lines hold each mutant, and for which of them no mark names it."""
 
-    tree is a copy of the whole project. The paths of the regions and the mutants start at the test folder in it.
+    lines: Mapping[str, list[str]]
+    counts: Mapping[str, list[str]]
+
+    @classmethod
+    def of(cls, mutants: Sequence[Mutant], owners: Mapping[str, _Owner], folder: str) -> "_Lines":
+        """Apply the one rule of `_inside` to each mutant and requirement."""
+        lines, counts = {}, {}
+        places: dict[tuple[str, int], list[str]] = {}
+        for mutant in mutants:
+            place = mutant.path, mutant.line
+            if place not in places:
+                places[place] = [req for req, owner in owners.items() if _inside(mutant, owner.regions)]
+            lines[mutant.key] = places[place]
+            marked = {req for req in places[place] if owners[req].marks}
+            if marked:  # each fingerprint takes a diff
+                name = _from_root(folder, mutant).fingerprint
+                marked = {req for req in marked if name in owners[req].marks}
+            counts[mutant.key] = [req for req in places[place] if req not in marked]
+        return cls(lines, counts)
+
+    def survivors(self, mutants: Iterable[Mutant]) -> Counter[str]:
+        """Count the survivors without a mark of each requirement."""
+        return Counter(req for each in mutants if each.code in _SURVIVING for req in self.counts[each.key])
+
+
+class _Try(NamedTuple):
+    """One run of a mutant with the tests of these requirements alone."""
+
+    name: str
+    reqs: frozenset[str]
+    code: int
+
+
+def _campaign(tree: Path, owners: Mapping[str, _Owner], selection: _Selection) -> _Found:
+    """Run the linked tests of all requirements, one requirement at a time, on the mutants of the measured lines.
+
+    tree is a copy of the whole project. All other paths start at the test folder in it.
     """
     copy = tree / selection.effort.folder
-    files = sorted({region.path for region in regions})
+    measured = [req for req, owner in owners.items() if owner.regions]
+    label = _named(measured)
+    files = sorted({region.path for req in measured for region in owners[req].regions})
     plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
     _configure(copy, files, selection.nodes, ("-p", plugin))
-    targets = _targets(copy, req, files)
-    wanted = [mutant for _, mutants in targets.values() for mutant in mutants if _inside(mutant, regions)]
+    targets = _targets(copy, label, files)
+    held = _Lines.of([each for _, mutants in targets.values() for each in mutants], owners, selection.effort.folder)
+    wanted = [each for _, mutants in targets.values() for each in mutants if held.lines[each.key]]
     if not wanted:
-        return []
-    parts = _parts(tree, plugin, wanted, selection)
-    _mutate(parts, req, files, selection.effort.time_limit)
-    found = []
+        return _Found()
+    parts = _parts(tree, plugin, wanted, (owners, held), selection)
+    _mutate(parts, label, files, selection.effort.time_limit * len(measured))
+    found: list[Mutant] = []
+    tries: list[_Try] = []
     for part in parts:
         found += _proven(_tried(part, targets), part.observer)
-        _check_campaign(part.copy, req, selection.nodes, exact=selection.exact)
-    _surviving(found)  # stop on an inconclusive status before launching the next requirement
-    return sorted(found, key=lambda mutant: (mutant.path, mutant.line, mutant.key))
+        tries += _tries(part)
+        _check_campaign(part.copy, label, selection.nodes, exact=selection.exact)
+    _surviving(found)  # stop on an inconclusive status before anything counts
+    _require_reasons(found, held, selection.effort.limit)
+    own = _own(found, tries, held)
+    found.sort(key=lambda mutant: (mutant.path, mutant.line, mutant.key))
+    folder = selection.effort.folder
+    return _Found(
+        [replace(_from_root(folder, each), subject=req) for each in found for req in held.lines[each.key]], own
+    )
 
 
-def _parts(tree: Path, plugin: str, wanted: Sequence[Mutant], selection: _Selection) -> list[_Part]:
-    """Split the mutants over the workers, taking turns, and give each worker a tree that no other one writes to."""
+def _named(reqs: Sequence[str]) -> str:
+    """Name the requirements of a run in a message, or only the first ones of many."""
+    shown = 3
+    more = f" and {len(reqs) - shown} more" if len(reqs) > shown else ""
+    return ", ".join(reqs[:shown]) + more
+
+
+def _require_reasons(found: Sequence[Mutant], held: _Lines, limit: int) -> None:
+    """Accept a mutant that the runner left out only if enough survivors failed each requirement that holds it."""
+    survivors = held.survivors(found)
+    for mutant in found:
+        reqs = held.lines[mutant.key]
+        failed = bool(limit) and held.counts[mutant.key] == reqs and all(survivors[req] >= limit for req in reqs)
+        if mutant.code == _UNTRIED and not failed:
+            msg = (
+                f"evidence: the mutation run left out {mutant.key} at {mutant.path}:{mutant.line} although"
+                f" {_named(reqs)} had not failed yet, so its run is incomplete"
+            )
+            raise EvidenceError(msg)
+
+
+def _tries(part: _Part) -> list[_Try]:
+    """Read which requirement's tests ran on which mutant, and how each run ended."""
+    try:
+        rows = (part.observer / "tries").read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:  # no test reaches any mutant of this part
+        return []
+    return [_Try(name, frozenset(reqs), code) for name, reqs, code in map(json.loads, rows)]
+
+
+def _own(found: Sequence[Mutant], tries: Sequence[_Try], held: _Lines) -> dict[str, bool]:
+    """Say for each requirement with a caught mutant whether its own tests caught one in its measured code.
+
+    The requirement is left out when it has a survivor, since the runner then stops looking.
+
+    Raises:
+        EvidenceError: a run ended without a clear result, does not fit mutmut's own result or is missing.
+    """
+    mutants = {mutant.key: mutant for mutant in found}
+    _surviving(replace(mutants[each.name], code=each.code) for each in tries)
+    killed = {key for key, mutant in mutants.items() if mutant.code in _KILLED}
+    if {each.name for each in tries if each.code in _KILLED} != killed:
+        msg = "evidence: the runs of the mutants do not fit mutmut's results, so the mutation run is incomplete"
+        raise EvidenceError(msg)
+    caught: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    for each in tries:
+        seen.update((each.name, req) for req in each.reqs)
+        if each.code in _KILLED:
+            caught.update(each.reqs.intersection(held.lines[each.name]))
+    own = dict.fromkeys(caught, True)
+    survivors = held.survivors(found)
+    for key in killed:
+        for req in held.lines[key]:
+            if req in caught or survivors[req]:
+                continue
+            if (key, req) not in seen:
+                msg = f"evidence: the own tests of {req} did not run on {key}, so the mutation run is incomplete"
+                raise EvidenceError(msg)
+            own[req] = False
+    return own
+
+
+def _shares(wanted: Sequence[Mutant], workers: int) -> list[list[Mutant]]:
+    """Split the mutants evenly, but keep those of a function together: each worker checks its tests again."""
+    size = -(-len(wanted) // workers)
+    functions: dict[tuple[str, str], list[Mutant]] = {}
+    for mutant in wanted:
+        functions.setdefault((mutant.path, mutant.key.rpartition("__mutmut_")[0]), []).append(mutant)
+    pieces = [each[at : at + size] for each in functions.values() for at in range(0, len(each), size)]
+    shares: list[list[Mutant]] = [[] for _ in range(workers)]
+    for piece in sorted(pieces, key=len, reverse=True):
+        min(shares, key=len).extend(piece)
+    return [share for share in shares if share]
+
+
+def _parts(
+    tree: Path,
+    plugin: str,
+    wanted: Sequence[Mutant],
+    holders: tuple[Mapping[str, _Owner], _Lines],
+    selection: _Selection,
+) -> list[_Part]:
+    """Split the mutants over the workers, and give each worker a tree that no other one writes to."""
     effort = selection.effort
-    marked: set[str] = set()
-    if effort.marks:  # each fingerprint takes a diff
-        marked = {mutant.key for mutant in wanted if _from_root(effort.folder, mutant).fingerprint in effort.marks}
-    shares = [wanted[at :: effort.workers] for at in range(min(effort.workers, len(wanted)))]
+    owners, held = holders
+    shares = _shares(wanted, effort.workers)
     # Copy before anything of Earnest's own stands beside the files.
     trees = [tree, *(tree.parent / str(at) / "tree" for at in range(1, len(shares)))]
     for other in trees[1:]:
         shutil.copytree(tree, other)
-    tally = str(tree.parent / plugin / "survivors")  # shared, so that the limit holds for all workers together
+    tests = {
+        req: {"functions": sorted(set(owner.tests.nodes) - owner.tests.exact), "exact": sorted(owner.tests.exact)}
+        for req, owner in owners.items()
+    }
     parts: list[_Part] = []
     for share, own in zip(shares, trees, strict=True):
         place = own / effort.folder
@@ -1143,12 +1401,15 @@ def _parts(tree: Path, plugin: str, wanted: Sequence[Mutant], selection: _Select
         runner = shutil.copyfile(_RUNNER, observer / f"{plugin}_mutmut.py")
         names = [mutant.key for mutant in share]
         order = {
-            "names": names,
-            "marked": sorted(marked.intersection(names)),
+            "lines": {name: held.lines[name] for name in names},
+            "counts": {name: held.counts[name] for name in names},
+            "tests": tests,
             "surviving": sorted(_SURVIVING),
+            "killed": sorted(_KILLED),
+            "unproven": _NO_FAILURE,
             "limit": effort.limit,
-            "tally": tally,
-            "stopped": str(observer / "stopped"),
+            "folder": str(observer),
+            "shared": str(tree.parent / plugin),  # so that the survivors of all workers count together
         }
         (observer / "order.json").write_text(json.dumps(order), encoding="utf-8")
         entries = [_moved(entry, tree, own) for entry in selection.pythonpath]
@@ -1168,8 +1429,8 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
     """Run the parts side by side until all are done. The first one that fails or takes too long stops the others.
 
     Raises:
-        EvidenceError: a mutmut ended with an error, finished no mutant for `RUN_TIMEOUT` seconds, or all of them
-            together took more than time_limit seconds.
+        EvidenceError: a mutmut ended with an error, finished no test and no mutant for `RUN_TIMEOUT` seconds, or all
+            of them together took more than time_limit seconds.
     """
     started = time.monotonic()
     children: list[subprocess.Popen[bytes]] = []
@@ -1232,14 +1493,15 @@ def _last_lines(output: Path) -> str:
 
 
 def _progress(part: _Part, files: Sequence[str]) -> list[int]:
-    """Return a state that changes with each result, since mutmut saves every one at once, and each unchanged run."""
-    results = (part.observer / "unchanged", *(part.copy / "mutants" / f"{path}.meta" for path in files))
+    """Return a state that changes with each finished test, also of an unchanged run, and with each mutant's result."""
+    own = (part.observer / name for name in ("finished", "unchanged"))
+    results = (*own, *(part.copy / "mutants" / f"{path}.meta" for path in files))
     return [result.stat().st_mtime_ns for result in results if result.exists()]
 
 
 def _require_time(req: str, idle: float, total: float, time_limit: float) -> None:
     if idle > RUN_TIMEOUT:
-        msg = f"evidence: the mutmut run timed out for {req}: it finished no mutant for {RUN_TIMEOUT} s"
+        msg = f"evidence: the mutmut run timed out for {req}: it finished no test and no mutant for {RUN_TIMEOUT} s"
     elif total > time_limit:
         msg = (
             f"evidence: the mutmut run timed out for {req}: it took more than {time_limit} s in total. Speed up the"
@@ -1503,9 +1765,10 @@ def _variants(copy: Path, path: str, text: str, keys: Sequence[str], req: str) -
 def _tried(part: _Part, targets: Mapping[str, tuple[str, Sequence[Mutant]]]) -> list[Mutant]:
     """Give each mutant of one part the exit code that mutmut left in `.meta`.
 
-    A missing result is `_UNTRIED` only where the runner says that it stopped, and else stays inconclusive.
+    A missing result is `_UNTRIED` only where the runner says that it left the mutant out, and else stays inconclusive.
     """
-    stopped = (part.observer / "stopped").exists()
+    stopped = part.observer / "stopped"
+    left = set(stopped.read_text(encoding="utf-8").splitlines()) if stopped.exists() else set()
     found = []
     for path, (text, mutants) in targets.items():
         try:
@@ -1515,12 +1778,12 @@ def _tried(part: _Part, targets: Mapping[str, tuple[str, Sequence[Mutant]]]) -> 
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             msg = f"evidence: mutmut gave no readable result for {path}"
             raise EvidenceError(msg) from error
-        others = [key for key, code in codes.items() if key not in part.names and code is not None]
+        others = [key for key, code in codes.items() if (key not in part.names or key in left) and code is not None]
         if generated != text or codes.keys() != {mutant.key for mutant in mutants} or others:
             msg = f"evidence: mutmut results for {path} do not match the expected variants, so its run is incomplete"
             raise EvidenceError(msg)
         found += [
-            replace(mutant, code=_UNTRIED if stopped and codes[mutant.key] is None else codes[mutant.key])
+            replace(mutant, code=_UNTRIED if mutant.key in left else codes[mutant.key])
             for mutant in mutants
             if mutant.key in part.names
         ]
@@ -1588,10 +1851,10 @@ def _line(change: Change) -> int:
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
     """Return the `evidence-failed` findings of an evidence result, by the Region rule and mutmut's statuses.
 
-    Report one survivor finding per line within the measured code of the requirement whose linked tests
-    missed it, with the line that marks each as equivalent, or why its mark does not count. A requirement whose run
-    stopped early always gets a finding that counts the mutants it left. A failing tagged test raises a finding at its
-    tag against the requirement the tag names.
+    Report one survivor finding per line and requirement whose measured code holds it, since no linked test caught it,
+    with the line that marks each as equivalent, or why its mark does not count. A requirement whose run stopped early
+    always gets a finding that counts the mutants it left. So does one whose own tests caught nothing that others did.
+    A failing tagged test raises a finding at its tag against the requirement the tag names.
 
     Raises:
         EvidenceError: a mutant's status says the mutmut run is incomplete, or mutmut gave a code it does not list.
@@ -1599,6 +1862,7 @@ def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
     return [
         *_mutant_findings(counted(index, found.mutants), found.doubts),
         *_untried_findings(found.mutants),
+        *_own_findings(found),
         *_test_findings(root, index, found.failing),
     ]
 
@@ -1609,8 +1873,8 @@ def entries(
     """Return the evidence entry of each requirement with a covered region in a measured file, keyed as E1 gives.
 
     The key includes the current implementation and test regions, tool and detection rule. A finding against
-    the requirement yields a failed entry. A judged requirement passes if its linked tests detected a mutation
-    in its measured code and missed none. A run without a verdict records no entry.
+    the requirement yields a failed entry. A judged requirement passes if linked tests detected every mutation in its
+    measured code, and its own detected at least one. A run without a verdict records no entry.
 
     Raises:
         EvidenceError: the measured code or linked tests changed during the run.
@@ -1627,7 +1891,7 @@ def entries(
             _verified_key(source, item, tested)
         if req in against:
             result = "failed"
-        elif req not in unchecked and levels.get(req) == "judged" and _killed(code, found.mutants):
+        elif req not in unchecked and levels.get(req) == "judged" and found.own.get(req) and _killed(code, found, req):
             result = "passed"
         else:
             continue
@@ -1755,6 +2019,27 @@ class _KeyInputs:
         return frozenset(path for path in adapters.source_paths(self.root, exclude=excluded) if _input(Path(path)))
 
     @cached_property
+    def _linked(self) -> str:
+        """Digest all tagged tests and all matched scenarios: a result can rest on a catch of any of them."""
+        items = [item for item in self.index.defined.values() if item.id.kind == "req"]
+        found = [region for item in items for region in judge.regions(self.index, item, judge.KINDS["tested"])]
+        cases = sorted(
+            (str(pair.parent.id), str(pair.scenario.id), pair.case.path, [row.line for row in pair.case.examples])
+            for pair in self.index.pairing.pairs
+            if pair.parent is not None
+        )
+        return digest(canonical([region_hash(self.root, found), cases]).encode("ascii"))
+
+    def _pool(self, rows: Sequence[_Binding], saved: Collection[str] | None) -> dict[str, object]:
+        """Bind a result to the linked tests of every requirement. For lint only the record names the step files."""
+        features = {pair.case.path for pair in self.index.pairing.pairs if pair.parent is not None}
+        if saved is None:
+            saved = {path for match in self.index.bdd_nodes for path in match.paths}
+        sources = {path for path in saved if not path.endswith(".feature")}.union(*(row.paths for row in rows))
+        files = [{"path": path, "digest": self._source(path)} for path in sorted(features | sources)]
+        return {"tests": self._linked, "files": files}
+
+    @cached_property
     def _packages(self) -> dict[str, str]:
         return jest_runner.identity(self.project or self.root)
 
@@ -1790,7 +2075,12 @@ class _KeyInputs:
         return {**fields, "digest": digest(canonical([fields, hashes]).encode("ascii"))}
 
     def key(
-        self, item: Item, code: Sequence[Region] | None = None, *, saved: list[_Binding] | None = None
+        self,
+        item: Item,
+        code: Sequence[Region] | None = None,
+        *,
+        saved: list[_Binding] | None = None,
+        pool: Collection[str] | None = None,
     ) -> dict[str, object]:
         """Compute the detection key from measured rows or a complete set of file-only history claims."""
         rows = _bindings(self.index, item, saved)
@@ -1808,6 +2098,7 @@ class _KeyInputs:
             "tests": region_hash(self.root, judge.regions(self.index, item, judge.KINDS["tested"])),
             "tool": name,
             "detection": _DETECTION,
+            "pool": self._pool(rows, pool),
         }
         if self.index.scope != "main":
             result["scope"] = self.index.scope
@@ -1874,7 +2165,7 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
             # A stale saved claim affects this owner only. Never fall back to a live measurement in lint.
             with contextlib.suppress(EvidenceError, OSError):
                 if code := _recorded_code(source, item, entries.get(req), version):
-                    bound = source.key(item, code, saved=_saved_bindings(previous))
+                    bound = source.key(item, code, saved=_saved_bindings(previous), pool=_saved_pool(previous))
                     current[req] = source.marked(bound, _standing(item, previous, recorded))
     return current
 
@@ -1892,6 +2183,22 @@ def _saved_equivalents(key: object) -> dict[str, str]:
     return {row["mark"]: row["path"] for row in rows}
 
 
+def _saved_pool(key: object) -> list[str]:
+    """Return the files of all linked scenarios that a recorded result rests on. A key without them matches none."""
+    pool = key.get("pool") if isinstance(key, dict) else None
+    if pool is None:
+        return []
+    rows = pool.get("files") if isinstance(pool, dict) and pool.keys() == {"tests", "files"} else None
+    if (
+        not isinstance(rows, list)
+        or not all(isinstance(row, dict) and row.keys() == {"path", "digest"} for row in rows)
+        or not all(isinstance(value, str) for row in rows for value in (pool["tests"], *row.values()))
+    ):
+        msg = "evidence: malformed linked tests in the assessment"
+        raise EvidenceError(msg)
+    return [row["path"] for row in rows]
+
+
 def _standing(item: Item, key: object, recorded: Mapping[str, object]) -> dict[str, str]:
     """Keep the recorded marks that the spec still holds and whose saved answer still confirms them."""
     marks = {mark.fingerprint for mark in item.marks}
@@ -1906,7 +2213,7 @@ def _current_key(index: Index, item: Item, value: object) -> bool:
     """Return whether a key has exactly the fields and shapes that this version writes for the item."""
     if not isinstance(value, dict):
         return False
-    fields = {"regions", "tests", "tool", "detection"}
+    fields = {"regions", "tests", "tool", "detection", "pool"}
     if index.scope != "main":
         fields.add("scope")
     fields.update(value.keys() & {"bdd", "jest", "equivalents"})
@@ -1915,6 +2222,7 @@ def _current_key(index: Index, item: Item, value: object) -> bool:
     try:
         _bindings(index, item, _saved_bindings(value))
         _saved_equivalents(value)
+        _saved_pool(value)
     except EvidenceError:
         return False
     return (
@@ -1978,12 +2286,9 @@ def merged(
     return kept
 
 
-def _killed(code: Sequence[Region], mutants: Iterable[Mutant]) -> bool:
-    """Return whether the linked tests detected a mutation within their own measured regions."""
-    return any(
-        mutant.code in _KILLED and _inside(mutant, (each for each in code if str(each.target) == mutant.subject))
-        for mutant in mutants
-    )
+def _killed(code: Sequence[Region], found: Evidence, req: str) -> bool:
+    """Return whether linked tests detected a mutation within the requirement's own measured regions."""
+    return any(each.code in _KILLED and each.subject == req and _inside(each, code) for each in found.mutants)
 
 
 def _mutated(index: Index, files: Collection[str]) -> dict[str, tuple[Item, list[Region]]]:
@@ -2051,7 +2356,7 @@ def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str
             path,
             line,
             req,
-            f"the mutant {', '.join(map(_short, found))} survives the tests: add a test that kills it"
+            f"the mutant {', '.join(map(_short, found))} survives the tests of every requirement: add a test that kills it"
             + "".join(_shown(mutant, doubts.get((req, mutant.fingerprint))) for mutant in found if mutant.change),
         )
         for (path, line, req), found in sorted(lines.items(), key=lambda pair: pair[0])
@@ -2069,6 +2374,19 @@ def _untried_findings(mutants: Iterable[Mutant]) -> list[Finding]:
         " run `earnest check --all-mutants` for the full list"
     )
     return [_failed(*min(places), req, f"{len(places)} {cause}") for req, places in untried.items()]
+
+
+def _own_findings(found: Evidence) -> list[Finding]:
+    """Fail each requirement that rests on the tests of others alone, at the first line where they caught a mutant."""
+    findings = []
+    for req in sorted(req for req, caught in found.own.items() if not caught):
+        places = [(each.path, each.line) for each in found.mutants if each.subject == req and each.code in _KILLED]
+        cause = (
+            f"its own linked tests catch none of the {len(places)} mutants in its measured code that the tests of other"
+            " requirements catch, so nothing shows that they check it: make one of them fail when this code is wrong"
+        )
+        findings.append(_failed(*min(places), req, cause))
+    return findings
 
 
 def _short(mutant: Mutant) -> str:

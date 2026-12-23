@@ -76,8 +76,8 @@ def errors(check: Check) -> list[tuple[str, tuple[str, int], str]]:
     ]
 
 
-def survivors(check: Check) -> list[tuple[str, tuple[str, int]]]:
-    """Return the owner and location of each finding, which must all be missed mutations."""
+def failing(check: Check) -> list[tuple[str, tuple[str, int]]]:
+    """Return the owner and location of each finding, which must all be errors of the mutation check."""
     found = check.result.results
     assert {row["ruleId"] for row in found} <= {"earnest/evidence-failed"}, check.result.err
     return [(obs["subject"], located(row)) for row in found for obs in row["properties"]["observations"]]
@@ -122,7 +122,7 @@ def cart_checked(project, capsys):
 
 @then("the total test detects the first change and only the other requirement detects the threshold change")
 def cart_detections(project, checked):
-    assert checked.outcomes(1) == {(FIRST, CART, 9), (THIRD, CART, 14)}
+    assert checked.outcomes(1) == {(FIRST, CART, 9), (SECOND, CART, 14), (THIRD, CART, 14)}
     tests = {"total": (SUM, 9), "shipping": (THRESHOLD, 14), "threshold": (THRESHOLD, 14)}
     runs = {}
     for request in checked.changes:
@@ -141,11 +141,12 @@ def cart_detections(project, checked):
         }
 
 
-@then("the check exits 1 with a single surviving mutant, for shipping at line 14 of the cart")
-def cart_survivor(checked):
+@then("the check exits 1 with a single error, for shipping's own tests at line 14 of the cart")
+def cart_own_tests(checked):
     assert checked.result.code == 1, checked.result.err
-    assert survivors(checked) == [(SECOND, (CART, 14))]
-    assert checked.outcomes(0) == {(SECOND, CART, 14)}
+    assert failing(checked) == [(SECOND, (CART, 14))]
+    assert "its own linked tests catch none of the 1 mutants" in checked.result.results[0]["message"]["text"]
+    assert not checked.outcomes(0)  # the threshold test of the other requirement detects the change
 
 
 @then("only shipping stays judged while the other two requirements are evidenced")
@@ -295,7 +296,7 @@ def weak_languages(mixed, capsys):
 def language_survivors(missed):
     for path, (other, check) in missed.items():
         assert check.result.code == 1, check.result.err
-        assert survivors(check) == [(FIRST, (path, 2))]
+        assert failing(check) == [(FIRST, (path, 2))]
         assert (FIRST, path, 2) in check.outcomes(0)
         # The detection in the other language does not excuse the miss.
         assert (FIRST, other, 2) in check.outcomes(1)
@@ -360,10 +361,10 @@ def binding_edited(project, capsys):
     return disposable.lint(capsys)
 
 
-@then("the first requirement loses its detection credit and the second keeps it")
-def one_binding_stale(linted):
+@then("both requirements lose their detection credit")
+def both_stale(linted):
     assert linted.result.code == 0, linted.result.err
-    assert linted.result.levels == {FIRST: "traced", SECOND: "evidenced"}
+    assert linted.result.levels == {FIRST: "traced", SECOND: "traced"}
 
 
 @then("lint runs neither tests nor a judge and leaves the assessment unchanged")

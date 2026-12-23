@@ -12,7 +12,6 @@ Feature: Evidence check
       | rule                        | file                 | line | level   |
       | earnest/judge-not-satisfied | tests/test_auth.py   | 17   | warning |
       | earnest/evidence-failed     | src/checkout/auth.py | 5    | error   |
-      | earnest/evidence-failed     | src/checkout/auth.py | 10   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py | 15   | error   |
       | earnest/evidence-failed     | src/checkout/auth.py | 19   | error   |
       | earnest/uncovered           | src/checkout/auth.py | 28   | note    |
@@ -73,10 +72,10 @@ Feature: Evidence check
     And the check exits with code 0
 
   @earnest-scn-48
-  Scenario: One requirement cannot borrow another test's mutation detection
+  Scenario: A requirement whose own tests detect nothing fails
     Given the repo maintainer has weak and exact tests of the same result with matching BDD cases
     When the coding agent runs earnest check
-    Then only the weak requirement misses the mutation on the shared line
+    Then only the weak requirement fails, because its own tests detect nothing on the shared line
     And the check exits with code 1
 
   @earnest-scn-190
