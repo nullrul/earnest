@@ -31,6 +31,7 @@ def test_each_rule_has_its_sarif_level():
         "earnest/no-id": "error",
         "earnest/no-scenario": "error",
         "earnest/no-statement": "error",
+        "earnest/open-fence": "error",
         "earnest/orphaned": "error",
         "earnest/other-project": "error",
         "earnest/pending": "note",
@@ -511,7 +512,7 @@ def version_3(tmp_path):
         "judge": {"requirements": {"checkout-req-2": {**V3_JUDGE_ENTRY, "note": "kept"}}, "source": "review"},
         "evidence": {
             "checkout-req-2": {
-                "key": {**ENTRY["key"], "detection": "linked-test-failure-v6"},
+                "key": {**ENTRY["key"], "detection": "linked-test-failure-v7"},
                 "result": "passed",
                 "details": {"detected": [11]},
             },

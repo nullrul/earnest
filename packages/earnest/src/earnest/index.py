@@ -165,6 +165,9 @@ class Item:
     MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
     scenario's body after its ID line, as written, blank lines left out. Its `scenario_ids` follow the same order,
     with an empty string for a missing ID. A scenario itself has neither steps nor nested IDs.
+
+    `shown_statement` and `shown_steps` are the same texts without the HTML comments that no reader of the rendered spec
+    sees. Only the judge uses them. None means that they equal the texts as written.
     """
 
     id: Id
@@ -179,6 +182,8 @@ class Item:
     scenario_ids: tuple[str, ...] = field(default=(), compare=False)
     marks: tuple[Mark, ...] = field(default=(), compare=False)
     retained: bool = field(default=False, compare=False)  # A modified body kept this ID from its main owner.
+    shown_statement: str | None = field(default=None, compare=False)
+    shown_steps: tuple[tuple[str, ...], ...] | None = field(default=None, compare=False)
 
     @property
     def from_delta(self) -> bool:
@@ -257,12 +262,13 @@ class NearMiss:
 
 @dataclass(frozen=True)
 class Problem:
-    """A requirement or scenario that the spec reader cannot take whole: its rule, its place, its subject and its fix.
+    """A requirement, scenario or file that the spec reader cannot take whole: its rule, its place, its subject and its fix.
 
-    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID.
+    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
+    subject of a code fence is the line that opens it.
     """
 
-    rule: Literal["no-id", "no-statement", "no-scenario", "delta"]
+    rule: Literal["no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "hidden-steps", "delta"]
     path: str
     line: int
     subject: str

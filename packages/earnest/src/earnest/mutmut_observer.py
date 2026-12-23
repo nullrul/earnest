@@ -1,7 +1,8 @@
-"""Record which mutants a test failed for, as a plugin inside each pytest run of mutmut. PYTEST_DONT_REWRITE.
+"""Record for which mutants a test failed, and which runs without a mutant pass. PYTEST_DONT_REWRITE.
 
-`evidence` loads a private copy of this file under a random name from outside the project, so the file imports nothing of
-Earnest. mutmut runs pytest in its own process first, then forks a process with a new pytest run for each mutant.
+This is a plugin inside each pytest run of mutmut. `evidence` loads a private copy of this file under a random name from
+outside the project, so the file imports nothing of Earnest. mutmut runs pytest in its own process first, then forks a
+process with a new pytest run for each mutant.
 """
 
 from __future__ import annotations
@@ -27,4 +28,12 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """Record a failed setup, call or teardown. A strict xfail that passes is a failure too, as pytest reports it."""
     if report.failed:
         with Path(__file__).with_name("failures").open("a", encoding="utf-8") as output:
-            output.write(f"{__name__} {_RUN['mutant']}\n")  # the random name marks the line as this plugin's own
+            # the random name marks the line as this plugin's own
+            output.write(f"{__name__} {_RUN['mutant'] or report.nodeid}\n")
+
+
+def pytest_sessionfinish(exitstatus: int) -> None:
+    """Record a run without a mutant whose tests all passed, before pytest deletes its temporary folders."""
+    if not _RUN["mutant"] and exitstatus == 0:
+        with Path(__file__).with_name("unchanged").open("a", encoding="utf-8") as output:
+            output.write(".")

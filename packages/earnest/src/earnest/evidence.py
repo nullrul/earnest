@@ -56,7 +56,7 @@ _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
-_DETECTION = "linked-test-failure-v6"
+_DETECTION = "linked-test-failure-v7"
 _NO_COVER = DEFAULT_EXCLUDE[0]  # coverage's pattern of `# pragma: no cover`
 _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (U+01C1)
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
@@ -1232,8 +1232,8 @@ def _last_lines(output: Path) -> str:
 
 
 def _progress(part: _Part, files: Sequence[str]) -> list[int]:
-    """Return a state that changes with each result, since mutmut saves every one at once."""
-    results = (part.copy / "mutants" / f"{path}.meta" for path in files)
+    """Return a state that changes with each result, since mutmut saves every one at once, and each unchanged run."""
+    results = (part.observer / "unchanged", *(part.copy / "mutants" / f"{path}.meta" for path in files))
     return [result.stat().st_mtime_ns for result in results if result.exists()]
 
 

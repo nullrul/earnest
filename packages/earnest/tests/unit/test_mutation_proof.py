@@ -9,14 +9,18 @@ import pytest
 from earnest import evidence
 from tests.mutation_proof_support import (
     DEEP_TREE,
+    EVERY_SECOND,
     KEEP,
     LEFTOVER,
     NO_FAILURE,
+    ORDER,
     TEARDOWN,
     UNIT,
     deep_tree,
     ended_without_failure,
     failing_fixture,
+    order_dependent,
+    order_dependent_rows,
     remove_leftover,
     unremovable_leftover,
 )
@@ -101,6 +105,46 @@ def test_a_mutation_that_every_test_passes_survives(tmp_path):
     done = run_earnest(unchecked_project(tmp_path / "project", KEEP), "check")
     assert done.returncode == 1, done.stderr
     assert {each["ruleId"] for each in results(done)} == {"earnest/evidence-failed"}
+
+
+def _unproven_order(root, test):
+    done = run_earnest(root, "check")
+    assert done.returncode == 2, done.stderr
+    assert "so its run is incomplete" in done.stderr
+    assert "on the unchanged code" in done.stderr
+    assert test in done.stderr
+    assert not (root / ".earnest").exists()
+
+
+# [utest->earnest-req-72]
+@pytest.mark.parametrize("case", ORDER)
+def test_a_test_that_depends_on_what_ran_before_it_detects_nothing(tmp_path, case):
+    test = "test_work_works" if case == "fails after a test that then runs earlier" else "test_unit"
+    _unproven_order(order_dependent(tmp_path / "project", *ORDER[case]), test)
+
+
+# [utest->earnest-req-72]
+def test_a_test_that_fails_every_second_time_detects_nothing_when_each_worker_has_one_mutant(tmp_path):
+    root = order_dependent(tmp_path / "project", *ORDER[EVERY_SECOND])
+    source = f"{FOLDER}/src/pkg/value.py"
+    write(root, source, read(root, source).replace("return 1", "return 1 + 2 + 3", 1))
+    write(root, "earnest.toml", read(root, "earnest.toml") + "[mutation]\nworkers = 6\n")
+    _unproven_order(root, "test_unit")
+
+
+# [utest->earnest-req-72]
+def test_a_bdd_row_that_needs_another_row_detects_nothing(tmp_path):
+    _unproven_order(order_dependent_rows(tmp_path / "project"), "test_work_works[2]")
+
+
+# [utest->earnest-req-72]
+def test_state_that_every_mutation_run_inherits_detects_nothing(tmp_path):
+    # mutmut runs the tests in its own process first, and each mutation run starts as a copy of that process
+    needs = "import builtins; assert hasattr(builtins, 'ran_before'); from pkg.value import value; value()"
+    leaves = "import builtins, time; time.sleep(0.1); builtins.ran_before = True; from pkg.value import value; value()"
+    done = run_earnest(order_dependent(tmp_path / "project", needs, leaves, ""), "check")
+    assert done.returncode == 1, done.stderr
+    assert "survives the tests" in done.stderr
 
 
 # [utest->earnest-req-73]

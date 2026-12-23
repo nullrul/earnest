@@ -32,6 +32,8 @@ from earnest.reporter import valid_change_name
 
 
 _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+# A fence after one or more list markers, or a task's box. OpenSpec does not see it open there.
+_LIST_FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+(?:\[[ xX]\][ \t]+)?(`{3,}|~{3,})(.*)")
 _HEADING = re.compile(r"(#{1,6})\s+(.+)")
 _CLOSING_HASHES = re.compile(r"[ \t]+#+[ \t]*$")
 _REQUIREMENT = re.compile(r"###\s*Requirement:\s*(\S.*)", re.IGNORECASE)
@@ -46,6 +48,24 @@ _MAPPING_KEY = re.compile(r"""(?:"[^"]+"|'[^']+'|[\w.-]+)\s*:(?:\s|$)""")
 _BREAK = r"\n[ \t]*(?:\n|\Z|<!--|>|#{1,6}[ \t]|(?:[-*+]|[0-9]{1,9}[.)])[ \t])"
 # From left to right: an escaped character, a code span, backticks that open none, or a comment, which alone is hidden.
 _COMMENT = re.compile(rf"\\.|(`+)(?!`)(?:(?!{_BREAK}).)+?(?<!`)\1(?!`)|`+|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL)
+# The same for what the judge reads, which must keep all that a reader may see. A comment that starts a line opens raw
+# HTML up to the end of the line that holds `-->`, or to the end of the file. Any other is hidden only if every Markdown
+# version agrees: it is closed in the same paragraph and holds no `--`, nor a `|`, which could end a table cell. A new
+# line in it or in a code span starts with plain text, which cannot end the paragraph.
+_PLAIN_LINE = r"""\n[ \t]*(?=[^\W\d_]|["'(\[]|-->)"""
+_HIDDEN = re.compile(
+    r"(?P<blank>\n[ \t]*(?=\n))|\\[^\n]"
+    rf"|(?P<code>`+)(?!`)(?:[^\n]|{_PLAIN_LINE})+?(?<!`)(?P=code)(?!`)"
+    r"|^[ ]{0,3}(?P<block><!--)"
+    rf"|(?P<inline><!--(?!-?>)(?:(?!--)[^|\n]|{_PLAIN_LINE})*-->)|(?P<stray>`+|~{{3,}}|<!--)",
+    re.MULTILINE,
+)
+_HTML_COMMENT = re.compile(r"<!--(?:-?>|.*?(?:--!?>|\Z))", re.DOTALL)
+# The start of a line that indentation could make code, also after list or quote markers.
+_CODE_LIKE = re.compile(r"(?:[ \t>*+-]|[0-9]{1,9}[.)])*?(?:[ ]{4}|\t)")
+_TABLE_LIKE = re.compile(r"\||\n[ \t]*:")  # a cell, or a delimiter row such as `:-:`
+# A heading, which its line ends, or a comment that starts a list item or quote, which a line outside of it ends.
+_ENDS_EARLY = re.compile(r"(?:[ \t>*+-]|[0-9]{1,9}[.)])*(?:#{1,6}[ \t]|<!--)")
 # In one line: an escaped character, a code span or a backtick that opens none.
 _CODE = re.compile(r"\\.|(?P<run>`+)(?!`).+?(?<!`)(?P=run)(?!`)|(?P<stray>`+)")
 _OPENER = re.compile(r"<[A-Za-z/!?]")  # what can start a comment, a tag or other raw HTML
@@ -56,9 +76,12 @@ _ID_LINE = re.compile(r"`([^`]*)`")
 _NUMBERED = re.compile(r"-(req|scn)-0*([1-9][0-9]{0,8})(?:~|$)", re.IGNORECASE | re.ASCII)
 _SHALL = re.compile(r"\b(?:SHALL|MUST)\b")
 _KEY_NAME = "(Needs|Override|Equivalent|Unmutable)"
-# A key line as written, or decorated: indentation, list and quote markers and emphasis may come before its key. Its
-# letters fold case in ASCII alone, so a letter such as the long s, which Unicode folds to `s`, stands in for none.
-_KEY = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|>[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII)
+# A key line as written, or decorated: indentation, list and quote markers, the start of a comment and emphasis may come
+# before its key. Its letters fold case in ASCII alone, so a letter such as the long s, which Unicode folds to `s`,
+# stands in for none.
+_KEY = re.compile(
+    rf"[ \t]*(?:(?:[-*+]|[0-9]+\.)[ \t]+|(?:>|<!--)[ \t]*)*[*_]*{_KEY_NAME}[*_]*[ \t]*:", re.IGNORECASE | re.ASCII
+)
 # OpenSpec takes a `**Key**: value` line for metadata and leaves it out of the requirement text whose length it limits.
 _KEY_LINE = re.compile(r"(Needs|Override|Equivalent|Unmutable|\*\*(?:Override|Equivalent|Unmutable)\*\*):(?: (\S.*))?")
 _OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
@@ -83,6 +106,12 @@ _UNMUTABLE_FIX = (
 _KIND_FIX = "a requirement's ID has `req`, and a scenario's has `scn`"
 _MISPLACED_FIX = "move it into the requirement's text, above its first scenario"
 _NO_STATEMENT_FIX = "write what the system does with the word SHALL or MUST"
+_HIDDEN_NEEDS_FIX = "an HTML comment hides it from a reader: move it out of the comment or delete it"
+_FENCE_FIX = "close the code fence, or make it longer than a fence inside it: it hides the lines below it"
+_LIST_FENCE_FIX = (
+    "move the code fence to a line of its own below the list marker: on that line OpenSpec does not see it"
+)
+_HIDDEN_STEPS_FIX = "move its steps out of the HTML comment, or delete the scenario"
 _NO_SCENARIO_FIX = "add a `#### Scenario:` with an ID line"
 _NOTHING = (
     "this folder has no OpenSpec specs or changes: earnest needs a spec in `openspec/specs/` or a change in"
@@ -108,7 +137,8 @@ class SpecsError(Exception):
 class Block:
     """A requirement or scenario as OpenSpec sees it: its heading, and the ID on the line under it, if it has one.
 
-    A scenario's `steps` are the lines of its body after its ID line, blank lines left out.
+    A scenario's `steps` are the lines of its body after its ID line, blank lines left out. Its `shown_steps` are those
+    lines without hidden comments.
     """
 
     kind: str
@@ -118,6 +148,7 @@ class Block:
     id: Id | None
     scenarios: tuple["Block", ...] = ()
     steps: tuple[str, ...] = ()
+    shown_steps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -144,6 +175,9 @@ class _Heading(NamedTuple):
 
 class _Main(NamedTuple):
     bundles: tuple[Bundle, ...] = ()
+    fence: Problem | None = (
+        None  # A code fence that is unclosed or on a list marker, which no edit in a change repairs.
+    )
     tail: Problem | None = None  # Report only if archive would change which requirements are visible.
     hidden: str | None = None  # First requirement archive keeps beyond a level-one heading.
 
@@ -155,8 +189,9 @@ class _File:
     path: str
     lines: tuple[Line, ...]
     fenced: frozenset[int]
+    visible: Sequence[str]  # the lines with fences and HTML comments blanked
+    shown: Sequence[str]  # the lines as the judge reads them: fences whole, and without each comment surely hidden
     project: str | None
-    tail: Problem | None = None
     items: list[Item] = field(default_factory=list)
     misses: list[NearMiss] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
@@ -261,6 +296,7 @@ def _assemble(
     invalid, retained = _check_owners(main, effective, files, removed) if files else (False, set())
     # Keep errors from surviving main blocks and all selected edits, including rejected ones.
     diagnostics = [bundle for bundle in bundles if bundle.block.path.startswith("openspec/specs/")]
+    fences = tuple(source.fence for source in sources.values() if source.fence)
     return Specs(
         tuple(
             replace(item, retained=True) if item in retained else item for bundle in bundles for item in bundle.items
@@ -268,14 +304,15 @@ def _assemble(
         tuple(bundle.block for bundle in bundles),
         tuple(miss for bundle in diagnostics for miss in bundle.near_misses)
         + tuple(miss for file in files.values() for miss in file.misses),
-        tuple(problem for bundle in diagnostics for problem in bundle.problems)
+        fences
+        + tuple(problem for bundle in diagnostics for problem in bundle.problems)
         + tuple(problem for file in files.values() for problem in file.problems),
         project,
         scope,
         affected,
         removed,
         unfinished,
-        invalid or any(file.problems or file.misses for file in files.values()),
+        invalid or bool(fences) or any(file.problems or file.misses for file in files.values()),
     )
 
 
@@ -328,7 +365,7 @@ def _check_boundaries(main: _Main, file: _File, bundles: Sequence[Bundle]) -> No
             file.problems.append(replace(main.tail, fix=fix))
     for bundle in bundles[:-1]:
         block = bundle.block
-        tail = file.tail if block.path == file.path else main.tail
+        tail = main.tail if block.path != file.path else None
         if tail and block.line <= tail.line <= block.line + bundle.raw.count("\n"):
             file.problems.append(tail)
 
@@ -497,7 +534,7 @@ def _decode(data: bytes) -> str:
 def _tokens(text: str, *, delta: bool = False) -> list[str]:
     """Return the tokens that stand alone in backticks on a line of text outside code fences, wherever they are."""
     lines = split_lines(text)
-    fenced, _ = _fenced(lines, delta=delta)
+    fenced, *_ = _fenced(lines, delta=delta)
     found = (_ID_LINE.fullmatch(line.text.strip()) for line in lines if line.number not in fenced)
     return [each.group(1) for each in found if each]
 
@@ -514,28 +551,55 @@ def _project(tokens: Sequence[str]) -> str | None:
     return common[0][0] if common else None
 
 
-def _fenced(lines: Sequence[Line], *, delta: bool = False) -> tuple[frozenset[int], int | None]:
-    """Return masked lines and the opening line of any fence that runs to the end.
+def _fenced(lines: Sequence[Line], *, delta: bool = False) -> tuple[frozenset[int], int | None, int]:
+    """Return masked lines, as OpenSpec masks them, the opening line of the first fence that is an error, and a doubt.
 
+    The doubt is the first line from which Markdown could see other fences than OpenSpec does, or the line after the last.
+    That is a closing line indented unlike its opening one, or a line in the fence that is indented less.
+
+    That fence runs to the end, or it meets the opening of another that would nest in it: a later fence closes it then.
     A fence opens on three or more backticks or tildes, and a backtick fence's info string holds no backtick. It closes
     on the same character, at least as many, with nothing after them.
+
+    A fence on a list marker is an error too. OpenSpec takes its closing line for an opening one, so what a reader sees
+    below it could be masked. Masking from the marker on instead could hide a heading that OpenSpec and a reader see.
     """
     start = _frontmatter(lines) if delta else 0
     fenced = set(range(1, start + 1))
     fence = ""
-    opening = None
+    opening = unclosed = None
+    indent, doubt = 0, len(lines) + 1
     for line in lines[start:]:
         marker = _FENCE.fullmatch(line.text)
         if fence:
             fenced.add(line.number)
-            if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
-                fence = ""
-                opening = None
-        elif marker and not (marker.group(1).startswith("`") and "`" in marker.group(2)):
+            if _leaves(line.text, indent):
+                doubt = min(doubt, line.number)
+            if marker and marker.group(1).startswith(fence):
+                if not marker.group(2).strip():
+                    if marker.start(1) != indent:
+                        doubt = min(doubt, line.number)
+                    fence = ""
+                    opening = None
+                elif _opens(marker):
+                    unclosed = unclosed or opening
+        elif marker and _opens(marker):
             fenced.add(line.number)
             fence = marker.group(1)
             opening = line.number
-    return frozenset(fenced), opening
+            indent = marker.start(1)
+        elif (listed := _LIST_FENCE.fullmatch(line.text)) and _opens(listed):
+            unclosed = unclosed or line.number
+    return frozenset(fenced), unclosed or opening, doubt
+
+
+def _leaves(line: str, indent: int) -> bool:
+    """Return whether a line is indented less, so that it could end the list item that holds a fence or a comment."""
+    return bool(line.strip()) and len(line) - len(line.lstrip()) < indent
+
+
+def _opens(marker: re.Match[str]) -> bool:
+    return not (marker.group(1).startswith("`") and "`" in marker.group(2))
 
 
 def _frontmatter(lines: Sequence[Line]) -> int:
@@ -566,6 +630,63 @@ def _visible_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
     return _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m["comment"] else m[0], text).split("\n")
 
 
+def _shown_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
+    """Return the lines without the HTML comments that no reader sees, and any other line exactly as written.
+
+    When in doubt a comment stays, because the judge must not read less than a reader. That is after an unpaired backtick,
+    a tilde fence or a comment in doubt in the same paragraph, where indentation could make it code, and where a heading,
+    a table row, a quote or a list item could end inside it.
+    """
+    raw = "\n".join(line.text for line in lines)
+    if "<!--" not in raw or "\r" in raw:  # Markdown ends a line at a carriage return too
+        return [line.text for line in lines]
+    text = "\n".join(" " * len(line.text) if line.number in masked else line.text for line in lines)
+    left: list[str] = []
+    at = kept = paragraph = 0
+    stray = False
+    while found := _HIDDEN.search(text, at):
+        start, at = found.span()
+        if found["blank"]:
+            paragraph, stray = at, False
+        elif found["stray"]:
+            stray = True
+        elif found["block"]:
+            start = found.start("block")
+            closer = raw.find("-->", start + 2)  # Markdown sees no fence in it, and `<!-->` is whole
+            end = _line_end(raw, closer) if closer >= 0 else len(raw)
+            indent = start - found.start()
+            if any(_leaves(line, indent) for line in raw[start:end].split("\n")[1:]):
+                paragraph, stray = start, True
+                continue
+            left += [raw[kept:start], _HTML_COMMENT.sub(lambda m: "\n" * m[0].count("\n"), raw[start:end])]
+            kept = paragraph = at = end
+            stray = False
+            if raw.count("\n", 0, at) + 1 in masked:  # it ends inside a fence, so all later fences are in doubt
+                break
+        elif found["inline"] or (found["code"] and re.search(r"[\n|]", found[0])):
+            below = text[at : _line_end(text, _line_end(text, at) + 1)]
+            stray = stray or _in_doubt(text[paragraph:start], found[0], below)
+            if found["inline"] and not stray:
+                left += [raw[kept:start], "\n" * found[0].count("\n")]
+                kept = at
+    shown = "".join([*left, raw[kept:]]).split("\n")
+    return [now if now == line.text else now.rstrip() for now, line in zip(shown, lines, strict=True)]
+
+
+def _line_end(text: str, at: int) -> int:
+    end = text.find("\n", at)
+    return end if end >= 0 else len(text)
+
+
+def _in_doubt(before: str, token: str, after: str) -> bool:
+    """Return whether a comment or a code span could be none, by its paragraph before it and up to the line below."""
+    line = before[before.rfind("\n") + 1 :]
+    if _CODE_LIKE.match(line):
+        return True
+    table = bool(_TABLE_LIKE.search(before + after))
+    return ("\n" in token and (table or bool(_ENDS_EARLY.match(line + token)))) or ("|" in token and table)
+
+
 def _obscured(file: _File, number: int) -> str:
     """Return how to fix what could hide an override or mark at a line from a reader, or an empty text.
 
@@ -592,7 +713,7 @@ def _obscured(file: _File, number: int) -> str:
 
 def _unfinished(text: str) -> bool:
     lines = split_lines(text)
-    masked, _ = _fenced(lines, delta=True)
+    masked, *_ = _fenced(lines, delta=True)
     limit = _CODE_INDENT
     for line in _visible_lines(lines, masked):
         if not line.strip():
@@ -610,11 +731,15 @@ def _unfinished(text: str) -> bool:
 
 def _source(path: str, text: str, project: str | None, *, delta: bool = True) -> _File:
     lines = split_lines(text)
-    fenced, opening = _fenced(lines, delta=delta)
-    file = _File(path, lines, fenced, project)
-    if opening is not None:
-        fix = "close the code fence before the next requirement so it stays visible after archive"
-        file.tail = Problem("delta", path, opening, lines[opening - 1].text.strip(), fix)
+    fenced, opening, doubt = _fenced(lines, delta=delta)
+    shown = _shown_lines(lines, fenced.union(range(doubt, len(lines) + 1)))
+    file = _File(path, lines, fenced, _visible_lines(lines, fenced), shown, project)
+    if opening is not None:  # what it hides is unknown, so report it wherever it stands
+        text = lines[opening - 1].text
+        if _FENCE.fullmatch(text):
+            file.problems.append(Problem("open-fence", path, opening, text.strip(), _FENCE_FIX))
+        else:
+            file.problems.append(Problem("list-fence", path, opening, text.strip(), _LIST_FENCE_FIX))
     return file
 
 
@@ -640,16 +765,17 @@ def _trim(title: str) -> str:
 
 def _read_file(path: str, text: str, project: str | None) -> _Main:
     file = _source(path, text, project, delta=False)
+    fence = next(iter(file.problems), None)
     heads = _heads(file)
     section = next((index for index, head in enumerate(heads) if head.title.lower() == "requirements"), None)
     if section is None:
-        return _Main((), file.tail)
+        return _Main((), fence)
     bundles = tuple(_bundle(file, heads, index) for index in _children(heads, section))
     # Archive appends before the next H2, but an H1 already ends the section for the reader.
     following = iter(heads[section + 1 :])
     end = next((h for h in following if h.level <= _SECTION_LEVEL), None)
     if end is None:
-        return _Main(bundles, file.tail)
+        return _Main(bundles, fence)
     if end.level == 1:
         fix = "use a level-two heading so additions stay inside the Requirements section after archive"
         tail = Problem("delta", path, end.number, end.title, fix)
@@ -657,14 +783,14 @@ def _read_file(path: str, text: str, project: str | None) -> _Main:
             if head.level == _SECTION_LEVEL:
                 break
             if match := _REQUIREMENT.fullmatch(file.lines[head.number - 1].text):
-                return _Main(bundles, tail, _trim(match[1]))
-        return _Main(bundles, tail)
-    return _Main(bundles)
+                return _Main(bundles, fence, tail, _trim(match[1]))
+        return _Main(bundles, fence, tail)
+    return _Main(bundles, fence)
 
 
 def _bundle(file: _File, heads: Sequence[_Heading], index: int) -> Bundle:
     """Capture a requirement's complete body and only the diagnostics that belong to it."""
-    local = _File(file.path, file.lines, file.fenced, file.project)
+    local = _File(file.path, file.lines, file.fenced, file.visible, file.shown, file.project)
     block = _requirement(local, heads, index)
     # Archive includes a trailing H1 in the raw block a replacement removes.
     stop = next((h.number - 1 for h in heads[index + 1 :] if 1 < h.level <= heads[index].level), len(file.lines))
@@ -678,7 +804,6 @@ def _delta(file: _File) -> list[Edit]:
     sections = [i for i, head in enumerate(heads) if head.level == _SECTION_LEVEL]
     edits: list[Edit] = []
     orphans: list[Problem] = []
-    visible = _visible_lines(file.lines, file.fenced)
     for start, stop in pairwise([*sections, len(heads)]):
         title = heads[start].title.lower()
         if title in {"added requirements", "modified requirements"}:
@@ -696,7 +821,7 @@ def _delta(file: _File) -> list[Edit]:
             orphans.extend(
                 Problem("delta", file.path, h.number, _trim(match[1]), fix)
                 for h in heads[start + 1 : stop]
-                if h.level == _REQUIREMENT_LEVEL and (match := _REQUIREMENT.fullmatch(visible[h.number - 1]))
+                if h.level == _REQUIREMENT_LEVEL and (match := _REQUIREMENT.fullmatch(file.visible[h.number - 1]))
             )
     if edits:  # A standalone main spec has no delta operations and follows the unavailable-input path.
         file.problems.extend(orphans)
@@ -705,12 +830,12 @@ def _delta(file: _File) -> list[Edit]:
 
 def _body_edits(file: _File, heads: Sequence[_Heading], indices: range, kind: Literal["add", "modify"]) -> list[Edit]:
     edits = []
-    with_steps: set[int] = set()
+    filled: set[int] = set()
     for index in indices:
         head = heads[index]
         if head.level == _REQUIREMENT_LEVEL and head.title.startswith("Requirement: "):
             bundle = _bundle(file, heads, index)
-            with_steps = {s.line for s in bundle.block.scenarios if s.steps}
+            filled = {s.line for s in bundle.block.scenarios}
             edits.append(Edit(kind, bundle.block.name, file.path, head.number, bundle))
         elif head.level == _REQUIREMENT_LEVEL:
             fix = "write a requirement heading as `### Requirement: <name>`"
@@ -719,7 +844,7 @@ def _body_edits(file: _File, heads: Sequence[_Heading], indices: range, kind: Li
             fix = "move the top-level heading above the delta sections or fence it as an example"
             file.problems.append(Problem("delta", file.path, head.number, head.title, fix))
         elif head.level == _SCENARIO_LEVEL or re.match(r"Scenario\b", head.title, re.IGNORECASE):
-            if head.number not in with_steps:
+            if head.number not in filled:
                 file.problems.append(Problem("delta", file.path, head.number, head.title, _SCENARIO_FIX))
     return edits
 
@@ -796,7 +921,9 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
     name = _name(head.title, "Requirement")
     found, rest = _identify(file, "req", head, _body(file, heads, index), name)
     needs, overrides, marks, kept = _keys(file, found, rest)
-    shall = any(_SHALL.search(line.text) for line in kept if line.number not in file.fenced)
+    shall = any(
+        _SHALL.search(file.visible[line.number - 1]) and _SHALL.search(file.shown[line.number - 1]) for line in kept
+    )
     scenarios = [
         child
         for child in _children(heads, index)
@@ -804,13 +931,16 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
     ]
     subject, beside = (str(found), name) if found else (name, "")
     if not shall:
-        file.problems.append(Problem("no-statement", file.path, head.number, subject, _NO_STATEMENT_FIX, beside))
+        commented = any(_SHALL.search(line.text) for line in kept if line.number not in file.fenced)
+        fix = _NO_STATEMENT_FIX + (" outside any HTML comment" if commented else "")
+        file.problems.append(Problem("no-statement", file.path, head.number, subject, fix, beside))
     if not scenarios:
         file.problems.append(Problem("no-scenario", file.path, head.number, subject, _NO_SCENARIO_FIX, beside))
     slot = len(file.items)  # the requirement's item goes in before its scenarios' items, once it has their steps
-    blocks = tuple(_scenario(file, heads, child) for child in scenarios)
+    blocks = tuple(_scenario(file, heads, child, stated=shall) for child in scenarios)
     if found is not None:
         steps = tuple(block.steps for block in blocks)
+        shown_steps = tuple(block.shown_steps for block in blocks)
         scenario_ids = tuple(str(block.id) if block.id else "" for block in blocks)
         file.items.insert(
             slot,
@@ -819,19 +949,22 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
                 file.path,
                 head.number,
                 needs,
-                _statement(kept),
+                _statement([line.text for line in kept]),
                 overrides,
                 shall,
                 name,
                 steps,
                 scenario_ids,
                 marks,
+                shown_statement=_statement(_shown(file, kept)),
+                shown_steps=shown_steps,
             ),
         )
     return Block("req", name, file.path, head.number, found, blocks)
 
 
-def _scenario(file: _File, heads: Sequence[_Heading], index: int) -> Block:
+def _scenario(file: _File, heads: Sequence[_Heading], index: int, *, stated: bool) -> Block:
+    """Read a scenario. One without a visible step is an error, unless its requirement already has one for its text."""
     head = heads[index]
     name = _name(head.title, "Scenario")
     found, rest = _identify(file, "scn", head, _body(file, heads, index), name)
@@ -840,9 +973,29 @@ def _scenario(file: _File, heads: Sequence[_Heading], index: int) -> Block:
             file.misses.append(NearMiss(file.path, line.number, line.text.rstrip(), _MISPLACED_FIX))
     if found is not None:
         file.items.append(Item(found, file.path, head.number, name=name))
-    return Block(
-        "scn", name, file.path, head.number, found, steps=tuple(line.text for line in rest if line.text.strip())
-    )
+    steps = tuple(line.text for line in rest if line.text.strip())
+    shown = tuple(text for text in _shown(file, rest) if text.strip())
+    if stated and steps and not shown:
+        subject, beside = (str(found), name) if found else (name, "")
+        file.problems.append(Problem("hidden-steps", file.path, head.number, subject, _HIDDEN_STEPS_FIX, beside))
+    return Block("scn", name, file.path, head.number, found, steps=steps, shown_steps=shown)
+
+
+def _shown(file: _File, lines: Sequence[Line]) -> list[str]:
+    """Return what the judge reads of the lines, leaving out each line that a comment filled and the blank one after it."""
+    found: list[str] = []
+    dropped = False
+    for line in lines:
+        text = file.shown[line.number - 1]
+        if text.strip():
+            dropped = False
+        elif line.text.strip():
+            dropped = True
+            continue
+        elif dropped and not (found and found[-1].strip()):
+            continue
+        found.append(text)
+    return found
 
 
 def _identify(
@@ -905,10 +1058,13 @@ def _suggest_ids(found: Specs, free: dict[str, int]) -> Specs:
 
 
 def _key_match(file: _File, line: Line) -> re.Match[str] | None:
-    """Recognize a key line outside code fences. An override or mark inside an HTML comment is text: no reader sees it."""
+    """Recognize a key line outside code fences. An override or mark inside an HTML comment is text: no reader sees it.
+
+    A `Needs:` line there stays a key line, so that `_key` can refuse it: as text it could drop a needed test silently.
+    """
     key = None if line.number in file.fenced else _KEY.match(line.text.rstrip())
     if key and key.group(1).lower() != "needs":
-        return key if _KEY.match(_visible_lines(file.lines, file.fenced)[line.number - 1]) else None
+        return key if _KEY.match(file.visible[line.number - 1]) else None
     return key
 
 
@@ -938,11 +1094,12 @@ def _keys(
 def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple[str, ...] | Override | Mark | None:
     """Read one key line: its types, its override or its mark, or None after reporting it as a near-miss."""
     text = line.text.rstrip()
+    hidden = not _KEY.match(file.visible[line.number - 1])  # only a `Needs:` line gets here from inside a comment
     exact = _KEY_LINE.fullmatch(text)
-    if exact is None:
+    if hidden or exact is None:
         name = key.group(1).capitalize()
         fix = _KEY_FIX.format(name, "") if name == "Needs" else _KEY_FIX.format(f"**{name}**: ` or `{name}", "other ")
-        file.misses.append(NearMiss(file.path, line.number, text, fix))
+        file.misses.append(NearMiss(file.path, line.number, text, _HIDDEN_NEEDS_FIX if hidden else fix))
         return None
     name, value = exact.group(1).strip("*"), exact.group(2) or ""
     if name == "Needs":
@@ -1007,9 +1164,8 @@ def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:
     return f"name the item the {what} sits under, `{fixed}`, or move it under `{target}`"
 
 
-def _statement(lines: Sequence[Line]) -> str:
-    """Return the lines as written, without the blank lines around them."""
-    texts = [line.text for line in lines]
+def _statement(texts: list[str]) -> str:
+    """Return the lines without the blank lines around them."""
     while texts and not texts[0].strip():
         texts.pop(0)
     while texts and not texts[-1].strip():

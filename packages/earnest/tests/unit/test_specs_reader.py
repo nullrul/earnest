@@ -398,7 +398,8 @@ def test_each_main_requirement_needs_shall_or_must_and_a_scenario(tmp_path):
         ("shop-req-10", SPEC, 71, False),
     ]
     assert requirements[4].statement == "The system SHALL count\nand report."
-    assert not found.invalid
+    assert [(p.path, p.line) for p in found.problems if p.rule == "open-fence"] == [(SPEC, 74)]
+    assert found.invalid  # what the open fence hides is unknown
 
 
 # [utest->earnest-req-13]
@@ -618,7 +619,7 @@ def test_a_broken_key_line_says_what_to_write_at_its_line(tmp_path, line, text, 
     ("tail", "line", "fix"),
     [
         ("# Notes\n\nSome notes.\n", 23, "use a level-two heading so additions stay inside the Requirements section"),
-        ("~~~md\nExample\n", 23, "close the code fence before the next requirement"),
+        ("~~~md\nExample\n", 23, "close the code fence, or make it longer than a fence inside it"),
         (
             "# Notes\n\n### Requirement: Kept\n",
             23,

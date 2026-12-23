@@ -23,3 +23,9 @@ Feature: Credit a detected mutation only to a failed test
     Given the maintainer has linked cases that check nothing and a leftover that pytest cannot delete under a mutation
     When the agent runs earnest check on the project without checks
     Then the check reports the surviving mutation and exits 1
+
+  @earnest-scn-197
+  Scenario: A test that needs another test first detects nothing
+    Given the maintainer has linked cases that check nothing and a unit test that passes only after the BDD case
+    When the agent runs earnest check on the project without checks
+    Then the check names the unit test that fails on the unchanged code, saves nothing and exits 2

@@ -231,7 +231,7 @@ def test_notice_questions_use_the_measured_production_and_linked_test_bodies(fix
         assert BDD not in rendered
 
 
-def test_tests_that_need_their_order_pass_the_unmutated_run(tmp_path, monkeypatch):
+def test_tests_that_need_their_order_pass_mutmuts_own_clean_run_but_prove_no_detection(tmp_path, monkeypatch):
     root = small_package(tmp_path / "project")
     path = f"{FOLDER}/tests/test_unit.py"
     cases = "".join(
@@ -239,10 +239,13 @@ def test_tests_that_need_their_order_pass_the_unmutated_run(tmp_path, monkeypatc
         f"    assert seen == list(range({at + 1}))\n    assert value() == 1\n"
         for at in range(8)
     )
-    write(root, path, f"from pkg.value import value\nseen = []\n{cases}")
+    cases = cases.replace("seen[:] =", "time.sleep(0.1); seen[:] =")  # so that mutmut starts with another one
+    write(root, path, f"import time\nfrom pkg.value import value\nseen = []\n{cases}")
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     run = run_earnest(root, "check")
-    assert run.returncode == 0, run.stderr
+    assert run.returncode == 2, run.stderr
+    assert "Failed to run clean test" not in run.stderr
+    assert "does not pass on the unchanged code (exit 1) before their first mutant" in run.stderr
 
 
 def test_a_failure_of_the_unmutated_run_shows_what_the_test_said(tmp_path, monkeypatch):

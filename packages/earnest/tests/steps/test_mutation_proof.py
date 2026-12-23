@@ -5,9 +5,11 @@ from pytest_bdd import given, scenarios, then, when
 from tests.mutation_proof_support import (
     LEFTOVER,
     NO_FAILURE,
+    ORDER,
     TEARDOWN,
     ended_without_failure,
     failing_fixture,
+    order_dependent,
     remove_leftover,
     unremovable_leftover,
 )
@@ -52,6 +54,14 @@ def leftover(tmp_path, monkeypatch):
     remove_leftover(shared)
 
 
+@given(
+    "the maintainer has linked cases that check nothing and a unit test that passes only after the BDD case",
+    target_fixture="repo",
+)
+def needing_another(tmp_path):
+    return order_dependent(tmp_path / "project", *ORDER["needs a test that then runs later"])
+
+
 @when("the agent runs earnest check on the project without checks", target_fixture="run")
 def check(repo, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
@@ -82,3 +92,11 @@ def evidenced(run):
 def survived(run):
     assert run.returncode == 1, run.stderr
     assert {each["ruleId"] for each in results(run)} == {"earnest/evidence-failed"}
+
+
+@then("the check names the unit test that fails on the unchanged code, saves nothing and exits 2")
+def dependent(run, repo):
+    assert run.returncode == 2, run.stderr
+    assert "tests/test_unit.py::test_unit does not pass on the unchanged code" in run.stderr
+    assert "so its run is incomplete" in run.stderr
+    assert not (repo / ".earnest").exists()
