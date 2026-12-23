@@ -392,6 +392,113 @@ def test_the_translation_starts_from_the_whole_requirement_and_its_four_scenario
     )
 
 
+_HEADING = "### Requirement: Return the number of unoccupied slots\n"
+_CLOSED = """### Requirement: Return nothing on closed days
+
+`capacity-req-2`
+
+The counter SHALL return zero on closed days.
+
+#### Scenario: Closed
+
+`capacity-scn-5`
+
+- **THEN** the result is 0
+
+"""
+_RESOLVE = "The maintainer must resolve the example requirement and its IDs"
+_REVIEW = "The maintainer must review the changed capacity requirement or scenario IDs"
+
+
+def _edit(counter, path, old, new):
+    """Replace old in a file of the copy, or write new to another file when old is None."""
+    target = counter / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = "" if old is None else target.read_text()
+    assert old is None or old in text
+    text = new if old is None else text.replace(old, new, 1)
+    target.write_text(text)
+
+
+# [utest->earnest-req-31]
+# [utest->earnest-req-32]
+@pytest.mark.parametrize(
+    ("edit", "reason"),
+    [
+        pytest.param((SPEC, _HEADING, _CLOSED + _HEADING), _RESOLVE, id="second-requirement"),
+        pytest.param(
+            ("openspec/specs/closed/spec.md", None, "## Requirements\n\n" + _CLOSED), _RESOLVE, id="second-spec"
+        ),
+        pytest.param((SPEC, "zero.\n", "zero. <!-- Closed days return one. -->\n"), _REVIEW, id="comment"),
+        pytest.param((SPEC, "zero.\n", "zero.\n\n##### Closed days\n\nOne.\n"), _REVIEW, id="detail-heading"),
+        pytest.param(
+            (SPEC, "zero.\n", "zero.\n\n#### Closed\n\n`capacity-scn-5`\n\nOne.\n"), _REVIEW, id="fifth-scenario"
+        ),
+        pytest.param((SPEC, "`capacity-scn-3`\n", ""), _RESOLVE, id="lost-id"),
+        pytest.param((SPEC, "`capacity-scn-3`", "`capacity-scn-03`"), _RESOLVE, id="malformed-id"),
+        pytest.param((SPEC, "`capacity-scn-3`", "`capacity-scn-5`"), _REVIEW, id="renumbered-scenario"),
+        pytest.param((SPEC, "`capacity-req-1`", "`capacity-req-2`"), _REVIEW, id="renumbered-requirement"),
+        pytest.param(
+            (SPEC, "is 3\n", "is 3\n- **AND** closed days return 1\n"),
+            "The maintainer must resolve the changed scenario capacity-scn-1",
+            id="added-step",
+        ),
+    ],
+)
+def test_text_that_would_alter_the_requirement_stops_the_translation(counter, invoke, lean, edit, reason):
+    """The contract derives from one whole requirement, so other text goes to the maintainer before Lean runs."""
+    pin = _success(invoke("prepare"))["fingerprint"]
+    _edit(counter, *edit)
+    for run in (invoke("prepare"), invoke("freeze", "--reviewed", pin)):
+        _refusal(run)
+        assert run.stderr == f"Capacity validation failed: {reason}\n"
+    assert lean.challenges == 1
+    assert not (counter / "frozen-v1").exists()
+
+
+# [utest->earnest-req-31]
+# [utest->earnest-req-32]
+@pytest.mark.parametrize(
+    ("path", "old", "new"),
+    [
+        pytest.param(
+            "openspec/changes/closed/specs/remaining-capacity/spec.md",
+            None,
+            "## ADDED Requirements\n\n" + _CLOSED,
+            id="unapplied-change",
+        ),
+        pytest.param(
+            SPEC, "## Requirements\n", f"```\n## Requirements\n{_CLOSED}```\n## Requirements\n", id="fenced-example"
+        ),
+    ],
+)
+def test_text_outside_the_requirement_never_enters_the_translation(counter, invoke, path, old, new):
+    """Text that is no part of the requirement changes no contract. The fingerprint still binds the whole counter spec."""
+    report = _success(invoke("prepare"))
+    _edit(counter, path, old, new)
+    fresh = _success(invoke("prepare"))
+    assert fresh["contract"] == report["contract"]
+    assert fresh["evidence"]["spec"] == "sha256:" + hashlib.sha256((counter / SPEC).read_bytes()).hexdigest()
+    assert (fresh["fingerprint"] == report["fingerprint"]) is (path != SPEC)
+
+
+# [utest->earnest-req-31]
+# [utest->earnest-req-32]
+def test_another_layout_of_the_same_text_gives_the_same_contract_under_another_fingerprint(counter, invoke):
+    """Where the statement wraps and how lines end are not the requirement, but the review binds the bytes."""
+    report = _success(invoke("prepare"))
+    text = (counter / SPEC).read_text()
+    wrapped = text.replace("below capacity. If", "below capacity.\nIf")
+    assert wrapped != text
+    data = wrapped.encode().replace(b"\n", b"\r\n")
+    assert data != wrapped.encode()
+    (counter / SPEC).write_bytes(data)
+    fresh = _success(invoke("prepare"))
+    assert fresh["contract"] == report["contract"]
+    assert fresh["evidence"]["spec"] == "sha256:" + hashlib.sha256(data).hexdigest()
+    assert fresh["fingerprint"] != report["fingerprint"]
+
+
 # [utest->earnest-req-32]
 def test_the_reviewed_fingerprint_does_not_freeze_a_run_that_fails_validation(counter, invoke, lean):
     """Freezing needs a successful validation as well as the review."""
