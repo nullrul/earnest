@@ -309,12 +309,10 @@ def _settled(
         return proof, equivalent.Settled(slot=kept)
     marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history)
     proof = evidence.settled(proof, marks)
-    blank = tuple(each for each in proof.unchecked if evidence.nothing_to_mutate(each))
-    code = equivalent.settle_unmutable(root, index, blank, model, history, failure=marks.failure)
-    unchecked = (*(each for each in proof.unchecked if each not in blank), *code.errors)
+    code = equivalent.settle_unmutable(root, index, proof.blank, model, history, failure=marks.failure)
     findings, slot = (*marks.findings, *code.findings), {**marks.slot, **code.slot}
     marks = replace(marks, findings=findings, slot=slot, cleared=code.cleared)
-    return replace(proof, unchecked=unchecked), marks
+    return replace(proof, unchecked=(*proof.unchecked, *code.errors), blank=()), marks
 
 
 def _observe_mutations(

@@ -609,7 +609,7 @@ that an override of `implemented` names. For such a line in the requirement's te
 tagged tests would fail if the code behaved wrongly. Only a confirmation that cites a tagged test SHALL clear the error,
 with a note. The requirement SHALL stay below evidenced. Otherwise the error SHALL say why the mark does not count.
 
-**Decision**: the project coordinator chose this way out. The mark clears no other error: a `no mutate` pragma, a surviving mutant or a failing test still fails. The reason is sent to the judge, but rewording it asks nothing again.
+**Decision**: the project coordinator chose this way out. The mark clears no other error: a `no mutate` or `no cover` pragma, a surviving mutant or a failing test still fails. The judge does not see the reason, so no wording of it can win a confirmation, and rewording it asks nothing again.
 
 #### Scenario: A confirmed mark clears the error until the measured code changes
 

@@ -89,9 +89,9 @@ def mark(root, reason=REASON):
     return fingerprint
 
 
-def current_fingerprint(root):
+def current_fingerprint(root, code=CODE):
     """Return the fingerprint that an override of the implementation verdict is told to name."""
-    answers(root, None, implemented=answer("not-satisfied", file=CODE, line=1))
+    answers(root, None, implemented=answer("not-satisfied", file=code, line=2 if code != CODE else 1))
     (finding,) = rows(run(root), "earnest/judge-not-satisfied")
     (found,) = re.findall(r"names the fingerprint ([0-9a-f]{12})", finding["message"]["text"])
     answers(root)
@@ -117,13 +117,18 @@ def test_a_confirmed_mark_clears_the_error_and_keeps_the_requirement_judged(tmp_
         assert held(root) is None
         assert "unmutable: 1" in found.stderr
         (question,) = asked
-        for part in (STATEMENT, "return", "def test_code", REASON):
+        for part in (STATEMENT, "return", "def test_code"):
             assert part in question
+        assert REASON not in question
         again = run(root)
-    assert (again.returncode, again.stdout) == (0, found.stdout)
+        assert (again.returncode, again.stdout) == (0, found.stdout)
+        write(root, SPEC, read(root, SPEC).replace(REASON, "another reason"))
+        reworded = run(root)
+    assert reworded.returncode == 0, reworded.stderr
     assert len(asked) == 1
     row = record(root)["judge"]["unmutable"][REQ][fingerprint]
     assert (row["result"], row["path"], row["line"]) == ("satisfied", UNIT, 6)
+    assert "prompt" not in row  # the digest of the question covers it, and lint never reads this answer
     assert level(run(root, "lint")) == "traced"
 
 
@@ -232,6 +237,59 @@ def test_a_rejection_outlives_a_removed_or_reworded_mark(tmp_path):
 
 
 # [utest->earnest-req-123]
+@pytest.mark.parametrize(
+    ("given", "added"),
+    [(CHECKED, 1), (answer("not-satisfied", file=UNIT, line=6, reasoning="It asserts nothing."), 10)],
+    ids=["confirmed, its citation still in the test", "rejected, its citation moved out"],
+)
+def test_moving_the_code_and_the_test_to_other_lines_asks_nothing_again(tmp_path, given, added):
+    root = passthrough(tmp_path / "repo")
+    mark(root)
+    answers(root, given, implemented=answer(file=CODE, line=2), tested=answer(file=UNIT, line=6))
+    with recorded() as asked:
+        first = run(root)
+        write(root, CODE, "# moved\n" + read(root, CODE))
+        write(root, UNIT, "# moved\n" * added + read(root, UNIT))
+        again = run(root)
+    assert len(asked) == 1
+    assert again.returncode == first.returncode, again.stderr + again.stdout
+
+
+# [utest->earnest-req-123]
+def test_a_confirmation_is_asked_again_once_its_citation_lies_outside_the_tests(tmp_path):
+    root = passthrough(tmp_path / "repo")
+    mark(root)
+    answers(root)
+    with recorded() as asked:
+        run(root)
+        write(root, UNIT, "# moved\n" * 10 + read(root, UNIT))
+        run(root)
+    assert len(asked) == 2
+
+
+# [utest->earnest-req-123]
+def test_the_wording_of_the_error_in_a_path_does_not_let_a_mark_clear_a_pragma_error(tmp_path):
+    folder = "lib/mutation testing can check nothing in the requirement's measured code"
+    code = f"{folder}/lim.py"
+    root = project(tmp_path / "repo", "", "assert limit(3) == 3", names="limit")
+    for path in root.rglob("*.py"):
+        path.write_text(path.read_text(encoding="utf-8").replace("from pkg.code import", "from lim import"), "utf-8")
+    write(root, code, "def limit(n):\n    if n > 10:  # pragma: no mutate\n        return 10\n    return n\n")
+    write(root, "pytest.ini", f'[pytest]\npythonpath = src "{folder}"\nmarkers = shop-scn-1: work\n')
+    fingerprint = current_fingerprint(root, code)
+    answers(root, implemented=answer(file=code, line=2))
+    before = rows(run(root), "earnest/evidence-failed")
+    assert [located(each) for each in before] == [(code.replace(" ", "%20").replace("'", "%27"), 2)]
+    add_line(root, f"**Unmutable**: {REQ} at {fingerprint}, {REASON}")
+    with recorded() as asked:
+        found = run(root)
+    assert found.returncode == 1, found.stderr + found.stdout
+    assert rows(found, "earnest/evidence-failed") == before
+    assert rows(found, "earnest/unmutable-drift")
+    assert not asked
+
+
+# [utest->earnest-req-123]
 def test_a_repeated_mark_is_a_duplicate(tmp_path):
     root = passthrough(tmp_path / "repo")
     fingerprint = mark(root)
@@ -263,6 +321,7 @@ def test_a_line_that_is_no_mark_or_that_a_reader_might_not_see_is_a_near_miss(tm
     assert rows(found, "earnest/near-miss")
 
 
+# [utest->earnest-req-46]
 # [utest->earnest-req-123]
 def test_a_confirmed_mark_does_not_block_supervised_completion_and_a_rejected_one_does(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")

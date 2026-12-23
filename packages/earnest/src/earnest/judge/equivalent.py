@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from earnest import judge
 from earnest.index import digest
 from earnest.judge import claude_code
+from earnest.judge.change import judged_text
 from earnest.reporter import Finding, canonical, location
 
 
@@ -30,8 +31,9 @@ _PROMPT = files(__package__).joinpath("equivalent.txt").read_text(encoding="utf-
 _UNMUTABLE_PROMPT = files(__package__).joinpath("unmutable.txt").read_text(encoding="utf-8")
 SLOT = "equivalents"  # the keys of the saved answers in the record's `judge` slot
 UNMUTABLE = "unmutable"
-_ROW = {**dict.fromkeys(("model", "prompt", "question", "result", "reasoning", "path"), str), "line": int}
-_SAVED = {SLOT: {**_ROW, "before": str, "after": str}, UNMUTABLE: _ROW}
+_ROW = {**dict.fromkeys(("model", "question", "result", "reasoning", "path"), str), "line": int}
+# lint reads an answer about a mutant, so that one also names the question's rules; the digest of `question` covers them
+_SAVED = {SLOT: {**_ROW, "prompt": str, "before": str, "after": str}, UNMUTABLE: _ROW}
 _CONFIRMS = {SLOT: claude_code.EQUIVALENT, UNMUTABLE: "satisfied"}
 
 type _Key = tuple[str, str]  # a requirement and a mutant's fingerprint
@@ -192,8 +194,8 @@ def settle_unmutable(  # noqa: PLR0913 - the same inputs as `settle`, and the fa
     """Ask about each marked requirement among errors, those of code with nothing to mutate, and clear the confirmed.
 
     A mark names the fingerprint of the measured code, so any change to that code voids it. The other errors say which
-    line marks the requirement, or why its mark does not count. The reason is sent but is no part of what a saved answer
-    is matched by, so that rewording it cannot win a second answer.
+    line marks the requirement, or why its mark does not count. The maintainer's reason stays out of the question, so
+    that no wording of it can win an answer. A saved answer is matched without line numbers, so a moved line asks nothing.
 
     Raises:
         OSError: a tagged file cannot be read.
@@ -216,21 +218,16 @@ def settle_unmutable(  # noqa: PLR0913 - the same inputs as `settle`, and the fa
         else:
             used.add(key)
             question = judge.Question(item, "tested", {"implemented": code, "tested": tests})
-            shown = _UNMUTABLE_PROMPT + "\n".join(["", *judge.shown_blocks(root, question)]) + "\n"
-            reason = ["Maintainer's reason:", *judge._block("reason", mark.reason.encode())]
-            protocol = canonical(claude_code._SCHEMA)
-            asked = {
-                "model": model.id,
-                "prompt": digest((_UNMUTABLE_PROMPT + protocol).encode()),
-                "question": digest((shown + protocol).encode()),
-            }
+            text = _UNMUTABLE_PROMPT + "\n".join(["", *judge.shown_blocks(root, question)]) + "\n"
+            # not `text`, whose block names carry line numbers
+            content = [_UNMUTABLE_PROMPT, claude_code._SCHEMA, judged_text(item)]
+            content += [judge.region_digests(root, found) for found in (code, tests)]
+            asked = {"model": model.id, "question": digest(canonical(content).encode())}
             held = saved(slot, *key, UNMUTABLE)
-            row, why, failure = _answer(
-                held if held is not None and _cites(held, tests) else None,
-                asked,
-                partial(_ask_unmutable, model, key[0], shown + "\n".join(reason) + "\n", tests),
-                failure,
-            )
+            # a rejection stands wherever its citation went, a confirmation only while it cites a tagged test
+            if held is not None and held["result"] != "not-satisfied" and not _cites(held, tests):
+                held = None
+            row, why, failure = _answer(held, asked, partial(_ask_unmutable, model, key[0], text, tests), failure)
             if row is not None:
                 answers.setdefault(key[0], {})[key[1]] = row
                 if row["result"] == _CONFIRMS[UNMUTABLE]:

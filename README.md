@@ -240,7 +240,7 @@ src/shop/same.py:1: error earnest/evidence-failed: ... mutation testing can chec
 First look for a test that runs code mutation testing can change. If none can exist, a person copies the line into the
 requirement's text, above its first scenario, and replaces `<reason>`. The next `earnest check` asks the judge one question:
 would the requirement's tagged tests fail if this code behaved wrongly? The judge sees the statement and scenario steps, the
-measured code, the tagged tests and the reason. Only `satisfied` with a citation in those tests clears the error.
+measured code and the tagged tests, but not your reason. Only `satisfied` with a citation in those tests clears the error.
 
 | What happened | Result |
 | --- | --- |
@@ -250,15 +250,17 @@ measured code, the tagged tests and the reason. Only `satisfied` with a citation
 
 - The fingerprint covers the requirement's measured code, and an override of `implemented` names the same one. Any change
   to that code voids the mark.
-- The mark clears only this error. A `# pragma: no mutate` comment that hides a mutant, a surviving mutant and a failing test
-  still fail the check.
+- The mark clears only this error. A `# pragma: no mutate` or `# pragma: no cover` comment that hides a mutant, a surviving
+  mutant and a failing test still fail the check.
 - The line follows the rules of an `**Equivalent**:` line: the bold is optional, it needs a reason, and one that a reader
   might not see is an error.
-- The answer is saved in the assessment for the same judge, statement, code and tests. Rewording the reason asks nothing
-  again, and a rejection stays saved when you remove the mark.
+- The answer is saved in the assessment for the same judge and the same statement, scenario steps, code and tests. Code or
+  tests that only move to other lines ask nothing again, except that a confirmation is asked again once its cited line is no
+  longer in a tagged test. Rewording the reason asks nothing again, and a rejection stays saved when you remove the mark.
 
-The judge can be wrong, and it sees only the tagged tests, not their helpers. Review each `**Unmutable**:` line like any
-other change to the specs.
+The judge can be wrong, and it sees only the tagged tests, not their helpers. So editing a test helper does not void a mark:
+a confirmation stays even when the helper no longer checks anything. Review each `**Unmutable**:` line like any other change
+to the specs.
 
 ### Check TypeScript with Jest
 

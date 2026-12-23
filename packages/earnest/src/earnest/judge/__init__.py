@@ -192,12 +192,16 @@ class Judgement:
     slot: dict[str, object]  # the record's `judge` slot as this run leaves it: one entry per requirement judged
 
 
+def region_digests(root: Path, found: Sequence[Region]) -> list[str]:
+    """Return a digest of the text of each region, whatever its path, lines, order and line ends."""
+    # a region runs to the next tag, so the blank lines at its end come and go with what follows it
+    return sorted(digest(region_bytes(root, region).replace(b"\r\n", b"\n").rstrip()) for region in found)
+
+
 def fingerprint(root: Path, found: Sequence[Region]) -> str:
     """Return the 12 hex digits that name the text of regions, whatever their paths, lines, order and line ends."""
-    # a region runs to the next tag, so the blank lines at its end come and go with what follows it
-    texts = [region_bytes(root, region).replace(b"\r\n", b"\n").rstrip() for region in found]
     # digests of one width keep the regions apart
-    return digest("".join(sorted(map(digest, texts))).encode()).removeprefix("sha256:")[:12]
+    return digest("".join(region_digests(root, found)).encode()).removeprefix("sha256:")[:12]
 
 
 def region_bytes(root: Path, region: Region) -> bytes:
