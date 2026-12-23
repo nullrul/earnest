@@ -265,10 +265,12 @@ class Problem:
     """A requirement, scenario or file that the spec reader cannot take whole: its rule, its place, its subject and its fix.
 
     The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
-    subject of a code fence is the line that opens it.
+    subject of a code fence is the line that opens it, or the line that a loosely indented one hides.
     """
 
-    rule: Literal["no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "hidden-steps", "delta"]
+    rule: Literal[
+        "no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "loose-fence", "hidden-steps", "delta"
+    ]
     path: str
     line: int
     subject: str

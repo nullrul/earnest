@@ -84,6 +84,11 @@ _KEY = re.compile(
 )
 # OpenSpec takes a `**Key**: value` line for metadata and leaves it out of the requirement text whose length it limits.
 _KEY_LINE = re.compile(r"(Needs|Override|Equivalent|Unmutable|\*\*(?:Override|Equivalent|Unmutable)\*\*):(?: (\S.*))?")
+# What a fence must not hide in silence. Other level-one headings are left out, as a shell comment looks like one.
+_ACTED_ON = re.compile(
+    r"(?i:#{2,6}\s+\S|#\s+Requirements\b|###Requirement:|####Scenario:)"
+    rf"|(?:{_RENAME.pattern}|{_REMOVAL.pattern}|{_KEY_LINE.pattern})$"
+)
 _OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
 _MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{32}),\s*(\S.*)")
 _UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{12}),\s*(\S.*)")
@@ -110,6 +115,10 @@ _HIDDEN_NEEDS_FIX = "an HTML comment hides it from a reader: move it out of the 
 _FENCE_FIX = "close the code fence, or make it longer than a fence inside it: it hides the lines below it"
 _LIST_FENCE_FIX = (
     "move the code fence to a line of its own below the list marker: on that line OpenSpec does not see it"
+)
+_LOOSE_FENCE_FIX = (
+    "close the fence around line {} where it should end, or indent each line in it at least as far as its opening"
+    " marker and its closing marker exactly as far"
 )
 _HIDDEN_STEPS_FIX = "move its steps out of the HTML comment, or delete the scenario"
 _NO_SCENARIO_FIX = "add a `#### Scenario:` with an ID line"
@@ -175,9 +184,7 @@ class _Heading(NamedTuple):
 
 class _Main(NamedTuple):
     bundles: tuple[Bundle, ...] = ()
-    fence: Problem | None = (
-        None  # A code fence that is unclosed or on a list marker, which no edit in a change repairs.
-    )
+    fence: Problem | None = None  # The code fence that is an error, which no edit in a change repairs.
     tail: Problem | None = None  # Report only if archive would change which requirements are visible.
     hidden: str | None = None  # First requirement archive keeps beyond a level-one heading.
 
@@ -555,7 +562,8 @@ def _fenced(lines: Sequence[Line], *, delta: bool = False) -> tuple[frozenset[in
     """Return masked lines, as OpenSpec masks them, the opening line of the first fence that is an error, and a doubt.
 
     The doubt is the first line from which Markdown could see other fences than OpenSpec does, or the line after the last.
-    That is a closing line indented unlike its opening one, or a line in the fence that is indented less.
+    That is a closing line indented unlike its opening one, or a line in the fence that is indented less. From there on
+    `_source` reports the first line in a fence that the reader would act on.
 
     That fence runs to the end, or it meets the opening of another that would nest in it: a later fence closes it then.
     A fence opens on three or more backticks or tildes, and a backtick fence's info string holds no backtick. It closes
@@ -570,10 +578,11 @@ def _fenced(lines: Sequence[Line], *, delta: bool = False) -> tuple[frozenset[in
     opening = unclosed = None
     indent, doubt = 0, len(lines) + 1
     for line in lines[start:]:
-        marker = _FENCE.fullmatch(line.text)
+        text = line.text.expandtabs(_CODE_INDENT)  # Markdown compares columns
+        marker = _FENCE.fullmatch(text)
         if fence:
             fenced.add(line.number)
-            if _leaves(line.text, indent):
+            if _leaves(text, indent):
                 doubt = min(doubt, line.number)
             if marker and marker.group(1).startswith(fence):
                 if not marker.group(2).strip():
@@ -588,7 +597,7 @@ def _fenced(lines: Sequence[Line], *, delta: bool = False) -> tuple[frozenset[in
             fence = marker.group(1)
             opening = line.number
             indent = marker.start(1)
-        elif (listed := _LIST_FENCE.fullmatch(line.text)) and _opens(listed):
+        elif (listed := _LIST_FENCE.fullmatch(text)) and _opens(listed):
             unclosed = unclosed or line.number
     return frozenset(fenced), unclosed or opening, doubt
 
@@ -740,6 +749,9 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
             file.problems.append(Problem("open-fence", path, opening, text.strip(), _FENCE_FIX))
         else:
             file.problems.append(Problem("list-fence", path, opening, text.strip(), _LIST_FENCE_FIX))
+    elif hidden := next((n for n in lines[doubt - 1 :] if n.number in fenced and _ACTED_ON.match(n.text)), None):
+        fix = _LOOSE_FENCE_FIX.format(doubt)
+        file.problems.append(Problem("loose-fence", path, hidden.number, hidden.text.strip(), fix))
     return file
 
 

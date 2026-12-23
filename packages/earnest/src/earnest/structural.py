@@ -18,6 +18,7 @@ _PROBLEMS: dict[str, tuple[RuleId, str]] = {
     "hidden-steps": ("earnest/no-scenario", "has no step outside an HTML comment"),
     "open-fence": ("earnest/open-fence", "is never closed"),
     "list-fence": ("earnest/open-fence", "opens a code fence on a list marker"),
+    "loose-fence": ("earnest/open-fence", "is in a code fence that Markdown could end before it"),
 }
 _BDD_TAG_ERRORS: dict[str, tuple[RuleId, str]] = {
     "no-id": ("earnest/no-id", "has no scenario ID"),

@@ -262,14 +262,14 @@ the file and line that open it, wherever it stands. No edit in the change SHALL 
 - **THEN** both commands report exactly one error, at the delta file and the line that opens the fence
 - **AND** both exit 1 with no test run and no judgement
 
-### Requirement: A code fence on a list marker is an error
+### Requirement: A code fence that Markdown and OpenSpec read differently is an error
 
 `earnest-req-126`
 
-OpenSpec does not see a code fence that opens on the line of a list marker, and takes the line that closes it for one
-that opens. `earnest lint` and `earnest check` SHALL report the first such fence in each main spec and each delta of
-the selected change as an error at its file and line, or only the unclosed fence if that comes first. `earnest check`
-SHALL then exit 1 before any test or judgement.
+OpenSpec sees no code fence that opens on a list marker's line, nor that a line indented less than a fence can end it.
+In each main spec and selected delta, `earnest lint` and `earnest check` SHALL report as an error the first fence that is
+unclosed or on a list marker, or without one the first `# Requirements` or deeper heading, rename, removal or key line
+in a fence from the first loose indentation on. `earnest check` SHALL then exit 1 before any test or judgement.
 
 #### Scenario: Two code fences on list markers cannot hide the requirement between them
 
@@ -279,4 +279,24 @@ SHALL then exit 1 before any test or judgement.
   the line of the list marker
 - **WHEN** the coding agent runs lint and check with a recording offline judge
 - **THEN** both commands report exactly one error, at the line of the first list marker
+- **AND** both exit 1 with no test run and no judgement
+
+#### Scenario: Code fences inside list items cannot hide the requirement between them
+
+`earnest-scn-338`
+
+- **GIVEN** the repo maintainer has a main spec with a requirement between two list items that each hold an indented code
+  fence marker without its pair
+- **WHEN** the coding agent runs lint and check with a recording offline judge
+- **THEN** both commands report exactly one error, at the heading of the hidden requirement
+- **AND** both exit 1 with no test run and no judgement
+
+#### Scenario: A closing marker outside its list item cannot make a later code fence hide a removal
+
+`earnest-scn-339`
+
+- **GIVEN** the coding agent has a selected change with a code fence in a list item whose closing marker is not indented
+- **AND** a later code fence without indentation holds a removal
+- **WHEN** the coding agent runs both commands with the change selected and a recording offline judge
+- **THEN** both commands report exactly one error, at the delta file and the line of the removal's section heading
 - **AND** both exit 1 with no test run and no judgement

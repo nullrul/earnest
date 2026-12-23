@@ -18,6 +18,10 @@ ORDERS = delta(CHANGE)
 STEPS = "- **WHEN** a member acts\n- **THEN** the system answers"
 SHALL = "The system SHALL work."
 FENCE_FIX = "move the code fence to a line of its own below the list marker: on that line OpenSpec does not see it"
+LOOSE_FIX = (
+    "close the fence around line {} where it should end, or indent each line in it at least as far as its opening"
+    " marker and its closing marker exactly as far"
+)
 HIDDEN_STEPS = "move its steps out of the HTML comment, or delete the scenario"
 
 
@@ -278,6 +282,77 @@ def test_a_fence_on_a_list_marker_in_the_named_change_is_a_finding(tmp_path):
     write(tmp_path, ORDERS, section("ADDED", item(2)) + fence + removal + fence)
     found = specs.read(tmp_path, CHANGE)
     assert (problems(found), found.invalid) == ([("list-fence", ORDERS, 17, "- ```", FENCE_FIX)], True)
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(
+    ("before", "after", "line"),
+    [
+        ("- see ```\n  a\n  ```\n", "- see ```\n  a\n  ```\n", 4),
+        ("- a\n  ```\n", "- a\n  ```\n", 3),
+        ("- a\n  ```\n  b\n```\n```\n", "```\n```\nb\n```\n", 4),
+        ("- a\n  ```\nb\n  ```\n```\n", "```\n", 3),
+        ("- a\n\t```\n ```\n```\n", "```\n", 3),
+    ],
+    ids=["code-span", "never-closed", "closed-outside", "left-early", "tab"],
+)
+def test_a_loosely_indented_fence_cannot_hide_a_heading_in_silence(tmp_path, before, after, line):
+    found = read(tmp_path, before + "## Requirements\n\n" + requirement() + after)
+    first = before.count("\n") + 1
+    assert problems(found) == [("loose-fence", SPEC, first, "## Requirements", LOOSE_FIX.format(line))]
+    assert (found.items, found.invalid) == ((), True)
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        "# Requirements",
+        "## ADDED Requirements",
+        "### requirement: Stock",
+        "###Requirement: Stock",
+        "#### Scenario: Stock works",
+        "####Scenario: Stock works",
+        "- FROM: `### Requirement: Stock`",
+        "TO: ### Requirement: Stock",
+        "- `### Requirement: Stock`",
+        "Needs: itest",
+        "**Override**: shop-req-1 implemented at 0123456789ab, a reason",
+    ],
+)
+def test_each_line_that_the_reader_would_act_on_is_a_finding_in_a_loose_fence(tmp_path, hidden):
+    text = HEAD + requirement() + f"- a\n  ```\n{hidden}\n  ```\n"
+    assert problems(read(tmp_path, text)) == [("loose-fence", SPEC, 24, hidden, LOOSE_FIX.format(24))]
+
+
+# [utest->earnest-req-126]
+def test_lint_names_the_line_that_a_loose_fence_hides_and_the_line_to_mend(tmp_path, capsys, monkeypatch):
+    loose = "- a\n  ```\n  b\n```\n\n"
+    text = HEAD + requirement() + loose + "```\n### Requirement: Stock\n```\n"
+    write(tmp_path, SPEC, text)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["lint"]) == 1
+    said = "error earnest/open-fence: `### Requirement: Stock` is in a code fence that Markdown could end before it: "
+    assert f"{SPEC}:28: {said}{LOOSE_FIX.format(25)}" in capsys.readouterr().err
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(
+    "before",
+    [
+        "```\n### Requirement: Stock\n```\n",
+        "- a\n\n  ```\n  ### Requirement: Stock\n  ```\n",
+        "- a\n\n  ```sh\n# a comment\n  ```\n",
+        "- a\n\n  ```yaml\nneeds: build\n  ```\n",
+        "- a\n\n  ```\n  b\n```\n\n```\n# a comment\n```\n",
+        "```\n### Requirement: Stock\n  ```\n",
+        "\t```\n    ### Requirement: Stock\n    ```\n```\n## a\n```\n",
+        "- a\n\n  ```\n  b\n  ```\n\n```\n### Requirement: Stock\n```\n",
+    ],
+)
+def test_a_fence_that_hides_nothing_or_ends_where_markdown_ends_it_is_no_finding(tmp_path, before):
+    found = read(tmp_path, before + HEAD + requirement())
+    assert (found.problems, found.invalid, len(found.items)) == ((), False, 2)
 
 
 # [utest->earnest-req-126]

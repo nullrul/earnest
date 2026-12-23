@@ -566,3 +566,24 @@ def fences_on_list_markers(tmp_path):
     offline(tmp_path, 1)
     fence = "- ```\n  an example\n  ```\n\n"
     write(tmp_path, SPEC, main(item(1) + fence + item(2) + fence))
+
+
+@given("the repo maintainer has a main spec with a requirement between two list items that hold an unpaired marker")
+def unpaired_markers_in_list_items(tmp_path):
+    offline(tmp_path, 1)
+    example = "- an example\n\n  ```\n\n"
+    write(tmp_path, SPEC, main(item(1) + example + item(2) + example))
+
+
+@given("the coding agent has a selected change with a fence in a list item whose closing marker is not indented")
+def closing_marker_outside_its_list_item(tmp_path):
+    offline(tmp_path, 1, 2)
+    write(tmp_path, SPEC, main(item(1)))
+    write(tmp_path, delta("preview"), section("ADDED", item(2)) + "- an example\n\n  ```\n  a\n```\n")
+
+
+@given("a later code fence without indentation holds a removal")
+def removal_in_a_later_fence(tmp_path):
+    path = tmp_path / delta("preview")
+    removal = section("REMOVED", "### Requirement: Count 1")
+    path.write_text(f"{path.read_text()}```\n{removal}```\n```\nb\n```\n")
