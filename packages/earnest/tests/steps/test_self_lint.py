@@ -231,6 +231,7 @@ def change_passes(runs):
     assert done.returncode == 0, done.stderr
     assert "--change=revise-orders" in done.stdout
     assert code == 0
+    assert summary  # an empty summary would be part of any output
     assert summary in done.stderr
 
 
@@ -240,4 +241,5 @@ def change_fails(runs):
     assert done.returncode != 0
     assert code == 1
     assert runs[2] in summary
+    assert summary  # an empty summary would be part of any output
     assert summary in done.stderr

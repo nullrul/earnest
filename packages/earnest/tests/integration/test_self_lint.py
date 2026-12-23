@@ -25,6 +25,13 @@ def _plan(root, name, n):
     write(root, tasks(name), "- [ ] Build it.\n")
 
 
+def _same_summary(capsys, done):
+    """Assert that make printed what the same lint printed in this process."""
+    summary = capsys.readouterr().err
+    assert summary, "an empty summary would be part of any output"
+    assert summary in done.stderr
+
+
 # [itest->earnest-req-53]
 @pytest.mark.parametrize("fault", [False, True])
 def test_make_prints_the_summary_of_the_lint_and_fails_when_it_does(project, capsys, fault):
@@ -34,7 +41,7 @@ def test_make_prints_the_summary_of_the_lint_and_fails_when_it_does(project, cap
     done = make_lint(project)
     assert code == int(fault)
     assert (done.returncode != 0) is fault
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
     assert '"$schema"' not in done.stdout
 
 
@@ -44,7 +51,7 @@ def test_a_lint_that_cannot_run_fails(project, capsys):
     assert cli.main(["lint"]) == 2
     done = make_lint(project)
     assert done.returncode != 0
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
 
 
 # [itest->earnest-req-53]
@@ -63,7 +70,7 @@ def test_each_open_change_is_linted_in_turn_and_one_failure_fails_the_run(projec
     done = make_lint(project)
     for name in ("first", "second"):
         assert cli.main(["lint", f"--change={name}"]) == int(name == broken)
-        assert capsys.readouterr().err in done.stderr
+        _same_summary(capsys, done)
         assert f"--change={name}" in done.stdout
     assert (done.returncode != 0) is bool(broken)
 
@@ -75,7 +82,7 @@ def test_only_main_is_linted_when_no_open_change_has_spec_deltas(project, capsys
     assert cli.main(["lint"]) == 0
     done = make_lint(project)
     assert done.returncode == 0, done.stderr
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
     assert "--change" not in done.stdout
 
 
@@ -104,7 +111,7 @@ def test_a_broken_block_on_main_fails_though_an_open_change_replaces_it(project,
     done = make_lint(project)
     assert done.returncode != 0, done.stderr
     assert cli.main(["lint", "--change=revise"]) == 0  # the applied change hides the fault
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
     assert cli.main(["lint"]) == 1
     (finding,) = re.findall(rf"^{MAIN}:\d+: error earnest/{rule}:.*$", capsys.readouterr().err, re.MULTILINE)
     assert finding in done.stderr.splitlines(), (line, done.stderr)
@@ -117,7 +124,7 @@ def test_a_change_specs_folder_without_a_spec_is_skipped(project, capsys):
     assert done.returncode == 0, done.stderr
     assert "--change" not in done.stdout
     assert cli.main(["lint"]) == 0
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
 
 
 # [itest->earnest-req-54]
@@ -127,7 +134,7 @@ def test_a_misplaced_spec_in_a_change_still_fails(project, capsys):
     assert done.returncode != 0
     assert "--change=misplaced" in done.stdout
     assert cli.main(["lint", "--change=misplaced"]) != 0
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
 
 
 # [itest->earnest-req-53]
@@ -138,4 +145,4 @@ def test_cdpath_does_not_move_the_lint_elsewhere(project, capsys, tmp_path_facto
     done = make_lint(project)
     assert done.returncode == 0, done.stderr
     assert cli.main(["lint"]) == 0
-    assert capsys.readouterr().err in done.stderr
+    _same_summary(capsys, done)
