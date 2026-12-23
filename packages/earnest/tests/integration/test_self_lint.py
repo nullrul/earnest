@@ -96,36 +96,46 @@ def test_a_finished_change_passes_where_main_alone_would_fail(tmp_path, monkeypa
         ("The counter SHALL return 1.", "The counter returns 1.", "no-statement"),
     ],
 )
-def test_a_broken_block_on_main_fails_though_an_open_change_replaces_it(project, old, new, rule):
+def test_a_broken_block_on_main_fails_though_an_open_change_replaces_it(project, capsys, old, new, rule):
     write(project, delta("revise"), section("MODIFIED", item(1)))
     write(project, tasks("revise"), "- [x] Revise it.\n")
     assert make_lint(project).returncode == 0
     line = swap(project, MAIN, old, new)
     done = make_lint(project)
     assert done.returncode != 0, done.stderr
-    assert re.search(rf"^{MAIN}:\d+: error earnest/{rule}:", done.stderr, re.MULTILINE), (line, done.stderr)
+    assert cli.main(["lint", "--change=revise"]) == 0  # the applied change hides the fault
+    assert capsys.readouterr().err in done.stderr
+    assert cli.main(["lint"]) == 1
+    (finding,) = re.findall(rf"^{MAIN}:\d+: error earnest/{rule}:.*$", capsys.readouterr().err, re.MULTILINE)
+    assert finding in done.stderr.splitlines(), (line, done.stderr)
 
 
 # [itest->earnest-req-54]
-def test_a_change_specs_folder_without_a_spec_is_skipped(project):
+def test_a_change_specs_folder_without_a_spec_is_skipped(project, capsys):
     (project / "openspec/changes/empty/specs/orders").mkdir(parents=True)
     done = make_lint(project)
     assert done.returncode == 0, done.stderr
     assert "--change" not in done.stdout
+    assert cli.main(["lint"]) == 0
+    assert capsys.readouterr().err in done.stderr
 
 
 # [itest->earnest-req-54]
-def test_a_misplaced_spec_in_a_change_still_fails(project):
+def test_a_misplaced_spec_in_a_change_still_fails(project, capsys):
     write(project, "openspec/changes/misplaced/specs/spec.md", section("ADDED", item(2)))
     done = make_lint(project)
     assert done.returncode != 0
     assert "--change=misplaced" in done.stdout
+    assert cli.main(["lint", "--change=misplaced"]) != 0
+    assert capsys.readouterr().err in done.stderr
 
 
 # [itest->earnest-req-53]
-def test_cdpath_does_not_move_the_lint_elsewhere(project, tmp_path_factory, monkeypatch):
+def test_cdpath_does_not_move_the_lint_elsewhere(project, capsys, tmp_path_factory, monkeypatch):
     elsewhere = tmp_path_factory.mktemp("elsewhere")
     (elsewhere / "scripts").mkdir()
     monkeypatch.setenv("CDPATH", str(elsewhere))
     done = make_lint(project)
     assert done.returncode == 0, done.stderr
+    assert cli.main(["lint"]) == 0
+    assert capsys.readouterr().err in done.stderr

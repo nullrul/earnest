@@ -7,6 +7,7 @@ import pytest
 import yaml
 from pytest_bdd import given, scenarios, then, when
 
+from earnest import cli
 from tests.conftest import commit_all, git
 from tests.open_changes_support import delta, finished
 from tests.sarif import rows, write
@@ -210,20 +211,33 @@ def project_with_change(tmp_path):
 
 
 @when("the agent runs make lint-specs before and after breaking the new requirement's ID", target_fixture="runs")
-def lint_change(project):
-    first = make_lint(project)
+def lint_change(project, monkeypatch, capsys):
+    monkeypatch.chdir(project)
+
+    def both():
+        """Return the make run and what the same lint gives in this process, which the check can measure."""
+        done = make_lint(project)
+        return done, cli.main(["lint", "--change=revise-orders"]), capsys.readouterr().err
+
+    first = both()
     path = delta("revise-orders")
     line = swap(project, path, "`shop-req-4`", "`shop-req-04`")
-    return first, make_lint(project), f"{path}:{line}: error earnest/near-miss"
+    return first, both(), f"{path}:{line}: error earnest/near-miss"
 
 
 @then("the first run passes and names the change")
 def change_passes(runs):
-    assert runs[0].returncode == 0, runs[0].stderr
-    assert "--change=revise-orders" in runs[0].stdout
+    done, code, summary = runs[0]
+    assert done.returncode == 0, done.stderr
+    assert "--change=revise-orders" in done.stdout
+    assert code == 0
+    assert summary in done.stderr
 
 
 @then("the second run fails and prints the file and line in the change's spec")
 def change_fails(runs):
-    assert runs[1].returncode != 0
-    assert runs[2] in runs[1].stderr
+    done, code, summary = runs[1]
+    assert done.returncode != 0
+    assert code == 1
+    assert runs[2] in summary
+    assert summary in done.stderr

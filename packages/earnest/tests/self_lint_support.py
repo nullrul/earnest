@@ -10,7 +10,8 @@ from earnest import specs
 from earnest.specs import Block
 
 
-REPO = Path(__file__).resolve().parents[3]
+# Found by the script, not by depth: `earnest check` also runs these tests from mutmut's `mutants/` copy, one level down.
+REPO = next(folder for folder in Path(__file__).resolve().parents if (folder / "scripts/lint-specs.sh").is_file())
 # What Git ignores, and Git's own folder: a copy needs only the files that a checkout has.
 _LEFT_OUT = (".git", ".venv", "node_modules", "worktrees", "mutants", "dist", "__pycache__", ".*_cache", ".coverage")
 # The files that `make lint-specs` needs in a project other than this repository.
