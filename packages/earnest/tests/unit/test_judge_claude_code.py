@@ -215,6 +215,9 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", config)
     monkeypatch.setenv("PROJECT_PRIVATE", RAW)
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    monkeypatch.setenv("USER", "synthetic-user")
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.setenv(name, RAW)
     status = {**LOGIN, "apiProvider": "firstParty"} if configured else LOGIN
     offline.configure(cli_result(PAIR, **metadata), status=status)
     pending = rendered(project)
@@ -237,7 +240,7 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
     assert status_call["stdin"] == ""
     assert status_call["cwd"] == request["cwd"]
     assert Path(request["cwd"]).is_relative_to(offline.home.parent / "tmp")
-    expected_names = {"HOME", "PATH", "TMPDIR", "LANG"}
+    expected_names = {"HOME", "PATH", "TMPDIR", "LANG", "USER"}
     if configured:
         expected_names.add("CLAUDE_CONFIG_DIR")
     for call in (status_call, request):

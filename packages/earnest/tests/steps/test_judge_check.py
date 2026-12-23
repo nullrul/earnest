@@ -1106,7 +1106,7 @@ def one_table_request(run, offline_cli):
         assert call["home"] == str(offline_cli.home)
         assert call["config"] is None
         assert call["executable"] == str(offline_cli.executable)
-        assert set(call["env"]) <= {"HOME", "PATH", "TMPDIR", "LANG", "LC_CTYPE"}
+        assert set(call["env"]) <= {"HOME", "PATH", "TMPDIR", "LANG", "LC_CTYPE", "USER"}
 
 
 @then("the report gives the two distinct verdicts from that response")

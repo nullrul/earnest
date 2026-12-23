@@ -26,7 +26,7 @@ BATCH_INSTRUCTION = (
     "use the label as the key and that question's complete verdict object as its value. "
     "Include exactly the requested keys.\n\n"
 )
-_ENVIRONMENT = ("HOME", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR")
+_ENVIRONMENT = ("HOME", "USER", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR")
 _LOGIN_ERROR = "Claude Code could not confirm the existing subscription login"
 _UNAVAILABLE = "Claude Code is unavailable"
 _INVALID = "Claude Code returned an invalid structured answer"
