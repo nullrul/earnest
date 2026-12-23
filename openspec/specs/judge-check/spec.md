@@ -551,7 +551,7 @@ answer. Administrator-managed settings still apply.
 
 With Claude Code selected, `earnest check` SHALL pass the proxy, certificate authority and client certificate variables
 set in its environment to both judge processes, and SHALL pass no API key or authentication token. A relative
-certificate path SHALL stop the check before either process starts.
+certificate path SHALL fail the judge request before either process starts.
 
 #### Scenario: Both judge processes receive the network settings and no credential
 

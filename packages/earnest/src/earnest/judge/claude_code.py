@@ -31,7 +31,7 @@ BATCH_INSTRUCTION = (
 _ENVIRONMENT = ("HOME", "USER", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR")
 # Passed only when not empty. No API key, token or switch that turns off certificate checks belongs here.
 _NETWORK = (
-    *("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"),
+    *("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"),
     *("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CODE_CERT_STORE"),
     *("CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE"),
 )
@@ -207,7 +207,7 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
         msg = "Claude Code login check timed out" if status else "Claude Code request timed out"
         raise CLIError(msg) from None
     if process.returncode:
-        msg = _LOGIN_ERROR if status else "Claude Code request failed"
+        msg = f"{_LOGIN_ERROR}, or does not support --safe-mode" if status else "Claude Code request failed"
         raise CLIError(msg)
     invalid = _LOGIN_ERROR if status else _INVALID
     try:

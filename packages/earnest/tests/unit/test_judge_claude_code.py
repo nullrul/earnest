@@ -41,6 +41,8 @@ NETWORK = {
     "HTTPS_PROXY": "http://user:secret@upper.proxy.invalid:3128",
     "http_proxy": "http://lower.proxy.invalid:3128",
     "HTTP_PROXY": "http://upper.proxy.invalid:3128",
+    "all_proxy": "http://lower.proxy.invalid:3128",
+    "ALL_PROXY": "http://upper.proxy.invalid:3128",
     "no_proxy": "localhost",
     "NO_PROXY": "127.0.0.1",
     "NODE_EXTRA_CA_CERTS": "/certs/extra.pem",
