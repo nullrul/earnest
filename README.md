@@ -603,6 +603,9 @@ attempt Incomplete. The file must not be a link. The last comparison runs just b
 worker leaves behind can still edit the file later.
 
 One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
+At the deadline or on an interruption, Earnest sends SIGTERM to the process group of the running command, waits up to
+2 seconds for the whole group to end, then kills what is left of it. This does not cover a process that moved to its own
+session or process group, or one left behind by a command that ended normally.
 Completion requires timely success, fresh accepted files, measured passes for every required case,
 both verdicts satisfied per requirement and detected mutations, or a confirmed
 [`Unmutable` mark](#mark-code-that-nothing-can-mutate) where nothing can be mutated. A stall, interruption or timeout

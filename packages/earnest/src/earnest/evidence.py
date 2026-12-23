@@ -125,18 +125,26 @@ def _environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not name.startswith(_INHERITED)}
 
 
-@contextlib.contextmanager
-def private_folder(prefix: str) -> Iterator[str]:
+class PrivateFolder:
     """Make a temporary folder for the block, and then delete as much of it as Python can.
 
     What the tests leave in it can make the deletion raise, despite `ignore_cleanup_errors`. That changes no result.
+    A class, since mutmut changes nothing in a `contextlib.contextmanager` function.
     """
-    folder = tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
-    try:
-        yield folder.name
-    finally:
+
+    def __init__(self, prefix: str) -> None:
+        """Name the start of the folder's name."""
+        self._prefix = prefix
+
+    def __enter__(self) -> str:
+        """Make the folder and return its path."""
+        self._folder = tempfile.TemporaryDirectory(prefix=self._prefix, ignore_cleanup_errors=True)
+        return self._folder.name
+
+    def __exit__(self, *error: object) -> None:
+        """Delete the folder. An error of the block goes on to the caller."""
         with contextlib.suppress(OSError, RecursionError):
-            folder.cleanup()
+            self._folder.cleanup()
 
 
 def _refuse_setting(reason: str) -> NoReturn:
@@ -1170,7 +1178,7 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
             for part in parts:
                 # pytest deletes old folders in one place that all runs of a user share. Two runs that delete the same one
                 # can fail, so each worker has its own place.
-                temporary = folders.enter_context(private_folder(CAMPAIGN_PREFIX))
+                temporary = folders.enter_context(PrivateFolder(CAMPAIGN_PREFIX))
                 env = part.env | {"PYTEST_DEBUG_TEMPROOT": temporary}
                 if len(parts) > 1:  # tests that use a fixed name in the temporary folder would meet each other there
                     env["TMPDIR"] = temporary  # the same folder, so that `tmp_path` stays below it

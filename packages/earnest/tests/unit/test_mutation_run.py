@@ -510,7 +510,7 @@ def test_each_worker_has_a_private_folder_for_pytest_until_it_ends(tmp_path, sta
 
 # [utest->earnest-req-73]
 def test_the_workers_end_before_their_folders_are_deleted(tmp_path, started, monkeypatch):
-    folder, running = evidence.private_folder, []
+    folder, running = evidence.PrivateFolder, []
 
     @contextlib.contextmanager
     def watched(prefix):
@@ -520,7 +520,7 @@ def test_the_workers_end_before_their_folders_are_deleted(tmp_path, started, mon
             finally:
                 running.append([child.pid for child in started if child.returncode is None])
 
-    monkeypatch.setattr(evidence, "private_folder", watched)
+    monkeypatch.setattr(evidence, "PrivateFolder", watched)
     with pytest.raises(evidence.EvidenceError, match="exited with 3"):
         mutate([process(tmp_path, "one", SAVING, "600"), process(tmp_path, "two", "raise SystemExit(3)")])
     assert running == [[], []]

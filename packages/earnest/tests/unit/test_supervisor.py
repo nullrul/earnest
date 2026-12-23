@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -536,43 +537,136 @@ def test_relative_validator_input_is_ambiguous_even_if_readable_before_launch(lo
     assert not local.calls
 
 
+# A leader that SIGTERM ends, or that exits at once, and its child, which holds the pipe open. On SIGTERM the child cleans
+# up for a moment and says so, or it ignores the signal.
+_FAMILY = """
+import os, signal, sys, time
+alive, leader_stays, cleans = map(int, sys.argv[1:])
+
+def clean_up(*_):
+    time.sleep(0.3)
+    os.write(alive, b" cleaned")
+    os._exit(0)
+
+if os.fork():
+    time.sleep(60 * leader_stays)
+else:
+    signal.signal(signal.SIGTERM, clean_up if cleans else signal.SIG_IGN)
+    os.write(alive, str(os.getpid()).encode())
+    time.sleep(60)
+"""
+
+
 # [utest->earnest-req-44]
-@pytest.mark.parametrize("forced", [False, True], ids=["graceful", "forced"])
-def test_signal_group_only_until_child_cleanup_finishes(local, monkeypatch, *, forced):
+@pytest.mark.parametrize("cleans", [True, False], ids=["member-cleans-up", "member-ignores-sigterm"])
+@pytest.mark.parametrize("leader_stays", [True, False], ids=["leader-ends-on-sigterm", "leader-already-reaped"])
+def test_a_stop_lets_the_group_clean_up_and_leaves_no_process_of_it(local, *, leader_stays, cleans):
+    """A check killed too early would leave its runner behind, and a survivor could edit the restored assessment."""
+    ours, alive = os.pipe()
+    with os.fdopen(ours, "rb", buffering=0) as pipe:
+        try:
+            leader = subprocess.Popen(
+                (sys.executable, "-c", _FAMILY, str(alive), str(int(leader_stays)), str(int(cleans))),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                pass_fds=(alive,),
+                start_new_session=True,
+            )
+        finally:
+            os.close(alive)
+        with leader:
+            member = int(pipe.read(20))
+            if not leader_stays:
+                leader.wait(timeout=30)
+            local.supervisor._stop(leader)
+        said = b""
+        while ended := bool(select.select([pipe], [], [], 5)[0]):  # the pipe ends with its last holder
+            if not (more := pipe.read(20)):
+                break
+            said += more
+        if not ended:
+            os.kill(member, signal.SIGKILL)
+    assert ended
+    assert said == (b" cleaned" if cleans else b"")
+    assert leader.returncode == (-signal.SIGTERM if leader_stays else 0)
+
+
+@pytest.fixture
+def group(local, monkeypatch):
+    """A child whose leader and last member end at set times of a fake clock, with the signals that its group got."""
     child = Mock(spec=subprocess.Popen, pid=123, args=("worker",), returncode=None)
-    events = []
+    state = SimpleNamespace(child=child, now=100.0, leader_ends=100.0, group_ends=100.0, signals=[])
 
     def signal_group(pid, sig):
         assert pid == child.pid
-        events.append(sig)
+        if sig:
+            state.signals.append((sig, state.now))
+        if state.now >= state.group_ends:
+            raise state.refusal
 
-    def cleanup(*, timeout):
-        assert timeout > 0
-        events.append("grace")
-        if forced:
+    def communicate(*, timeout):
+        limit = state.now + timeout
+        state.now = max(state.now, min(limit, state.leader_ends))
+        if state.leader_ends > limit:
             raise subprocess.TimeoutExpired(child.args, timeout)
         child.returncode = 0
         return b"", None
 
-    child.communicate.side_effect = cleanup
+    def sleep(seconds):
+        assert 0 < seconds <= 0.1
+        state.now += seconds
+
+    state.refusal = ProcessLookupError
+    child.communicate.side_effect = communicate
     monkeypatch.setattr(local.supervisor, "os", SimpleNamespace(killpg=signal_group))
-    local.supervisor._stop(child)
-    assert events[:2] == [signal.SIGTERM, "grace"]
-    assert events[2:] == ([signal.SIGKILL] if forced else [])
-    if forced:
-        child.wait.assert_called_once()
+    state.clock = SimpleNamespace(monotonic=lambda: state.now, sleep=sleep)
+    monkeypatch.setattr(local.supervisor, "time", state.clock)
+    return state
 
 
 # [utest->earnest-req-44]
-def test_a_second_interrupt_during_the_grace_wait_still_kills_the_group(local, monkeypatch):
-    """A worker that ignores SIGTERM would otherwise survive and could edit the assessment after its restore."""
-    child = Mock(spec=subprocess.Popen, pid=123, args=("worker",), returncode=None)
-    child.communicate.side_effect = KeyboardInterrupt
-    events = []
-    monkeypatch.setattr(local.supervisor, "os", SimpleNamespace(killpg=lambda _pid, sig: events.append(sig)))
+@pytest.mark.parametrize("refusal", [ProcessLookupError, PermissionError], ids=["empty", "zombies-on-macos"])
+@pytest.mark.parametrize(
+    ("leader_ends", "group_ends", "killed"),
+    [(0, 0, 0), (0.5, 0.5, 0.5), (0.5, 1.5, 1.5), (0, 1.5, 1.5), (0.5, 60, 2), (60, 60, 2)],
+    ids=["gone", "together", "member-later", "leader-gone-member-later", "stubborn-member", "stubborn-leader"],
+)
+def test_the_whole_group_shares_one_grace_wait_before_the_kill(
+    local, group, *, refusal, leader_ends, group_ends, killed
+):
+    group.refusal = refusal
+    group.leader_ends += leader_ends
+    group.group_ends += group_ends
+    local.supervisor._stop(group.child)
+    (first, asked), (last, forced) = group.signals
+    assert (first, asked) == (signal.SIGTERM, 100)
+    assert last == signal.SIGKILL
+    assert forced - 100 == pytest.approx(killed, abs=0.1)
+    group.child.wait.assert_called_once()
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("during", ["leader", "members"])
+@pytest.mark.parametrize("refusal", [None, ProcessLookupError, PermissionError], ids=["killed", "empty", "zombies"])
+def test_a_second_interrupt_during_the_grace_wait_still_kills_the_group(local, group, refusal, during):
+    """A worker that ignores SIGTERM would otherwise survive and could edit the assessment after its restore.
+
+    macOS answers EPERM for a group of zombies. Neither refusal may hide the interrupt.
+    """
+    group.group_ends += 60
+
+    def interrupt(*_, **__):
+        if refusal:
+            group.refusal, group.group_ends = refusal, group.now
+        raise KeyboardInterrupt
+
+    if during == "leader":
+        group.child.communicate.side_effect = interrupt
+    else:
+        group.clock.sleep = interrupt
     with pytest.raises(KeyboardInterrupt):
-        local.supervisor._stop(child)
-    assert events == [signal.SIGTERM, signal.SIGKILL]
+        local.supervisor._stop(group.child)
+    assert [sig for sig, _ in group.signals] == [signal.SIGTERM, signal.SIGKILL]
 
 
 # [utest->earnest-req-44]
