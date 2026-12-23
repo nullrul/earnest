@@ -563,6 +563,18 @@ def test_signal_group_only_until_child_cleanup_finishes(local, monkeypatch, *, f
 
 
 # [utest->earnest-req-44]
+def test_a_second_interrupt_during_the_grace_wait_still_kills_the_group(local, monkeypatch):
+    """A worker that ignores SIGTERM would otherwise survive and could edit the assessment after its restore."""
+    child = Mock(spec=subprocess.Popen, pid=123, args=("worker",), returncode=None)
+    child.communicate.side_effect = KeyboardInterrupt
+    events = []
+    monkeypatch.setattr(local.supervisor, "os", SimpleNamespace(killpg=lambda _pid, sig: events.append(sig)))
+    with pytest.raises(KeyboardInterrupt):
+        local.supervisor._stop(child)
+    assert events == [signal.SIGTERM, signal.SIGKILL]
+
+
+# [utest->earnest-req-44]
 def test_private_interrupt_preserves_correlation_without_changing_the_public_cli(local, monkeypatch, capsys):
     monkeypatch.chdir(local.project)
     monkeypatch.setattr(cli, "_check", Mock(side_effect=KeyboardInterrupt))

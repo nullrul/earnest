@@ -97,7 +97,8 @@ Non-obvious rules:
 - A supervised attempt stops if `.earnest/assessment.json`, which `input_version` leaves out, changed or became unreadable
   before the check. It puts the launch version back after the worker and after output validation, also when either is
   interrupted, because the next attempt would trust the edit. A failed or interrupted restore leaves a "not restored"
-  reason. Nothing can cover a SIGKILL of the supervisor itself: the edit stays and no `result.json` is written.
+  reason. Nothing covers a machine stop or an unhandled signal (SIGKILL, SIGQUIT, and
+  SIGTERM or SIGHUP when `supervise` runs off the main thread): the edit stays and no `result.json` is written.
 - An override or mark that a reader might not see is a near-miss (`specs._obscured`). The rule is stricter than Markdown on
   purpose. Do not loosen it by emulating a parser.
 - Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without

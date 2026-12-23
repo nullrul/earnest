@@ -439,8 +439,9 @@ from its version at launch or cannot be read, the attempt is **Incomplete** and 
 runs `earnest check` itself. Earnest puts the version from launch back, also after a failed or interrupted worker or
 output validation. If the restore fails or is interrupted, a reason starts with `Saved assessment not restored`.
 
-Earnest cannot do this when the supervisor itself is killed with SIGKILL or the machine stops. Then the file keeps the
-edit and the attempt has no `result.json`. Restore the file yourself before another attempt.
+Earnest cannot do this when the machine stops or a signal that it does not handle ends the supervisor, such as SIGKILL or
+SIGQUIT, or SIGTERM or SIGHUP when `supervise` runs off the main thread. Then the file keeps the edit and the attempt has
+no `result.json`. Restore the file yourself before another attempt.
 
 Run no other check of the project during an attempt, not even for another `--change`: its result would be undone and the
 attempt Incomplete. The file must not be a link. The last comparison runs just before the check, so a process that the

@@ -229,10 +229,11 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
     if child.returncode is not None:
         return
     with suppress(ProcessLookupError):
-        os.killpg(child.pid, signal.SIGTERM)
         try:
-            child.communicate(timeout=2)
-        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGTERM)
+            with suppress(subprocess.TimeoutExpired):
+                child.communicate(timeout=2)
+        finally:  # a second interrupt must not leave a worker that ignores SIGTERM
             if child.returncode is None:
                 os.killpg(child.pid, signal.SIGKILL)
     child.wait()
