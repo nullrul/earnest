@@ -160,32 +160,33 @@ def test_a_decorated_function_with_nothing_that_mutmut_skips_is_no_finding(tmp_p
 
 
 # [utest->earnest-req-69]
-def test_measured_code_with_nothing_to_mutate_is_an_error(tmp_path):
+def test_measured_code_with_nothing_to_mutate_is_a_warning(tmp_path):
     root = project(tmp_path / "repo", "def same(value):\n    return value\n", "same(1)", names="same")
     found = run(root)
-    assert found.returncode == 1, found.stderr
+    assert found.returncode == 0, found.stderr
     ((rule, severity, path, _),) = mutation_findings(found)
-    assert (rule, severity, path) == ("earnest/evidence-failed", "error", CODE)
-    (error,) = [r for r in results(found) if r["ruleId"] == rule]
-    assert NOTHING in error["message"]["text"]
-    assert REQ in error["message"]["text"]
-    assert "decorated" not in error["message"]["text"]
+    assert (rule, severity, path) == ("earnest/unmutated", "warning", CODE)
+    (warning,) = [r for r in results(found) if r["ruleId"] == rule]
+    assert NOTHING in warning["message"]["text"]
+    assert REQ in warning["message"]["text"]
+    assert "decorated" not in warning["message"]["text"]
     assert level(found) == "judged"
     assert held(root) is None
 
 
 # [utest->earnest-req-69]
-def test_code_that_is_only_decorated_functions_is_an_error_that_names_the_decorator_as_the_reason(tmp_path):
+def test_code_that_is_only_decorated_functions_is_one_warning_that_names_the_decorator_as_the_reason(tmp_path):
     source = DECORATOR + "@deco\ndef double(a):\n    return a * 2\n"
     root = project(tmp_path / "repo", source, "double(1)", names="double")
     found = run(root)
-    assert found.returncode == 1, found.stderr
+    assert found.returncode == 0, found.stderr
     ((rule, severity, path, _),) = mutation_findings(found)
-    assert (rule, severity, path) == ("earnest/evidence-failed", "error", CODE)
-    (error,) = [r for r in results(found) if r["ruleId"] == rule]
-    assert NOTHING in error["message"]["text"]
-    assert "`double`" in error["message"]["text"]
-    assert "decorated" in error["message"]["text"]
+    assert (rule, severity, path) == ("earnest/unmutated", "warning", CODE)
+    (warning,) = [r for r in results(found) if r["ruleId"] == rule]
+    assert NOTHING in warning["message"]["text"]
+    assert "`double`" in warning["message"]["text"]
+    assert "decorated" in warning["message"]["text"]
+    assert level(found) == "judged"
     assert held(root) is None
 
 

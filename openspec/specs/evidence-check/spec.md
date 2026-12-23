@@ -557,8 +557,7 @@ Where the measured lines of a decorated function hold code that mutmut skips onl
 SHALL report an `earnest/unmutated` warning with the function, file and line. The requirement SHALL stay below
 evidenced. The warning SHALL NOT change the exit code.
 
-**Decision**: the project coordinator chose a warning here, since a decorator is ordinary code. Code with nothing else
-to mutate still fails.
+**Decision**: the project coordinator chose a warning here, since a decorator is ordinary code.
 
 #### Scenario: A decorated function is reported and keeps the requirement judged
 
@@ -569,25 +568,27 @@ to mutate still fails.
 - **THEN** the SARIF log holds a warning that names the decorated function, its file and line
 - **AND** the requirement stays judged and the check exits 0
 
-### Requirement: Code with nothing to mutate fails the check
+### Requirement: Code with nothing to mutate keeps its requirement judged
 
 `earnest-req-69`
 
 Where no mutant lies in the measured code of a traced requirement, in Python and TypeScript together, `earnest check`
-SHALL report an `earnest/evidence-failed` error that says mutation testing can check nothing there, and names the
-decorated functions that are why. A confirmed equivalent mutant still counts as a mutant. A check with a failing test
-runs no mutation and SHALL NOT report this error.
+SHALL report an `earnest/unmutated` warning that says mutation testing can check nothing there, and names the
+decorated functions that are why. The requirement SHALL stay below evidenced. The warning SHALL NOT change the exit
+code. A confirmed equivalent mutant still counts as a mutant. A check with a failing test runs no mutation and SHALL NOT
+report this warning.
 
-**Decision**: the project coordinator chose an error here, since a test without an assertion would otherwise pass.
+**Decision**: the project coordinator chose a warning here. The level already says that no test was shown to check the
+code.
 
-#### Scenario: A test without an assertion over code with nothing to mutate fails the check
+#### Scenario: A test without an assertion over code with nothing to mutate is reported
 
 `earnest-scn-192`
 
 - **GIVEN** the coding agent has a project whose test calls a function that only returns its argument
 - **WHEN** the coding agent runs `earnest check`
-- **THEN** the SARIF log holds an error that says mutation testing can check nothing in the measured code
-- **AND** the requirement stays judged and the check exits 1
+- **THEN** the SARIF log holds a warning that says mutation testing can check nothing in the measured code
+- **AND** the requirement stays judged and the check exits 0
 
 ### Requirement: PYTHONPATH reaches the copy of the project
 
