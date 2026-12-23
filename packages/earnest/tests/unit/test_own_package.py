@@ -40,6 +40,23 @@ def test_nested_results_are_named_from_the_top_folder(tmp_path):
 
 
 # [utest->earnest-req-60]
+def test_a_test_that_replaces_the_environment_keeps_the_observation(tmp_path):
+    root = small_package(tmp_path / "project")
+    write(
+        root,
+        f"{FOLDER}/tests/conftest.py",
+        "import os\n\nimport pytest\n\n\n@pytest.fixture(autouse=True)\ndef bare(monkeypatch):\n"
+        '    monkeypatch.setattr(os, "environ", {})\n',
+    )
+    result = pytest_runner.run(root, [], "sha256:" + "a" * 64, FOLDER)
+    assert result.failing == ()
+    assert {phase.node for phase in result.phases} == {f"{FOLDER}/{UNIT}", f"{FOLDER}/{CASE}"}
+    (case,) = result.bdd
+    assert case.complete
+    assert sorted(case.paths) == [f"{FOLDER}/tests/steps/test_work.py"]
+
+
+# [utest->earnest-req-60]
 def test_a_failing_nested_test_is_named_from_the_top_folder(tmp_path):
     root = small_package(tmp_path / "project")
     write(root, f"{FOLDER}/src/pkg/value.py", "def value():\n    return 2\n")

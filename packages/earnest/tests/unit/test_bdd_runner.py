@@ -91,8 +91,8 @@ Feature: Counters
     report = tmp_path / "bdd.jsonl"
     report.touch()
     monkeypatch.chdir(root)
-    monkeypatch.setenv("PYTEST_EARNEST_BINDING", CURRENT)
-    monkeypatch.setenv("PYTEST_EARNEST_BDD", str(report))
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", CURRENT)
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BDD", str(report))
     request = SimpleNamespace(node=SimpleNamespace(nodeid=NODE, path=root / BINDING), function=functions.counter)
     feature = SimpleNamespace(filename=str(root / FEATURE), tags={"shop-scn-99"})
     scenario = SimpleNamespace(
@@ -237,7 +237,7 @@ def test_one_successful_step_from_another_attempt_cannot_complete_the_current_ro
     callbacks.begin()
     callbacks.success(0)
     with monkeypatch.context() as earlier:
-        earlier.setenv("PYTEST_EARNEST_BINDING", EARLIER)
+        earlier.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", EARLIER)
         callbacks.success(1)
     callbacks.finish()
     with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):

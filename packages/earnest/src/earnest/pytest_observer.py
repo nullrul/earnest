@@ -24,12 +24,16 @@ if TYPE_CHECKING:
     from pytest_bdd.parser import Feature, Scenario, Step
 
 
+# Read once, when the plugin loads: a test may replace or clear os.environ.
+_SETTINGS = {name: value for name, value in os.environ.items() if name.startswith("PYTEST_EARNEST_")}
+
+
 def _relative(source: str | Path | None) -> str | None:
     """Record only files in this attempt's copy, even when a step changes directory."""
     if source is None:
         return None
     try:
-        root = Path(os.environ.get("PYTEST_EARNEST_ROOT", ".")).resolve()
+        root = Path(_SETTINGS.get("PYTEST_EARNEST_ROOT", ".")).resolve()
         file = (root / source).resolve(strict=True)
         return file.relative_to(root).as_posix() if file.is_file() else None
     except (OSError, RuntimeError, ValueError):
@@ -89,7 +93,7 @@ def _bdd_event(
     step: tuple[Step, Callable[..., object]] | None = None,
 ) -> None:
     row: dict[str, object] = {
-        "binding": os.environ["PYTEST_EARNEST_BINDING"],
+        "binding": _SETTINGS["PYTEST_EARNEST_BINDING"],
         "event": event,
         "node": request.node.nodeid,
         "source": _relative(request.node.path),
@@ -105,7 +109,7 @@ def _bdd_event(
         item, function = step
         row["step"] = (item.line_number, item.name)
         row["helpers"] = _callback_sources(function)
-    with Path(os.environ["PYTEST_EARNEST_BDD"]).open("a", encoding="utf-8") as output:
+    with Path(_SETTINGS["PYTEST_EARNEST_BDD"]).open("a", encoding="utf-8") as output:
         output.write(json.dumps(row) + "\n")
 
 
@@ -140,7 +144,7 @@ def pytest_bdd_after_scenario(request: pytest.FixtureRequest, feature: Feature, 
 def pytest_itemcollected(item: pytest.Item) -> None:
     """Refuse a case outside the test folder, which pytest can name as if it lay inside."""
     if not item.path.is_relative_to(item.config.rootpath):
-        file = os.path.relpath(item.path, os.environ["PYTEST_EARNEST_ROOT"])
+        file = os.path.relpath(item.path, _SETTINGS["PYTEST_EARNEST_ROOT"])
         msg = f"{file} lies outside the folder in which pytest runs"
         raise pytest.UsageError(msg)
 
@@ -148,11 +152,11 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """Record each phase in the pytest process, including skips and failed teardowns."""
     record = {
-        "binding": os.environ["PYTEST_EARNEST_BINDING"],
+        "binding": _SETTINGS["PYTEST_EARNEST_BINDING"],
         "node": report.nodeid,
         "location": report.location[0],
         "when": report.when,
         "outcome": report.outcome,
     }
-    with Path(os.environ["PYTEST_EARNEST_OUTCOMES"]).open("a", encoding="utf-8") as output:
+    with Path(_SETTINGS["PYTEST_EARNEST_OUTCOMES"]).open("a", encoding="utf-8") as output:
         output.write(json.dumps(record) + "\n")
