@@ -44,6 +44,12 @@ def make_lint(root: Path) -> subprocess.CompletedProcess[str]:
     return run(root, "make", "lint-specs")
 
 
+def same_summary(summary: str, done: subprocess.CompletedProcess[str]) -> None:
+    """Assert that make printed what the same lint printed in this process."""
+    assert summary, "an empty summary would be part of any output"
+    assert summary in done.stderr
+
+
 def settled(root: Path) -> list[Block]:
     """Return the main requirements that no open change names, so that a fault in one is always linted."""
     changes = root / "openspec/changes"

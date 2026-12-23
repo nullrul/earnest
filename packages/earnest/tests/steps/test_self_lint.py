@@ -20,6 +20,7 @@ from tests.self_lint_support import (
     lint_env,
     make_lint,
     run,
+    same_summary,
     settled,
     swap,
 )
@@ -231,8 +232,7 @@ def change_passes(runs):
     assert done.returncode == 0, done.stderr
     assert "--change=revise-orders" in done.stdout
     assert code == 0
-    assert summary  # an empty summary would be part of any output
-    assert summary in done.stderr
+    same_summary(summary, done)
 
 
 @then("the second run fails and prints the file and line in the change's spec")
@@ -241,5 +241,4 @@ def change_fails(runs):
     assert done.returncode != 0
     assert code == 1
     assert runs[2] in summary
-    assert summary  # an empty summary would be part of any output
-    assert summary in done.stderr
+    same_summary(summary, done)
