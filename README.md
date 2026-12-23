@@ -160,7 +160,7 @@ A mutation check only says something about code that gets mutated. Earnest repor
 | A `# pragma: no mutate` comment, in any form, that hides a mutant | An `earnest/evidence-failed` error at each hidden line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
 | A `# pragma: no cover` comment over code that the tests run and that holds a mutant | An `earnest/evidence-failed` error at each such line, exit 1. Move the pragma to lines that no test runs, or remove it and add tests or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
 | A decorated function with code that mutmut would change without the decorator | An `earnest/unmutated` warning. The requirement stays judged, never evidenced, and the exit code does not change. |
-| Nothing at all to mutate, in Python and TypeScript together | An `earnest/unmutated` warning: nothing shows that the tests check anything. The requirement stays judged, never evidenced, and the exit code does not change. It names the decorated functions when they are why. |
+| Nothing at all to mutate, in Python and TypeScript together | An `earnest/evidence-failed` error, exit 1: nothing shows that the tests check anything. It names the decorated functions when they are why. Run code that mutation testing can change, or [mark the code](#mark-code-that-nothing-can-mutate). |
 
 mutmut 3.8 skips every decorated function, with the functions nested in it, except one whose only decorator is
 `staticmethod` or `classmethod`. A pragma that hides nothing is no finding, and neither is a `no cover` pragma over code
@@ -231,6 +231,43 @@ counting.
 
 The judge can be wrong. It can miss the input that tells both versions apart, or misjudge code in other files, which it does
 not see. Earnest also cannot tell who wrote a mark. Review each `**Equivalent**:` line like any other change to the specs.
+
+### Mark code that nothing can mutate
+
+Some code has nothing for mutation testing to change, such as a function that only returns its argument. The error says so
+and prints the line that marks it:
+
+```text
+src/shop/same.py:1: error earnest/evidence-failed: ... mutation testing can check nothing in the requirement's measured code, ...
+`**Unmutable**: shop-req-1 at 3f9a1c07be42, <reason>`
+```
+
+First look for a test that runs code mutation testing can change. If none can exist, a person copies the line into the
+requirement's text, above its first scenario, and replaces `<reason>`. The next `earnest check` asks the judge one question:
+would the requirement's tagged tests fail if this code behaved wrongly? The judge sees the statement and scenario steps, the
+measured code and the tagged tests, but not your reason. Only `satisfied` with a citation in those tests clears the error.
+
+| What happened | Result |
+| --- | --- |
+| The judge confirms the mark | No error. An `earnest/unmutable` note at the mark gives your reason, the judge, its citation and reasoning. The summary ends with `unmutable: 1`. The requirement stays judged, never evidenced. A supervised attempt does not wait for a mutation result for it. |
+| The judge rejects it, fails or gives a malformed answer | The error stays, the check exits 1 and the error says why. Earnest does not retry. After a failed Claude Code request it asks no further question about a mark in that run. |
+| No error of this kind has the line's fingerprint | An `earnest/unmutable-drift` warning at the mark. The code changed, or mutation testing now finds code to change or another error there. |
+
+- The fingerprint covers the requirement's measured code, and an override of `implemented` names the same one. Any change
+  to that code voids the mark.
+- The mark clears only this error. A `# pragma: no mutate` or `# pragma: no cover` comment that hides a mutant, a surviving
+  mutant and a failing test still fail the check.
+- The line follows the rules of an `**Equivalent**:` line: the bold is optional, it needs a reason, and one that a reader
+  might not see is an error.
+- Keep the reason on the mark's own line. Text on a following line belongs to the requirement's statement, which the judge
+  reads, and editing it asks the question again.
+- The answer is saved in the assessment for the same judge and the same statement, scenario steps, code and tests. Code or
+  tests that only move to other lines ask nothing again, except that a confirmation is asked again once its cited line is no
+  longer in a tagged test. Rewording the reason asks nothing again, and a rejection stays saved when you remove the mark.
+
+The judge can be wrong, and it sees only the tagged tests, not their helpers. So editing a test helper does not void a mark:
+a confirmation stays even when the helper no longer checks anything. Review each `**Unmutable**:` line like any other change
+to the specs.
 
 ### Check TypeScript with Jest
 
@@ -421,8 +458,9 @@ noninteractive, with tools and session persistence disabled. Each requested verd
 needs a result, reasoning and a citation in the corresponding code or tests. A valid negative verdict
 produces a warning.
 
-A [marked equivalent mutant](#mark-an-equivalent-mutant) adds one request of its own after the mutation checks. If that
-request fails, the mutant counts and the check completes. For every other question,
+A [marked equivalent mutant](#mark-an-equivalent-mutant) adds one request of its own after the mutation checks, and so does
+[marked unmutable code](#mark-code-that-nothing-can-mutate). If such a request fails, the mutant counts or the error stays,
+and the check completes. For every other question,
 if login cannot be confirmed, the CLI fails, refuses or times out, or any answer is invalid, Earnest exits 2
 without retrying or replacing the assessment. A missing or different reported model ID alone has no effect.
 
@@ -519,7 +557,8 @@ worker leaves behind can still edit the file later.
 
 One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
 Completion requires timely success, fresh accepted files, measured passes for every required case,
-both verdicts satisfied per requirement and detected mutations. A stall, interruption or timeout
+both verdicts satisfied per requirement and detected mutations, or a confirmed
+[`Unmutable` mark](#mark-code-that-nothing-can-mutate) where nothing can be mutated. A stall, interruption or timeout
 is **Incomplete**, even after an earlier rejection. A timely attempt is **Failed** for a worker error,
 a rejected file, a failed required test, an unsatisfied verdict (even at check exit 0) or a surviving
 mutation. Otherwise, missing output, validation or evidence leaves it **Incomplete**.

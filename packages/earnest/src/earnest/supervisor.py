@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,12 +21,12 @@ from uuid import uuid4
 
 import pytest
 
-from earnest import cli, evidence, outputs, reporter, specs
+from earnest import cli, evidence, lean, outputs, reporter, specs
 from earnest.index import digest, encode, unique
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable
 
 
 _Status = Literal["Incomplete", "Failed", "Complete"]
@@ -300,7 +300,7 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
         and check["exit"] == code
         and all(_shape(row, outcome) for row in check["outcomes"])
         and all(_shape(row, verdict) for row in check["verdicts"])
-        and all(value in ("passed", "failed") for value in check["mutations"].values())
+        and all(value in ("passed", "failed", "cleared") for value in check["mutations"].values())
         and all(type(note) is str for note in [*check["equivalents"], *check["unchecked"]])
     )
 
@@ -480,14 +480,14 @@ def _decide(plan: _Plan, observed: _Observed) -> Completion:
     return Completion(status, reasons, receipt)
 
 
-@contextmanager
-def _interrupts(stops: list[str]) -> Iterator[None]:
+def _interruptible(work: Callable[[], None], stops: list[str]) -> None:
+    """Run work, and note a stop when an interrupt or a signal ends it. No decorator: mutmut would skip this function."""
     signals = (signal.SIGTERM, signal.SIGHUP) if current_thread() is main_thread() else ()
     changed = [sig for sig in signals if signal.getsignal(sig) is signal.SIG_DFL]
     for sig in changed:
         signal.signal(sig, signal.default_int_handler)
     try:
-        yield
+        work()
     except KeyboardInterrupt:
         stops.append("Attempt interrupted")
     finally:
@@ -504,8 +504,7 @@ def supervise(project: Path, attempt: Attempt, records: Path, change: str | None
     """
     plan = _reserve(project.resolve(), attempt, records.resolve(), change)
     observed = _Observed()
-    with _interrupts(observed.stops):
-        _execute(plan, observed)
+    _interruptible(lambda: _execute(plan, observed), observed.stops)
     return _decide(plan, observed)
 
 
@@ -540,6 +539,7 @@ class _CounterAttempt:
     end: float
     plan: _Check
     plan_version: str | None
+    approved: str | None  # the only validation that the frozen review allows for the planned contract
     validation: _Check = field(default_factory=lambda: {"status": "unavailable"})
     proof: _Check = field(default_factory=lambda: {"status": "unavailable"})
     behavior: _Check = field(default_factory=lambda: {"status": "incomplete", "tests": [], "calls": [], "exit": None})
@@ -589,6 +589,9 @@ class _CounterAttempt:
             return False
         if validation.get("status") != "verified" or not _versioned(validation, {"fingerprint"}):
             self.reasons.append("Invalid contract validation metadata")
+            return False
+        if validation["fingerprint"] != self.approved:
+            self.reasons.append("The contract has no matching validation and review")
             return False
         self.validation = validation
         if proof.keys() == {"status"} and proof["status"] in ("missing", "stale", "rejected", "unavailable"):
@@ -732,8 +735,8 @@ def supervise_counter(  # noqa: PLR0913
         "candidateDigest": outputs.fingerprint(candidate) if candidate is not None else None,
     }
     plan["binding"] = digest(json.dumps(plan, sort_keys=True).encode())
+    approved = lean.approved(inputs["review"], plan["versions"])  # before the generator can reach the record
     _publish(plan_path, plan)
-    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path))
-    with _interrupts(attempt.stops):
-        attempt.execute()
+    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path), approved)
+    _interruptible(attempt.execute, attempt.stops)
     return attempt.finish()

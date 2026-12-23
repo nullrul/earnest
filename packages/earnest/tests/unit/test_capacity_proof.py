@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -17,7 +18,7 @@ import pytest
 
 from earnest import lean, outputs, supervisor
 from earnest.index import ID_ENTRY, to_id
-from tests.capacity_proof_support import _SOURCE, CASES, _offline_lean, digest
+from tests.capacity_proof_support import _SOURCE, CASES, Example, _offline_lean, digest
 
 
 COUNTER = b"def remaining (capacity occupied : Nat) : Nat := capacity - occupied\n"
@@ -625,6 +626,151 @@ def test_only_natural_numbers_reach_the_checked_counter(tmp_path, monkeypatch, v
         lean.invoke_counter(executable, folder, proof, *values)
 
 
+def _fingerprinted(monkeypatch):
+    """Record the path of each file whose version is read, as written. A disk may ignore the letter case of a name."""
+    real, paths = outputs.fingerprint, []
+
+    def observe(path):
+        paths.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(outputs, "fingerprint", observe)
+    return paths
+
+
+def _names(folder):
+    return sorted(path.name for path in folder.iterdir())
+
+
+# [utest->earnest-req-48]
+def test_the_checked_build_reads_and_runs_exactly_the_files_it_names(tmp_path, monkeypatch):
+    executable, folder = _compiler(tmp_path)
+    names = ["Counter.lean", "Counter.olean", "Main.lean", "Proof.lean", "Proof.olean"]
+    bound = {str(executable), *(f"{folder}/{name}" for name in names)}
+    run, commands = subprocess.run, []
+
+    def observe(argv, **kwargs):
+        commands.append(argv[1:])
+        if "--run" in argv:
+            raise FileNotFoundError
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", observe)
+    paths = _fingerprinted(monkeypatch)
+    proof = lean.check_proof(executable, folder, COUNTER, CANDIDATE)
+    assert set(paths) == bound
+    assert _names(folder) == names
+    paths.clear()
+    commands.clear()
+    with pytest.raises(lean.CheckerUnavailableError, match=r"^Lean --run unavailable"):
+        lean.invoke_counter(executable, folder, proof, 7, 2)
+    assert set(paths) == bound
+    assert commands == [["-j1", "-DwarningAsError=true", "--run", "Main.lean", "7", "2"]]
+
+
+EXPECTED = {"C01": True, "C02": False, "C04": True}
+DECISIONS = [[True, True, True], [True, False, False], [True, False, True]]
+
+
+def _contract(text):
+    return lean.Inputs(b"spec", b"cases", text, "capacity-req-1", ("capacity-scn-1", "capacity-scn-2"))
+
+
+# [utest->earnest-req-48]
+def test_a_changed_contract_is_refused_until_it_is_validated_and_reviewed_again():
+    approved, changed = _contract(b"approved"), _contract(b"changed")
+    evidence = lean.validate(approved, EXPECTED, DECISIONS)
+    assert evidence == {
+        "version": 1,
+        "lean": {"version": "4.19.0", "commit": "6caaee842e94"},
+        "requirement": "capacity-req-1",
+        "scenarios": ["capacity-scn-1", "capacity-scn-2"],
+        "spec": digest(b"spec"),
+        "cases": digest(b"cases"),
+        "contract": digest(b"approved"),
+        "case_ids": ["C01", "C02", "C04"],
+        "expected": [True, False, True],
+        "weak": DECISIONS[0],
+        "overstrict": DECISIONS[1],
+        "candidate": DECISIONS[2],
+        "rejected": {"weak": ["C02"], "overstrict": ["C04"], "candidate": []},
+    }
+    pin = lean.fingerprint(evidence)
+    frozen = lean.record(evidence, pin)
+    assert json.loads(frozen) == {"evidence": evidence, "reviewed": pin}
+    lean.verify(approved, evidence, pin, b"approved", frozen)
+
+    def refused(reason, *args):
+        with pytest.raises(lean.ValidationError) as error:
+            lean.verify(changed, *args)
+        assert str(error.value) == reason
+
+    # Each step of a new approval is missing in turn: the validation, the frozen contract, the review and its record.
+    refused("Stale validation evidence for the current inputs or Lean build", evidence, pin, b"changed", frozen)
+    fresh = lean.validate(changed, EXPECTED, DECISIONS)
+    for contract in (b"approved", b""):
+        refused("Frozen contract differs from the current translation", fresh, pin, contract, frozen)
+    refused("The review fingerprint does not match the current contract validation", fresh, pin, b"changed", frozen)
+    review = lean.fingerprint(fresh)
+    refused("Frozen validation record differs from the reviewed evidence", fresh, review, b"changed", frozen)
+    lean.verify(changed, fresh, review, b"changed", lean.record(fresh, review))
+    lean.verify(approved, evidence, pin, b"approved", frozen)
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    ("row", "decisions", "reason"),
+    [
+        (
+            0,
+            [True, False, False],
+            "Missing counterexample C02: the weak contract must admit the forbidden result. weak C04. overstrict C04",
+        ),
+        (
+            1,
+            [False, True, True],
+            "Missing counterexample C04: the overstrict contract must exclude the permitted result. weak C02. overstrict C01, C02",
+        ),
+        (2, [True, True, False], "weak C02. overstrict C04. candidate C02, C04"),
+    ],
+)
+def test_a_new_contract_validation_needs_both_counterexamples_and_an_exact_candidate(row, decisions, reason):
+    changed = [decisions if number == row else answers for number, answers in enumerate(DECISIONS)]
+    with pytest.raises(lean.ValidationError) as error:
+        lean.validate(_contract(b"changed"), EXPECTED, changed)
+    assert str(error.value) == f"Contract disagreement. {reason}"
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    "decisions",
+    [
+        "no rows",
+        DECISIONS[:2],
+        [*DECISIONS, DECISIONS[0]],
+        [*DECISIONS[:2], "yes"],
+        [*DECISIONS[:2], [True, False]],
+        [*DECISIONS[:2], [True, False, 1]],
+    ],
+)
+def test_incomplete_decisions_validate_no_contract(decisions):
+    """Every case needs one answer from each translation, and there must be a case."""
+    with pytest.raises(lean.CheckerUnavailableError, match=r"^Expected three rows of 3 boolean decisions from Lean$"):
+        lean.validate(_contract(b"changed"), EXPECTED, decisions)
+    with pytest.raises(lean.CheckerUnavailableError, match=r"^Expected three rows of 0 boolean decisions from Lean$"):
+        lean.validate(_contract(b"changed"), {}, [[], [], []])
+
+
+# [utest->earnest-req-48]
+def test_one_case_is_a_complete_decision_but_not_both_counterexamples():
+    with pytest.raises(lean.ValidationError) as error:
+        lean.validate(_contract(b"changed"), {"C02": False}, [[True], [False], [False]])
+    assert str(error.value) == (
+        "Contract disagreement. Missing counterexample C04: "
+        "the overstrict contract must exclude the permitted result. weak C02"
+    )
+
+
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("error", [FileNotFoundError(), subprocess.TimeoutExpired("lean", 1)])
 def test_an_unavailable_driver_cannot_supply_a_result_or_a_failed_case(tmp_path, monkeypatch, error):
@@ -748,22 +894,39 @@ def test_current_failure_and_missing_other_case_are_both_retained(evidence, kind
     assert "capacity-scn-3" in " ".join(gaps)
 
 
+def _review(**contract_inputs):
+    """Return the fingerprint and the frozen record of a review, built without Earnest's own code."""
+
+    def text(data):
+        return (json.dumps(data, sort_keys=True, indent=2) + "\n").encode()
+
+    evidence = {key: digest(data) for key, data in contract_inputs.items()}
+    return digest(text(evidence)), text({"evidence": evidence, "reviewed": digest(text(evidence))})
+
+
+REVIEWED, RECORD = _review(spec=b"spec", cases=b"challenges", contract=b"contract")
+# What `_declared` writes to each input: its own name, except for the review of three of them.
+CONTENT = {key: key.encode() for key in INPUTS} | {"review": RECORD}
+
+
 def _declared(tmp_path):
     project = tmp_path / "project"
     project.mkdir(parents=True)
     inputs = {key: project / key for key in INPUTS}
     for key, path in inputs.items():
-        path.write_text(key)
+        path.write_bytes(CONTENT[key])
     return project, inputs, (sys.executable, "-B", str(inputs["generator"]))
 
 
-VALIDATED = {"status": "verified", "fingerprint": digest(b"validated")}
+VALIDATED = {"status": "verified", "fingerprint": REVIEWED}
 GENERATED = {"status": "generated", "source": digest(CANDIDATE)}
 
 
-def _answered(tmp_path, monkeypatch, generated, checked=None, *, submitted=None, artifact=CANDIDATE):
+def _answered(tmp_path, monkeypatch, generated, checked=None, *, submitted=None, artifact=CANDIDATE, edits=None):
     """Supervise one attempt whose generator, and then whose checker, answers with the given fields or raw result."""
     project, inputs, command = _declared(tmp_path)
+    for key, data in (edits or {}).items():
+        inputs[key].write_bytes(data)
     folder = tmp_path / "attempt"
     answers = [("generate", generated), ("check", checked)]
     launched = []
@@ -811,7 +974,7 @@ def test_the_plan_and_the_receipt_bind_every_input_and_command_by_its_exact_vers
     )
     project, folder = tmp_path / "project", tmp_path / "attempt"
     command = [sys.executable, "-B", str(project / "generator")]
-    versions = {key: digest(key.encode()) for key in INPUTS}
+    versions = {key: digest(CONTENT[key]) for key in INPUTS}
     plan = json.loads((folder / "plan.json").read_bytes())
     assert re.fullmatch(r"[0-9a-f]{32}", result["attempt"]), (
         "without a name of its own no receipt identifies its attempt"
@@ -836,6 +999,183 @@ def test_the_plan_and_the_receipt_bind_every_input_and_command_by_its_exact_vers
     assert plan == {**expected, "binding": binding}
     assert (result["worker"], result["binding"]) == ("proof-generator", binding)
     assert result["versions"] == {**versions, "validation": VALIDATED["fingerprint"], **dict.fromkeys(PROOF_FIELDS)}
+
+
+# The checker answers without a build, so that only the contract and the files of the attempt are at stake.
+UNCHECKED = {"proof": {"status": "unavailable"}, "behavior": {}}
+
+
+# [utest->earnest-req-48]
+def test_an_attempt_reads_and_leaves_exactly_the_files_it_names(tmp_path, monkeypatch):
+    paths = _fingerprinted(monkeypatch)
+    result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, UNCHECKED)
+    assert result["reasons"] == ["Validation verified, proof unavailable, behavior incomplete"]
+    folder = tmp_path / "attempt"
+    assert {path for path in paths if path.startswith(str(folder))} == {
+        f"{folder}/plan.json",
+        f"{folder}/out/Proof.lean",
+    }
+    assert _names(folder) == ["out", "plan.json", "result.json"]
+    assert _names(folder / "out") == ["Proof.lean"]
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(("key", "bound"), [("contract", "contract"), ("spec", "spec"), ("challenges", "cases")])
+def test_a_contract_change_needs_a_new_validation_and_review_whatever_the_generator_claims(
+    tmp_path, monkeypatch, key, bound
+):
+    """The generator says "verified" each time. Only the review of these exact files lets its proof be checked."""
+    before = {"spec": b"spec", "cases": b"challenges", "contract": b"contract"}
+    fingerprint, record = _review(**{**before, bound: b"changed"})
+
+    def attempt(name, claimed, **edits):
+        folder = tmp_path / name
+        folder.mkdir()
+        reply = {"validation": {"status": "verified", "fingerprint": claimed}, "proof": GENERATED}
+        return _answered(folder, monkeypatch, reply, UNCHECKED, edits={key: b"changed", **edits})
+
+    for name, claimed in (("old-review", REVIEWED), ("own-review", fingerprint), ("no-review", digest(b"other"))):
+        result = attempt(name, claimed)
+        assert _unbound(result) == "The contract has no matching validation and review"
+        assert result["validation"] == {"status": "unavailable"}
+        assert result["versions"][key] == digest(b"changed")
+    assert _unbound(attempt("stale-claim", REVIEWED, review=record)).startswith("The contract has no matching")
+    result = attempt("reviewed", fingerprint, review=record)
+    assert result["reasons"] == ["Validation verified, proof unavailable, behavior incomplete"]
+    assert result["versions"]["validation"] == fingerprint
+    assert result["versions"]["source"] == GENERATED["source"], "the reviewed contract lets the proof be checked"
+
+
+# [utest->earnest-req-48]
+@pytest.mark.parametrize(
+    "review",
+    [
+        pytest.param(b"", id="empty"),
+        pytest.param(RECORD + b"\n", id="edited"),
+        pytest.param(RECORD.replace(REVIEWED.encode(), digest(b"other").encode()), id="other-review"),
+        pytest.param(_review(spec=b"spec", cases=b"challenges")[1], id="no-contract"),
+        pytest.param(b"{}\n", id="no-evidence"),
+        pytest.param(b"[]\n", id="no-record"),
+        pytest.param(b"[" * 100_000, id="too-deep"),
+    ],
+)
+def test_a_damaged_review_approves_no_contract(tmp_path, monkeypatch, review):
+    result = _answered(
+        tmp_path,
+        monkeypatch,
+        {"validation": VALIDATED, "proof": GENERATED},
+        UNCHECKED,
+        edits={"review": review},
+    )
+    assert _unbound(result) == "The contract has no matching validation and review"
+
+
+# [utest->earnest-req-48]
+def test_a_review_that_cannot_be_read_safely_approves_no_contract(tmp_path):
+    versions = {key: digest(CONTENT[key]) for key in INPUTS}
+    path = tmp_path / "review"
+    path.write_bytes(RECORD)
+    assert lean.approved(path, versions) == REVIEWED
+    assert lean.approved(path, {**versions, "review": None}) is None
+    assert lean.approved(tmp_path / "absent", versions) is None
+
+
+# [utest->earnest-req-48]
+def test_a_record_that_is_not_the_reviewed_version_of_the_plan_approves_no_contract(tmp_path):
+    """Another writer can replace the file after its version entered the plan and before this read."""
+    versions = {key: digest(CONTENT[key]) for key in INPUTS}
+    path = tmp_path / "review"
+    path.write_bytes(RECORD)
+    assert lean.approved(path, {**versions, "review": digest(b"the version in the plan")}) is None
+
+
+def _snapshot(folder):
+    return {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.rglob("*") if path.is_file()}
+
+
+# [utest->earnest-req-48]
+def test_restored_inputs_pass_a_fresh_check_and_leave_the_earlier_receipt_unchanged(tmp_path):
+    example = Example(tmp_path)
+    code, first = example.run("first")
+    assert (code, first["status"]) == (0, "Verified")
+    receipt = _snapshot(example.record("first"))
+    assert {path.name for path in receipt} == {"plan.json", "result.json", "Proof.lean"}
+    proof = example.record("first") / "out/Proof.lean"
+    for key, name in (
+        ("spec", "openspec/specs/remaining-capacity/spec.md"),
+        ("contract", "frozen-v1/Contract.lean"),
+        ("counter", "Counter.lean"),
+    ):
+        path = example.project / name
+        original = path.read_bytes()
+        path.write_bytes(
+            original.replace(b"their difference", b"the difference") if key == "spec" else original + b"\n"
+        )
+        code, edited = example.run(f"edited-{key}", candidate=proof)
+        assert code != 0
+        assert edited["proof"]["status"] != "checked"
+        assert key in outputs.stale_fields(first["versions"], edited["versions"], required=VERSIONS)
+        path.write_bytes(original)
+        code, fresh = example.run(f"restored-{key}", candidate=proof)
+        assert (code, fresh["status"], fresh["proof"]["status"]) == (0, "Verified", "checked")
+        assert outputs.stale_fields(first["versions"], fresh["versions"], required=VERSIONS) == []
+        assert fresh["attempt"] != first["attempt"]
+        assert fresh["binding"] != first["binding"]
+        assert _snapshot(example.record("first")) == receipt
+
+
+# [utest->earnest-req-48]
+def test_a_fresh_check_refuses_a_changed_contract_until_its_new_validation_and_review(tmp_path):
+    example = Example(tmp_path)
+    code, first = example.run("first")
+    assert (code, first["status"]) == (0, "Verified")
+    receipt = _snapshot(example.record("first"))
+    frozen, translator = example.project / "frozen-v1", example.project / "validate.py"
+
+    def command(*args):
+        return subprocess.run(
+            [sys.executable, "-B", str(translator), *args],
+            env={"PATH": str(example.lean.parent), "LANG": "C.UTF-8"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def refused(name, reason):
+        before = _snapshot(frozen)
+        code, result = example.run(name)
+        assert (code, result["status"], result["validation"]) == (1, "Failed", {"status": "failed"})
+        assert reason in " ".join(result["reasons"])
+        assert result["proof"] == {"status": "unavailable"}
+        assert not (example.record(name) / "out/Proof.lean").exists()
+        assert _snapshot(frozen) == before  # a check never adopts the change by itself
+
+    # The new relation has the same meaning and proof, so nothing but the missing approval stands against it.
+    old = "if occupied < capacity then result + occupied = capacity else result = 0"
+    source = translator.read_text()
+    assert source.count(old) == 1
+    source = source.replace(old, "if capacity > occupied then result + occupied = capacity else result = 0")
+    translator.write_text(source)
+    refused("changed", "Frozen contract differs from the current translation")
+    prepared = json.loads(command("prepare").stdout)
+    assert prepared["fingerprint"] != first["versions"]["validation"]
+    assert "if capacity > occupied then" in prepared["contract"]
+    (frozen / "Contract.lean").write_text(prepared["contract"])
+    refused("validated", "The review fingerprint does not match the current contract validation")
+    pin = json.loads((frozen / "validation.json").read_bytes())["reviewed"]
+    assert source.count(pin) == 1
+    translator.write_text(source.replace(pin, prepared["fingerprint"]))
+    refused("no-new-record", "Frozen validation record differs from the reviewed evidence")
+
+    frozen.rename(example.project / "frozen-before")
+    done = command("freeze", "--reviewed", prepared["fingerprint"])
+    assert done.returncode == 0, done.stderr
+    code, fresh = example.run("reviewed")
+    assert (code, fresh["status"], fresh["proof"]["status"]) == (0, "Verified", "checked"), fresh["reasons"]
+    assert fresh["versions"]["validation"] == prepared["fingerprint"]
+    stale = outputs.stale_fields(first["versions"], fresh["versions"], required=VERSIONS)
+    assert {"contract", "review", "validation", "source"} <= set(stale)
+    assert _snapshot(example.record("first")) == receipt
 
 
 def _unbound(result, status="Incomplete"):
@@ -1090,7 +1430,7 @@ def _verified(tmp_path, behavior="passed"):
     plan = {
         "binding": digest(b"plan"),
         "inputs": {key: str(path) for key, path in inputs.items()},
-        "versions": {key: digest(key.encode()) for key in INPUTS},
+        "versions": {key: digest(CONTENT[key]) for key in INPUTS},
         "output": "Proof.lean",
         "candidate": str(submitted),
         "candidateDigest": digest(CANDIDATE),
@@ -1111,6 +1451,7 @@ def _verified(tmp_path, behavior="passed"):
         time.monotonic() + 60,
         plan,
         digest(saved),
+        REVIEWED,
         validation=VALIDATED,
         proof=proof,
         behavior={"status": behavior, "tests": [], "calls": [], "exit": 0},
@@ -1186,6 +1527,40 @@ def test_an_attempt_that_stops_during_generation_stays_incomplete(tmp_path, monk
     assert reason in result["reasons"]
     assert result["proof"]["status"] != "checked"
     assert result["versions"]["build"] is None
+
+
+# [utest->earnest-req-48]
+# [utest->earnest-req-50]
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+def test_a_signal_that_would_end_the_supervisor_leaves_a_receipt_that_binds_no_proof(tmp_path, monkeypatch, sig):
+    def generate(_reply):
+        # Checked first: an unhandled signal would end the test run itself.
+        assert signal.getsignal(sig) is signal.default_int_handler
+        signal.raise_signal(sig)
+        pytest.fail("went on after the signal")
+
+    previous = signal.signal(sig, signal.SIG_DFL)
+    try:
+        result = _answered(tmp_path, monkeypatch, generate)
+        assert signal.getsignal(sig) is signal.SIG_DFL
+    finally:
+        signal.signal(sig, previous)
+    assert (result["status"], result["reasons"][0]) == ("Incomplete", "Attempt interrupted")
+    assert result["proof"] == {"status": "unavailable"}
+
+
+# [utest->earnest-req-48]
+# [utest->earnest-req-50]
+def test_an_attempt_on_another_thread_leaves_the_signals_alone_and_gets_its_receipt(tmp_path, monkeypatch):
+    """Python sets signal handlers on the main thread only, so an attempt that tried would end without a receipt."""
+    previous = signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            answer = {"validation": {"status": "failed"}, "proof": {"status": "unavailable"}}
+            result = pool.submit(_answered, tmp_path, monkeypatch, answer).result()
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    assert (result["status"], result["validation"]) == ("Failed", {"status": "failed"})
 
 
 # A receipt inside the project, or in the folder of another run, could change a bound input or an earlier receipt.

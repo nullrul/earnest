@@ -179,6 +179,7 @@ def edited(example, first):
         code, result = example.run(key, candidate=candidate)
         assert code != 0
         assert result["proof"]["status"] != "checked"
+        assert (result["validation"]["status"] == "failed") == (key in REVIEWED), key
         assert result["versions"][key] == digest(after)
         comparisons.append((key, outputs.stale_fields(original, result["versions"], required=VERSIONS)))
         path.write_bytes(before)

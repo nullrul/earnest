@@ -670,7 +670,9 @@ class Evidence:
     With a failing tagged test no mutation runs, so `mutants` is empty. Without Python code to mutate mutmut is not
     needed, and `tool` is None. `equivalents` holds the path of each mutant that `settled` took out, by requirement and
     fingerprint, and `doubts` says why another marked mutant still counts. `unchecked` holds the errors and warnings
-    about measured code that no mutation could check; a requirement they name is never evidenced.
+    about measured code that no mutation could check; a requirement they name is never evidenced. `blank` holds, apart
+    from these, the errors of measured code with nothing to mutate, which only an `Unmutable` mark can clear: `check` asks
+    about those marks and moves the errors that stay into `unchecked`.
     """
 
     tool: str | None
@@ -680,6 +682,7 @@ class Evidence:
     equivalents: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     doubts: Mapping[tuple[str, str], str] = field(default_factory=dict)
     unchecked: tuple[Finding, ...] = ()
+    blank: tuple[Finding, ...] = ()
 
 
 def settled(found: Evidence, marks: equivalent.Settled) -> Evidence:
@@ -780,8 +783,10 @@ def gather(
             _verified_key(_KeyInputs(root, index, name), item, inputs[req])
             survivors[req] = "failed"
     hidden = _hidden(root, [region for _, code in selected.values() for region in code if region.path.endswith(".py")])
-    unchecked = tuple(each for req, (_, code) in selected.items() for each in _unchecked(req, code, mutants, hidden))
-    return Evidence(name, (), tuple(mutants), inputs, unchecked=unchecked)
+    checked = [_unchecked(req, code, mutants, hidden) for req, (_, code) in selected.items()]
+    unchecked = tuple(each for found, _ in checked for each in found)
+    blank = tuple(error for _, error in checked if error is not None)
+    return Evidence(name, (), tuple(mutants), inputs, unchecked=unchecked, blank=blank)
 
 
 def _python_campaign(
@@ -950,11 +955,12 @@ def _unchecked(
     code: Sequence[Region],
     mutants: Sequence[Mutant],
     hidden: tuple[Sequence[tuple[str, int, str]], Mapping[tuple[str, int], tuple[str, Sequence[int]]]],
-) -> list[Finding]:
+) -> tuple[list[Finding], Finding | None]:
     """Return what mutation testing left unchecked in one requirement's measured code.
 
-    An error for each line where a pragma hides a mutant, and else a warning when no mutant of the requirement lies in
-    that code at all. Otherwise a warning for each function that mutmut skips for its decorators.
+    An error for each line where a pragma hides a mutant. Without one, the error of code with nothing to mutate, apart
+    from the findings, when no mutant of the requirement lies in that code at all. Otherwise a warning for each function
+    that mutmut skips for its decorators.
     """
     measured = {(region.path, line) for region in code for line in range(region.first, region.last + 1)}
     pragmas, functions = hidden
@@ -971,14 +977,16 @@ def _unchecked(
     ]
     if not found and not any(mutant.subject == req and (mutant.path, mutant.line) in measured for mutant in mutants):
         first = min(code, key=lambda region: (region.path, region.first))
-        cause = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check anything"
+        cause = (
+            "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check"
+            " anything"
+        )
         if decorated:
             names = ", ".join(f"`{name}` at {path}:{line}" for path, line, name in decorated)
             cause += f": mutmut changes no decorated function, and here that is {names}"
         cause += ". The requirement needs a test that runs code mutation testing can change"
-        message = f"`{req}` is not evidenced at {first.path}:{first.first}: {cause}"
-        return [Finding(first.path, first.first, "earnest/unmutated", req, message)]
-    return found + [
+        return [], _failed(first.path, first.first, req, cause)
+    found += [
         Finding(
             path,
             line,
@@ -989,6 +997,7 @@ def _unchecked(
         )
         for path, line, name in decorated
     ]
+    return found, None
 
 
 def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:

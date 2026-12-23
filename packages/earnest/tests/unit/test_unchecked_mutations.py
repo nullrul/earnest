@@ -201,24 +201,33 @@ def completion(root):
 UNPROVEN = "Missing or unrelated mutation evidence"
 
 
-# The expected completions are those of the release before these warnings, from the same three projects.
+# The expected completion is that of the release before the warning, from the same project.
 # [utest->earnest-req-68]
+def test_a_decorator_warning_leaves_supervised_completion_as_it_was(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = DECORATOR + ADD + "@deco\ndef d(a):\n    return a * 2\n"
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\nd(1)", names="add, d")
+    assert completion(root) == ([], [])
+    assert held(root) != "passed"
+
+
 # [utest->earnest-req-69]
 @pytest.mark.parametrize(
-    ("case", "gaps"),
+    "case",
     [
-        ((DECORATOR + ADD + "@deco\ndef d(a):\n    return a * 2\n", "assert add(1) == 2\nd(1)", "add, d"), []),
-        ((DECORATOR + "@deco\ndef d(a):\n    return a * 2\n", "d(1)", "d"), [UNPROVEN]),
-        (("def same(value):\n    return value\n", "same(1)", "same"), [UNPROVEN]),
+        (DECORATOR + "@deco\ndef d(a):\n    return a * 2\n", "d(1)", "d"),
+        ("def same(value):\n    return value\n", "same(1)", "same"),
     ],
-    ids=["decorated with a killed mutant", "only decorated", "nothing to mutate"],
+    ids=["only decorated", "nothing to mutate"],
 )
-def test_the_warnings_leave_supervised_completion_as_it_was(tmp_path, monkeypatch, case, gaps):
+def test_nothing_to_mutate_fails_supervised_completion_with_its_reason(tmp_path, monkeypatch, case):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     source, body, names = case
     root = project(tmp_path / "repo", source, body, names=names)
-    assert completion(root) == ([], gaps)
-    assert held(root) != "passed"
+    (failure,), gaps = completion(root)
+    assert NOTHING in failure
+    assert REQ in failure
+    assert UNPROVEN in gaps
 
 
 # [utest->earnest-req-67]
@@ -394,34 +403,33 @@ def test_the_pragma_text_in_a_string_is_no_pragma(tmp_path):
 
 
 # [utest->earnest-req-69]
-def test_measured_code_with_nothing_to_mutate_is_a_warning(tmp_path):
+def test_measured_code_with_nothing_to_mutate_is_an_error(tmp_path):
     root = project(tmp_path / "repo", "def same(value):\n    return value\n", "same(1)", names="same")
     found = run(root)
-    assert found.returncode == 0, found.stderr
+    assert found.returncode == 1, found.stderr
     ((rule, severity, path, _),) = mutation_findings(found)
-    assert (rule, severity, path) == ("earnest/unmutated", "warning", CODE)
-    (warning,) = [r for r in results(found) if r["ruleId"] == rule]
-    assert NOTHING in warning["message"]["text"]
-    assert REQ in warning["message"]["text"]
-    assert "decorated" not in warning["message"]["text"]
-    assert "needs a test that runs code mutation testing can change" in warning["message"]["text"]
+    assert (rule, severity, path) == ("earnest/evidence-failed", "error", CODE)
+    (error,) = [r for r in results(found) if r["ruleId"] == rule]
+    assert NOTHING in error["message"]["text"]
+    assert REQ in error["message"]["text"]
+    assert "decorated" not in error["message"]["text"]
+    assert "needs a test that runs code mutation testing can change" in error["message"]["text"]
     assert level(found) == "judged"
     assert held(root) is None
 
 
 # [utest->earnest-req-69]
-def test_code_that_is_only_decorated_functions_is_one_warning_that_names_the_decorator_as_the_reason(tmp_path):
+def test_code_that_is_only_decorated_functions_is_an_error_that_names_the_decorator_as_the_reason(tmp_path):
     source = DECORATOR + "@deco\ndef double(a):\n    return a * 2\n"
     root = project(tmp_path / "repo", source, "double(1)", names="double")
     found = run(root)
-    assert found.returncode == 0, found.stderr
+    assert found.returncode == 1, found.stderr
     ((rule, severity, path, _),) = mutation_findings(found)
-    assert (rule, severity, path) == ("earnest/unmutated", "warning", CODE)
-    (warning,) = [r for r in results(found) if r["ruleId"] == rule]
-    assert NOTHING in warning["message"]["text"]
-    assert "`double`" in warning["message"]["text"]
-    assert "decorated" in warning["message"]["text"]
-    assert level(found) == "judged"
+    assert (rule, severity, path) == ("earnest/evidence-failed", "error", CODE)
+    (error,) = [r for r in results(found) if r["ruleId"] == rule]
+    assert NOTHING in error["message"]["text"]
+    assert "`double`" in error["message"]["text"]
+    assert "decorated" in error["message"]["text"]
     assert held(root) is None
 
 
