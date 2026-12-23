@@ -1,5 +1,6 @@
 """Only a failed test of a mutation run detects its mutant, under real pytest and mutmut."""
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -136,11 +137,59 @@ def test_a_failed_cleanup_neither_raises_nor_hides_an_error_of_the_body(tmp_path
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(tempfile.TemporaryDirectory, "_rmtree", fail)  # what every Python version deletes with
-    with evidence.private_folder("x-") as folder:
+    with evidence.PrivateFolder("x-") as folder:
         assert Path(folder).is_dir()
     body = OSError("body")
-    with pytest.raises(OSError, match="body"), evidence.private_folder("x-"):
+    with pytest.raises(OSError, match="body"), evidence.PrivateFolder("x-"):
         raise body
+
+
+# [utest->earnest-req-73]
+def test_a_private_folder_has_its_prefix_and_is_gone_after_the_block():
+    with evidence.PrivateFolder("own-") as folder:
+        assert Path(folder).name.startswith("own-")
+        write(Path(folder), "sub/file", "")
+    assert not Path(folder).exists()
+
+
+# [utest->earnest-req-73]
+@pytest.mark.parametrize("error", [OSError, RecursionError, KeyError])
+def test_an_error_of_the_body_leaves_a_private_folder_that_is_gone(error):
+    body = error("body")
+    with pytest.raises(error) as raised, evidence.PrivateFolder("x-") as folder:
+        raise body
+    assert raised.value is body
+    assert not Path(folder).exists()
+
+
+# [utest->earnest-req-73]
+def test_a_private_folder_deletes_what_it_can_past_an_entry_that_it_cannot(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    unlink, refused = os.unlink, []
+
+    def refuse_the_first(path, *args, **kwargs):
+        if not refused:
+            refused.append(Path(path).name)
+            raise OSError
+        unlink(path, *args, **kwargs)
+
+    with evidence.PrivateFolder("x-") as folder:
+        write(Path(folder), "one", "")
+        write(Path(folder), "two", "")
+        monkeypatch.setattr(os, "unlink", refuse_the_first)
+    assert [left.name for left in Path(folder).iterdir()] == refused
+
+
+# [utest->earnest-req-73]
+def test_a_private_folder_hides_no_other_error_of_its_cleanup(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        msg = "cleanup"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "_rmtree", fail)
+    with pytest.raises(ValueError, match="cleanup"), evidence.PrivateFolder("x-"):
+        pass
 
 
 # [utest->earnest-req-73]
