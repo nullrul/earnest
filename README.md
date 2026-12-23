@@ -254,6 +254,8 @@ measured code and the tagged tests, but not your reason. Only `satisfied` with a
   mutant and a failing test still fail the check.
 - The line follows the rules of an `**Equivalent**:` line: the bold is optional, it needs a reason, and one that a reader
   might not see is an error.
+- Keep the reason on the mark's own line. Text on a following line belongs to the requirement's statement, which the judge
+  reads, and editing it asks the question again.
 - The answer is saved in the assessment for the same judge and the same statement, scenario steps, code and tests. Code or
   tests that only move to other lines ask nothing again, except that a confirmation is asked again once its cited line is no
   longer in a tagged test. Rewording the reason asks nothing again, and a rejection stays saved when you remove the mark.
