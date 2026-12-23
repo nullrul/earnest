@@ -245,7 +245,7 @@ def test_tests_that_need_their_order_pass_mutmuts_own_clean_run_but_prove_no_det
     run = run_earnest(root, "check")
     assert run.returncode == 2, run.stderr
     assert "Failed to run clean test" not in run.stderr
-    assert "does not pass on the unchanged code (exit 1) before any mutant" in run.stderr
+    assert "does not pass on the unchanged code (exit 1) before their first mutant" in run.stderr
 
 
 def test_a_failure_of_the_unmutated_run_shows_what_the_test_said(tmp_path, monkeypatch):

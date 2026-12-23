@@ -692,14 +692,14 @@ this rule.
 
 `earnest check` SHALL count a mutation as detected only when a linked test reports a failed setup, call or teardown in
 its run. A run that ends with exit 1 without one SHALL stop the check with exit 2 and name the mutant and its line. The
-same tests in the same order SHALL also pass on the unchanged Python code, before their first mutation and after the
-last one. Otherwise the check SHALL exit 2 and name the failed test. No setting SHALL change this.
+same tests in the same order SHALL also pass on the unchanged Python code right before their first mutation and right
+after their last, with no other test between. Else the check SHALL exit 2 and name the test. No setting SHALL change it.
 
 **Chosen behaviour**: both are incomplete runs, not survivors, because nothing shows what the tests say about a mutation.
 
 **Reason**: mutmut runs only the tests that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
 
-**Limit**: a run that stops after 20 survivors skips the last pass, because its requirement fails anyway. A random failure, or one that only some mutation runs cause, can still count as a detection.
+**Limit**: a run that stops after 20 survivors skips the last pass, because its requirement fails anyway. A random failure, one that comes and goes between those two passes, or one that another worker causes can still count as a detection.
 
 #### Scenario: A hook that ends the mutation run detects nothing
 

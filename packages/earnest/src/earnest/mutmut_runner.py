@@ -18,7 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 
-def _require_pass(
+def _require_pass(  # noqa: PLR0913, PLR0917
+    submit: Callable[..., None],
     runner: Any,  # noqa: ANN401 - mutmut's own, or a test's stand-in
     folder: Path,
     tests: list[str],
@@ -32,7 +33,7 @@ def _require_pass(
     """
     passes = folder / "unchanged"
     before = passes.stat().st_size if passes.exists() else 0
-    runner.submit("", tests, *limits)
+    submit("", tests, *limits)
     code = runner.wait_for_result().exit_code  # mutmut runs one mutant at a time, so this is the only open result
     if passes.exists() and passes.stat().st_size > before:
         return
@@ -58,8 +59,9 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     mutants, and leaves `stopped` as the one proof that the missing results are its doing. Without a `limit` every
     mutant is tried.
 
-    The tests of a mutant must also pass without it, before its run and again after the last mutant. Otherwise the run
-    ends with an error, since none of their failures proves a detection.
+    The mutants with the same tests run one after another. Just before the first and just after the last of them, these
+    tests must also pass on the unchanged code: in between, no other test can clean up what makes them fail. Otherwise
+    the run ends with an error, since none of their failures proves a detection.
 
     This replaces private functions of mutmut 3.8. One that is missing raises an error before mutmut runs.
     """
@@ -67,9 +69,11 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     tally, limit = Path(order["tally"]), order["limit"]
     collect, register = mutmut.collect_source_file_mutation_data, mutmut._register_mutant_result
     estimate, _ = mutmut.estimated_worst_case_time, mutmut.print_stats
-    create = mutmut.get_mutant_runner
+    create, select = mutmut.get_mutant_runner, mutmut.tests_for_mutant_names
     folder = Path(order["stopped"]).parent
-    checks: dict[tuple[str, ...], Callable[[str], None]] = {}  # by the tests that they run
+    current: list[str] = []  # the tests of the mutants that run now
+    recheck: Callable[[str], None] | None = None  # runs them on the unchanged code
+    times: dict[tuple[str, ...], float] = {}
     wanted: list[tuple[Any, str, int | None]] = []  # each with the object that holds the results of its file
     known = 0
 
@@ -95,15 +99,22 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
         submit = runner.submit
 
         def checked(name: str, tests: list[str], cpu_limit: int, estimated: float) -> None:
+            nonlocal current, recheck
             tests = sorted(tests)  # mutmut sorts by time, and leaves equally fast tests in the random order of a set
-            if name and tuple(tests) not in checks:
-                check = partial(_require_pass, runner, folder, tests, (cpu_limit, estimated))
-                checks[tuple(tests)] = check
-                check("before any mutant")
+            if tests != current:
+                if recheck is not None:
+                    recheck("after their last mutant")
+                current, recheck = tests, partial(_require_pass, submit, runner, folder, tests, (cpu_limit, estimated))
+                recheck("before their first mutant")
             submit(name, tests, cpu_limit, estimated)
 
         runner.submit = checked
         return runner
+
+    def place(name: str) -> tuple[bool, float, tuple[str, ...]]:
+        tests = tuple(sorted(select([name.replace("__init__.", "")])))  # mutmut looks them up by this name
+        # A sum depends on the order of its parts: use one for all mutants with these tests, to keep them together.
+        return name not in marked, times.setdefault(tests, estimate(name)), tests
 
     # Not by giving mutmut the names: it would compare each with every mutant, and run the unmutated tests in the
     # random order of a set instead of the configured one, which tests that depend on each other need.
@@ -111,15 +122,14 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     mutmut._register_mutant_result = registered
     mutmut.get_mutant_runner = created
     # mutmut starts with the fastest mutants, and a marked one that comes last would hold up the stop
-    mutmut.estimated_worst_case_time = lambda name: -1.0 if name in marked else estimate(name)
+    mutmut.estimated_worst_case_time = place
     mutmut.print_stats = lambda *_, **_options: None  # nobody reads it, and it counts all mutants for each result
     process = os.getpid()
     mutmut._run((), 1)
     if os.getpid() != process:  # the fork of a mutant, whose interrupt mutmut took for its own
         os._exit(2)  # pytest's code for an interrupted run
-    if not Path(order["stopped"]).exists():  # a stopped run fails anyway
-        for check in checks.values():  # a failed run can leave something behind that fails all later ones
-            check("after the mutants")
+    if recheck is not None and not Path(order["stopped"]).exists():  # a stopped run fails anyway
+        recheck("after their last mutant")
 
 
 if __name__ == "__main__":

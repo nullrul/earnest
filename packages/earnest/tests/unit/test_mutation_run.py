@@ -30,6 +30,7 @@ REPLACED = [
     "estimated_worst_case_time",
     "print_stats",
     "get_mutant_runner",
+    "tests_for_mutant_names",
 ]
 TESTS = ["tests/test_a.py::test_b", "tests/test_a.py::test_a"]
 
@@ -75,6 +76,10 @@ class Mutmut:
 
     def estimated_worst_case_time(self, name):
         return float(name)
+
+    def tests_for_mutant_names(self, names):
+        (name,) = names
+        return set() if self.codes[name] == 33 else set(self.selections.get(name, TESTS))
 
     def _register_mutant_result(self, result, submitted):
         submitted[result.name].exit_code_by_key[result.name] = result.code
@@ -201,17 +206,21 @@ def prepared(made, **values):
 
 
 # [utest->earnest-req-72]
-def test_the_tests_of_a_mutant_first_and_last_run_on_the_unchanged_code(tmp_path):
-    tool = prepared([], selections={"1": [A], "2": [A, B]})  # the last one is all tests in another order
-    unchanged = [("", A, B), ("", A)]
+def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchanged_code(tmp_path):
+    tool = prepared([], selections={"1": [A], "2": [A, B]})  # "2" has the tests of "0" and "3" in another order
     assert tried(tmp_path, [1, 1, 1, 1], tool=tool).runs == [
-        unchanged[0],
-        ("0", A, B),
-        unchanged[1],
-        ("1", A),
-        ("2", A, B),
-        ("3", A, B),
-        *unchanged,
+        *(("", A, B), ("0", A, B), ("2", A, B), ("3", A, B), ("", A, B)),
+        *(("", A), ("1", A), ("", A)),
+    ]
+
+
+# [utest->earnest-req-72]
+def test_tests_that_return_after_others_run_on_the_unchanged_code_again(tmp_path):
+    tool = prepared([], selections={"1": [A]})
+    assert tried(tmp_path, [1, 1, 1], tool=tool, marked=["0", "1"]).runs == [
+        *(("", A, B), ("0", A, B), ("", A, B)),
+        *(("", A), ("1", A), ("", A)),
+        *(("", A, B), ("2", A, B), ("", A, B)),
     ]
 
 
@@ -221,7 +230,7 @@ def test_a_stopped_run_ends_without_another_run_on_the_unchanged_code(tmp_path):
 
 
 # [utest->earnest-req-72]
-@pytest.mark.parametrize(("at", "when"), [(1, "before any mutant"), (2, "after the mutants")])
+@pytest.mark.parametrize(("at", "when"), [(1, "before their first mutant"), (2, "after their last mutant")])
 @pytest.mark.parametrize(
     ("lines", "culprit"),
     [
