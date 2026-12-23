@@ -210,6 +210,13 @@ def pragma_project(tmp_path, monkeypatch):
     return unchecked_project(tmp_path / "repo", source, EXACT_LIMIT, names="limit")
 
 
+@given("the coding agent has a project whose exact test runs a line under a no cover pragma", target_fixture="repo")
+def no_cover_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = "def limit(n):\n    return min(n, 10)  # pragma: no cover\n"
+    return unchecked_project(tmp_path / "repo", source, EXACT_LIMIT, names="limit")
+
+
 @given("the coding agent has a project whose test runs a plain function and a decorated one", target_fixture="repo")
 def decorated_project(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")

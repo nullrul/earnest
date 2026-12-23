@@ -28,6 +28,9 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
 
+from coverage.config import DEFAULT_EXCLUDE
+from coverage.parser import PythonParser
+
 from earnest import adapters, jest_runner, judge, specs, structural
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
 from earnest.judge import equivalent
@@ -48,7 +51,8 @@ _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
-_DETECTION = "linked-test-failure-v5"
+_DETECTION = "linked-test-failure-v6"
+_NO_COVER = DEFAULT_EXCLUDE[0]  # coverage's pattern of `# pragma: no cover`
 _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (U+01C1)
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 # mutmut reads and caches settings from the current project. Use the campaign's interpreter and copy.
@@ -83,9 +87,9 @@ def mutated(source, lines):
                    if isinstance(each.contained_by_top_level_function, cst.FunctionDef))
 
 found = {}
-for path, (lines, *versions) in json.loads(Path("files.json").read_text(encoding="utf-8")).items():
+for path, (lines, excluded, *versions) in json.loads(Path("files.json").read_text(encoding="utf-8")).items():
     real, unmarked, bare = (mutated(each, lines) for each in versions)
-    found[path] = [sorted(unmarked - real), sorted(bare - unmarked)]
+    found[path] = [sorted(unmarked - real), sorted(set(real) & set(excluded)), sorted(bare - unmarked)]
 print(json.dumps(found))
 """
 # mutmut 3.8's `status_by_exit_code`, read once: no test killed the mutant, or a test or the type check stopped it
@@ -879,8 +883,10 @@ class _Selection:
 
 def _hidden(
     root: Path, regions: Sequence[Region]
-) -> tuple[list[tuple[str, int]], dict[tuple[str, int], tuple[str, list[int]]]]:
+) -> tuple[list[tuple[str, int, str]], dict[tuple[str, int], tuple[str, list[int]]]]:
     """Return the measured lines where a pragma hides a mutant, and those of the decorated functions.
+
+    Each line of the first kind comes with what its pragma does there. `no cover` hides code from coverage, not mutmut.
 
     A decorated function is keyed by its path and first line, and holds its name and each line with a mutant that mutmut
     would make there without the decorators.
@@ -892,9 +898,10 @@ def _hidden(
             source = (root / path).read_text(encoding="utf-8-sig")
             unmarked = _unmarked(source)
             bare, skipped[path] = _bare(unmarked)
-            if bare != source:
+            excluded = _excluded(source)
+            if bare != source or excluded:
                 spans = (range(each.first, each.last + 1) for each in regions if each.path == path)
-                files[path] = [sorted({line for span in spans for line in span}), source, unmarked, bare]
+                files[path] = [sorted({line for span in spans for line in span}), excluded, source, unmarked, bare]
     except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
         msg = f"evidence: cannot look for code that mutmut leaves out: {error}"
         raise EvidenceError(msg) from error
@@ -908,14 +915,35 @@ def _hidden(
     if done is None or done.returncode != 0:
         msg = f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}"
         raise EvidenceError(msg)
-    pragmas: list[tuple[str, int]] = []
+    pragmas: list[tuple[str, int, str]] = []
     decorated: dict[tuple[str, int], tuple[str, list[int]]] = {}
-    for path, (marked, undecorated) in json.loads(done.stdout).items():
-        pragmas += [(path, line) for line in marked]
+    for path, (marked, excluded, undecorated) in json.loads(done.stdout).items():
+        hides = "no mutate` comment hides a mutant here, so no test has to catch it: remove the pragma"
+        pragmas += [(path, line, hides) for line in marked]
+        uncovered = (
+            "no cover` comment excludes code here that the tests run and that holds a mutant: move the pragma to lines"
+            " that no test runs, or remove it"
+        )
+        pragmas += [(path, line, uncovered) for line in excluded]
         for line in undecorated:
             span, name = next((span, name) for span, name in skipped[path] if line in span)  # the outermost one
             decorated.setdefault((path, span.start), (name, []))[1].append(line)
     return pragmas, decorated
+
+
+def _excluded(source: str) -> list[int]:
+    """Return each line of a statement that a `no cover` comment excludes, as coverage reads such a comment.
+
+    coverage itself would match the text in a string too, so only a marked comment counts here.
+    """
+    mark = uuid4().hex
+    lines = source.split("\n")
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT and re.search(_NO_COVER, token.string):
+            lines[token.start[0] - 1] += mark  # still within the comment
+    parser = PythonParser(text="\n".join(lines), exclude=mark)
+    parser.parse_source()
+    return [line for line in range(1, source.count("\n") + 2) if parser.first_line(line) in parser.excluded]
 
 
 def _unmarked(source: str) -> str:
@@ -957,7 +985,7 @@ def _unchecked(
     req: str,
     code: Sequence[Region],
     mutants: Sequence[Mutant],
-    hidden: tuple[Sequence[tuple[str, int]], Mapping[tuple[str, int], tuple[str, Sequence[int]]]],
+    hidden: tuple[Sequence[tuple[str, int, str]], Mapping[tuple[str, int], tuple[str, Sequence[int]]]],
 ) -> list[Finding]:
     """Return what mutation testing left unchecked in one requirement's measured code.
 
@@ -971,11 +999,12 @@ def _unchecked(
         for (path, _), (name, lines) in functions.items()
         if (here := [line for line in lines if (path, line) in measured])
     ]
-    cause = (
-        "a `# pragma: no mutate` comment hides a mutant here, so no test has to catch it: remove the pragma, then add"
-        " tests or mark a truly equivalent mutant with an `**Equivalent**` line"
-    )
-    found = [_failed(path, line, req, cause) for path, line in pragmas if (path, line) in measured]
+    advice = "then add tests or mark a truly equivalent mutant with an `**Equivalent**` line"
+    found = [
+        _failed(path, line, req, f"a `# pragma: {does}, {advice}")
+        for path, line, does in pragmas
+        if (path, line) in measured
+    ]
     if not found and not any(mutant.subject == req and (mutant.path, mutant.line) in measured for mutant in mutants):
         first = min(code, key=lambda region: (region.path, region.first))
         cause = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check anything"
