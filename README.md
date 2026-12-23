@@ -551,6 +551,7 @@ attempt Incomplete. The file must not be a link. The last comparison runs just b
 worker leaves behind can still edit the file later.
 
 One absolute deadline in Unix seconds covers the worker, validation and a fresh `earnest check`.
+At the deadline or on an interruption, Earnest kills every process still in the process group of the running command.
 Completion requires timely success, fresh accepted files, measured passes for every required case,
 both verdicts satisfied per requirement and detected mutations, or a confirmed
 [`Unmutable` mark](#mark-code-that-nothing-can-mutate) where nothing can be mutated. A stall, interruption or timeout

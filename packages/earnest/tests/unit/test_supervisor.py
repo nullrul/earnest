@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -536,15 +537,58 @@ def test_relative_validator_input_is_ambiguous_even_if_readable_before_launch(lo
     assert not local.calls
 
 
+# A leader that SIGTERM ends, or that exits at once, and its child that ignores SIGTERM and holds the pipe open.
+_FAMILY = """
+import os, signal, sys, time
+alive, leader_stays = map(int, sys.argv[1:])
+if os.fork():
+    time.sleep(60 * leader_stays)
+else:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    os.write(alive, str(os.getpid()).encode())
+    time.sleep(60)
+"""
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize("leader_stays", [True, False], ids=["leader-ends-on-sigterm", "leader-already-reaped"])
+def test_no_process_of_the_group_survives_a_stop(local, *, leader_stays):
+    """A survivor could edit the assessment after its restore."""
+    ours, alive = os.pipe()
+    with os.fdopen(ours, "rb", buffering=0) as pipe:
+        try:
+            leader = subprocess.Popen(
+                (sys.executable, "-c", _FAMILY, str(alive), str(int(leader_stays))),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                pass_fds=(alive,),
+                start_new_session=True,
+            )
+        finally:
+            os.close(alive)
+        with leader:
+            stubborn = int(pipe.read(20))
+            if not leader_stays:
+                leader.wait(timeout=30)
+            local.supervisor._stop(leader)
+        ended = bool(select.select([pipe], [], [], 5)[0])  # the pipe ends with its last holder
+        if not ended:
+            os.kill(stubborn, signal.SIGKILL)
+    assert ended
+    assert leader.returncode == (-signal.SIGTERM if leader_stays else 0)
+
+
 # [utest->earnest-req-44]
 @pytest.mark.parametrize("forced", [False, True], ids=["graceful", "forced"])
-def test_signal_group_only_until_child_cleanup_finishes(local, monkeypatch, *, forced):
+def test_the_group_gets_a_grace_wait_before_the_kill(local, monkeypatch, *, forced):
     child = Mock(spec=subprocess.Popen, pid=123, args=("worker",), returncode=None)
     events = []
 
     def signal_group(pid, sig):
         assert pid == child.pid
         events.append(sig)
+        if child.returncode is not None:
+            raise ProcessLookupError
 
     def cleanup(*, timeout):
         assert timeout > 0
@@ -557,19 +601,27 @@ def test_signal_group_only_until_child_cleanup_finishes(local, monkeypatch, *, f
     child.communicate.side_effect = cleanup
     monkeypatch.setattr(local.supervisor, "os", SimpleNamespace(killpg=signal_group))
     local.supervisor._stop(child)
-    assert events[:2] == [signal.SIGTERM, "grace"]
-    assert events[2:] == ([signal.SIGKILL] if forced else [])
-    if forced:
-        child.wait.assert_called_once()
+    assert events == [signal.SIGTERM, "grace", signal.SIGKILL]
+    child.wait.assert_called_once()
 
 
 # [utest->earnest-req-44]
-def test_a_second_interrupt_during_the_grace_wait_still_kills_the_group(local, monkeypatch):
-    """A worker that ignores SIGTERM would otherwise survive and could edit the assessment after its restore."""
+@pytest.mark.parametrize("refusal", [None, ProcessLookupError, PermissionError], ids=["killed", "empty", "zombies"])
+def test_a_second_interrupt_during_the_grace_wait_still_kills_the_group(local, monkeypatch, refusal):
+    """A worker that ignores SIGTERM would otherwise survive and could edit the assessment after its restore.
+
+    macOS answers EPERM for a group of zombies. Neither refusal may hide the interrupt.
+    """
     child = Mock(spec=subprocess.Popen, pid=123, args=("worker",), returncode=None)
     child.communicate.side_effect = KeyboardInterrupt
     events = []
-    monkeypatch.setattr(local.supervisor, "os", SimpleNamespace(killpg=lambda _pid, sig: events.append(sig)))
+
+    def signal_group(_pid, sig):
+        events.append(sig)
+        if refusal:
+            raise refusal
+
+    monkeypatch.setattr(local.supervisor, "os", SimpleNamespace(killpg=signal_group))
     with pytest.raises(KeyboardInterrupt):
         local.supervisor._stop(child)
     assert events == [signal.SIGTERM, signal.SIGKILL]
