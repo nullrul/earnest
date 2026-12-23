@@ -30,6 +30,8 @@ RuleId = Literal[
     "earnest/pending",
     "earnest/uncovered",
     "earnest/unmeasured",
+    "earnest/unmutable",
+    "earnest/unmutable-drift",
     "earnest/unmutated",
     "earnest/unwanted",
 ]
@@ -52,6 +54,8 @@ RULES: dict[RuleId, str] = {
     "earnest/pending": "note",
     "earnest/uncovered": "note",
     "earnest/unmeasured": "note",
+    "earnest/unmutable": "note",
+    "earnest/unmutable-drift": "warning",
     "earnest/unmutated": "warning",
     "earnest/unwanted": "error",
 }
@@ -131,7 +135,7 @@ def uri(path: str) -> str:
 
 def _counts(findings: Sequence[Finding]) -> dict[str, int]:
     """Count the notes that tell what a result leaves open or rests on, each only when there is one."""
-    names = ("pending", "equivalent")
+    names = ("pending", "equivalent", "unmutable")
     return {name: count for name in names if (count := sum(f.rule == f"earnest/{name}" for f in findings))}
 
 

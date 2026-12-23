@@ -104,12 +104,31 @@ Feature: Evidence check
     And the check exits with code 0
 
   @earnest-scn-192
-  Scenario: A test without an assertion over code with nothing to mutate is reported
+  Scenario: A test without an assertion over code with nothing to mutate fails the check
     Given the coding agent has a project whose test calls a function that only returns its argument
     When the coding agent runs earnest check
-    Then the log holds an earnest/unmutated warning at line 1 of the code that says "can check nothing"
+    Then the log holds an earnest/evidence-failed error at line 1 of the code that says "can check nothing"
+    And the requirement stays judged
+    And the check exits with code 1
+
+  @earnest-scn-195
+  Scenario: A confirmed mark clears the error until the measured code changes
+    Given the repo maintainer has marked a function that only returns its argument with the printed line and a reason
+    When the coding agent runs earnest check with a judge that confirms the mark
+    Then a note at the mark says that it cleared the error
     And the requirement stays judged
     And the check exits with code 0
+    When the coding agent changes the measured code and runs earnest check
+    Then the error prints a new line and a warning at the mark says that it counts for nothing
+    And the check exits with code 1
+
+  @earnest-scn-196
+  Scenario: A mark that the judge does not confirm leaves the error
+    Given the repo maintainer has marked a function that only returns its argument with the printed line and a reason
+    When the coding agent runs earnest check with a judge that rejects the mark
+    Then the log holds an earnest/evidence-failed error at line 1 of the code that says "does not count: the judge answered not-satisfied"
+    And the requirement stays judged
+    And the check exits with code 1
 
   @earnest-scn-193
   Scenario: A project that imports only through PYTHONPATH is mutated
