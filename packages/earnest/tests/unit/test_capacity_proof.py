@@ -1135,7 +1135,7 @@ def test_a_fresh_check_refuses_a_changed_contract_until_its_new_validation_and_r
     def command(*args):
         return subprocess.run(
             [sys.executable, "-B", str(translator), *args],
-            env={"PATH": str(example.lean.parent), "LANG": "C.UTF-8"},
+            env=example.env,
             capture_output=True,
             text=True,
             check=False,
