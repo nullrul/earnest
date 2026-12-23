@@ -9,6 +9,8 @@ import pytest
 from earnest import adapters, cli, coverage, evidence, judge, pytest_runner, specs, structural
 from earnest.index import build_index, digest
 from tests.conftest import lay_over, verdicts_file
+from tests.own_package_support import FOLDER, small_package
+from tests.sarif import run_earnest, write
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -88,21 +90,18 @@ def test_same_nodes_real_coverage_requires_the_original_attempt(siblings, monkey
 
 @pytest.fixture
 def campaigns(monkeypatch):
-    """Keep the exact configured nodes and the exit of each real mutmut run."""
-    launch = evidence._run
+    """Keep the exact configured nodes of each real mutmut run that ended without an error."""
+    launch = evidence._mutate
     runs = []
 
-    def observe(command, root, env):
-        if "mutmut" not in command:
-            return launch(command, root, env)
+    def observe(parts, *args):
         config = configparser.ConfigParser()
-        config.read(root / "setup.cfg")
+        config.read(parts[0].copy / "setup.cfg")
         selected = config["mutmut"]["pytest_add_cli_args_test_selection"].strip().splitlines()
-        code = launch(command, root, env)
-        runs.append((sorted(selected), code))
-        return code
+        launch(parts, *args)
+        runs.append(sorted(selected))
 
-    monkeypatch.setattr(evidence, "_run", observe)
+    monkeypatch.setattr(evidence, "_mutate", observe)
     return runs
 
 
@@ -160,7 +159,7 @@ def test_only_requirements_with_mutable_lines_run_a_campaign(fixture_repo, campa
     ]
     levels = dict.fromkeys(structural.traced(index), "judged")
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert campaigns == [(NOTICE_SELECTION, 0)]
+    assert campaigns == [NOTICE_SELECTION]
     assert {mutant.subject for mutant in found.mutants} == {"checkout-req-2"}
     fresh = evidence.entries(repo, index, levels, found, evidence.evidence_failed(repo, index, found))
     assert {key: value["result"] for key, value in fresh.items()} == {"checkout-req-2": "passed"}
@@ -177,7 +176,7 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     index = measured.index
     levels = structural.traced(index)
     found = evidence.gather(repo, index, levels, failing=measured.failing)
-    assert sorted(campaigns) == sorted([(RATE_SELECTION, 0), (NOTICE_SELECTION, 0), (AUDIT_SELECTION, 0)])
+    assert sorted(campaigns) == sorted([RATE_SELECTION, NOTICE_SELECTION, AUDIT_SELECTION])
     region = [
         mutant
         for mutant in found.mutants
@@ -230,3 +229,33 @@ def test_notice_questions_use_the_measured_production_and_linked_test_bodies(fix
         assert "def notice_prefix" not in rendered
         assert "tests/lockout.feature" not in rendered
         assert BDD not in rendered
+
+
+def test_tests_that_need_their_order_pass_the_unmutated_run(tmp_path, monkeypatch):
+    root = small_package(tmp_path / "project")
+    path = f"{FOLDER}/tests/test_unit.py"
+    cases = "".join(
+        f"# [utest->shop-req-1]\ndef test_{at}():\n    {'seen.append' if at else 'seen[:] = '}({at if at else [0]})\n"
+        f"    assert seen == list(range({at + 1}))\n    assert value() == 1\n"
+        for at in range(8)
+    )
+    write(root, path, f"from pkg.value import value\nseen = []\n{cases}")
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    run = run_earnest(root, "check")
+    assert run.returncode == 0, run.stderr
+
+
+def test_a_failure_of_the_unmutated_run_shows_what_the_test_said(tmp_path, monkeypatch):
+    root = small_package(tmp_path / "project")
+    write(
+        root,
+        f"{FOLDER}/tests/test_unit.py",
+        "import os\nfrom pkg.value import value\n# [utest->shop-req-1]\ndef test_unit():\n    assert value() == 1\n"
+        '    assert os.environ.get("MUTANT_UNDER_TEST") != "", "the second run differs"\n',
+    )
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    run = run_earnest(root, "check")
+    assert run.returncode == 2, run.stderr
+    assert "mutmut exited with 1 for shop-req-1, so its run is incomplete:" in run.stderr
+    assert "the second run differs" in run.stderr
+    assert not (root / ".earnest").exists()
