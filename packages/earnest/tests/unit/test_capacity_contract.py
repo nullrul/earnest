@@ -49,6 +49,7 @@ def process(monkeypatch):
 
 
 # [utest->earnest-req-31]
+# [utest->earnest-req-32]
 @pytest.mark.parametrize("count", [1, len(EXPECTED)])
 def test_one_bounded_lean_program_supplies_all_three_decisions_per_case(process, decisions, count):
     decisions = [row[:count] for row in decisions]
@@ -110,6 +111,15 @@ def test_only_a_complete_boolean_matrix_from_a_clean_run_counts(process, failure
     process.side_effect = [_result(VERSION), failure]
     with pytest.raises(lean.ValidationError):
         lean.run_lean(PROGRAM, 1)
+
+
+# [utest->earnest-req-31]
+# [utest->earnest-req-32]
+def test_a_run_over_no_cases_supplies_no_fresh_decisions(process):
+    """A run over no cases compares nothing, so three empty rows are not an observation."""
+    process.side_effect = [_result(VERSION), _result("[[],[],[]]")]
+    with pytest.raises(lean.CheckerUnavailableError):
+        lean.run_lean(PROGRAM, 0)
 
 
 # [utest->earnest-req-31]
@@ -178,7 +188,8 @@ def test_old_evidence_cannot_certify_a_different_input(inputs, reviewed, decisio
     evidence, pin, record = reviewed
     edited = replace(inputs, **change)
     assert lean.fingerprint(lean.validate(edited, EXPECTED, decisions)) != pin
-    with pytest.raises(lean.ValidationError):
+    stale = r"^Stale validation evidence for the current inputs or Lean build$"
+    with pytest.raises(lean.ValidationError, match=stale):
         lean.verify(edited, evidence, pin, inputs.contract, record)
 
 
