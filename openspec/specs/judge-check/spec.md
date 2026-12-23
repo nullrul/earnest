@@ -528,3 +528,35 @@ no judge.
 - **AND** the summary counts one equivalent mutant
 - **WHEN** the repo maintainer removes the mark, or edits another function of the file, and lint runs again
 - **THEN** the requirement is only traced and no note remains
+
+### Requirement: Personal Claude Code customizations do not reach the judge
+
+`earnest-req-63`
+
+With Claude Code selected, `earnest check` SHALL start the login check and each model request with safe mode on and
+no user, project or local settings source, so that the user's `CLAUDE.md` files, hooks and settings do not affect an
+answer. Administrator-managed settings still apply.
+
+#### Scenario: A judge process starts without personal customizations
+
+`earnest-scn-180`
+
+- **GIVEN** the repo maintainer needs a fresh verdict with an offline Claude Code fixture
+- **WHEN** `earnest check` runs
+- **THEN** the status process and each model request start with safe mode and an empty list of setting sources
+
+### Requirement: Judge processes keep the network settings
+
+`earnest-req-64`
+
+With Claude Code selected, `earnest check` SHALL pass the proxy, certificate authority and client certificate variables
+set in its environment to both judge processes, and SHALL pass no API key or authentication token. A relative
+certificate path SHALL fail the judge request before either process starts.
+
+#### Scenario: Both judge processes receive the network settings and no credential
+
+`earnest-scn-181`
+
+- **GIVEN** the CI pipeline runs behind a proxy with a custom certificate authority and has an API key in its environment
+- **WHEN** `earnest check` runs
+- **THEN** both processes receive the proxy and certificate variables and no key or token

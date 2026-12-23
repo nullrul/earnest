@@ -183,7 +183,7 @@ root = Path(__file__).parent.parent
 script = root / "script.json"
 data = json.loads(script.read_text())
 args = sys.argv[1:]
-status = args == ["auth", "status"]
+status = args[-2:] == ["auth", "status"]
 cwd = Path.cwd()
 with (root / "calls.jsonl").open("a") as log:
     print(json.dumps({
@@ -191,7 +191,7 @@ with (root / "calls.jsonl").open("a") as log:
         "argv": args, "stdin": sys.stdin.read(),
         "cwd": str(cwd), "empty": cwd.is_relative_to(root) and not any(cwd.iterdir()),
         "home": os.environ.get("HOME"), "config": os.environ.get("CLAUDE_CONFIG_DIR"),
-        "env": sorted(os.environ), "executable": sys.argv[0],
+        "env": dict(os.environ), "executable": sys.argv[0],
     }), file=log)
 if data["stderr"]:
     print(data["stderr"], file=sys.stderr, flush=True)
@@ -268,7 +268,7 @@ def fake_claude(tmp_path, monkeypatch):
             if program != executable or kwargs.get("executable") or (kwargs.get("env") or {}).get("PATH") != str(tools):
                 msg = "the judge must use the offline executable and an explicit, closed search path"
                 raise AssertionError(msg)
-            status = list(args[1:]) == ["auth", "status"]
+            status = list(args[-2:]) == ["auth", "status"]
             expected = subprocess.DEVNULL if status else subprocess.PIPE
             if kwargs.get("stdin") != expected:
                 msg = "offline Claude Code needs closed status input and a dedicated prompt pipe"
