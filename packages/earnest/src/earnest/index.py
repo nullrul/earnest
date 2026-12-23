@@ -257,12 +257,13 @@ class NearMiss:
 
 @dataclass(frozen=True)
 class Problem:
-    """A requirement or scenario that the spec reader cannot take whole: its rule, its place, its subject and its fix.
+    """A requirement, scenario or file that the spec reader cannot take whole: its rule, its place, its subject and its fix.
 
-    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID.
+    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
+    subject of an unclosed code fence is the line that opens it.
     """
 
-    rule: Literal["no-id", "no-statement", "no-scenario", "delta"]
+    rule: Literal["no-id", "no-statement", "no-scenario", "open-fence", "delta"]
     path: str
     line: int
     subject: str

@@ -27,6 +27,9 @@ SHALL or MUST and at least one scenario. Give the requirement a tagged unit test
 Use `Needs: itest` for an integration test or `Needs: utest, itest` for both. Earnest finds implementation
 lines from the individual tests that execute them.
 
+A code fence that is never closed, or that only the end of a later fence closes, is an error, since it hides the lines
+below it. A SHALL or MUST inside an HTML comment does not count, and a `Needs:` line there is an error.
+
 ### Link a scenario to an executable case
 
 Suppose `shop-req-12` has the OpenSpec scenario `#### Scenario: New counter` with ID `shop-scn-3`.
@@ -696,7 +699,7 @@ docs/         # documentation
 or test tag makes it fail and prints a line such as this one on stderr:
 
 ```text
-openspec/specs/spec-lint/spec.md:159: error earnest/near-miss: `earnest-req-43~1` does not parse: remove `~` and the revision
+openspec/specs/spec-lint/spec.md:180: error earnest/near-miss: `earnest-req-43~1` does not parse: remove `~` and the revision
 ```
 
 While a change is open and has spec deltas, the target lints the main specs with that change applied, because the

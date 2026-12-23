@@ -272,6 +272,7 @@ def check_both_directions(tmp_path, capsys):
 
 
 @then("both reports locate exactly these link errors:")
+@then("both reports locate exactly these errors:")
 def missing_pair_findings(link_runs, datatable):
     expected = sorted((row["rule"], "error", row["file"], int(row["line"])) for row in rows(datatable))
     for run in link_runs:
@@ -463,3 +464,81 @@ def project_unchanged(tmp_path, read_only_lint):
     _, _, measurements, before = read_only_lint
     assert measurements == 0
     assert snapshot_files(tmp_path, ".") == before
+
+
+# What a code fence or an HTML comment hides from a reader.
+
+
+@given(
+    "the repo maintainer has a unit-tested requirement with `Needs: utest, itest` inside an HTML comment",
+    target_fixture="repo",
+)
+def needs_line_in_a_comment(files_repo):
+    keys = ("<!--", "Needs: utest, itest", "-->")
+    repo = files_repo(
+        {
+            SPEC: spec(block("Placed", "shop-req-1", "shop-scn-1", keys=keys)),
+            "tests/test_orders.py": code("utest", "shop-req-1"),
+        }
+    )
+    pair(repo, "shop-scn-1", "Placed works")
+    return repo
+
+
+@given(
+    "the repo maintainer's main specs hold a requirement whose only SHALL is inside an HTML comment",
+    target_fixture="repo",
+)
+def shall_in_a_comment(files_repo):
+    commented = "The system accepts an order. <!-- It SHALL accept two. -->"
+    repo = files_repo(
+        {
+            SPEC: spec(block("Placed", "shop-req-1", "shop-scn-1", statement=commented)),
+            "tests/test_orders.py": code("utest", "shop-req-1", "shop-req-2"),
+        }
+    )
+    pair(repo, "shop-scn-1", "Placed works")
+    return repo
+
+
+@given("another requirement has a SHALL in its text and a MUST in a comment")
+def shall_beside_a_comment(repo):
+    stated = "The system SHALL refund an order. <!-- It MUST refund two. -->"
+    write(repo, REFUNDS, spec(block("Refunded", "shop-req-2", "shop-scn-2", statement=stated)))
+    pair(repo, "shop-scn-2", "Refunded works")
+
+
+@given("the repo maintainer has two main specs that each open a code fence above their requirements and never close it")
+def fences_above_requirements(tmp_path):
+    offline(tmp_path, matches={})
+    write(tmp_path, SPEC, "# orders\n\n```\n\n## Requirements\n\n" + item(1))
+    write(tmp_path, REFUNDS, "# refunds\n\n```\n\n## Requirements\n\n" + item(2))
+
+
+@given("one of the two fences is inside a leading `---` block")
+def fence_in_front_matter(tmp_path):
+    write(tmp_path, REFUNDS, "---\nnote: |\n  ```\n---\n\n## Requirements\n\n" + item(2))
+
+
+@given("the coding agent has a selected change whose code fence opens above a removal and never closes")
+def fence_above_a_removal(tmp_path):
+    offline(tmp_path, 1)
+    write(tmp_path, SPEC, main(item(1)))
+    write(tmp_path, delta("preview"), "```\n" + section("REMOVED", "### Requirement: Count 1"))
+
+
+@when(
+    "the coding agent runs both commands with the change selected and a recording offline judge",
+    target_fixture="link_runs",
+)
+def check_the_change(tmp_path, capsys):
+    return tuple(invoke(tmp_path, capsys, command, "--change", "preview") for command in ("lint", "check"))
+
+
+@then("both exit 1 with no test run and no judgement")
+def blocked_by_fence(link_runs):
+    for run in link_runs:
+        assert run.code == 1, run.err
+        assert run.measurements == run.judgements == run.mutations == 0
+        assert run.questions == run.observations == []
+        assert run.before is run.after is None
