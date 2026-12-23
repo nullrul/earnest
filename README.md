@@ -28,7 +28,9 @@ Use `Needs: itest` for an integration test or `Needs: utest, itest` for both. Ea
 lines from the individual tests that execute them.
 
 A code fence that is never closed, or that only the end of a later fence closes, is an error, since it hides the lines
-below it. A SHALL or MUST inside an HTML comment does not count, and a `Needs:` line there is an error.
+below it. A fence that opens on the line of a list marker is an error too, since OpenSpec does not see it: start it on a
+line of its own. A SHALL or MUST inside an HTML comment does not count, a `Needs:` line there is an error, and so is a
+scenario whose steps are all in one. The judge does not read a comment, unless Markdown could show it, as in a code span.
 
 ### Link a scenario to an executable case
 
@@ -740,7 +742,7 @@ docs/         # documentation
 or test tag makes it fail and prints a line such as this one on stderr:
 
 ```text
-openspec/specs/spec-lint/spec.md:180: error earnest/near-miss: `earnest-req-43~1` does not parse: remove `~` and the revision
+openspec/specs/spec-lint/spec.md:190: error earnest/near-miss: `earnest-req-43~1` does not parse: remove `~` and the revision
 ```
 
 While a change is open and has spec deltas, the target lints the main specs with that change applied, because the

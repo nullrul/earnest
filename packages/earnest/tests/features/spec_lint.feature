@@ -84,6 +84,16 @@ Feature: Spec lint
     And the finding at "openspec/specs/orders/spec.md" line 9 says "SHALL or MUST outside any HTML comment"
     And the check exits with code 1
 
+  @earnest-scn-337
+  Scenario: A scenario whose steps an HTML comment hides is an error
+    Given the repo maintainer has a requirement with one scenario whose steps are all inside an HTML comment
+    When the coding agent runs earnest lint
+    Then the SARIF log holds exactly these findings:
+      | rule                | file                          | line | level |
+      | earnest/no-scenario | openspec/specs/orders/spec.md | 15   | error |
+    And the finding at "openspec/specs/orders/spec.md" line 15 says "move its steps out of the HTML comment"
+    And the check exits with code 1
+
   @earnest-scn-18
   Scenario: A folder without specs or changes cannot be checked
     Given the CI pipeline starts in a folder that has code and no `openspec/` folder
@@ -187,4 +197,13 @@ Feature: Spec lint
     Then both reports locate exactly these errors:
       | rule               | file                                          | line |
       | earnest/open-fence | openspec/changes/preview/specs/orders/spec.md | 1    |
+    And both exit 1 with no test run and no judgement
+
+  @earnest-scn-336
+  Scenario: Two code fences on list markers cannot hide the requirement between them
+    Given the repo maintainer has a main spec with a requirement between two list items that open a code fence
+    When the coding agent runs lint and check with a recording offline judge
+    Then both reports locate exactly these errors:
+      | rule               | file                          | line |
+      | earnest/open-fence | openspec/specs/orders/spec.md | 23   |
     And both exit 1 with no test run and no judgement

@@ -147,8 +147,9 @@ def test_lint_exits_1_and_check_stops_before_the_judge_on_an_unclosed_fence(tmp_
         "The system works.\n\n<!-- It SHALL work.",
         "Handles `<!--` openers. <!-- It SHALL work. -->",
         "The system works.\n\n<!--\n```\n-->\n```\nIt SHALL work.\n-->",
+        "The system works.\n\n<!-- a --> ` b `<!-- It SHALL work. -->`",
     ],
-    ids=["line", "inline", "block", "across-lines", "unclosed", "after-code", "around-fence"],
+    ids=["line", "inline", "block", "across-lines", "unclosed", "after-code", "around-fence", "raw-html"],
 )
 def test_a_shall_that_only_an_html_comment_holds_is_no_statement(tmp_path, statement):
     found = read(tmp_path, HEAD + requirement(statement=statement))

@@ -35,6 +35,23 @@ Feature: Judge check
     Then both verdict questions hold both sentences and both scenarios in order in one untrusted block
     And neither question contains the Needs line, the override or its reason
 
+  @earnest-scn-334
+  Scenario: Text inside an HTML comment never reaches the judge
+    Given the repo maintainer has a statement and a step that each hold a comment with a note to the judge
+    And the statement shows a comment in a code span
+    When the coding agent runs earnest check, with a model that records each question
+    Then both verdict questions hold the statement and every step without the notes
+    And both hold the code span as written
+
+  @earnest-scn-335
+  Scenario: An added comment asks the judge nothing
+    Given the repo maintainer's "seeded-change" repository
+    And the specs are committed in a Git repository, and the coding agent has run earnest check, with a model that records each question
+    And the repo maintainer has since added an HTML comment below the statement of "checkout-req-1"
+    When the coding agent runs earnest check again
+    Then the model receives no question in that run
+    And the SARIF log gives "checkout-req-1" its saved verdicts
+
   @earnest-scn-66
   Scenario: Code that meets the SHALL statement and breaks a scenario is reported
     Given the table size tests pass for even seat counts but the large table has four seats instead of six
