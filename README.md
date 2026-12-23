@@ -247,7 +247,7 @@ Two settings in `earnest.toml` change how fast and how long Python mutants are t
 ```toml
 [mutation]
 workers = 4  # processes that share the mutants, 1 if not set
-time_limit = 7200  # seconds for each requirement with mutants, all in one sum, 14400 (4 hours) if not set
+time_limit = 7200  # seconds for each requirement whose tests run Python code, all in one sum, 14400 (4 hours) if not set
 ```
 
 Each of several workers has its own copy of the project and its own temporary folder (`TMPDIR`), so tests that write files
@@ -261,7 +261,7 @@ mutants are left out, the number of workers can change which survivors are shown
 result is reached (exit 2 instead of 1). It never makes a pass.
 
 A check stops with exit 2 and saves nothing when a worker finishes neither a test nor a mutant for 15 minutes, or when the
-whole run takes longer than `time_limit` times the number of requirements with mutants. Neither is ever a pass. Every
+whole run takes longer than `time_limit` times the number of requirements whose tests run Python code. Neither is ever a pass. Every
 other run of pytest or a tool has 15 minutes in total, and so does each run of [Jest](#check-typescript-with-jest), whose changes these settings do not touch.
 
 ### Mark an equivalent mutant
