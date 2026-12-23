@@ -105,6 +105,9 @@ class Model(Protocol):
     def equivalent(self, subject: str, fingerprint: str, text: str, /) -> tuple[str, str]:
         """Return the result and reasoning about one marked mutant of a requirement."""
 
+    def unmutable(self, subject: str, text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
+        """Return the verdict on a requirement's marked code, which cites a line of tests."""
+
 
 type _Judge = Model | claude_code.ClaudeCode
 
@@ -113,14 +116,15 @@ type _Judge = Model | claude_code.ClaudeCode
 class Stub:
     """The stub model: canned verdicts keyed by requirement id, then by question, and canned answers to the change question.
 
-    Its answers about marked mutants are keyed by requirement id, then by fingerprint, and are checked when asked for.
-    It reads no prompt.
+    Its answers about marked mutants are keyed by requirement id, then by fingerprint, and those about marked code by
+    requirement id. Both are checked when asked for. It reads no prompt.
     """
 
     id: str
     answers: Mapping[str, Mapping[str, Verdict]]
     changes: Mapping[str, bool] = field(default_factory=dict)
     equivalents: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
+    unmutables: Mapping[str, object] = field(default_factory=dict)
 
     def ask(self, question: Question) -> Verdict:
         """Return the canned verdict of a question.
@@ -159,6 +163,21 @@ class Stub:
         fields = claude_code.validated_equivalence(held[fingerprint])
         if fields is None:
             msg = f"the stub model's file holds a malformed answer to `{subject}` equivalent {fingerprint}"
+            raise JudgeError(msg)
+        return fields
+
+    def unmutable(self, subject: str, _text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
+        """Return the canned verdict on a requirement's marked code.
+
+        Raises:
+            JudgeError: the file holds no answer to it, or a malformed one.
+        """
+        if subject not in self.unmutables:
+            msg = f"the stub model's file holds no answer to `{subject}` unmutable"
+            raise JudgeError(msg)
+        fields = claude_code.validated_verdict(self.unmutables[subject], tests)
+        if fields is None:
+            msg = f"the stub model's file holds a malformed answer to `{subject}` unmutable"
             raise JudgeError(msg)
         return fields
 
@@ -215,12 +234,13 @@ def question_text(root: Path, question: Question) -> str:
     a BEGIN line naming its `path:first-last` (escaped) and an END line; a diff's BEGIN line ends with `diff`. A region
     that is gone has no lines now, so its diff follows the regions of its label.
     """
-    lines = [
-        "",
-        f"Question: {question.kind}",
-        "Requirement:",
-        *_block("requirement", judged_text(question.item).encode()),
-    ]
+    lines = ["", f"Question: {question.kind}", *shown_blocks(root, question)]
+    return _PROMPT.decode("utf-8") + "\n".join(lines) + "\n"
+
+
+def shown_blocks(root: Path, question: Question) -> list[str]:
+    """Return the requirement, code and test blocks of a question."""
+    lines = ["Requirement:", *_block("requirement", judged_text(question.item).encode())]
     for label, kind in (("Code regions:", "implemented"), ("Test regions:", "tested")):
         lines.append(label)
         shown = {(each.path, each.first, each.last): each for each in question.diffs if each.type in KINDS[kind]}
@@ -233,7 +253,7 @@ def question_text(root: Path, question: Question) -> str:
         for gone in question.gone:
             if gone.type in KINDS[kind]:
                 lines += _block(f"{escaped(gone.path)}:{gone.first}-{gone.last} diff", gone.text.encode())
-    return _PROMPT.decode("utf-8") + "\n".join(lines) + "\n"
+    return lines
 
 
 def change_text(old: Item, new: Item) -> str:
@@ -282,16 +302,20 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
-def _answers(data: object) -> tuple[dict[str, dict[str, Verdict]], dict[str, bool], dict[str, dict[str, object]]]:
+def _answers(
+    data: object,
+) -> tuple[dict[str, dict[str, Verdict]], dict[str, bool], dict[str, dict[str, object]], dict[str, object]]:
     if not isinstance(data, dict):
         msg = "the file is not a JSON object"
         raise TypeError(msg)
     answers: dict[str, dict[str, Verdict]] = {}
     changes: dict[str, bool] = {}
     equivalents: dict[str, dict[str, object]] = {}
+    unmutables: dict[str, object] = {}
     for subject, asked in data.items():
-        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent"}:
-            msg = f"each requirement maps {', '.join(QUESTIONS)}, change or equivalent to an answer, not {asked!r}"
+        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable"}:
+            names = ", ".join(QUESTIONS)
+            msg = f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
             raise TypeError(msg)
         answers[str(subject)] = {kind: _verdict(answer) for kind, answer in asked.items() if kind in KINDS}
         if "change" in asked:
@@ -301,7 +325,9 @@ def _answers(data: object) -> tuple[dict[str, dict[str, Verdict]], dict[str, boo
                 msg = f"equivalent maps fingerprints to answers, not {asked['equivalent']!r}"
                 raise TypeError(msg)
             equivalents[str(subject)] = asked["equivalent"]
-    return answers, changes, equivalents
+        if "unmutable" in asked:
+            unmutables[str(subject)] = asked["unmutable"]
+    return answers, changes, equivalents, unmutables
 
 
 def _yes(answer: object) -> bool:

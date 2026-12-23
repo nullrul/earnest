@@ -142,13 +142,18 @@ class Override:
 
 @dataclass(frozen=True)
 class Mark:
-    """An `**Equivalent**:` or `Equivalent:` line: the requirement and fingerprint of one surviving mutant, the reason, and its place."""
+    """A maintainer's mark, which only the judge's confirmation lets count: what it names, the reason, and its place.
+
+    An `Equivalent:` line names the fingerprint of one surviving mutant of the requirement. An `Unmutable:` line names
+    that of the requirement's measured code, in which mutation testing can change nothing. Either key can be bold.
+    """
 
     target: Id
     fingerprint: str
     reason: str
     path: str
     line: int
+    unmutable: bool = False
 
 
 @dataclass(frozen=True)

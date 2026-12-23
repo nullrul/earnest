@@ -575,10 +575,11 @@ to mutate still fails.
 
 Where no mutant lies in the measured code of a traced requirement, in Python and TypeScript together, `earnest check`
 SHALL report an `earnest/evidence-failed` error that says mutation testing can check nothing there, and names the
-decorated functions that are why. A confirmed equivalent mutant still counts as a mutant. A check with a failing test
-runs no mutation and SHALL NOT report this error. A supervised attempt SHALL fail and give the error as a reason.
+decorated functions that are why, unless a confirmed `Unmutable` mark clears it. A confirmed equivalent mutant still
+counts as a mutant. A check with a failing test SHALL NOT report this error. A supervised attempt SHALL fail and give
+it as a reason.
 
-**Decision**: an error is proposed here, since a test without an assertion would otherwise pass. The owner decides.
+**Decision**: the project coordinator chose an error here, since a test without an assertion would otherwise pass, with a person's `**Unmutable**:` mark that the judge confirms as the way out.
 
 #### Scenario: A test without an assertion over code with nothing to mutate fails the check
 
@@ -588,6 +589,35 @@ runs no mutation and SHALL NOT report this error. A supervised attempt SHALL fai
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** the SARIF log holds an error that says mutation testing can check nothing in the measured code
 - **AND** the requirement stays judged and the check exits 1
+
+### Requirement: A confirmed Unmutable mark clears the error of code with nothing to mutate
+
+`earnest-req-123`
+
+For that error `earnest check` SHALL print an `**Unmutable**:` line with the fingerprint of the measured code, the one
+that an override of `implemented` names. For such a line in the requirement's text it SHALL ask the judge whether the
+tagged tests would fail if the code behaved wrongly. Only a confirmation that cites a tagged test SHALL clear the error,
+with a note. The requirement SHALL stay below evidenced. Otherwise the error SHALL say why the mark does not count.
+
+**Decision**: the project coordinator chose this way out. The mark clears no other error: a `no mutate` pragma, a surviving mutant or a failing test still fails. The reason is sent to the judge, but rewording it asks nothing again.
+
+#### Scenario: A confirmed mark clears the error until the measured code changes
+
+`earnest-scn-195`
+
+- **GIVEN** the repo maintainer has copied the printed line, with a reason, for a function that only returns its argument
+- **WHEN** the coding agent runs `earnest check` with a judge that confirms the mark
+- **THEN** a note at the mark says that it cleared the error, the requirement stays judged and the check exits 0
+- **WHEN** the coding agent changes the measured code and runs `earnest check`
+- **THEN** the error prints a new line, a warning at the mark says that it counts for nothing and the check exits 1
+
+#### Scenario: A mark that the judge does not confirm leaves the error
+
+`earnest-scn-196`
+
+- **GIVEN** the repo maintainer has copied the printed line, with a reason, for a function that only returns its argument
+- **WHEN** the coding agent runs `earnest check` with a judge that rejects the mark
+- **THEN** the error says why the mark does not count, the requirement stays judged and the check exits 1
 
 ### Requirement: PYTHONPATH reaches the copy of the project
 

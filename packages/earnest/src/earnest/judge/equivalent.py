@@ -1,9 +1,14 @@
-"""Equivalent mutants: a person marks one surviving mutant, and only the judge's confirmation stops it from counting."""
+"""A person's marks, which only the judge's confirmation lets count.
+
+An `Equivalent` mark stops one surviving mutant from counting. An `Unmutable` mark clears the error of a requirement
+whose measured code holds nothing to mutate.
+"""
 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
@@ -14,31 +19,39 @@ from earnest.reporter import Finding, canonical, location
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from earnest.evidence import Mutant
-    from earnest.index import Index, Mark
+    from earnest.index import Index, Mark, Region
 
 
 _PROMPT = files(__package__).joinpath("equivalent.txt").read_text(encoding="utf-8")
-SLOT = "equivalents"  # the key of the saved answers in the record's `judge` slot
-_SAVED = {
-    **dict.fromkeys(("model", "prompt", "question", "result", "reasoning", "path", "before", "after"), str),
-    "line": int,
-}
+_UNMUTABLE_PROMPT = files(__package__).joinpath("unmutable.txt").read_text(encoding="utf-8")
+SLOT = "equivalents"  # the keys of the saved answers in the record's `judge` slot
+UNMUTABLE = "unmutable"
+_ROW = {**dict.fromkeys(("model", "prompt", "question", "result", "reasoning", "path"), str), "line": int}
+_SAVED = {SLOT: {**_ROW, "before": str, "after": str}, UNMUTABLE: _ROW}
+_CONFIRMS = {SLOT: claude_code.EQUIVALENT, UNMUTABLE: "satisfied"}
 
 type _Key = tuple[str, str]  # a requirement and a mutant's fingerprint
 
 
 @dataclass(frozen=True)
 class Settled:
-    """What the marks came to: the mutants that no longer count, why other marks do not hold, and what to report and save."""
+    """What the marks came to: what no longer counts, why other marks do not hold, and what to report and save.
+
+    `confirmed` names mutants and `cleared` requirements. `errors` are the findings of the requirements that are not
+    cleared, and `failure` is the request to Claude Code after which no other one is sent.
+    """
 
     confirmed: frozenset[_Key] = frozenset()
     doubts: Mapping[_Key, str] = field(default_factory=dict)
     findings: tuple[Finding, ...] = ()
     slot: Mapping[str, object] = field(default_factory=dict)
+    cleared: frozenset[str] = frozenset()
+    errors: tuple[Finding, ...] = ()
+    failure: str = ""
 
 
 def question_text(root: Path, mutant: Mutant) -> str:
@@ -65,16 +78,17 @@ def _protocol() -> str:
     return digest((_PROMPT + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())
 
 
-def saved(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> dict[str, object] | None:
+def saved(slot: Mapping[str, object] | None, req: str, fingerprint: str, kind: str = SLOT) -> dict[str, object] | None:
     """Return a well-formed saved answer to one mark, or None."""
     row: object = slot
-    for key in (SLOT, req, fingerprint):
+    for key in (kind, req, fingerprint):
         row = row.get(key) if isinstance(row, dict) else None
     if (
         isinstance(row, dict)
-        and row.keys() == _SAVED.keys()
-        and all(type(row[key]) is kind for key, kind in _SAVED.items())
-        and claude_code.validated_equivalence({key: row[key] for key in ("result", "reasoning")})
+        and row.keys() == _SAVED[kind].keys()
+        and all(type(row[key]) is shape for key, shape in _SAVED[kind].items())
+        # the citation of a verdict is checked against the tests where it is reused
+        and (kind != SLOT or claude_code.validated_equivalence({key: row[key] for key in ("result", "reasoning")}))
     ):
         return row
     return None
@@ -96,18 +110,18 @@ def confirmed(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> 
     return row
 
 
-def rejections(index: Index, slot: Mapping[str, object]) -> dict[str, dict[str, object]]:
+def rejections(index: Index, slot: Mapping[str, object], kind: str = SLOT) -> dict[str, dict[str, object]]:
     """Return the saved rejections of the requirements at hand.
 
     They stay while nothing asks about them, so that removing and restoring a mark cannot win a second answer.
     """
-    held = slot.get(SLOT)
+    held = slot.get(kind)
     kept: dict[str, dict[str, object]] = {}
     for req in (str(item.id) for item in index.defined.values()):
         rows = held.get(req) if isinstance(held, dict) else None
         for fingerprint in rows if isinstance(rows, dict) else ():
-            row = saved(slot, req, fingerprint)
-            if row is not None and row["result"] != claude_code.EQUIVALENT:
+            row = saved(slot, req, fingerprint, kind)
+            if row is not None and row["result"] != _CONFIRMS[kind]:
                 kept.setdefault(req, {})[fingerprint] = row
     return kept
 
@@ -146,19 +160,11 @@ def settle(
             continue
         text = question_text(root, mutant)
         question = digest((text + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())
-        row = saved(slot, *key)
-        if row is None or (row["model"], row["question"]) != (model.id, question):
-            if failure:
-                doubts[key] = f"the judge was not asked, because an earlier request failed: {failure}"
-                continue
-            try:
-                result, reasoning = _ask(model, key, text)
-            except (claude_code.CLIError, judge.JudgeError) as error:
-                doubts[key] = f"the judge gave no usable answer: {error}"
-                failure = str(error) if isinstance(error, claude_code.CLIError) else ""
-                continue
-            row = {"model": model.id, "prompt": _protocol(), "question": question}
-            row |= {"result": result, "reasoning": reasoning}
+        asked = {"model": model.id, "prompt": _protocol(), "question": question}
+        row, why, failure = _answer(saved(slot, *key), asked, partial(_ask, model, key, text), failure)
+        if row is None:
+            doubts[key] = why
+            continue
         before, after = mutant.edit
         row = {**row, "path": mutant.path, "line": mutant.line, "before": before, "after": after}
         answers.setdefault(key[0], {})[key[1]] = row
@@ -171,7 +177,77 @@ def settle(
     doubts = {
         key: f"its mark at {marks[key].path}:{marks[key].line} does not count: {why}" for key, why in doubts.items()
     }
-    return Settled(frozenset(accepted), doubts, tuple(findings), {SLOT: answers} if answers else {})
+    return Settled(frozenset(accepted), doubts, tuple(findings), {SLOT: answers} if answers else {}, failure=failure)
+
+
+def settle_unmutable(  # noqa: PLR0913 - the same inputs as `settle`, and the failure that it may have left
+    root: Path,
+    index: Index,
+    errors: Sequence[Finding],
+    model: judge.Model | claude_code.ClaudeCode,
+    slot: Mapping[str, object],
+    *,
+    failure: str,
+) -> Settled:
+    """Ask about each marked requirement among errors, those of code with nothing to mutate, and clear the confirmed.
+
+    A mark names the fingerprint of the measured code, so any change to that code voids it. The other errors say which
+    line marks the requirement, or why its mark does not count. The reason is sent but is no part of what a saved answer
+    is matched by, so that rewording it cannot win a second answer.
+
+    Raises:
+        OSError: a tagged file cannot be read.
+    """
+    marks, findings = _marks(index, unmutable=True)
+    answers = rejections(index, slot, UNMUTABLE)
+    items = {str(item.id): item for item in index.defined.values()}
+    cleared: set[str] = set()
+    used: set[_Key] = set()
+    kept: list[Finding] = []
+    for error in errors:
+        item = items[error.subject]
+        code, tests = (judge.regions(index, item, judge.KINDS[kind]) for kind in judge.QUESTIONS)
+        key = error.subject, judge.fingerprint(root, code)
+        if (mark := marks.get(key)) is None:
+            advice = (
+                "if no such test can exist, a person can put this line with their reason into the requirement's text and"
+                f" the judge checks it: `**Unmutable**: {key[0]} at {key[1]}, <reason>`"
+            )
+        else:
+            used.add(key)
+            question = judge.Question(item, "tested", {"implemented": code, "tested": tests})
+            shown = _UNMUTABLE_PROMPT + "\n".join(["", *judge.shown_blocks(root, question)]) + "\n"
+            reason = ["Maintainer's reason:", *judge._block("reason", mark.reason.encode())]
+            protocol = canonical(claude_code._SCHEMA)
+            asked = {
+                "model": model.id,
+                "prompt": digest((_UNMUTABLE_PROMPT + protocol).encode()),
+                "question": digest((shown + protocol).encode()),
+            }
+            held = saved(slot, *key, UNMUTABLE)
+            row, why, failure = _answer(
+                held if held is not None and _cites(held, tests) else None,
+                asked,
+                partial(_ask_unmutable, model, key[0], shown + "\n".join(reason) + "\n", tests),
+                failure,
+            )
+            if row is not None:
+                answers.setdefault(key[0], {})[key[1]] = row
+                if row["result"] == _CONFIRMS[UNMUTABLE]:
+                    cleared.add(key[0])
+                    findings.append(_cleared_note(mark, row))
+                    continue
+                why = f"the judge answered {row['result']}: {judge.escaped(str(row['reasoning']))}"
+            advice = f"its mark at {mark.path}:{mark.line} does not count: {why}"
+        kept.append(replace(error, message=f"{error.message}; {advice}"))
+    findings += [_stale(mark) for key, mark in marks.items() if key not in used]
+    return Settled(
+        findings=tuple(findings),
+        slot={UNMUTABLE: answers} if answers else {},
+        cleared=frozenset(cleared),
+        errors=tuple(kept),
+        failure=failure,
+    )
 
 
 def recorded(index: Index, levels: Mapping[str, str], slot: Mapping[str, object]) -> list[Finding]:
@@ -183,15 +259,50 @@ def recorded(index: Index, levels: Mapping[str, str], slot: Mapping[str, object]
     ]
 
 
-def _ask(model: judge.Model | claude_code.ClaudeCode, key: _Key, text: str) -> tuple[str, str]:
-    return model.equivalent(text) if isinstance(model, claude_code.ClaudeCode) else model.equivalent(*key, text)
+def _answer(
+    held: dict[str, object] | None,
+    asked: Mapping[str, str],
+    ask: Callable[[], Mapping[str, object]],
+    failure: str,
+) -> tuple[dict[str, object] | None, str, str]:
+    """Return the saved answer of the same judge to the same question, or a fresh one.
+
+    Without one return why, and after a request to Claude Code failed, that failure, which stops the later ones.
+    """
+    if held is not None and (held["model"], held["question"]) == (asked["model"], asked["question"]):
+        return held, "", failure
+    if failure:
+        return None, f"the judge was not asked, because an earlier request failed: {failure}", failure
+    try:
+        return {**asked, **ask()}, "", ""
+    except (claude_code.CLIError, judge.JudgeError) as error:
+        failed = str(error) if isinstance(error, claude_code.CLIError) else ""
+        return None, f"the judge gave no usable answer: {error}", failed
 
 
-def _marks(index: Index) -> tuple[dict[_Key, Mark], list[Finding]]:
-    """Return each mark by its requirement and fingerprint, and a `duplicate` for each repeat."""
+def _ask(model: judge.Model | claude_code.ClaudeCode, key: _Key, text: str) -> dict[str, object]:
+    found = model.equivalent(text) if isinstance(model, claude_code.ClaudeCode) else model.equivalent(*key, text)
+    return dict(zip(("result", "reasoning"), found, strict=True))
+
+
+def _ask_unmutable(
+    model: judge.Model | claude_code.ClaudeCode, req: str, text: str, tests: Sequence[Region]
+) -> dict[str, object]:
+    return dict(zip(("result", "reasoning", "path", "line"), model.unmutable(req, text, tests), strict=True))
+
+
+def _cites(row: Mapping[str, object], tests: Sequence[Region]) -> bool:
+    """Check a saved verdict as a fresh one is checked: its result, its reasoning and a citation in the tests."""
+    where = {"file": row["path"], "line": row["line"]}
+    answer = {"result": row["result"], "reasoning": row["reasoning"], "location": where}
+    return claude_code.validated_verdict(answer, tests) is not None
+
+
+def _marks(index: Index, *, unmutable: bool = False) -> tuple[dict[_Key, Mark], list[Finding]]:
+    """Return each mark of one sort by its requirement and fingerprint, and a `duplicate` for each repeat."""
     marks: dict[_Key, Mark] = {}
     found = []
-    for mark in (mark for item in index.defined.values() for mark in item.marks):
+    for mark in (mark for item in index.defined.values() for mark in item.marks if mark.unmutable == unmutable):
         key = str(mark.target), mark.fingerprint
         if (first := marks.setdefault(key, mark)) is not mark:
             message = f"`{key[0]}` already marks {key[1]} at {first.path}:{first.line}: keep one of the two marks"
@@ -221,3 +332,28 @@ def _drift(mark: Mark) -> Finding:
         " its code changed or a test now kills it; remove the mark, or write the line that the mutant's error prints"
     )
     return Finding(mark.path, mark.line, "earnest/equivalent-drift", str(mark.target), message)
+
+
+def _cleared_note(mark: Mark, row: Mapping[str, object]) -> Finding:
+    """Say that a mark cleared its requirement's error, why it was marked and what the judge answered."""
+    req, path, line = str(mark.target), str(row["path"]), int(str(row["line"]))
+    message = (
+        f"`{req}` stays judged, never evidenced: its measured code holds nothing that mutation testing can change, and"
+        f" this mark clears the error; marked here because: {judge.escaped(mark.reason)}; confirmed by the judge"
+        f" {row['model']}, which cites {judge.escaped(path)}:{line}: {judge.escaped(str(row['reasoning']))}"
+    )
+    common = {"method": "inspection", "subject": req, "question": UNMUTABLE, "result": row["result"]}
+    observations = (
+        {**common, "author": "maintainer", "reasoning": mark.reason, "location": location(mark.path, mark.line)},
+        {**common, "author": "judge", "reasoning": row["reasoning"], "location": location(path, line)},
+    )
+    return Finding(mark.path, mark.line, "earnest/unmutable", req, message, observations)
+
+
+def _stale(mark: Mark) -> Finding:
+    message = (
+        f"`{mark.target}` has no error of code with nothing to mutate under the fingerprint {mark.fingerprint}, so this"
+        " mark counts for nothing: its code changed, or mutation testing now finds code to change or another error there;"
+        " remove the mark, or write the line that the error prints"
+    )
+    return Finding(mark.path, mark.line, "earnest/unmutable-drift", str(mark.target), message)

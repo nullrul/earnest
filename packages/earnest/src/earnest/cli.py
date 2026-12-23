@@ -302,13 +302,19 @@ def _settled(
     model: judge.Model | judge.claude_code.ClaudeCode,
     record: Record,
 ) -> tuple[evidence.Evidence, equivalent.Settled]:
-    """Settle the marks of equivalent mutants, and take the saved answers that this check replaces out of the record."""
-    history = {equivalent.SLOT: record.judge.pop(equivalent.SLOT, None)}
+    """Settle the maintainer's marks, and take the saved answers that this check replaces out of the record."""
+    history = {slot: record.judge.pop(slot, None) for slot in (equivalent.SLOT, equivalent.UNMUTABLE)}
     if proof.failing:  # no mutation ran, so no mark can be told stale
-        kept = equivalent.rejections(index, history)
-        return proof, equivalent.Settled(slot={equivalent.SLOT: kept} if kept else {})
+        kept = {slot: rows for slot in history if (rows := equivalent.rejections(index, history, slot))}
+        return proof, equivalent.Settled(slot=kept)
     marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history)
-    return evidence.settled(proof, marks), marks
+    proof = evidence.settled(proof, marks)
+    blank = tuple(each for each in proof.unchecked if evidence.nothing_to_mutate(each))
+    code = equivalent.settle_unmutable(root, index, blank, model, history, failure=marks.failure)
+    unchecked = (*(each for each in proof.unchecked if each not in blank), *code.errors)
+    findings, slot = (*marks.findings, *code.findings), {**marks.slot, **code.slot}
+    marks = replace(marks, findings=findings, slot=slot, cleared=code.cleared)
+    return replace(proof, unchecked=unchecked), marks
 
 
 def _observe_mutations(
@@ -327,6 +333,8 @@ def _observe_mutations(
         found = entries(replace(proof, unchecked=errors))
         observation["mutations"] = {req: entry["result"] for req, entry in found.items()}
         observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
+    # a confirmed `Unmutable` mark leaves no mutation result to have, and completion does not wait for one
+    observation["mutations"] = {**observation["mutations"], **dict.fromkeys(marks.cleared, "cleared")}
 
 
 def _check(root: Path, change: str | None = None, observation: _Observation | None = None) -> _Result:

@@ -893,6 +893,14 @@ def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
     return "\n".join(lines), skipped
 
 
+_NOTHING_TO_MUTATE = "mutation testing can check nothing in the requirement's measured code"
+
+
+def nothing_to_mutate(finding: Finding) -> bool:
+    """Tell the one error of unchecked code that an `Unmutable` mark can clear: no mutant lies in the measured code."""
+    return finding.rule == "earnest/evidence-failed" and _NOTHING_TO_MUTATE in finding.message
+
+
 def _unchecked(
     req: str,
     code: Sequence[Region],
@@ -918,7 +926,7 @@ def _unchecked(
     found = [_failed(path, line, req, cause) for path, line in pragmas if (path, line) in measured]
     if not found and not any(mutant.subject == req and (mutant.path, mutant.line) in measured for mutant in mutants):
         first = min(code, key=lambda region: (region.path, region.first))
-        cause = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check anything"
+        cause = f"{_NOTHING_TO_MUTATE}, so nothing shows its tests check anything"
         if decorated:
             names = ", ".join(f"`{name}` at {path}:{line}" for path, line, name in decorated)
             cause += f": mutmut changes no decorated function, and here that is {names}"

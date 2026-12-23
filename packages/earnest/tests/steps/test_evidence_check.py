@@ -17,6 +17,7 @@ from tests.unit.test_pythonpath import project as pythonpath_project
 from tests.unit.test_unchecked_mutations import ADD, CODE, DECORATOR, REQ, held
 from tests.unit.test_unchecked_mutations import STRONG as EXACT_LIMIT
 from tests.unit.test_unchecked_mutations import project as unchecked_project
+from tests.unit.test_unmutable import LINE, MARK_LINE, answers, mark, passthrough
 
 
 scenarios("evidence_check.feature")
@@ -279,3 +280,49 @@ def survivors_remain(runs):
     run, code = runs[1]
     assert run.returncode == 1, run.stderr
     assert [(found["ruleId"], located(found)) for found in results(run)] == [("earnest/evidence-failed", (code, 5))]
+
+
+@given(
+    "the repo maintainer has marked a function that only returns its argument with the printed line and a reason",
+    target_fixture="repo",
+)
+def unmutable_marked(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    repo = passthrough(tmp_path / "repo")
+    mark(repo)
+    return repo
+
+
+@when("the coding agent runs earnest check with a judge that confirms the mark", target_fixture="run")
+def check_confirmed_mark(repo):
+    answers(repo)
+    return run_earnest(repo, "check")
+
+
+@when("the coding agent runs earnest check with a judge that rejects the mark", target_fixture="run")
+def check_rejected_mark(repo):
+    answers(repo, answer("not-satisfied", file="tests/test_code.py", line=6, reasoning="It asserts nothing."))
+    return run_earnest(repo, "check")
+
+
+@then("a note at the mark says that it cleared the error")
+def note_at_mark(run):
+    (note,) = results(run)
+    assert (note["ruleId"], note["level"], located(note)) == ("earnest/unmutable", "note", (SPEC, MARK_LINE))
+    assert "this mark clears the error" in note["message"]["text"]
+
+
+@when("the coding agent changes the measured code and runs earnest check", target_fixture="run")
+def change_marked_code(repo):
+    write(repo, CODE, "def same(item):\n    return item\n")
+    return run_earnest(repo, "check")
+
+
+@then("the error prints a new line and a warning at the mark says that it counts for nothing")
+def stale_mark(repo, run):
+    found = {row["ruleId"]: row for row in results(run)}
+    assert set(found) == {"earnest/evidence-failed", "earnest/unmutable-drift"}
+    ((_, fresh),) = LINE.findall(found["earnest/evidence-failed"]["message"]["text"])
+    assert fresh not in read(repo, SPEC)
+    assert located(found["earnest/unmutable-drift"]) == (SPEC, MARK_LINE)
+    assert "counts for nothing" in found["earnest/unmutable-drift"]["message"]["text"]
