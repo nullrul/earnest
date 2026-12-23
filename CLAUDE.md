@@ -26,8 +26,8 @@ are linted by `LINT_FILE=<path> make lint-file`, one file at a time, and in CI b
 (`.github/workflows/ci.yml`). After editing docs, run `make lint-file` on each changed `.md` and
 `.yml`. It needs pnpm and yamllint, pinned in the repo-root `mise.toml`; add a missing tool with
 `mise use --path <repo>/mise.toml <tool>@<ver>`, never globally, and never fall back to npx or a
-direct tool call. The root `package.json` only pins prettier 3.10.1 for `.prettierrc`; no make
-target or CI step runs it.
+direct tool call. The root `package.json` pins prettier 3.10.1 for `.prettierrc`, which no make
+target or CI step runs, and the Jest and Babel packages of the real-Jest tests.
 
 Single test or scenario, from `packages/earnest`:
 
@@ -187,3 +187,7 @@ GitHub Actions pipeline (`.github/workflows/ci.yml`) jobs: `lint-python` → `te
 for `git commit --no-verify`, then `make test-pre-pr-gate`. Nothing is published,
 uploaded or deployed yet — add a `publish` stage once there is a package
 worth releasing.
+
+The `test-real-tools` job runs the Jest tests with `EARNEST_TEST_REAL_JEST=1` and the capacity proof tests with
+`EARNEST_TEST_REAL_LEAN=1`, using pinned Node, root packages and Lean. Keep the package versions in the root
+`package.json` and in `tests/jest_support.py` in step.
