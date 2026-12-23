@@ -533,13 +533,12 @@ stop the check with exit 2 before any test runs.
 `earnest-req-67`
 
 `earnest check` SHALL report an `earnest/evidence-failed` error, naming the requirement, at each measured line where a
-`# pragma: no mutate` comment, in any of its forms, hides a mutant, or a `# pragma: no cover` comment excludes one. Code
+`# pragma: no mutate` comment, in any form, hides a mutant, or a `# pragma: no cover` comment excludes one. Code
 that the tests run SHALL be measured despite coverage's exclusions. That requirement SHALL NOT reach evidenced. A pragma
 that hides no mutant in measured code SHALL raise no finding. A supervised attempt SHALL fail and give the error as a
 reason.
 
-**Decision**: the project coordinator chose an error here, since the pragma would otherwise remove a surviving mutant
-without a trace.
+**Decision**: the project coordinator chose an error here, since the pragma would otherwise remove a surviving mutant without a trace.
 
 #### Scenario: A pragma that hides a mutant in measured code fails the check
 
@@ -629,8 +628,7 @@ this rule.
 
 **Chosen behaviour**: the check refuses such hooks instead of only documenting them as a limit.
 
-A hook of session start or collection is allowed, and [detects no mutation](#requirement-a-detected-mutation-needs-a-failed-test)
-by ending the run.
+**Limit**: a hook of session start or collection is allowed, and [detects no mutation](#requirement-a-detected-mutation-needs-a-failed-test) by ending the run.
 
 #### Scenario: Production code that only a project's call hook runs earns no credit
 
