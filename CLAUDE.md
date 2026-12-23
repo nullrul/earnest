@@ -84,8 +84,11 @@ Non-obvious rules:
   sources of each execution. `pytest_runner.py` loads a private copy of it from outside the project under a random name,
   so that its own lines never count. Keep it free of imports from `earnest`. Match rendered titles and steps to individual rows before crediting full
   pytest node IDs. Every required test and example must pass with individual production hits. A helper
-  contributes no production coverage. Mutation checks use only the owner's cases. An edit to a feature,
-  binding or step invalidates its saved detection credit even if the judge can reuse the verdicts.
+  contributes no production coverage. An edit to a feature,
+  binding or step invalidates saved detection credit even if the judge can reuse the verdicts.
+- A linked test of any requirement can catch a mutant, but each requirement needs one catch by its own tests
+  (`Evidence.own`). So any linked test's change voids all saved detection credit: `pool` in the key holds a digest of them.
+  Never credit a test without a link, and never read a saved catch in a check.
 - An override is an `Override: <id> implemented at <fingerprint>, <reason>` line (`tested` for tests) in the requirement's
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
 - A mark of an equivalent mutant is an `**Equivalent**: <req-id> at <fingerprint>, <reason>` line in the same place, with or
@@ -102,11 +105,13 @@ Non-obvious rules:
   SIGTERM or SIGHUP when `supervise` runs off the main thread): the edit stays and no `result.json` is written.
 - An override or mark that a reader might not see is a near-miss (`specs._obscured`). The rule is stricter than Markdown on
   purpose. Do not loosen it by emulating a parser.
-- `mutmut_runner.py` replaces `mutmut run`, so that only measured mutants are tried and a requirement's run stops after
-  20 survivors without a mark. Like the observers, it runs as a private copy and imports nothing of Earnest. One rule,
-  `evidence._inside`, says what is tried, counted and credited. A mutant left out by the stop has the code `_UNTRIED`,
+- `mutmut_runner.py` replaces `mutmut run`, so that only measured mutants are tried, with one requirement's tests at a time and
+  the unchanged code checked around each set. One run covers all requirements. It leaves out a mutant only when each
+  requirement that holds it has 20 survivors without a mark. Like the observers, it runs as a private copy and imports nothing of Earnest. One rule,
+  `evidence._inside`, says what is tried, counted and credited. A mutant left out has the code `_UNTRIED`,
   which always fails its requirement. A missing result without the runner's `stopped` file is incomplete (exit 2).
-  `--all-mutants` never stops early. Nothing is cached across runs or requirements.
+  `--all-mutants` leaves out none. Nothing is cached across runs. The search for an own catch has no limit, or the
+  option and the number of workers could turn a failure into a pass.
   The runner replaces private functions of mutmut 3.8, so `pyproject.toml` allows no later minor version. One that is
   missing must fail loudly. Check all of them before you raise the pin.
 - Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without
