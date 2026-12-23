@@ -138,6 +138,14 @@ happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError
 `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
 `os._exit(1)`. Check that code in a fixture or a test instead.
 
+A mutation run is not the full run of your tests: mutmut starts only the tests that reach the changed function, the
+fastest first. So Earnest first runs exactly these tests in this order on the unchanged Python code, and once more after
+the last mutant. If one of them fails, the check stops with exit 2 and names it, because it could fail for every mutant,
+whatever it checks. Let each test pass alone and in any order, set up what it needs in a fixture, and clean up in the
+fixture's teardown, so that a failed test leaves nothing behind. Earnest cannot tell a random failure from a detection,
+nor one that only some mutation runs cause, such as a file that one failed run leaves and the next one removes.
+Jest cases also have to pass [on their own first](#check-typescript-with-jest).
+
 Each run gets a private folder for pytest's temporary files, such as `tmp_path`. So another pytest run on the same
 machine, or what it left behind, cannot end one of these runs. Earnest then tries to delete the folder. A deletion that
 fails does not stop the check, and what is left stays on the disk. A project that names its own `--basetemp` or sets
@@ -209,13 +217,15 @@ time_limit = 7200  # seconds for the mutation run of one requirement, 14400 (4 h
 Each of several workers has its own copy of the project and its own temporary folder (`TMPDIR`), so tests that write files
 there do not meet. Earnest cannot separate anything else that tests share: network ports, databases, services and
 fixed absolute paths such as `/tmp/shop.db`. Keep one worker if your tests use those. Otherwise a mutant can count as
-detected because two workers disturbed each other, and a requirement can pass that would fail with one. Each worker also first runs the tests without a mutation, so more
-workers help only when there are many mutants or slow tests. With an early stop, the number of workers can change which
+detected because two workers disturbed each other, and a requirement can pass that would fail with one. Each worker also
+runs the tests without a mutation, all of them twice at the start and then two more times
+[for each set of tests that reach the same function](#know-the-limit-of-pytest-hooks), so more workers help only when there are
+many mutants or slow tests. With an early stop, the number of workers can change which
 survivors are shown, and whether a mutant without a clear result is reached (exit 2 instead of 1). An early stop never
 makes a pass.
 
-A check stops with exit 2 and saves nothing when a worker finishes no mutant for 15 minutes, or when the requirement's
-run takes longer than `time_limit`. Neither is ever a pass. Every other run of pytest or a tool has 15 minutes in total,
+A check stops with exit 2 and saves nothing when a worker finishes neither a mutant nor a run without one for 15 minutes,
+or when the requirement's run takes longer than `time_limit`. Neither is ever a pass. Every other run of pytest or a tool has 15 minutes in total,
 and so does each run of [Jest](#check-typescript-with-jest), whose changes these settings do not touch.
 
 ### Mark an equivalent mutant

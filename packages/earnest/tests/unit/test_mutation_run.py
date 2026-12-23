@@ -24,7 +24,14 @@ from tests.sarif import write
 REQ = "shop-req-1"
 PATH = "src/a.py"
 OTHER = "src/b.py"
-REPLACED = ["collect_source_file_mutation_data", "_register_mutant_result", "estimated_worst_case_time", "print_stats"]
+REPLACED = [
+    "collect_source_file_mutation_data",
+    "_register_mutant_result",
+    "estimated_worst_case_time",
+    "print_stats",
+    "get_mutant_runner",
+]
+TESTS = ["tests/test_a.py::test_b", "tests/test_a.py::test_a"]
 
 
 class Mutmut:
@@ -39,6 +46,27 @@ class Mutmut:
         )
         self.other = SimpleNamespace(exit_code_by_key=dict.fromkeys(alone))
         self.tried, self.stopped = [], False
+        self.runs, self.results, self.folder = [], [], None
+        self.selections = {}  # the tests of a mutant, if not all
+        self.failing = {}  # the number of a run without a mutant, from 1, and the plugin's lines if it does not pass
+
+    def get_mutant_runner(self, workers):
+        assert workers == 1
+        return SimpleNamespace(submit=self.submit, wait_for_result=self.wait_for_result)
+
+    def wait_for_result(self):
+        return self.results.pop()
+
+    def submit(self, name, tests, cpu_limit, estimated):
+        assert (cpu_limit, estimated) == (7, 0.5)
+        self.runs.append((name, *tests))
+        at = sum(not run[0] for run in self.runs)
+        if not name and at in self.failing:
+            write(self.folder, "failures", self.failing[at])
+        elif not name:
+            with (self.folder / "unchanged").open("a") as output:
+                output.write(".")
+        self.results = [SimpleNamespace(name=name, exit_code=1 if not name and at in self.failing else 0)]
 
     def collect_source_file_mutation_data(self, *, mutant_names):
         assert not mutant_names  # mutmut then runs the unmutated tests in their configured order
@@ -55,6 +83,7 @@ class Mutmut:
         assert workers == 1
         mutants, _ = self.collect_source_file_mutation_data(mutant_names=names)
         self.print_stats({}, force_output=True)
+        runner = self.get_mutant_runner(workers)
         submitted = {}
         try:
             for file, name, _ in sorted(mutants, key=lambda each: self.estimated_worst_case_time(each[1])):
@@ -63,6 +92,8 @@ class Mutmut:
                     file.exit_code_by_key[name] = 33
                     continue
                 submitted[name] = file
+                runner.submit(name, self.selections.get(name, TESTS), 7, 0.5)
+                assert runner.wait_for_result().name == name
                 self._register_mutant_result(SimpleNamespace(name=name, code=self.codes[name]), submitted)
         except KeyboardInterrupt:
             self.stopped = True
@@ -74,6 +105,7 @@ def tried(tmp_path, codes, *, limit=2, marked=(), others=0, tool=Mutmut, alone=(
     The mutants in alone are in a file of their own. The run is not asked to try those in unwanted.
     """
     mutmut = tool({str(at): code for at, code in enumerate(codes)}, alone)
+    mutmut.folder = tmp_path
     (tmp_path / "tally").write_text("." * others)
     names = [name for name in mutmut.codes if name not in unwanted]
     order = {"names": names, "marked": list(marked), "surviving": [0, 5, 33], "limit": limit}
@@ -152,6 +184,67 @@ def test_the_survivors_of_all_workers_count_together(tmp_path):
     (tmp_path / "stopped").unlink()
     assert tried(tmp_path, [0, 0, 1], others=1).tried == ["0"]
     assert (tmp_path / "tally").read_text() == ".."
+
+
+A, B = sorted(TESTS)
+
+
+def prepared(made, **values):
+    """Make the stand-in with these values, and keep it in made, also when its run raises."""
+
+    def tool(*args):
+        made.append(Mutmut(*args))
+        vars(made[0]).update(values)
+        return made[0]
+
+    return tool
+
+
+# [utest->earnest-req-72]
+def test_the_tests_of_a_mutant_first_and_last_run_on_the_unchanged_code(tmp_path):
+    tool = prepared([], selections={"1": [A], "2": [A, B]})  # the last one is all tests in another order
+    unchanged = [("", A, B), ("", A)]
+    assert tried(tmp_path, [1, 1, 1, 1], tool=tool).runs == [
+        unchanged[0],
+        ("0", A, B),
+        unchanged[1],
+        ("1", A),
+        ("2", A, B),
+        ("3", A, B),
+        *unchanged,
+    ]
+
+
+# [utest->earnest-req-72]
+def test_a_stopped_run_ends_without_another_run_on_the_unchanged_code(tmp_path):
+    assert tried(tmp_path, [0, 0, 1]).runs == [("", A, B), ("0", A, B), ("1", A, B)]
+
+
+# [utest->earnest-req-72]
+@pytest.mark.parametrize(("at", "when"), [(1, "before any mutant"), (2, "after the mutants")])
+@pytest.mark.parametrize(
+    ("lines", "culprit"),
+    [
+        (f"plugin m.x_f__mutmut_1\nplugin fail\nplugin {B}\nplugin {A}\n", B),
+        ("plugin fail\n", "a run of the linked tests"),
+    ],
+)
+def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at, when, lines, culprit):
+    made = []
+    with pytest.raises(SystemExit) as caught:
+        tried(tmp_path, [1, 1], tool=prepared(made, failing={at: lines}))
+    assert str(caught.value).startswith(f"{culprit} does not pass on the unchanged code (exit 1) {when}")
+    assert made[0].tried == [["0"], ["0", "1"]][at - 1]  # the first one was next
+
+
+# [utest->earnest-req-72]
+def test_a_run_that_ends_before_the_plugin_says_so_did_not_pass(tmp_path):
+    class Ended(Mutmut):
+        def submit(self, name, *_):
+            self.results = [SimpleNamespace(name=name, exit_code=0)]  # as after os._exit(0) in a test
+
+    with pytest.raises(SystemExit, match="a run of the linked tests does not pass on the unchanged code"):
+        tried(tmp_path, [1], tool=Ended)
 
 
 def mutant(line, code=None, *, path=PATH, subject=REQ, changed="2"):
@@ -346,6 +439,14 @@ def test_a_run_that_keeps_finishing_mutants_may_take_longer_than_the_wait_for_on
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 2)
     began = time.monotonic()
     mutate([process(tmp_path, "one", SAVING, "25")])
+    assert time.monotonic() - began > 2
+
+
+# [utest->earnest-req-106]
+def test_a_finished_run_on_the_unchanged_code_is_progress(tmp_path, started, monkeypatch):
+    monkeypatch.setattr(evidence, "RUN_TIMEOUT", 2)
+    began = time.monotonic()
+    mutate([process(tmp_path, "one", SAVING.replace("mutants/src/a.py.meta", "unchanged"), "25")])
     assert time.monotonic() - began > 2
 
 

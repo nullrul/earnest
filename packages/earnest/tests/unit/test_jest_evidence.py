@@ -622,7 +622,7 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
         "regions": "sha256:8b4b80e14dbff1c9f1c24ebc7f6eef70d96828b2adea8be3dabd9a684a0777e9",
         "tests": "sha256:d77aaf14e4d347dabd07901fa3320ed1767367e03ce9fbf19a6bb791cc60cf59",
         "tool": evidence.tool(),
-        "detection": "linked-test-failure-v6",
+        "detection": "linked-test-failure-v7",
         "bdd": [
             {
                 "scenario": "shop-scn-3",
