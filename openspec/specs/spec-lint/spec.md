@@ -107,7 +107,8 @@ it.
 
 `earnest lint` SHALL report an error at each effective requirement's file and line if its statement contains
 neither SHALL nor MUST outside HTML comments. It SHALL report a separate error there if the requirement has no
-scenario.
+scenario. If the statement has SHALL or MUST, it SHALL report an error at each scenario whose steps are all inside HTML
+comments.
 
 #### Scenario: A requirement without a statement or a scenario is a finding
 
@@ -127,6 +128,15 @@ scenario.
 - **AND** another requirement has a SHALL in its text and a MUST in a comment
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the only error is at the first requirement's line and says to write SHALL or MUST outside any HTML comment
+- **AND** the check exits with code 1
+
+#### Scenario: A scenario whose steps an HTML comment hides is an error
+
+`earnest-scn-337`
+
+- **GIVEN** the repo maintainer has a requirement with one scenario whose steps are all inside an HTML comment
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the only error is at the scenario's line and says to move its steps out of the comment
 - **AND** the check exits with code 1
 
 ### Requirement: The check needs specs or an open change
@@ -250,4 +260,23 @@ the file and line that open it, wherever it stands. No edit in the change SHALL 
 - **GIVEN** the coding agent has a selected change whose code fence opens above a removal and never closes
 - **WHEN** the coding agent runs both commands with the change selected and a recording offline judge
 - **THEN** both commands report exactly one error, at the delta file and the line that opens the fence
+- **AND** both exit 1 with no test run and no judgement
+
+### Requirement: A code fence on a list marker is an error
+
+`earnest-req-126`
+
+OpenSpec does not see a code fence that opens on the line of a list marker, and takes the line that closes it for one
+that opens. `earnest lint` and `earnest check` SHALL report the first such fence in each main spec and each delta of
+the selected change as an error at its file and line, or only the unclosed fence if that comes first. `earnest check`
+SHALL then exit 1 before any test or judgement.
+
+#### Scenario: Two code fences on list markers cannot hide the requirement between them
+
+`earnest-scn-336`
+
+- **GIVEN** the repo maintainer has a main spec with a requirement between two list items that each open a code fence on
+  the line of the list marker
+- **WHEN** the coding agent runs lint and check with a recording offline judge
+- **THEN** both commands report exactly one error, at the line of the first list marker
 - **AND** both exit 1 with no test run and no judgement

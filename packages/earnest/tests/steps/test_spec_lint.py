@@ -542,3 +542,27 @@ def blocked_by_fence(link_runs):
         assert run.measurements == run.judgements == run.mutations == 0
         assert run.questions == run.observations == []
         assert run.before is run.after is None
+
+
+@given(
+    "the repo maintainer has a requirement with one scenario whose steps are all inside an HTML comment",
+    target_fixture="repo",
+)
+def steps_in_a_comment(files_repo):
+    written = block("Placed", "shop-req-1", "shop-scn-1")
+    steps = "- **WHEN** a member acts\n- **THEN** the system answers"
+    repo = files_repo(
+        {
+            SPEC: spec(written.replace(steps, f"<!--\n{steps}\n-->")),
+            "tests/test_orders.py": code("utest", "shop-req-1"),
+        }
+    )
+    pair(repo, "shop-scn-1", "Placed works")
+    return repo
+
+
+@given("the repo maintainer has a main spec with a requirement between two list items that open a code fence")
+def fences_on_list_markers(tmp_path):
+    offline(tmp_path, 1)
+    fence = "- ```\n  an example\n  ```\n\n"
+    write(tmp_path, SPEC, main(item(1) + fence + item(2) + fence))
