@@ -108,21 +108,71 @@ Everything that pytest needs must lie in the named folder:
 Earnest leaves out `mutants/` at the top and in the named folder, where your own mutmut runs keep their results. During mutation the tests run in a copy one folder deeper, `mutants/`, which holds only the named folder.
 
 The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
-let pytest find the copy, for example with `pythonpath = ["src"]`.
+let pytest find the copy, for example with `pythonpath = ["src"]` or with `PYTHONPATH`.
+
+`PYTHONPATH` works for both tools. Relative entries resolve against the top folder, where you run the check. An entry
+that names a part of the project points into the copy instead, and during mutation into the tree that mutmut changes.
+Other entries stay as they are, as do folders that the copy leaves out, such as a virtual environment. Both runs see your
+other `PYTHON*` variables.
+
+mutmut names each mutant by its file's path from the test folder, less a leading `src/`. So import each module under that
+name: keep the packages at the top of the test folder or under `src/`. With another source folder, such as `lib/`, the
+check stops with exit 2.
 
 ### Know the limit of pytest hooks
 
-Earnest credits a test with all project code that runs during it. That includes pytest hooks that your project defines,
-for example in `conftest.py`. A hook that calls production code gives every test those hits, and a hook that fails can
-count as detecting a mutation, even if the test itself checks nothing. Earnest cannot tell the two apart, so keep
-production calls and assertions out of hooks. Earnest's own hooks never count.
+Earnest credits a test with the project code that its body, fixtures and BDD steps run. A pytest hook that your project
+defines, for example in `conftest.py`, could add hits to a test that checks nothing, or fail under a mutation in its place.
+So the check stops with exit 2 before the judge when the project defines a hook that runs outside session start and
+collection, and names the hook and its file. That includes `pytest_runtest_*`, `pytest_pyfunc_call`, `pytest_fixture_setup`,
+the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionfinish` and `pytest_terminal_summary`.
+
+- Move setup, cleanup and assertions into a fixture, also a session-wide one, or into the test.
+- Read an environment variable instead of adding an option.
+- Run async tests with an installed plugin such as pytest-asyncio, or with `asyncio.run` in the test.
+
+The check allows the hooks of session start and collection, such as `pytest_configure`, `pytest_collection_modifyitems`
+and `pytest_generate_tests`. They cannot detect a mutation: only a linked test with a failed setup, call or teardown
+does. When a mutation run ends with exit 1 and no such failure, the check stops with exit 2 and names the mutant. That
+happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets `session.shouldfail`, when a
+`config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
+`os._exit(1)`. Check that code in a fixture or a test instead.
+
+Hooks of packages in `site-packages` are trusted, also when a standard library decorator wraps them. That includes a
+non-editable install of your project's own plugin. An editable install counts as your project.
+
+Earnest does not see a project that patches pytest, replaces a collected test's function or outcome from an allowed hook,
+returns its own item class from one, defines a hook only during mutation, or passes its own callback to an installed
+plugin. A background thread that an allowed hook starts can earn coverage hits for a test that runs meanwhile. An autouse
+fixture counts for every test that it runs in.
 
 ### Know the limit of mutation checks
 
-When the measured code of a requirement holds nothing to mutate, no mutation check runs for it. That is code that mutmut
-cannot change, or TypeScript without the [operators Earnest changes](#check-typescript-with-jest). A test that runs such
-code without asserting anything then passes `earnest check` with exit 0, and the requirement shows as judged, not
-evidenced, when the judge accepts it.
+A mutation check only says something about code that gets mutated. Earnest reports what it can tell was left out:
+
+| What the measured code holds | Result |
+| --- | --- |
+| A `# pragma: no mutate` comment, in any form, that hides a mutant | An `earnest/evidence-failed` error at each hidden line, exit 1. Remove the pragma and add tests, or [mark a truly equivalent mutant](#mark-an-equivalent-mutant). |
+| A decorated function with code that mutmut would change without the decorator | An `earnest/unmutated` warning. The requirement stays judged, never evidenced, and the exit code does not change. |
+| Nothing at all to mutate, in Python and TypeScript together | An `earnest/unmutated` warning: nothing shows that the tests check anything. The requirement stays judged, never evidenced, and the exit code does not change. It names the decorated functions when they are why. |
+
+mutmut 3.8 skips every decorated function, with the functions nested in it, except one whose only decorator is
+`staticmethod` or `classmethod`. A pragma that hides nothing is no finding. A check with a failing test runs no mutation
+and reports none of this.
+
+Other code that mutmut or Earnest does not change raises no finding of its own, as long as the requirement has some other
+mutant. Its requirement can then be evidenced although no test checks that code:
+
+- Functions and classes defined under a module-level `if`, `try` or other block, and the methods of a nested class.
+- Module-level and class-level statements, and `__new__`, `__getattribute__` and `__setattr__`.
+- Calls to `len` and `isinstance` with their arguments, type annotations, and default values that are not a name, a number
+  or a string.
+- TypeScript without the [operators Earnest changes](#check-typescript-with-jest).
+- Lines that coverage excludes, by default those under `# pragma: no cover`. Earnest does not measure them, so no test
+  has to run or check them.
+
+One gap is open in supervised completion: it does not block on `earnest/unmutated` for a decorated function, so a
+requirement with another killed mutant completes although `earnest check` does not count it as evidenced.
 
 ### Mark an equivalent mutant
 
@@ -134,6 +184,7 @@ src/shop/limit.py:2: error earnest/evidence-failed: ... x_limit__mutmut_1 turns 
 `**Equivalent**: shop-req-1 at 91c17f915f4edba668fb81b918cbce12, <reason>`
 ```
 
+A `# pragma: no mutate` comment is no substitute: a mutant that it hides in measured code is an error.
 First look for a test that tells the two apart. If none can exist, copy the line into the requirement's text, above its
 first scenario, and replace `<reason>` with yours. It needs at least one letter or digit:
 
@@ -334,6 +385,18 @@ Know these limits:
   existing subscription login. When set, `HOME` and `CLAUDE_CONFIG_DIR` must each be an absolute path.
   Claude Code manages authentication, policy and plan selection. Earnest never uses an API key, switches
   accounts or falls back to another provider, the SDK or the stub.
+
+Earnest starts both Claude Code processes, the login check and each model request, with `--safe-mode` and an empty
+`--setting-sources` list. The installed Claude Code must support `--safe-mode`. The judge ignores personal and project
+customizations and settings files, such as `CLAUDE.md`, hooks and `settings.json`. Administrator-managed settings
+still apply.
+
+Set proxy and certificate variables in the environment of `earnest check`. A value that stands only in `settings.json`
+does not reach the judge. Earnest passes these variables to both processes when they are not empty: `https_proxy`,
+`HTTPS_PROXY`, `http_proxy`, `HTTP_PROXY`, `all_proxy`, `ALL_PROXY`, `no_proxy`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`,
+`SSL_CERT_FILE`, `SSL_CERT_DIR`, `CLAUDE_CODE_CERT_STORE`, `CLAUDE_CODE_CLIENT_CERT`, `CLAUDE_CODE_CLIENT_KEY` and
+`CLAUDE_CODE_CLIENT_KEY_PASSPHRASE`. The paths in `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+`CLAUDE_CODE_CLIENT_CERT` and `CLAUDE_CODE_CLIENT_KEY` must be absolute.
 
 Without a selector, the check exits 2 and prints `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
 

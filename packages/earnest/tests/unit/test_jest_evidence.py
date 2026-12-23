@@ -405,11 +405,13 @@ def test_a_later_error_keeps_only_a_finished_owners_survivor(project, node, caps
 
 
 # [utest->earnest-req-5]
+# [utest->earnest-req-69]
 def test_an_empty_operator_inventory_gives_no_detection(project, node, capsys):
     for each in node.original:
         each["sites"] = []
     run = invoke(project, capsys, "check")
     assert run.code == 0
+    assert run.err.count("mutation testing can check nothing") == 2
     assert run.levels == {REQ: "judged", REST: "judged"}
     assert saved(project) == {}
 
@@ -620,7 +622,7 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
         "regions": "sha256:8b4b80e14dbff1c9f1c24ebc7f6eef70d96828b2adea8be3dabd9a684a0777e9",
         "tests": "sha256:d77aaf14e4d347dabd07901fa3320ed1767367e03ce9fbf19a6bb791cc60cf59",
         "tool": evidence.tool(),
-        "detection": "linked-test-failure-v3",
+        "detection": "linked-test-failure-v5",
         "bdd": [
             {
                 "scenario": "shop-scn-3",

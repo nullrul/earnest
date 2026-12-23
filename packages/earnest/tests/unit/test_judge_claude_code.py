@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import shutil
 import subprocess
 from contextlib import contextmanager
@@ -34,6 +35,25 @@ VERDICT = answer("not-satisfied", reasoning="no greeting")
 PAIR = {"implemented": VERDICT, "tested": GREET["tested"]}
 LOGIN = {"loggedIn": True, "authMethod": "claude.ai"}
 RAW = "private fixture output"
+ISOLATION = ["--safe-mode", "--setting-sources", ""]
+NETWORK = {
+    "https_proxy": "http://user:secret@lower.proxy.invalid:3128",
+    "HTTPS_PROXY": "http://user:secret@upper.proxy.invalid:3128",
+    "http_proxy": "http://lower.proxy.invalid:3128",
+    "HTTP_PROXY": "http://upper.proxy.invalid:3128",
+    "all_proxy": "http://lower.proxy.invalid:3128",
+    "ALL_PROXY": "http://upper.proxy.invalid:3128",
+    "no_proxy": "localhost",
+    "NO_PROXY": "127.0.0.1",
+    "NODE_EXTRA_CA_CERTS": "/certs/extra.pem",
+    "SSL_CERT_FILE": "/certs/bundle.pem",
+    "SSL_CERT_DIR": "/certs/authorities",
+    "CLAUDE_CODE_CERT_STORE": "bundled,system",
+    "CLAUDE_CODE_CLIENT_CERT": "/certs/client.pem",
+    "CLAUDE_CODE_CLIENT_KEY": "/certs/client.key",
+    "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE": "private passphrase",
+}
+CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 ACCOUNT = "fixture-account@example.invalid"
 EXPECTED_BATCH = (
     "Answer all the following questions together in one JSON object. For each Question label, "
@@ -110,6 +130,7 @@ def assert_request(request, schema):
     assert "--json-schema" in flags
     encoded = flags[flags.index("--json-schema") + 1]
     assert flags == [
+        *ISOLATION,
         "--print",
         "--model",
         REQUESTED,
@@ -216,7 +237,7 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
     monkeypatch.setenv("PROJECT_PRIVATE", RAW)
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
     monkeypatch.setenv("USER", "synthetic-user")
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+    for name in CREDENTIALS:
         monkeypatch.setenv(name, RAW)
     status = {**LOGIN, "apiProvider": "firstParty"} if configured else LOGIN
     offline.configure(cli_result(PAIR, **metadata), status=status)
@@ -236,7 +257,7 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
     lookup.assert_called_once()
     assert lookup.call_args.args[0] == "claude"
     status_call, request = calls(offline, "status", "print")
-    assert status_call["argv"] == ["auth", "status"]
+    assert status_call["argv"] == [*ISOLATION, "auth", "status"]
     assert status_call["stdin"] == ""
     assert status_call["cwd"] == request["cwd"]
     assert Path(request["cwd"]).is_relative_to(offline.home.parent / "tmp")
@@ -261,6 +282,75 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
     implemented = prompt + expected_question("implemented", STATEMENT)
     tested = prompt + expected_question("tested", STATEMENT)
     assert request["stdin"] == EXPECTED_BATCH + implemented + "\n" + tested
+
+
+# [utest->earnest-req-63]
+def test_the_login_check_and_every_kind_of_request_start_without_personal_customizations(project, offline):
+    model = judge.load_model(MODEL, project)
+    equivalence = {"result": "equivalent", "reasoning": "the same behaviour"}
+    offline.configure(cli_result(PAIR), cli_result(CHANGE), cli_result(equivalence))
+    model.verdicts(rendered(project))
+    model.change(judge.change_text(GREET_ITEM, NEW_TEXT))
+    model.equivalent("Is the mutant equivalent?")
+    made = calls(offline, *("status", "print") * 3)
+    for status, request in zip(made[::2], made[1::2], strict=True):
+        assert status["argv"] == [*ISOLATION, "auth", "status"]
+        assert request["argv"][:4] == [*ISOLATION, "--print"]
+        assert request["argv"].count("--safe-mode") == request["argv"].count("--setting-sources") == 1
+
+
+# [utest->earnest-req-64]
+def test_both_processes_get_every_network_variable_unchanged_and_no_credential(project, offline, monkeypatch):
+    for name, value in NETWORK.items():
+        monkeypatch.setenv(name, value)
+    for name in (*CREDENTIALS, "NODE_TLS_REJECT_UNAUTHORIZED", "PROJECT_PRIVATE"):
+        monkeypatch.setenv(name, RAW)
+    base = {name: os.environ[name] for name in ("HOME", "PATH", "TMPDIR", "LANG")}
+    offline.configure(cli_result(PAIR))
+    judge.load_model(MODEL, project).verdicts(rendered(project))
+    for call in calls(offline, "status", "print"):
+        assert call["env"] == {**base, **NETWORK}
+
+
+# [utest->earnest-req-64]
+def test_a_certificate_folder_list_is_passed_when_every_folder_is_absolute(project, offline, monkeypatch):
+    folders = os.pathsep.join(("/certs/one", "", "/certs/two"))
+    monkeypatch.setenv("SSL_CERT_DIR", folders)
+    offline.configure(cli_result(PAIR))
+    judge.load_model(MODEL, project).verdicts(rendered(project))
+    for call in calls(offline, "status", "print"):
+        assert call["env"]["SSL_CERT_DIR"] == folders
+
+
+# [utest->earnest-req-64]
+def test_an_empty_network_variable_is_not_passed(project, offline, monkeypatch):
+    for name in NETWORK:
+        monkeypatch.setenv(name, "")
+    offline.configure(cli_result(PAIR))
+    judge.load_model(MODEL, project).verdicts(rendered(project))
+    for call in calls(offline, "status", "print"):
+        assert set(call["env"]) == {"HOME", "PATH", "TMPDIR", "LANG"}
+
+
+# [utest->earnest-req-64]
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("NODE_EXTRA_CA_CERTS", "relative-private.pem"),
+        ("SSL_CERT_FILE", "relative-private.pem"),
+        ("SSL_CERT_DIR", "relative-private.pem"),
+        ("SSL_CERT_DIR", "/certs/one" + os.pathsep + "relative-private"),
+        ("CLAUDE_CODE_CLIENT_CERT", "relative-private.pem"),
+        ("CLAUDE_CODE_CLIENT_KEY", "relative-private.pem"),
+    ],
+)
+def test_a_relative_certificate_path_fails_privately_before_login(project, offline, monkeypatch, variable, value):
+    monkeypatch.setenv(variable, value)
+    offline.configure(cli_result(PAIR))
+    model = judge.load_model(MODEL, project)
+    with rejected(offline, f"requires an absolute {variable}$", ()) as error:
+        model.verdicts(rendered(project))
+    assert "relative-private" not in str(error.value)
 
 
 # [utest->earnest-req-36]
@@ -360,7 +450,7 @@ def test_status_startup_or_timeout_never_reaches_print(project, offline, failure
     with patch.object(subprocess, "run", side_effect=failure) as attempted, rejected(offline, category, ()):
         model.verdicts(rendered(project))
     attempted.assert_called_once()
-    assert attempted.call_args.args[0][1:] == ["auth", "status"]
+    assert attempted.call_args.args[0][1:] == [*ISOLATION, "auth", "status"]
 
 
 # [utest->earnest-req-37]

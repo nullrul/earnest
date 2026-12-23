@@ -340,6 +340,26 @@ def _from_root(folder: str, files: dict[str, FileCoverage]) -> dict[str, FileCov
     }
 
 
+def _refuse_hooks(path: Path) -> None:
+    """Stop on a hook of the project that runs outside collection.
+
+    Its lines would count as hits of the current test, and its failure would count as detecting a mutation.
+    """
+    try:
+        rows = {(file, hook) for file, hook in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
+    except (OSError, ValueError, TypeError) as error:
+        msg = f"coverage: cannot read the project's pytest hooks: {error}"
+        raise evidence.EvidenceError(msg) from error
+    if rows:
+        found = ", ".join(f"{hook} in {file}" for file, hook in sorted(rows))
+        msg = (
+            f"coverage: the project defines pytest hooks that can earn credit for a test that checks nothing: {found}."
+            " Move their work into fixtures or the tests, or use an installed plugin."
+            " A project may define only the hooks of session start and collection"
+        )
+        raise evidence.EvidenceError(msg)
+
+
 def _install_observer(directory: Path) -> str:
     """Copy the plugin to directory under a name that no project file has, and return that name."""
     name = f"earnest_observer_{uuid4().hex}"
@@ -347,10 +367,11 @@ def _install_observer(directory: Path) -> str:
     return name
 
 
-def run(copy: Path, options: list[str], binding: str, folder: str = ".") -> RunnerResult:
+def run(copy: Path, options: list[str], binding: str, folder: str = ".", project: Path | None = None) -> RunnerResult:
     """Measure pytest once in the copy's test folder and read its private attempt reports.
 
     pytest names files and cases from that folder. The result names them from the root of the copy.
+    project is the original of copy, against which `PYTHONPATH` entries resolve.
     """
     copy = copy.resolve()
     with tempfile.TemporaryDirectory(prefix="earnest-pytest-") as temporary:
@@ -359,6 +380,8 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".") -> Runn
         outcomes = directory / "outcomes.jsonl"
         bdd = directory / "bdd.jsonl"
         bdd.touch()  # A project without pytest-bdd has no callbacks.
+        hooks = directory / "hooks.jsonl"
+        hooks.touch()
         report = directory / "coverage.json"
         config = directory / "coverage.ini"
         config.write_text(f"[run]\ncontext = {binding}\n", encoding="utf-8")
@@ -366,11 +389,12 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".") -> Runn
         env = evidence._environment()
         env |= {
             # Only the plugin's folder is added, so the project's own path still finds the code under test.
-            "PYTHONPATH": os.pathsep.join(filter(None, (temporary, env.get("PYTHONPATH")))),
+            "PYTHONPATH": os.pathsep.join((temporary, *evidence.python_path(project or copy, copy))),
             "COVERAGE_FILE": str(directory / "coverage.db"),
             "PYTEST_EARNEST_BINDING": binding,
             "PYTEST_EARNEST_OUTCOMES": str(outcomes),
             "PYTEST_EARNEST_BDD": str(bdd),
+            "PYTEST_EARNEST_HOOKS": str(hooks),
             "PYTEST_EARNEST_ROOT": str(copy),
         }
         command = [
@@ -400,6 +424,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".") -> Runn
         if done is None:
             msg = f"coverage: pytest timed out after {evidence.RUN_TIMEOUT} s"
             raise evidence.EvidenceError(msg)
+        _refuse_hooks(hooks)  # before the exit code, which such a hook can change
         if done.returncode == pytest.ExitCode.NO_TESTS_COLLECTED:
             return RunnerResult((), {}, (), set())
         if done.returncode not in (0, 1):

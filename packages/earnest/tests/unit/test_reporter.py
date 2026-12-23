@@ -35,6 +35,7 @@ def test_each_rule_has_its_sarif_level():
         "earnest/uncovered": "note",
         "earnest/unmeasured": "note",
         "earnest/newly-uncovered": "warning",
+        "earnest/unmutated": "warning",
         "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",
         "earnest/override-drift": "warning",
@@ -508,7 +509,7 @@ def version_3(tmp_path):
         "judge": {"requirements": {"checkout-req-2": {**V3_JUDGE_ENTRY, "note": "kept"}}, "source": "review"},
         "evidence": {
             "checkout-req-2": {
-                "key": {**ENTRY["key"], "detection": "linked-test-failure-v3"},
+                "key": {**ENTRY["key"], "detection": "linked-test-failure-v5"},
                 "result": "passed",
                 "details": {"detected": [11]},
             },

@@ -30,6 +30,7 @@ RuleId = Literal[
     "earnest/pending",
     "earnest/uncovered",
     "earnest/unmeasured",
+    "earnest/unmutated",
     "earnest/unwanted",
 ]
 RULES: dict[RuleId, str] = {
@@ -51,6 +52,7 @@ RULES: dict[RuleId, str] = {
     "earnest/pending": "note",
     "earnest/uncovered": "note",
     "earnest/unmeasured": "note",
+    "earnest/unmutated": "warning",
     "earnest/unwanted": "error",
 }
 LEVELS = ("untraced", "traced", "judged", "evidenced")
