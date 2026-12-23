@@ -25,6 +25,7 @@ from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, NoReturn, TypedDict
+from uuid import uuid4
 
 from earnest import adapters, jest_runner, judge, specs, structural
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
@@ -41,7 +42,7 @@ _TEST_TYPES = frozenset({"utest", "itest"})
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
-_DETECTION = "linked-test-failure-v4"
+_DETECTION = "linked-test-failure-v5"
 _CLICK = "\u01c1"  # mutmut's separator of class and method in a mutant's name (U+01C1)
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
 # mutmut reads and caches settings from the current project. Use the campaign's interpreter and copy.
@@ -91,6 +92,8 @@ print(json.dumps(found))
 _SURVIVING = frozenset({0, 5, 33})  # survived, no tests
 # Only a failed executable test proves detection. mutmut also labels pytest's internal error (3) a kill.
 _KILLED = frozenset({1})
+_NO_FAILURE = 256  # Earnest's own, above any exit code: the run ended with 1, but no test of it reported a failure
+_OBSERVER = Path(__file__).with_name("mutmut_observer.py")
 _SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _INCOMPLETE: dict[int | None, str] = {
     -9: "segfault",
@@ -99,6 +102,8 @@ _INCOMPLETE: dict[int | None, str] = {
     2: "interrupted",
     3: "pytest internal error",
     37: "caught by type check",
+    _NO_FAILURE: "stopped with exit 1 although no test reported a failure (a pytest hook, `conftest.py`, the collection or"
+    " an exit of the process ended it: check this code in a test or a fixture instead)",
     **dict.fromkeys((36, 24, -24, 152, 255), "timeout"),
     None: "not checked",
 }
@@ -982,17 +987,20 @@ def _targets(copy: Path, req: str, regions: Sequence[Region]) -> dict[str, set[s
 def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selection) -> list[Mutant]:
     """Run only this requirement's linked tests against a fresh mutation inventory."""
     files = sorted({region.path for region in regions})
-    _configure(copy, files, selection.nodes)
+    plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
+    observer = copy.parent / plugin
+    _configure(copy, files, selection.nodes, ("-p", plugin))
     expected = _targets(copy, req, regions)
     if not expected:
         return []
     # Not `-I`, which would ignore the `PYTHON*` variables that the original pytest run sees: keep `-P` and `-s`.
     env = _environment()
-    if selection.pythonpath:
-        for entry in selection.pythonpath:
-            if Path(entry).is_relative_to(copy / "mutants"):
-                Path(entry).mkdir(parents=True, exist_ok=True)  # Python skips for good a path it first finds missing
-        env["PYTHONPATH"] = os.pathsep.join(selection.pythonpath)
+    for entry in selection.pythonpath:
+        if Path(entry).is_relative_to(copy / "mutants"):
+            Path(entry).mkdir(parents=True, exist_ok=True)  # Python skips for good a path it first finds missing
+    observer.mkdir()
+    shutil.copyfile(_OBSERVER, observer / f"{plugin}.py")
+    env["PYTHONPATH"] = os.pathsep.join((str(observer), *selection.pythonpath))
     command = [sys.executable, "-P", "-s", "-m", "mutmut", "run", "--max-children", "1"]
     status = _run(command, copy, env)
     if status is None:
@@ -1001,7 +1009,7 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
     if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
         msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
         raise EvidenceError(msg)
-    by_file = {path: _mutants(copy, path, req) for path in files}
+    by_file = {path: _proven(_mutants(copy, path, req), observer) for path in files}
     found = [mutant for results in by_file.values() for mutant in results]
     _check_campaign(copy, req, selection.nodes, exact=selection.exact)
     if not found:
@@ -1013,6 +1021,23 @@ def _campaign(copy: Path, req: str, regions: Sequence[Region], selection: _Selec
             msg = f"evidence: mutmut results for {path} do not match the expected variants, so its run is incomplete"
             raise EvidenceError(msg)
     return found
+
+
+def _proven(found: Sequence[Mutant], observer: Path) -> list[Mutant]:
+    """Take the kill from each mutant for which the plugin in observer saw no failed test.
+
+    Exit 1 alone proves nothing: a pytest hook, `conftest.py` or the tested code can end the run with it.
+    """
+    try:
+        failed = set((observer / "failures").read_text(encoding="utf-8").split("\n"))
+    except (OSError, ValueError):
+        failed = set()  # the plugin did not load, so nothing is proven
+    return [
+        replace(mutant, code=_NO_FAILURE)
+        if mutant.code in _KILLED and f"{observer.name} {mutant.key}" not in failed
+        else mutant
+        for mutant in found
+    ]
 
 
 def _check_campaign(copy: Path, req: str, tests: Sequence[str], *, exact: frozenset[str] = frozenset()) -> None:
@@ -1171,7 +1196,7 @@ class _CaseConfig(configparser.ConfigParser):
         return optionstr
 
 
-def _configure(copy: Path, files: Sequence[str], tests: Sequence[str]) -> None:
+def _configure(copy: Path, files: Sequence[str], tests: Sequence[str], options: Sequence[str] = ()) -> None:
     """Merge mutmut's section into the copy's `setup.cfg`, which mutmut reads only without a `[tool.mutmut]`."""
     try:
         tool = tomllib.loads((copy / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {})
@@ -1205,6 +1230,7 @@ def _configure(copy: Path, files: Sequence[str], tests: Sequence[str]) -> None:
     config["mutmut"] = {
         "source_paths": ("\n" + "\n".join(files)).replace("%", "%%"),
         "also_copy": ("\n" + "\n".join(entries)).replace("%", "%%"),
+        "pytest_add_cli_args": "".join(f"\n{option}" for option in options),
         "pytest_add_cli_args_test_selection": "".join(f"\n./{node}" for node in tests).replace("%", "%%"),
     }
     with (copy / "setup.cfg").open("w", encoding="utf-8") as out:

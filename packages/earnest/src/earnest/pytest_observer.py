@@ -25,9 +25,7 @@ if TYPE_CHECKING:
 
 
 # The hooks that a project may define. pytest calls them at the start of the session and during collection, where no case
-# has a coverage context. They can still earn credit: `pytest.exit(returncode=1)`, `pytest.UsageError`,
-# `session.shouldfail` or a failing `config.add_cleanup` from one makes a mutation run exit 1, which counts as a killed
-# mutant although no test failed.
+# has a coverage context. One that ends a mutation run detects nothing: `mutmut_observer` must see a failed test.
 _ALLOWED_HOOKS = frozenset(
     {
         "pytest_bdd_apply_tag",
