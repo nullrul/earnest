@@ -28,6 +28,13 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     register: Any = getattr(mutmut, "_register_mutant_result", None)
     known = 0
 
+    def marks_tried() -> bool:
+        # From mutmut's files: it never registers a mutant without a test, whose file may have no other mutant here.
+        codes: dict[str, int | None] = {}
+        for path in order["marked_files"]:
+            codes.update(json.loads(Path("mutants", f"{path}.meta").read_text(encoding="utf-8"))["exit_code_by_key"])
+        return all(codes.get(name) is not None for name in marked)
+
     def registered(result: object, submitted: Mapping[str, Any]) -> None:
         nonlocal known
         register(result, submitted)  # saves the result, so stopping never loses it
@@ -38,7 +45,7 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
         with tally.open("a", encoding="utf-8") as output:
             output.write("." * (found - known))
         known = found
-        if tally.stat().st_size >= order["limit"] and all(codes.get(name) is not None for name in marked):
+        if tally.stat().st_size >= order["limit"] and marks_tried():
             Path(order["stopped"]).touch()
             raise KeyboardInterrupt  # mutmut's own way to stop: it ends its workers and exits with 0
 
@@ -47,6 +54,9 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
         if marked and (estimate := getattr(mutmut, "estimated_worst_case_time", None)):
             # mutmut starts with the fastest mutants, and a marked one that comes last would hold up the stop
             mutmut.estimated_worst_case_time = lambda name: -1.0 if name in marked else estimate(name)
+    # Given names, mutmut would run the unmutated tests in the random order of a set. Without any it runs the whole
+    # selection in the configured order, which tests that depend on each other need.
+    mutmut.tests_for_mutant_names = lambda _names: set()
     mutmut._run(names, 1)
 
 

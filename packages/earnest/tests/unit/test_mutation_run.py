@@ -1,11 +1,13 @@
 """Which mutants a run tries, when it stops, how it is split and how long it may take."""
 
+import contextlib
 import json
 import os
 import subprocess
 import sys
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,42 +23,63 @@ from tests.sarif import write
 
 REQ = "shop-req-1"
 PATH = "src/a.py"
+OTHER = "src/b.py"
 
 
 class Mutmut:
     """Try the named mutants in mutmut's way: those without a test first and unregistered, then by estimated time."""
 
-    def __init__(self, codes):  # noqa: D107
-        self.codes, self.file = codes, SimpleNamespace(exit_code_by_key=dict.fromkeys(codes))
+    def __init__(self, codes, alone=()):  # noqa: D107
+        self.codes, self.file = codes, SimpleNamespace(exit_code_by_key=dict.fromkeys(codes.keys() - set(alone)))
+        self.other = SimpleNamespace(exit_code_by_key=dict.fromkeys(alone))
         self.tried, self.stopped = [], False
+
+    def file_of(self, name):
+        return self.other if name in self.other.exit_code_by_key else self.file
+
+    def save(self):
+        for path, file in ((PATH, self.file), (OTHER, self.other)):
+            write(Path("mutants"), f"{path}.meta", json.dumps({"exit_code_by_key": file.exit_code_by_key}))
+
+    def tests_for_mutant_names(self, names):
+        return {"tests/a.py::test_b", "tests/a.py::test_a"}
 
     def estimated_worst_case_time(self, name):
         return float(name)
 
     def _register_mutant_result(self, result, submitted):
         submitted[result.name].exit_code_by_key[result.name] = result.code
+        self.save()
 
     def _run(self, names, workers):
         assert workers == 1
+        self.clean = self.tests_for_mutant_names(names)
+        self.save()
         submitted = {}
         try:
             for name in sorted(names, key=self.estimated_worst_case_time):
                 self.tried.append(name)
                 if self.codes[name] == 33:
-                    self.file.exit_code_by_key[name] = 33
+                    self.file_of(name).exit_code_by_key[name] = 33
+                    self.save()
                     continue
-                submitted[name] = self.file
+                submitted[name] = self.file_of(name)
                 self._register_mutant_result(SimpleNamespace(name=name, code=self.codes[name]), submitted)
         except KeyboardInterrupt:
             self.stopped = True
 
 
-def tried(tmp_path, codes, *, limit=2, marked=(), others=0, tool=Mutmut):
-    """Run the runner on numbered mutants with these codes, and check that its marker tells whether it stopped."""
-    mutmut = tool({str(at): code for at, code in enumerate(codes)})
+def tried(tmp_path, codes, *, limit=2, marked=(), others=0, tool=Mutmut, alone=()):
+    """Run the runner on numbered mutants with these codes, and check that its marker tells whether it stopped.
+
+    The mutants in alone are in a file of their own.
+    """
+    mutmut = tool({str(at): code for at, code in enumerate(codes)}, alone)
     (tmp_path / "tally").write_text("." * others)
     order = {"names": list(mutmut.codes), "marked": list(marked), "surviving": [0, 5, 33], "limit": limit}
-    mutmut_runner.run(mutmut, order | {"tally": str(tmp_path / "tally"), "stopped": str(tmp_path / "stopped")})
+    order |= {"marked_files": [PATH, OTHER], "tally": str(tmp_path / "tally"), "stopped": str(tmp_path / "stopped")}
+    with contextlib.chdir(tmp_path):
+        mutmut_runner.run(mutmut, order)
     assert (tmp_path / "stopped").exists() is mutmut.stopped
     return mutmut
 
@@ -93,6 +116,16 @@ def test_a_run_never_stops_before_its_last_marked_mutant(tmp_path):
             super()._run(names, workers)
 
     assert tried(tmp_path, [0, 0, 0, 0, 0], marked=["3"], tool=Unsorted).tried == ["0", "1", "2", "3"]
+
+
+# [utest->earnest-req-103]
+def test_a_marked_mutant_without_a_test_in_a_file_of_its_own_does_not_hold_up_the_stop(tmp_path):
+    assert tried(tmp_path, [0, 0, 0, 33], marked=["3"], alone=["3"]).tried == ["3", "0", "1"]
+
+
+# [utest->earnest-req-103]
+def test_the_unmutated_tests_run_as_configured_and_not_in_the_order_of_a_set(tmp_path):
+    assert tried(tmp_path, [1]).clean == set()  # mutmut then takes the configured selection
 
 
 # [utest->earnest-req-103]
@@ -232,6 +265,7 @@ def test_a_run_knows_its_marked_mutants_by_their_path_from_the_top_folder(tmp_pa
     marks = frozenset({mutant(2, path=f"{FOLDER}/{PATH}").fingerprint, mutant(3).fingerprint})
     _, (order,) = split(tmp_path, [mutant(line) for line in range(1, 4)], marks=marks, limit=20)
     assert order["marked"] == [TWO]
+    assert order["marked_files"] == [PATH]
     assert order["limit"] == 20
 
 
@@ -337,6 +371,16 @@ def test_one_stuck_worker_stops_the_others(tmp_path, started):
         mutate([process(tmp_path, "one", SAVING, "600"), process(tmp_path, "two", CHILD)])
     assert len(started) == 2
     assert all(map(ended, tuple(started)))
+
+
+# [utest->earnest-req-106]
+@pytest.mark.parametrize("code", [0, 3])
+def test_an_ended_run_leaves_no_process_behind(tmp_path, started, code):
+    script = f"{CHILD.removesuffix('.wait()')}; raise SystemExit({code})"
+    refused = pytest.raises(evidence.EvidenceError, match="exited with 3") if code else contextlib.nullcontext()
+    with refused:
+        mutate([process(tmp_path, "one", script)])
+    assert ended(started[0])
 
 
 # [utest->earnest-req-105]

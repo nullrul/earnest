@@ -1104,6 +1104,7 @@ def _parts(copy: Path, plugin: str, wanted: Sequence[Mutant], selection: _Select
         order = {
             "names": names,
             "marked": sorted(marked.intersection(names)),
+            "marked_files": sorted({mutant.path for mutant in share if mutant.key in marked}),
             "surviving": sorted(_SURVIVING),
             "limit": effort.limit,
             "tally": tally,
@@ -1163,15 +1164,21 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
                         last[at] = now, progress
                     _require_time(req, now - last[at][0], now - started, time_limit)
                     continue
+                _end(children[at])  # at once, while no new group can have its number
                 if status != 0:  # a completed mutmut 3.8 campaign returns zero even with survivors
                     msg = f"evidence: mutmut exited with {status} for {req}, so its run is incomplete"
                     raise EvidenceError(msg)
     finally:
         for child in children:
-            if child.poll() is None:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
+            if child.returncode is None:
+                _end(child)
+
+
+def _end(child: subprocess.Popen[bytes]) -> None:
+    """Kill what is left of the child's process group, also when the child itself has already ended."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS refuses a group of ended processes
+        os.killpg(child.pid, signal.SIGKILL)
+    child.wait()
 
 
 def _progress(part: _Part, files: Sequence[str]) -> list[int]:

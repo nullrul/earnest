@@ -9,6 +9,8 @@ import pytest
 from earnest import adapters, cli, coverage, evidence, judge, pytest_runner, specs, structural
 from earnest.index import build_index, digest
 from tests.conftest import lay_over, verdicts_file
+from tests.own_package_support import FOLDER, small_package
+from tests.sarif import run_earnest, write
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -227,3 +229,17 @@ def test_notice_questions_use_the_measured_production_and_linked_test_bodies(fix
         assert "def notice_prefix" not in rendered
         assert "tests/lockout.feature" not in rendered
         assert BDD not in rendered
+
+
+def test_tests_that_need_their_order_pass_the_unmutated_run(tmp_path, monkeypatch):
+    root = small_package(tmp_path / "project")
+    path = f"{FOLDER}/tests/test_unit.py"
+    cases = "".join(
+        f"# [utest->shop-req-1]\ndef test_{at}():\n    {'seen.append' if at else 'seen[:] = '}({at if at else [0]})\n"
+        f"    assert seen == list(range({at + 1}))\n    assert value() == 1\n"
+        for at in range(8)
+    )
+    write(root, path, f"from pkg.value import value\nseen = []\n{cases}")
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    run = run_earnest(root, "check")
+    assert run.returncode == 0, run.stderr
