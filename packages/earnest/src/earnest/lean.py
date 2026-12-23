@@ -112,9 +112,11 @@ def _identity(inputs: Inputs) -> dict[str, object]:
 
 def validate(inputs: Inputs, expected: dict[str, bool], decisions: list[list[bool]]) -> dict[str, object]:
     """Require both counterexamples and exact candidate agreement, preserving the independent case order."""
-    rows = dict(zip(_TRANSLATIONS, _matrix(decisions, len(expected)), strict=True))
+    matrix = _matrix(decisions, len(expected))
+    # _matrix fixed both sizes, so rows and columns are read by position.
+    rows = {name: matrix[number] for number, name in enumerate(_TRANSLATIONS)}
     rejected = {
-        name: [case for (case, permitted), actual in zip(expected.items(), row, strict=True) if actual is not permitted]
+        name: [case for number, (case, permitted) in enumerate(expected.items()) if row[number] is not permitted]
         for name, row in rows.items()
     }
     missing = []
@@ -159,6 +161,27 @@ def verify(inputs: Inputs, evidence: dict[str, object], pin: str, frozen_contrac
     if frozen_record != record(evidence, pin):
         message = "Frozen validation record differs from the reviewed evidence"
         raise ValidationError(message)
+
+
+def approved(frozen_record: Path, versions: dict[str, str | None]) -> str | None:
+    """Return the reviewed fingerprint if the frozen record validates exactly these versions of the contract's inputs."""
+    if versions["review"] is None:
+        return None
+    try:
+        data = frozen_record.read_bytes()
+        saved = json.loads(data)
+        evidence: dict[str, object] = saved["evidence"]
+        reviewed: str = saved["reviewed"]
+        bound = {"spec": versions["spec"], "cases": versions["challenges"], "contract": versions["contract"]}
+        if (
+            digest(data) != versions["review"]
+            or data != record(evidence, reviewed)
+            or any(evidence[key] != version for key, version in bound.items())
+        ):
+            return None
+    except (OSError, ValueError, RecursionError, TypeError, KeyError):
+        return None
+    return reviewed
 
 
 COUNTER = b"def remaining (capacity occupied : Nat) : Nat := capacity - occupied\n"
