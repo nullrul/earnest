@@ -532,10 +532,10 @@ stop the check with exit 2 before any test runs.
 
 `earnest-req-67`
 
-`earnest check` SHALL report an `earnest/evidence-failed` error at each measured line where a `# pragma: no mutate`
-comment, in any of its forms, hides a mutant, naming the requirement. That requirement SHALL NOT reach evidenced.
-A pragma that hides no mutant in measured code SHALL raise no finding. A supervised attempt SHALL fail and give the
-error as a reason.
+`earnest check` SHALL report an `earnest/evidence-failed` error, naming the requirement, at each measured line where a
+`# pragma: no mutate` comment, in any of its forms, hides a mutant, or a `# pragma: no cover` comment excludes one. Code
+that the tests run SHALL be measured despite `no cover`. That requirement SHALL NOT reach evidenced. A pragma that hides
+no mutant in measured code SHALL raise no finding. A supervised attempt SHALL fail and give the error as a reason.
 
 **Decision**: the project coordinator chose an error here, since the pragma would otherwise remove a surviving mutant
 without a trace.
@@ -545,6 +545,15 @@ without a trace.
 `earnest-scn-190`
 
 - **GIVEN** the coding agent has a project whose exact test runs a comparison under `# pragma: no mutate`
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** the SARIF log holds an error at that line that names the requirement and the pragma
+- **AND** the requirement stays judged and the check exits 1
+
+#### Scenario: A no cover pragma on code that the tests run fails the check
+
+`earnest-scn-194`
+
+- **GIVEN** the coding agent has a project whose exact test runs a line under `# pragma: no cover`
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** the SARIF log holds an error at that line that names the requirement and the pragma
 - **AND** the requirement stays judged and the check exits 1

@@ -230,6 +230,130 @@ def test_a_hidden_mutant_fails_supervised_completion_with_its_line(tmp_path, mon
     assert REQ in failure
 
 
+# Code that returns 0 above 10 has no equivalent mutant.
+ZEROED = "assert limit(3) == 3\nassert limit(10) == 10\nassert limit(11) == 0"
+BOUNDS = "assert Box{0}.limit(3) == 3\nassert Box{0}.limit(11) == 10"
+
+
+# [utest->earnest-req-67]
+def test_code_under_no_cover_that_the_test_runs_is_measured_and_an_error(tmp_path):
+    source = ADD + "def big(n):  # pragma: no cover\n    return n * 2\n"
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\nbig(1)", names="add, big")
+    found = run(root)
+    assert found.returncode == 1, found.stderr
+    assert set(mutation_findings(found)) == {("earnest/evidence-failed", "error", CODE, 6)}
+    messages = [each["message"]["text"] for each in results(found)]
+    assert any("`# pragma: no cover`" in each and "remove the pragma" in each and REQ in each for each in messages)
+    assert any("survives the tests" in each for each in messages)
+    assert level(found) == "judged"
+    assert held(root) == "failed"
+    assert level(run(root, "lint")) == "traced"
+
+
+# [utest->earnest-req-67]
+@pytest.mark.parametrize(
+    ("source", "body", "hidden"),
+    [
+        (LIMIT.format("    if n > 10:  # pragma: no cover\n        return 0\n    return n"), ZEROED, [2, 3]),
+        ("def limit(n):  # PRAGMA:NOCOVER\n    if n > 10:\n        return 0\n    return n\n", ZEROED, [2, 3]),
+        (
+            LIMIT.format("    if n > 10:  # pragma: no cover\n        return 0\n    else:\n        return n + 5 - 5"),
+            ZEROED,
+            [2, 3],
+        ),
+        (LIMIT.format("    return min(  # pragma: no cover\n        n,\n        10,\n    )"), STRONG, [2, 4]),
+        (
+            "class Box:\n    @staticmethod  # pragma: no cover\n    def limit(n):\n        return min(n, 10)\n",
+            BOUNDS.format(""),
+            [4],
+        ),
+        (
+            "class Box:  # pragma: no cover\n    def limit(self, n):\n        return min(n, 10)\n",
+            BOUNDS.format("()"),
+            [3],
+        ),
+    ],
+    ids=["entered block", "def line", "not the else", "continuation line", "decorator line", "class line"],
+)
+def test_each_run_line_with_a_mutant_that_no_cover_excludes_is_an_error(tmp_path, source, body, hidden):
+    root = project(tmp_path / "repo", source, body, names="Box" if "Box" in source else "limit")
+    found = run(root)
+    assert found.returncode == 1, found.stderr + found.stdout
+    assert mutation_findings(found) == [("earnest/evidence-failed", "error", CODE, line) for line in hidden]
+    assert all("`# pragma: no cover`" in each["message"]["text"] for each in results(found))
+    assert level(found) == "judged"
+
+
+# [utest->earnest-req-67]
+@pytest.mark.parametrize(
+    "source",
+    [
+        DECORATOR + ADD + "@deco  # pragma: no cover\ndef double(a):\n    return a * 2\n",
+        DECORATOR + ADD + "@deco\ndef double(a):  # pragma: no cover\n    return a * 2\n",
+    ],
+    ids=["decorator line", "def line"],
+)
+def test_no_cover_on_a_decorated_function_leaves_its_warning(tmp_path, source):
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\ndouble(1)", names="add, double")
+    found = run(root)
+    assert found.returncode == 0, found.stderr + found.stdout
+    assert mutation_findings(found) == [("earnest/unmutated", "warning", CODE, 11)]
+    assert level(found) == "judged"
+
+
+UNRUN = """\
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    import os
+
+
+class Shape:
+    def area(self): ...
+
+
+def limit(n):
+    if n is None:
+        return int("9" + "9")  # pragma: no cover
+    if n > 10:
+        return 0
+    return n
+
+
+def unused():  # pragma: no cover
+    return 1 + 1
+
+
+def forgotten():
+    return 1 + 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    print(limit(1 + 1))
+"""
+
+
+# [utest->earnest-req-67]
+def test_excluded_code_that_no_test_runs_is_no_finding_and_no_gap(tmp_path):
+    root = project(tmp_path / "repo", UNRUN, ZEROED, names="limit")
+    found = run(root)
+    assert found.returncode == 0, found.stderr + found.stdout
+    assert not mutation_findings(found)
+    assert [located(r) for r in results(found) if r["ruleId"] == "earnest/uncovered"] == [(CODE, 25)]
+    assert level(found) == "evidenced"
+
+
+# [utest->earnest-req-67]
+def test_code_under_no_cover_fails_supervised_completion_with_its_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    source = ADD + "def limit(n):\n    return min(n, 10)  # pragma: no cover\n"
+    root = project(tmp_path / "repo", source, "assert add(1) == 2\n" + STRONG, names="add, limit")
+    (failure,), _ = completion(root)
+    assert "src/pkg/code.py:6: a `# pragma: no cover` comment" in failure
+    assert REQ in failure
+
+
 # [utest->earnest-req-69]
 def test_measured_code_with_nothing_to_mutate_is_a_warning(tmp_path):
     root = project(tmp_path / "repo", "def same(value):\n    return value\n", "same(1)", names="same")

@@ -340,8 +340,9 @@ def _python_sources(
         test = test and name not in hit
         if path.suffix != ".py" or test or not _is_production(path, result.tests) or not file.is_file():
             continue
+        source = _parsed_source(parser, file, name)  # its lines honour every exclusion, also `no cover`
         data = reported.get(file)
-        sources[name] = _parsed_source(parser, file, name) if data is None else _measured_source(file, name, data)
+        sources[name] = source if data is None else _measured_source(file, name, data, source.lines)
     return sources
 
 
@@ -356,12 +357,11 @@ def _parsed_source(parser: Coverage, file: Path, name: str) -> Source:
         return Source(reason=f"no test loads it, and it is too large to parse: {type(error).__name__}")
 
 
-def _measured_source(file: Path, name: str, data: pytest_runner.FileCoverage) -> Source:
+def _measured_source(file: Path, name: str, data: pytest_runner.FileCoverage, lines: frozenset[int]) -> Source:
     """Take a statement as run if a case ran any of its lines, or if it is a module or class statement that loaded.
 
     A definition whose body a case ran has run too, also when that was before the measurement began.
     """
-    lines = frozenset(data.statements)
     if not data.executed:
         return Source(lines)
     try:
