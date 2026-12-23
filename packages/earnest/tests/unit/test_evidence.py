@@ -796,16 +796,24 @@ def test_a_surviving_mutant_outside_every_region_or_in_a_design_region_raises_no
 
 @pytest.mark.parametrize(
     ("code", "count"),
-    [(0, 1), (5, 1), (33, 1), (1, 0), (34, 0)],
+    [(0, 1), (5, 1), (33, 1), (1, 0)],
 )
-def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_the_rest_as_nothing(files_repo, code, count):
+def test_the_status_map_counts_survived_and_no_tests_as_surviving_and_a_kill_as_nothing(files_repo, code, count):
     repo = files_repo(REGIONS)
     assert len(raised(repo, mutant("src/pkg/core.py", 3, code))) == count
 
 
 @pytest.mark.parametrize(
     ("code", "status"),
-    [(-9, "segfault"), (-11, "segfault"), (35, "suspicious"), (2, "interrupted"), (None, "not checked"), (99, "99")],
+    [
+        (-9, "segfault"),
+        (-11, "segfault"),
+        (34, "skipped"),
+        (35, "suspicious"),
+        (2, "interrupted"),
+        (None, "not checked"),
+        (99, "99"),
+    ],
 )
 def test_an_incomplete_or_unlisted_mutmut_status_exits_2(files_repo, code, status):
     repo = files_repo(REGIONS)
@@ -892,10 +900,11 @@ def test_a_judged_requirement_passes_only_with_a_killed_mutant_in_its_impl_regio
     assert entries(repo, levels, evidence.Evidence("mutmut 3.8.0", (), ())) == {}
 
 
-def test_a_skipped_mutant_is_no_kill(files_repo):
+def test_a_mutant_that_mutmut_calls_skipped_gives_no_entry(files_repo):
     repo = files_repo(EVIDENCE)
-    skipped = evidence.Evidence("mutmut 3.8.0", (), (mutant("src/pkg/core.py", 3, 34),))
-    assert entries(repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, skipped) == {}
+    skipped = proven(*KILLED, mutant("src/pkg/core.py", 3, 34))
+    with pytest.raises(evidence.EvidenceError, match="skipped, so its run is incomplete"):
+        entries(repo, {"shop-req-1": "judged", "shop-req-2": "judged"}, skipped)
 
 
 def test_a_requirement_with_no_impl_region_of_a_mutated_file_gets_no_entry(files_repo):
@@ -981,6 +990,22 @@ def test_a_requirement_whose_own_tests_caught_nothing_fails_at_the_first_caught_
         "shop-req-1": "passed",
         "shop-req-2": "failed",
     }
+
+
+# [utest->earnest-req-127]
+def test_every_code_that_is_no_kill_and_no_survivor_makes_the_run_incomplete():
+    for code in {None, evidence._NO_FAILURE, *range(-64, 256)} - {0, 1, 5, 33}:
+        with pytest.raises(evidence.EvidenceError, match="incomplete"):
+            evidence._surviving([mutant("src/pkg/core.py", 3, code)])
+
+
+# [utest->earnest-req-128]
+@pytest.mark.parametrize("caught", [(True, False), (False, True), (True,), (False, False), ()])
+def test_an_own_catch_in_either_language_is_enough(files_repo, caught):
+    repo = files_repo(EVIDENCE)
+    runs = [evidence._Found([], {"shop-req-1": each}) for each in caught]
+    own = evidence._own_catches(scanned(repo), {}, [], runs)
+    assert own == ({"shop-req-1": any(caught)} if caught else {})
 
 
 # [utest->earnest-req-128]
@@ -1405,8 +1430,10 @@ def test_lint_never_opens_saved_paths_outside_the_current_python_inputs(
             row["node"] = path + "::test_a[left]"
             row["paths"] = [path]
         keys = lint(altered, implementation=path if source == "implementation" else None)
-        assert keys == {"shop-req-2": held["shop-req-2"]["key"]}, path
+        # A step file that any entry names must be readable, since each result can rest on it.
+        others = {"shop-req-2": held["shop-req-2"]["key"]} if source == "implementation" else {}
+        assert keys == others, path
         assert evidence.evidenced(dict.fromkeys(held, "traced"), altered, keys, judged=False) == {
             "shop-req-1": "traced",
-            "shop-req-2": "evidenced",
+            "shop-req-2": "evidenced" if others else "traced",
         }

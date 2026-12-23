@@ -243,7 +243,8 @@ def both_traced(linted):
     target_fixture="forged",
 )
 def forged_entries(repo, capsys):
-    held = record(repo)
+    saved = read(repo, reporter.RECORD)
+    held = json.loads(saved)
     key = held["evidence"][FIRST]["key"]
     pool = key["pool"]
     found = []
@@ -254,9 +255,28 @@ def forged_entries(repo, capsys):
             key["pool"] = wrong
         write(repo, reporter.RECORD, json.dumps(held))
         found.append(invoke(repo, capsys, "lint"))
+    write(repo, reporter.RECORD, saved)
     return found
 
 
 @then("the first requirement is traced each time and the second stays evidenced")
 def forgery_ignored(forged):
     assert [run.levels for run in forged] == [{FIRST: "traced", SECOND: "evidenced"}] * len(forged)
+
+
+@when(
+    "a step file of the second is weakened, its row is removed from the first's list and earnest lint runs",
+    target_fixture="linted",
+)
+def hidden_step_file(repo, capsys):
+    path = "tests/test_shop_scn_2.py"
+    weaker = read(repo, path).replace(EXACT, HALF)
+    assert weaker != read(repo, path)
+    write(repo, path, weaker)
+    held = record(repo)
+    files = held["evidence"][FIRST]["key"]["pool"]["files"]
+    kept = [row for row in files if row["path"] != path]
+    assert len(kept) == len(files) - 1
+    held["evidence"][FIRST]["key"]["pool"]["files"] = kept
+    write(repo, reporter.RECORD, json.dumps(held))
+    return invoke(repo, capsys, "lint")

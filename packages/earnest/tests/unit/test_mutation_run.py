@@ -17,7 +17,9 @@ from earnest import cli, evidence, mutmut_runner
 from earnest.evidence import Change, Mutant, Settings, _Effort, _Lines, _Owner, _Part, _Selection
 from earnest.index import Id, Region
 from earnest.judge import equivalent
+from tests.counts_support import counts
 from tests.judge_support import index
+from tests.open_changes_support import invoke
 from tests.own_package_support import FOLDER
 from tests.sarif import write
 
@@ -814,3 +816,64 @@ def test_lint_has_no_option_for_mutants(capsys):
     with pytest.raises(SystemExit):
         cli.main(["lint", "--all-mutants"])
     assert "unrecognized arguments: --all-mutants" in capsys.readouterr().err
+
+
+# Whole checks with two requirements for one line with two mutants, `n - 1` and `n + 2`.
+
+NEXT = "def count(n):\n    return n + 1\n"
+HALF = "assert count(1) > 1"  # misses `n + 2`
+
+
+def pair_of_requirements(files_repo, first=HALF, second=HALF):
+    names = [("First count", "The first count SHALL be one more."), ("Next count", "The next count SHALL be one more.")]
+    cases = [(*name, unit, HALF) for name, unit in zip(names, (first, second), strict=True)]
+    return counts(files_repo, NEXT, cases)
+
+
+# [utest->earnest-req-127]
+@pytest.mark.parametrize("code", [34, 1, 77])
+@pytest.mark.parametrize("ending", ["first", "second"])
+def test_a_test_that_ends_the_process_under_a_mutant_never_settles_it(files_repo, capsys, code, ending):
+    text = f"import os\n    if count(1) == 3:\n        os._exit({code})\n    {HALF}"
+    root = pair_of_requirements(files_repo, **{ending: text})
+    run = invoke(root, capsys, "check")
+    assert run.code == 2, run.err
+    assert "x_count__mutmut_2" in run.err
+    assert "incomplete" in run.err or "no test reported a failure" in run.err
+    assert run.after is None
+
+
+# [utest->earnest-req-103]
+def test_a_mutant_that_the_runner_left_out_without_a_reason_stops_the_check(files_repo, capsys, monkeypatch):
+    launch = evidence._mutate
+
+    def leave_out(parts, *args):
+        launch(parts, *args)
+        (part,) = parts
+        meta = part.copy / "mutants/src/pkg/counts.py.meta"
+        results = json.loads(meta.read_text())
+        (name,) = [name for name, code in results["exit_code_by_key"].items() if code == 0]
+        results["exit_code_by_key"][name] = None
+        meta.write_text(json.dumps(results))
+        (part.observer / "stopped").write_text(f"{name}\n")
+
+    monkeypatch.setattr(evidence, "_mutate", leave_out)
+    run = invoke(pair_of_requirements(files_repo), capsys, "check")
+    assert run.code == 2, run.err
+    assert "left out pkg.counts.x_count__mutmut_2" in run.err
+    assert run.after is None
+
+
+# [utest->earnest-req-106]
+def test_the_total_limit_grows_with_the_requirements_in_the_run(files_repo, capsys, monkeypatch):
+    launch, limits = evidence._mutate, []
+
+    def observe(parts, label, files, time_limit):
+        limits.append(time_limit)
+        launch(parts, label, files, time_limit)
+
+    monkeypatch.setattr(evidence, "_mutate", observe)
+    root = pair_of_requirements(files_repo)
+    write(root, "earnest.toml", "[mutation]\ntime_limit = 50\n")
+    assert invoke(root, capsys, "check").code == 1
+    assert limits == [100]

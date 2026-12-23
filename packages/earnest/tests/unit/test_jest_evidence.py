@@ -534,22 +534,23 @@ def test_an_unchanged_result_keeps_the_extensions_of_its_entry(project, node, ca
 
 
 @pytest.mark.parametrize(
-    "bad",
+    ("bad", "other"),
     [
-        {"node": f"{STEPS}::2:1"},
-        {"node": f"{STEPS}::2:1[4]"},
-        {"node": f"{STEPS}::unlocated[3]"},
-        {"paths": [STEPS, "tests/test_a.py"]},
-        {"paths": ["tests/helper.ts"]},
-        {"paths": [STEPS, "node_modules/jest/index.ts"]},
+        ({"node": f"{STEPS}::2:1"}, "evidenced"),
+        ({"node": f"{STEPS}::2:1[4]"}, "evidenced"),
+        ({"node": f"{STEPS}::unlocated[3]"}, "evidenced"),
+        # a well-formed row with a file that the other entry's own list lacks
+        ({"paths": [STEPS, "tests/test_a.py"]}, "traced"),
+        ({"paths": ["tests/helper.ts"]}, "traced"),
+        ({"paths": [STEPS, "node_modules/jest/index.ts"]}, "evidenced"),
     ],
 )
-def test_lint_rejects_a_saved_jest_binding_that_names_no_current_execution(project, node, capsys, bad):
+def test_lint_rejects_a_saved_jest_binding_that_names_no_current_execution(project, node, capsys, bad, other):
     assert invoke(project, capsys, "check").code == 0
     record = json.loads((project / reporter.RECORD).read_text())
     record["evidence"][REQ]["key"]["bdd"][0].update(bad)
     write(project, reporter.RECORD, json.dumps(record))
-    assert invoke(project, capsys, "lint").levels == {REQ: "traced", REST: "evidenced"}
+    assert invoke(project, capsys, "lint").levels == {REQ: "traced", REST: other}
 
 
 PYTHON = {

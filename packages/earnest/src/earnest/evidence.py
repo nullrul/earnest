@@ -105,10 +105,10 @@ _NO_FAILURE = 256  # Earnest's own, above any exit code: the run ended with 1, b
 _UNTRIED = 257  # Earnest's own too: each requirement of this measured mutant had failed, so the run left it out
 _OBSERVER = Path(__file__).with_name("mutmut_observer.py")
 _RUNNER = Path(__file__).with_name("mutmut_runner.py")
-_SKIPPED = frozenset({34})  # skipped: neither a survivor nor a kill
 _INCOMPLETE: dict[int | None, str] = {
     -9: "segfault",
     -11: "segfault",
+    34: "skipped",  # mutmut only lists it. Here a test process must have ended itself with it
     35: "suspicious",
     2: "interrupted",
     3: "pytest internal error",
@@ -2150,6 +2150,7 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
         return {}
     entries = recorded.get("requirements") if recorded is not None else None
     source = _KeyInputs(root, index, tool())
+    named = _named_paths(index, held)
     current = {}
     for item in index.defined.values():
         req = str(item.id)
@@ -2164,9 +2165,26 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
             # A stale saved claim affects this owner only. Never fall back to a live measurement in lint.
             with contextlib.suppress(EvidenceError, OSError):
                 if code := _recorded_code(source, item, entries.get(req), version):
-                    bound = source.key(item, code, saved=_saved_bindings(previous), pool=_saved_pool(previous))
+                    bound = source.key(
+                        item, code, saved=_saved_bindings(previous), pool=named.union(_saved_pool(previous))
+                    )
                     current[req] = source.marked(bound, _standing(item, previous, recorded))
     return current
+
+
+def _named_paths(index: Index, held: Collection[str]) -> set[str]:
+    """Return the binding and step files that any saved entry of a present requirement names.
+
+    Each result can rest on all of them, so an entry whose own list lacks one matches no key.
+    """
+    paths: set[str] = set()
+    if isinstance(held, Mapping):
+        for item in index.defined.values():
+            entry = held.get(str(item.id))
+            key = entry.get("key") if isinstance(entry, dict) else None
+            with contextlib.suppress(EvidenceError):  # a malformed claim affects its owner only
+                paths.update(path for row in _saved_bindings(key) for path in row.paths)
+    return paths
 
 
 def _saved_equivalents(key: object) -> dict[str, str]:
@@ -2325,7 +2343,7 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
     for mutant in mutants:
         if mutant.code in _SURVIVING:
             kept.append(mutant)
-        elif mutant.code not in _KILLED | _SKIPPED | {_UNTRIED}:
+        elif mutant.code not in _KILLED | {_UNTRIED}:
             status = _INCOMPLETE.get(mutant.code, f"the exit code {mutant.code}, which mutmut does not list")
             msg = (
                 f"evidence: mutmut left {mutant.key} at {mutant.path}:{mutant.line} {status}, so its run is incomplete"

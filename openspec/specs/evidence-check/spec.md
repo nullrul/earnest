@@ -12,7 +12,7 @@ Show the repo maintainer and the coding agent which requirements have tests that
 
 `earnest check` SHALL judge production lines measured per tagged test and linked BDD case. It SHALL report an
 error at its original file and line for each mutant there that every requirement's linked tests miss. Jest
-detection needs a passing original and an executed mutation that fails a linked assertion. An incomplete
+detection needs a passing original and a mutation that fails a linked assertion. An incomplete
 campaign, compilation failure, type-check rejection, timeout or runner error SHALL take precedence. Explain the failure,
 exit 2 and preserve the prior assessment.
 
@@ -810,9 +810,9 @@ survivors. Every other rule SHALL stay the same, so the option SHALL NOT turn a 
 
 `earnest check` SHALL split the measured Python mutants over as many workers as `workers` under `[mutation]` in
 `earnest.toml` says, by default one. Each of several workers SHALL have its own copy of the project and temporary folder.
-The survivors of all workers count together. If the tests share nothing outside those two, the number of workers SHALL
-NOT change which mutants count or what detects them. A setting that is not a whole number of 1 or more SHALL exit 2
-before any test runs.
+The survivors of all workers count together. If tests share nothing else, the number of workers SHALL NOT change which
+mutants count or what detects them. A setting that is not a whole number of 1 or more SHALL exit 2 before any test
+runs.
 
 #### Scenario: Several workers give the result of one
 
@@ -925,12 +925,14 @@ SHALL replace that detection.
 
 `earnest-req-129`
 
-`earnest lint` SHALL drop the saved detection evidence of every requirement when a tagged test or matched BDD case of any
-requirement was changed, added or removed, or when a feature, binding or step file of one was changed or is missing. A
-saved entry whose list of them is missing, malformed or different SHALL count for nothing. `earnest check` SHALL measure
-detection again each time and never reuse a saved one.
+`earnest lint` SHALL drop the saved detection evidence of every requirement when a tagged test, matched BDD case or its
+feature file, of any requirement, was changed, added or removed. So SHALL a changed or missing binding or step file that
+the saved entry of any present requirement names. An entry whose own list lacks such a file, or is missing or malformed,
+SHALL count for nothing. `earnest check` SHALL measure detection again each time and never reuse a saved one.
 
 **Reason**: any linked test can be the one that detected a mutant.
+
+**Limit**: lint runs no test, so it knows binding and step files only from the saved entries. It cannot see a change to a file that every entry leaves out. The next check does.
 
 #### Scenario: An edit to another requirement's test ends the evidence
 
@@ -947,3 +949,5 @@ detection again each time and never reuse a saved one.
 - **GIVEN** the coding agent has completed a check in which two requirements share a line and both reached evidenced
 - **WHEN** the first requirement's saved list of linked tests is removed, emptied or changed and `earnest lint` runs
 - **THEN** the first requirement is traced each time and the second stays evidenced
+- **WHEN** a step file of the second is weakened, its row is removed from the first's list and `earnest lint` runs
+- **THEN** both requirements are traced and the assessment is unchanged

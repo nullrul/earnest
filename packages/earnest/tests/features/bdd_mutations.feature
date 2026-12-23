@@ -50,3 +50,5 @@ Feature: Mutations detected by linked BDD cases
     Given the coding agent has checked two requirements that share a line and both are evidenced
     When the saved list of linked tests of the first is removed, emptied or changed and earnest lint runs
     Then the first requirement is traced each time and the second stays evidenced
+    When a step file of the second is weakened, its row is removed from the first's list and earnest lint runs
+    Then both requirements are traced and the assessment is unchanged
