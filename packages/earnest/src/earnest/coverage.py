@@ -125,7 +125,7 @@ def discover(
             result = pytest_runner.run(copy, _project_options(copy, folder), binding, folder, root)
             evidence.verify_inputs(copy, version, index.scope)
         # Both runners' executions count before one is matched, so a second claim in either language is ambiguous.
-        bdd_nodes, incomplete = _bdd_nodes(required, replace(result, bdd=result.bdd + _jest_executions(jest)))
+        bdd_nodes, incomplete = _bdd_nodes(required, result, _jest_executions(jest))
         regions, hits = _read_regions(copy, result, nodes, bdd_nodes)
         sources = _python_sources(root, copy, result, {path for lines in hits.values() for path, _ in lines})
     if jest is None:
@@ -235,13 +235,17 @@ def _unresolved(owned: dict[Id, list[jest_runner.Case]]) -> Iterator[str]:
 
 
 def _bdd_nodes(
-    required: tuple[evidence.RequiredCase, ...], result: pytest_runner.RunnerResult
+    required: tuple[evidence.RequiredCase, ...],
+    result: pytest_runner.RunnerResult,
+    jest: tuple[pytest_runner.BddExecution, ...] = (),
 ) -> tuple[tuple[BddNode, ...], dict[tuple[Id, Id, int], str]]:
     """Match rendered examples to unique executions, without inferring rows from test names or run order."""
-    observed: dict[tuple[str, int, str, tuple[str, ...]], list[pytest_runner.BddExecution]] = defaultdict(list)
-    for event in result.bdd:
-        # Count incomplete attempts too. One success beside another binding is still ambiguous.
-        observed[event.path, event.line, event.title, event.steps].append(event)
+    # The runners render a row differently, so the text of one must never claim a row in the other.
+    observed: dict[tuple[bool, str, int, str, tuple[str, ...]], list[pytest_runner.BddExecution]] = defaultdict(list)
+    for in_jest, events in ((False, result.bdd), (True, jest)):
+        for event in events:
+            # Count incomplete attempts too. One success beside another binding is still ambiguous.
+            observed[in_jest, event.path, event.line, event.title, event.steps].append(event)
 
     matches = []
     unfinished = set()
@@ -249,8 +253,12 @@ def _bdd_nodes(
         pair, row = case.pair, case.example
         if pair is None or row is None:  # only a matched BDD case has both, and its pair is its own item's
             continue
-        candidates = observed.get((pair.case.path, pair.case.line, row.title, row.steps))
-        if not candidates or len(candidates) != 1:
+        at = pair.case.path, pair.case.line
+        candidates = [
+            *observed.get((False, *at, row.title, row.steps), ()),
+            *observed.get((True, *at, *row.jest_text), ()),
+        ]
+        if len(candidates) != 1:
             continue
         event = candidates[0]
         tags = [tag for tag in event.tags if has_marks(tag.lower())]

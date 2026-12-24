@@ -244,13 +244,14 @@ def _files(root: Path, bound: Collection[str]) -> tuple[tuple[str, ...], tuple[s
 def _rows(required: Sequence[evidence.RequiredCase]) -> Iterator[dict[str, object]]:
     for case in required:
         if case.pair is not None and case.example is not None:
+            title, steps = case.example.jest_text
             yield {
                 "path": case.pair.case.path,
                 "line": case.pair.case.line,
                 "id": str(case.pair.scenario.id),
                 "example": case.example.line,
-                "title": case.example.title,
-                "steps": list(case.example.steps),
+                "title": title,
+                "steps": list(steps),
             }
 
 

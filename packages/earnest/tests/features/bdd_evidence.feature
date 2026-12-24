@@ -26,3 +26,9 @@ Feature: Check the execution of every linked BDD case before crediting a require
     And the parent requirement includes the lines of both branches
     When the agent checks the second example with a missing call phase, a skip, deselection, failure or no hits
     Then each check measures the first example and names the unmet second example before crediting any evidence
+
+  @earnest-scn-486
+  Scenario: Examples rows that differ only in backslashes each own their run
+    Given the maintainer has a linked outline whose two examples differ only in their backslashes
+    When the agent runs earnest check on both backslash examples
+    Then the check measures each backslash example on its own branch

@@ -74,6 +74,11 @@ def reading(side):
         assert value(False) == 2
 """
 RIGHT_CHECK = "assert value(False) == 2"
+# The second cell, `a\\\\b`, means the text that pytest-bdd renders for the first, `a\\b`.
+BACKSLASHES = (
+    OUTLINE.replace("Read a counter", "Read the <side> counter").replace("left ", r"a\\b ").replace("right", r"a\\\\b")
+)
+BACKSLASH_STEPS = STEPS.replace("Read a counter", "Read the <side> counter").replace('"left"', r'r"a\\b"')
 ALTERNATIVES = {
     "skipped": RIGHT_CHECK + "\n        pytest.skip('offline')",
     "failed": "assert value(False) == 1",
@@ -84,9 +89,11 @@ ALTERNATIVES = {
 
 def _project(root, feature):
     requirement = REQUIREMENT
+    if feature == BACKSLASHES:
+        requirement = requirement.replace("Read a counter", "Read the <side> counter")
     source = "def value(left):\n    if left:\n        return 1\n    return 2\n"
     tested = "The test checks the left result."
-    if feature == OUTLINE:
+    if feature != SINGLE:
         requirement = requirement.replace(" and 2 on the right.", ", 2 on the right and 3 in total.", 1)
         source += "\n\ndef total():\n    return 3\n"
         tested = "The test checks the total."
@@ -96,7 +103,7 @@ def _project(root, feature):
     write(root, FEATURE, feature)
     answers = {
         "implemented": answer(
-            file=CODE, line=8 if feature == OUTLINE else 2, reasoning="The count matches the requested value."
+            file=CODE, line=2 if feature == SINGLE else 8, reasoning="The count matches the requested value."
         ),
         "tested": answer(file="tests/test_unit.py", line=5, reasoning=tested),
     }
@@ -111,14 +118,14 @@ class Check:
     writes: int
 
 
-def _check(root, capsys, mode="passing", *, outline=False, absent=None):
+def _check(root, capsys, mode="passing", *, outline=False, absent=None, binding=STEPS):
     """Change only the case under test in this disposable counter project."""
     for kind, node in TAGGED.items():
         path, name = node.split("::")
         function, assertion = ("total", "total() == 3") if outline else ("value", "value(True) == 1")
         test = f"from pkg.counter import {function}\n\n# [{kind}->{REQ}]\ndef {name}():\n    assert {assertion}\n"
         write(root, path, "" if kind == absent else test)
-    steps = STEPS.replace(RIGHT_CHECK, ALTERNATIVES.get(mode, RIGHT_CHECK))
+    steps = binding.replace(RIGHT_CHECK, ALTERNATIVES.get(mode, RIGHT_CHECK))
     options = ""
     if mode == "missing" and not outline:
         steps = ""
@@ -375,3 +382,22 @@ def missing_example(complete, outcomes):
             or any(token in row["message"]["text"] for token in ("right", f"{FEATURE}:10", "example 2"))
             for row in _case_errors(check)
         ), (mode, check.result.err)
+
+
+@given("the maintainer has a linked outline whose two examples differ only in their backslashes", target_fixture="repo")
+def backslash_project(tmp_path):
+    return _project(tmp_path / "project", BACKSLASHES)
+
+
+@when("the agent runs earnest check on both backslash examples", target_fixture="backslashes")
+def backslash_examples(repo, capsys):
+    return _check(repo, capsys, outline=True, binding=BACKSLASH_STEPS)
+
+
+@then("the check measures each backslash example on its own branch")
+def backslash_branches(backslashes):
+    _passed(backslashes)
+    matched = {bound.example: bound.node for bound in backslashes.measured.index.bdd_nodes}
+    assert sorted(matched) == [9, 10]
+    assert backslashes.measured.hits[matched[9]] == {(CODE, 2), (CODE, 3)}
+    assert backslashes.measured.hits[matched[10]] == {(CODE, 2), (CODE, 4)}

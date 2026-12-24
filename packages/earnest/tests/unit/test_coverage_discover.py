@@ -243,6 +243,30 @@ def test_an_outline_without_a_usable_row_matches_no_execution():
 
 
 # [utest->earnest-req-33]
+def test_the_text_of_one_runner_claims_no_row_in_the_other():
+    scenario = BddScenario("tests/a.feature", 2, "Works", (), ())
+    pair = BddPair(ITEMS[1], Item(SCENARIO, "spec.md", 11), scenario, 1)
+    one, two = ("reads a\\b",), ("reads a\\\\b",)  # as the table writes them: one backslash and two
+    rows = (
+        BddExample(3, "Works", two, ("Works", one)),
+        BddExample(4, "Works", ("reads a\\\\\\\\b",), ("Works", two)),
+    )
+    required = tuple(evidence.RequiredCase(ITEMS[1], "bdd", None, None, pair, row) for row in rows)
+
+    def ran(node, steps):
+        return pytest_runner.BddExecution(node, "tests/a.feature", 2, ("app-scn-1",), "Works", steps, (), True)
+
+    def bound(pytest_bdd, jest):
+        result = pytest_runner.RunnerResult((), {}, (), set(), pytest_bdd)
+        return [(node.example, node.node) for node in coverage._bdd_nodes(required, result, jest)[0]]
+
+    # The first row in pytest-bdd and the second in Jest have the same text.
+    assert bound((ran("pytest", two),), ()) == [(3, "pytest")]
+    assert bound((), (ran("jest", two),)) == [(4, "jest")]
+    assert bound((ran("pytest", two),), (ran("jest", one),)) == []  # both runners claim the first row
+
+
+# [utest->earnest-req-33]
 @pytest.mark.parametrize(("line", "title"), [(None, "Works"), (3, None)], ids=["no line", "no title"])
 def test_a_jest_scenario_without_its_whole_expected_row_binds_nothing(line, title):
     feature = jest_runner.Feature("tests/a.feature", line, "app-scn-1", 3, title, ("it works",), ("it works",))

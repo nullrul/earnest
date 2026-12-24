@@ -269,6 +269,14 @@ Changed inputs SHALL block assessment replacement.
 - **WHEN** one example passes and the other is missing, skipped, deselected, failed or has no production hits
 - **THEN** the check identifies the unmet example and exits nonzero before judgement, reuse or mutation
 
+#### Scenario: Examples rows that differ only in backslashes each own their run
+
+`earnest-scn-486`
+
+- **GIVEN** the repo maintainer has a linked scenario outline whose two examples differ only in their backslashes
+- **WHEN** the coding agent runs `earnest check` with both examples passing
+- **THEN** each example is matched to its own run of pytest-bdd and the check exits 0
+
 #### Scenario: Two Jest cases share one original TypeScript line and each owns only its branch
 
 `earnest-scn-137`
