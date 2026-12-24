@@ -8,7 +8,7 @@ anything else as far as it goes.
 import re
 from typing import NamedTuple
 
-from earnest.index import Line
+from earnest.index import TYPES, Line, has_marks
 
 
 # ponytail: what a `{`, `)` or `<` means is judged from the two tokens before it, not from a grammar. So a regular
@@ -24,9 +24,14 @@ _TOKEN = re.compile(
 )
 _TEMPLATE = re.compile(r"(?:\\[\s\S]|\$(?!\{)|[^`\\$])*+(?:`|\$\{|\\?\Z)")
 _NEWLINE = re.compile(r"[\n\r\u2028\u2029]")
+_TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")
+_QUOTED = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"")  # closed on its line
+# What looks like a comment in plain text, but not the `//` of a URL or the `/*` of a path such as `src/*` or `"/*"`.
+_COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|(?<![\w.*@'\"\\/}])/\*[\s\S]*?(?:\*/|\Z)")
 _WORD_FLAGS = re.compile(r"[\w$]*")
 _GAP = re.compile(r"(?:\s|//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/)*+")
 _NAME = re.compile(r"(?![0-9])[\w$][\w$.:\-]*")
+_LABEL = re.compile(r"(?![0-9])[\w$\u200c\u200d]+")
 _STRING_ATTRIBUTE = re.compile(r"'[^']*'?|\"[^\"]*\"?")
 _JSX_TEXT = re.compile(r"[^{}<>]+")
 _CLOSING_TAG = re.compile(r"/[\w$.:\-]*\s*>")  # after a `<`, this `/` opens no regular expression, in any file
@@ -56,7 +61,10 @@ _BEFORE_OBJECT = (_BEFORE_REGEX - {"else", "do"}) | frozenset(
     | {"satisfies", "const", "let", "var"}
 )
 # After one of these, or after an operand, `function` and `class` open a declaration and not an expression.
-_BEFORE_DECLARATION = frozenset({"", ";", "{", "}", ")", "export", "declare", "abstract", "else", "do"})
+_BEFORE_DECLARATION = frozenset({"", ";", "{", "}", ")", "export", "default", "declare", "abstract", "else", "do"})
+# After one of these a `{` in the header of a function or class opens a type or a default, and not the body.
+_IN_HEADER = frozenset({":", "|", "&", "<", ",", "=", "=>", "?", "extends"})
+_STATEMENTS = frozenset({"block", "body", "switch"})  # each frame that can hold statements
 # After one of these a name with `(...)` and then `{` or `:` is a method and not a call.
 _BEFORE_METHOD = frozenset(
     {"", "{", ",", ";", "}", "*", "async", "get", "set", "static", "public", "private", "protected", "override"}
@@ -75,12 +83,12 @@ class _State(NamedTuple):
     operand: bool = False  # whether the last significant token ends an operand, so that a `/` after it divides
     previous: str = ""  # the last significant token
     before: str = ""  # the one before it
+    before_operand: bool = False  # what `operand` was before the last one
     pending: tuple[tuple[int, bool], ...] = ()  # each `function` or `class` that awaits its body: depth, is a value
-    case_depth: int = -1  # the depth of the `case` that awaits its `:`
 
 
 class _Frame(NamedTuple):
-    # "block", "body" (the block of a function or class expression, which a `/` can divide), "object", "paren", "subst" (`${`) and "container" (`{` in JSX) hold code, "targs" holds the type
+    # "block", "body" (the block of a function or class expression, which a `/` can divide), "switch", "object", "paren", "subst" (`${`) and "container" (`{` in JSX) hold code, "targs" holds the type
     # arguments of a JSX tag, and "tag" and "text" are a JSX element before and after its `>`.
     kind: str
     flag: bool = False  # "paren": the header of an `if`, `while`, `for` or `with`
@@ -88,7 +96,7 @@ class _Frame(NamedTuple):
     # the outermost element opened from code holds what to go back to when it proves to be no element
     restore: tuple[int, _State] | None = None  # tokens kept and state
     start: int | None = None  # "tag" and "text": the position of the element's `<`
-    depth: int = 0  # "targs": the `<` still open
+    depth: int = 0  # "targs": the `<` still open. "switch": each `:` that its last `case` or `default` still awaits
 
 
 def _match(pattern: re.Pattern[str], text: str, position: int) -> re.Match[str]:
@@ -131,7 +139,10 @@ class _Lexer:
         self.position += len(value)
 
     def significant(self, value: str, *, operand: bool) -> None:
-        self.state = self.state._replace(operand=operand, previous=value, before=self.state.previous)
+        state = self.state
+        self.state = state._replace(
+            operand=operand, previous=value, before=state.previous, before_operand=state.operand
+        )
 
     def code(self) -> None:
         match = _match(_TOKEN, self.text, self.position)  # `punct` takes any character
@@ -140,7 +151,10 @@ class _Lexer:
             self.emit(kind, value)
         elif kind in {"literal", "number"}:
             self.emit(kind, value)
-            self.significant(value, operand=True)
+            if self.state.previous in {"from", "import"} and kind == "literal":  # the module, which ends its statement
+                self.significant(";", operand=False)
+            else:
+                self.significant(value, operand=True)
         elif kind == "word":
             self.word(value)
         elif value == "`":
@@ -159,28 +173,58 @@ class _Lexer:
             self.emit("word", value)
             self.significant("." + value, operand=True)
             return
+        if value in {"break", "continue", "debugger"}:
+            self.jump(value)
+            return
         if value == "of":
             operand = not state.operand  # a keyword only after the binding of a `for`
         else:
             operand = value not in _BEFORE_REGEX
-            if value in {"function", "class"} and self.declares():
-                statement = state.previous
-                if statement == "async":
-                    statement = state.before
-                elif statement == "default" and state.before == "export":
-                    statement = "export"
-                expression = not (state.operand or statement in _BEFORE_DECLARATION)
-                self.state = state._replace(pending=(*state.pending, (len(self.frames), expression)))
-            elif value in {"case", "default"} and self.frames and self.frames[-1].kind in {"block", "body"}:
-                if value == "case" or state.previous in {"", ";", "{", "}"}:
-                    self.state = state._replace(case_depth=len(self.frames))
+            if value in {"function", "class"}:
+                self.declare(value)
+            elif value in {"case", "default"} and self.frames and self.frames[-1].kind == "switch":
+                self.frames[-1] = self.frames[-1]._replace(depth=1)
         self.emit("word", value)
         self.significant(value, operand=operand)
 
-    def declares(self) -> bool:
-        """Return whether the `function` or `class` here is the keyword and not a key such as `{ class: 1 }`."""
-        after = _match(_GAP, self.text, self.position + len("class"))
-        return not self.text.startswith((":", ",", "?", "=", ";", "}", ")"), after.end())
+    def jump(self, value: str) -> None:
+        """Read `break`, `continue` or `debugger`, with a label on its line. It ends its statement without a `;`."""
+        self.emit("word", value)
+        gap = _match(_GAP, self.text, self.position)
+        label = _LABEL.match(self.text, gap.end())
+        if label and not _NEWLINE.search(gap.group()):
+            self.gap()
+            self.emit("word", label.group())
+        self.significant(";", operand=False)
+
+    def declare(self, value: str) -> None:
+        """Await the body of the `function` or `class` here, unless it is a name such as the key in `{ class: 1 }`."""
+        state = self.state
+        operand, previous = state.operand, state.previous
+        if previous == "async" and not self.on_new_line():
+            operand, previous = state.before_operand, state.before
+        expression = not (operand or previous in _BEFORE_DECLARATION)
+        after = self.skip(self.position + len(value))
+        if self.text.startswith((":", ",", "?", "!", "="), after):
+            return
+        if self.text.startswith("(", after) and not (expression or previous == "default"):
+            return  # a method: only an expression or a default export has no name
+        if not expression:
+            self.forget(len(self.frames))
+        self.state = self.state._replace(pending=(*self.state.pending, (len(self.frames), expression)))
+
+    def on_new_line(self) -> bool:
+        """Return whether a line break stands between the last significant token and here."""
+        for token in reversed(self.tokens):
+            if token.kind not in {"comment", "space"}:
+                break
+            if _NEWLINE.search(token.value):
+                return True
+        return False
+
+    def forget(self, depth: int) -> None:
+        """Await no body at this depth or deeper: an overload or a member of an interface has none."""
+        self.state = self.state._replace(pending=tuple(each for each in self.state.pending if each[0] < depth))
 
     def template(self, opening: str) -> None:
         """Emit a template chunk, from its backtick or the `}` of a substitution to the next backtick or `${`."""
@@ -196,66 +240,77 @@ class _Lexer:
     def punct(self, value: str) -> None:
         state = self.state
         top = self.frames[-1] if self.frames else _Frame("")
-        if value == "{":
-            self.open_brace()
-        elif value == "}":
+        if value == "}":
             self.close_brace()
             return
+        if value == ")":
+            self.close_paren(top)
+            return
+        if value == "{":
+            self.open_brace()
         elif value == "(":
             header = state.previous in {"if", "while", "for", "with"}
-            self.frames.append(_Frame("paren", flag=header or (state.previous, state.before) == ("await", "for")))
-        elif value == ")":
-            header = False
-            if top.kind == "paren":
-                header = self.frames.pop().flag
-            self.emit("punct", value)
-            self.significant(value, operand=not header)
-            return
+            header = header or (state.previous, state.before) == ("await", "for")
+            self.frames.append(_Frame("paren", flag=header, name=state.previous))
         elif top.kind == "targs" and value in {"<", ">"}:
             self.type_arguments(top, value)
+        elif value == ";":
+            self.forget(len(self.frames))
+        elif value == "?" and top.kind == "switch" and top.depth:
+            self.frames[-1] = top._replace(depth=top.depth + 1)
         self.emit("punct", value)
         if value in {"!", "++", "--"}:  # prefix or postfix, it leaves the state as it was
             self.state = state._replace(previous=value, before=state.previous)
             return
         if value == ":" and self.ends_label():
             value = ";"
-            self.state = self.state._replace(case_depth=-1)
-        self.significant("." if value == "?." else value, operand=value in {"]", ")"})
+        self.significant("." if value == "?." else value, operand=value == "]")
+
+    def close_paren(self, top: _Frame) -> None:
+        header = False
+        if top.kind == "paren":
+            header = self.frames.pop().flag
+        self.emit("punct", ")")
+        # the `{` after the header of a `switch` opens the one place where `case` and `default` await a `:`
+        self.significant("switch" if top.kind == "paren" and top.name == "switch" else ")", operand=not header)
 
     def type_arguments(self, top: _Frame, value: str) -> None:
         if value == "<":
             self.frames[-1] = top._replace(depth=top.depth + 1)
-        elif self.state.previous != "=>":
-            if top.depth > 1:
-                self.frames[-1] = top._replace(depth=top.depth - 1)
-            else:
-                self.frames.pop()
+        elif top.depth > 1:
+            self.frames[-1] = top._replace(depth=top.depth - 1)
+        else:
+            self.frames.pop()
 
     def ends_label(self) -> bool:
         """Return whether the `:` here ends a `case` or a label, so that a block can follow it."""
         state = self.state
-        if state.case_depth == len(self.frames):
-            return True
-        in_block = not self.frames or self.frames[-1].kind in {"block", "body"}
-        return in_block and state.before in {"", ";", "{", "}", ")", "else", "do"} and state.previous.isidentifier()
+        top = self.frames[-1] if self.frames else _Frame("block")
+        if top.kind == "switch" and top.depth:
+            self.frames[-1] = top._replace(depth=top.depth - 1)
+            return top.depth == 1
+        if top.kind not in _STATEMENTS or not state.previous.isidentifier():
+            return False
+        # a name right after an operand starts a statement, unless a word such as `as` joins the two
+        after_statement = state.before_operand and not state.before.isidentifier()
+        return after_statement or state.before in {"", ";", "{", "}", ")", "else", "do"}
 
     def open_brace(self) -> None:
         state = self.state
-        if (
-            state.pending
-            and state.pending[-1][0] == len(self.frames)
-            and state.previous not in {":", "|", "&", "<", ","}
-        ):
+        if state.pending and state.pending[-1][0] == len(self.frames) and state.previous not in _IN_HEADER:
             kind = "body" if state.pending[-1][1] else "block"
             self.state = state._replace(pending=state.pending[:-1])
+        elif state.previous == "switch":
+            kind = "switch"
         else:
             kind = "object" if state.previous in _BEFORE_OBJECT else "block"
         self.frames.append(_Frame(kind))
 
     def close_brace(self) -> None:
-        while self.frames and self.frames[-1].kind in {"paren", "targs"}:
+        while self.frames and self.frames[-1].kind == "paren":
             self.frames.pop()
         kind = self.frames.pop().kind if self.frames else "block"
+        self.forget(len(self.frames) + 1)
         if kind == "subst":
             self.template("}")
         else:
@@ -268,9 +323,7 @@ class _Lexer:
 
     def regex_end(self) -> int:
         """Return where the regular expression that opens here ends, or 0 when its line closes none."""
-        start = self.position
-        if self.text.startswith(("//", "/*"), start):
-            return 0
+        start = self.position  # no `//` or `/*` here: `_TOKEN` takes those as a comment
         if not self.line_start <= start < self.line_end:
             self.index_line(start)
         end = self.outside[start + 1 - self.line_start]
@@ -305,7 +358,7 @@ class _Lexer:
         return _match(_GAP, self.text, position).end()
 
     def opens_element(self) -> bool:
-        """Return whether the `<` here can open a JSX element: a `>` or a name follows, and no generic's `,` or `=`."""
+        """Return whether the `<` here can open a JSX element: a `>` or a name follows, and no generic's `=` or `extends`."""
         if self.position in self.not_jsx:
             return False
         start = self.skip(self.position + 1)
@@ -314,10 +367,10 @@ class _Lexer:
         if not (name := _NAME.match(self.text, start)):
             return False
         after = self.skip(name.end())
-        if self.text.startswith((",", "="), after):
+        if self.text.startswith("=", after):
             return False
         word = _NAME.match(self.text, after)
-        if not word or word.group() != "extends":
+        if not word or word.group() != "extends" or not _LABEL.fullmatch(name.group()):  # no type is named `a.b`
             return True
         return self.text.startswith(("=", ">", "/"), self.skip(word.end()))  # an attribute named `extends`
 
@@ -444,11 +497,46 @@ def scan(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
     return tuple(comments)
 
 
+def unread(text: str, *, jsx: bool) -> tuple[Line, ...]:
+    """Return each tag that `scan` leaves out and that was probably meant as one, at the line it starts on.
+
+    This assumes nothing about why the reader took a comment for something else. A tag is no valid code, and a string
+    that its line does not close is no valid string, so either shows that the text was misread. A regular expression has
+    no use for a tag. A template can hold a test's own text, so there a tag counts only in what looks like a comment when
+    the whole file is read as plain text. A tag in a string that is closed counts as text.
+    """
+    if not _TAG_TEXT.search(text):
+        return ()
+    text, tokens = _tokens(text, jsx=jsx)
+    comments = [match.span() for match in _COMMENT_TEXT.finditer(text)]
+    found: list[Line] = []
+    number, counted = 1, 0
+    index, comment = -1, 0  # the token that holds the tag, and the first comment that ends after it starts
+    quoted = False
+    for tag in _TAG_TEXT.finditer(text):
+        at, held = tag.start(), index
+        while index + 1 < len(tokens) and tokens[index + 1].start <= at:
+            index += 1
+        while comment < len(comments) and comments[comment][1] <= at:
+            comment += 1
+        token = tokens[index]
+        if index != held:
+            quoted = _QUOTED.fullmatch(token.value) is not None
+        if token.kind == "comment" or quoted or not has_marks(tag.group()):
+            continue
+        template = token.kind == "literal" and token.value.startswith(("`", "}"))
+        if template and (comment == len(comments) or comments[comment][0] > at):
+            continue
+        number, counted = number + text.count("\n", counted, at), at
+        found.append(Line(number, tag.group()))
+    return tuple(found)
+
+
 def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
     """Return the numbers of the lines that hold code: every line of each token that is no comment or space.
 
-    A string, template literal or JSX text that spans lines holds code on each of them that is not blank inside JSX
-    text, and code after a block comment on the line where it ends counts.
+    A string, template literal or JSX text that spans lines holds code on each of them, and code after a block comment on
+    the line where it ends counts.
     """
     text, tokens = _tokens(text, jsx=jsx)
     found: set[int] = set()
@@ -457,10 +545,7 @@ def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
         if token.kind in {"comment", "space"}:
             continue
         number, counted = number + text.count("\n", counted, token.start), token.start
-        if token.kind == "text":
-            found.update(number + offset for offset, part in enumerate(token.value.split("\n")) if part.strip())
-        else:
-            found.update(range(number, number + token.value.count("\n") + 1))
+        found.update(range(number, number + token.value.count("\n") + 1))
     return frozenset(found)
 
 
@@ -498,7 +583,7 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
 
 
 def owns_fit(text: str) -> bool:
-    """Return whether the file declares the name `fit`, or imports it from anything but `@jest/globals`."""
+    """Return whether the file declares a value `fit`, or imports one from anything but `@jest/globals`."""
     code = [token for token in _tokens(text, jsx=False)[1] if token.kind not in {"comment", "space"}]
     values = [token.value if token.kind in {"word", "punct"} else token.kind for token in code]
     return _declares_fit(code, [*values, "", "", ""])
@@ -508,8 +593,7 @@ def owns_fit(text: str) -> bool:
 # then read as Jest's, and the run stops if it is not.
 def _declares_fit(code: list[_Token], values: list[str]) -> bool:
     for index, value in enumerate(values[: len(code)]):
-        previous = values[index - 1] if index else ""
-        if previous in {".", "declare"}:
+        if values[index - 1] in {".", "declare"}:  # the first word has the padding before it
             continue
         if value == "import" and values[index + 1] not in {"(", "."}:
             if _imports_fit(code, values, index + 1):
@@ -523,12 +607,14 @@ def _declares_fit(code: list[_Token], values: list[str]) -> bool:
 
 def _imports_fit(code: list[_Token], values: list[str], start: int) -> bool:
     """Return whether the import that goes on at start binds the value `fit` from another module than Jest's."""
-    if values[start] == "type" and values[start + 1] not in {"from", ",", "="}:
+    if values[start] == "type" and values[start + 1] != ",":
         return False
     bound = False
     for index in range(start, len(code)):
         if code[index].kind == "literal" and values[index + 1] != "as":
             return bound and code[index].value[1:-1] != "@jest/globals"
+        if values[index] == "=":  # `import a = B.c` or `import a = require("m")`, which binds the whole module
+            return bound
         if values[index] == "fit" and values[index - 1] != "type":
             bound = bound or values[index + 1] in {",", "}", "from", "="}
     return False
@@ -553,9 +639,8 @@ def _binds_fit(values: list[str], opening: int) -> bool:
 
 def _form(code: list[_Token], values: list[str], closes: dict[int, int], index: int) -> str | None:
     """Return the form of the call that the name at index starts, or None when it starts none."""
-    previous = values[index - 1] if index else ""
-    before = values[index - 2] if index > 1 else ""
-    if previous in {".", "?.", "function"} or (previous, before) == ("*", "function"):
+    previous = values[index - 1]  # the padding for the first word
+    if previous in {".", "?.", "function"}:
         return None
     names = [values[index]]
     after = index + 1

@@ -1,5 +1,7 @@
 """Which tests the tags of a file give a requirement, and what Earnest says about a tag or a hint."""
 
+from dataclasses import replace
+
 import pytest
 
 from earnest import adapters, evidence, structural
@@ -56,6 +58,7 @@ def test_two():
 
 
 # [utest->earnest-req-33]
+# [utest->earnest-req-143]
 @pytest.mark.parametrize(
     ("text", "first", "second"),
     [
@@ -66,6 +69,29 @@ def test_two():
 def test_every_test_under_a_tag_of_a_requirement_is_one_it_requires(tmp_path, text, first, second):
     index = scanned(tmp_path, text)
     assert (bound(tmp_path, index, 1), bound(tmp_path, index, 2)) == (first, second)
+
+
+TWO_KINDS = """\
+# [utest->shop-req-1]
+def test_part():
+    pass
+
+
+# [itest->shop-req-1]
+def test_whole():
+    pass
+"""
+
+
+# [utest->earnest-req-143]
+def test_a_tag_covers_no_test_below_a_tag_of_another_type_for_the_same_requirement(tmp_path):
+    write(tmp_path, TESTS, TWO_KINDS)
+    specs = Specs(items=(replace(item(1), needs=("utest", "itest")),), project="shop")
+    required = evidence.required_cases(tmp_path, build_index(specs, adapters.scan(tmp_path)))
+    assert [(case.kind, case.node) for case in required] == [
+        ("utest", f"{TESTS}::test_part"),
+        ("itest", f"{TESTS}::test_whole"),
+    ]
 
 
 NEIGHBOURS = """\

@@ -3,7 +3,7 @@
 import pytest
 
 from earnest import adapters, specs, structural
-from earnest.index import Id, Index, Item, Link, NearMiss, Problem, build_index
+from earnest.index import Id, Index, Item, Link, NearMiss, Problem, UnreadTag, build_index
 
 
 SPEC = "openspec/specs/orders/spec.md"
@@ -253,6 +253,36 @@ def test_a_problem_of_a_block_with_an_id_shows_its_heading_beside_the_id():
     assert message("earnest/no-scenario", check(UTEST, problems=(problem,))) == (
         "`shop-req-2` (Login) has no scenario: write it"
     )
+
+
+# [utest->earnest-req-144]
+def test_a_tag_outside_every_comment_is_a_warning_that_says_how_to_clear_it():
+    tag = UnreadTag("src/a.test.ts", 7, "[utest->shop-req-2]")
+    (finding,) = structural.check(Index((ITEM,), (UTEST,), (), project="shop", unread=(tag,)))
+    assert (finding.path, finding.line, finding.rule, finding.level, finding.subject) == (
+        "src/a.test.ts",
+        7,
+        "earnest/unread-tag",
+        "warning",
+        "[utest->shop-req-2]",
+    )
+    assert finding.message == (
+        "`[utest->shop-req-2]` links nothing, because Earnest reads no comment there. If a comment holds it, rewrite the"
+        " code before it that Earnest misreads, such as a regular expression with a quote or a backtick, or a statement"
+        " without `;`. If it is text, split it, such as `[utest` and `->shop-req-1]`"
+    )
+
+
+def test_each_scanned_typescript_file_hands_its_unread_tags_to_the_index(tmp_path):
+    hidden = "const s = `\n// [utest->shop-req-1]\n`;\n"
+    for name in ("a.ts", "b.tsx", "c.mts", "d.cts"):
+        (tmp_path / name).write_text(hidden, encoding="utf-8")
+    (tmp_path / "e.py").write_text(f"s = '''{hidden}'''\n", encoding="utf-8")
+    # read as JSX, the tag is in a comment, and without it the backtick opens a template
+    (tmp_path / "f.tsx").write_text("x = <p>`</p>; // [utest->shop-req-1]\n", encoding="utf-8")
+    linked = build_index(specs.Specs((), ()), adapters.scan(tmp_path))
+    assert [(tag.path, tag.line) for tag in linked.unread] == [("a.ts", 2), ("b.tsx", 2), ("c.mts", 2), ("d.cts", 2)]
+    assert [(link.path, link.line) for link in linked.links] == [("f.tsx", 1)]
 
 
 # [utest->earnest-req-1]

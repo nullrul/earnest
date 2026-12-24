@@ -37,6 +37,7 @@ def code_lines(text: str) -> frozenset[int]:
 
 
 def _tokens(text: str) -> Iterator[tokenize.TokenInfo]:
-    spaced = re.sub(r"\r(?!\n)", " ", text)  # a lone `\r` would swallow the `#` after it; Git counts no line there
+    # A lone `\r` would swallow the `#` after it, and Git counts no line there. A NUL can make tokenize raise SystemError.
+    spaced = re.sub(r"\r(?!\n)|\0", " ", text)
     with contextlib.suppress(tokenize.TokenError, SyntaxError):
         yield from tokenize.generate_tokens(io.StringIO(spaced).readline)

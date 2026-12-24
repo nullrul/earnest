@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -13,7 +12,7 @@ from earnest import adapters, evidence
 from earnest.index import Id, Index, Item, Link, Region, build_index
 from earnest.reporter import Finding
 from earnest.specs import Specs
-from tests.sarif import write
+from tests.sarif import child_env, write
 
 
 REQ = "shop-req-1"
@@ -56,15 +55,7 @@ def validate(root, cases, measured):
 
 def in_c_locale(code, *args):
     """Run code on the copy of Earnest that the tests import, where the locale's encoding is ASCII."""
-    env = dict(
-        os.environ,
-        LC_ALL="C",
-        PYTHONUTF8="0",
-        PYTHONCOERCECLOCALE="0",
-        PYTHONPATH=str(Path(evidence.__file__).parents[1]),
-    )
-    if env.get("MUTANT_UNDER_TEST") == "stats":  # mutmut's list of the functions used cannot be kept in a child
-        del env["MUTANT_UNDER_TEST"]
+    env = child_env(LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0")
     command = [sys.executable, "-c", code, *map(str, args)]
     done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr

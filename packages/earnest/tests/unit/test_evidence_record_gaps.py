@@ -415,8 +415,8 @@ def test_a_survivor_is_shown_with_its_short_name_and_the_line_that_marks_it(file
     assert "the mutant x_f__mutmut_1 survives the tests of every requirement" in message
     assert message.endswith(
         "; x_f__mutmut_1 turns `return 1` into `return 2`: if both always behave the same, put this line with your"
-        " reason into the requirement's text and the judge checks it: `**Equivalent**: shop-req-1 at"
-        f" {survivor.fingerprint}, <reason>`"
+        " reason into the requirement's text and the judge checks it, once for every requirement that measures this code:"
+        f" `**Equivalent**: shop-req-1 at {survivor.fingerprint}, <reason>`"
     )
 
 

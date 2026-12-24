@@ -172,16 +172,17 @@ def _optional_skip(row: object, plan: dict[str, Any], build: str) -> bool:
     )
 
 
-def _counter_result(case: dict[str, Any], row: dict[str, Any], kind: str) -> str:
+def _counter_result(case: dict[str, Any], row: dict[str, Any], kind: str) -> bool | None:
+    """Return whether the case passed, or None if the row is not a complete result."""
     if kind == "tests":
         if row.keys() != _IDENTITY | _PHASES:
-            return "incomplete"
+            return None
         phases = [row[key] for key in _PHASES]
         if any(phase not in ("passed", "failed", "skipped", "missing") for phase in phases):
-            return "incomplete"
+            return None
         if "failed" in phases:
-            return "failed"
-        return "passed" if all(phase == "passed" for phase in phases) else "incomplete"
+            return False
+        return True if all(phase == "passed" for phase in phases) else None
     if (
         row.keys() != _IDENTITY | {"args", "exit", "output"}
         or row["args"] != case["args"]
@@ -189,8 +190,8 @@ def _counter_result(case: dict[str, Any], row: dict[str, Any], kind: str) -> str
         or type(row["exit"]) is not int
         or not isinstance(row["output"], str)
     ):
-        return "incomplete"
-    return "passed" if row["exit"] == 0 and row["output"] == f"{case['expected']}\n" else "failed"
+        return None
+    return bool(row["exit"] == 0 and row["output"] == f"{case['expected']}\n")
 
 
 def assess_counter(
@@ -229,8 +230,8 @@ def assess_counter(
                 and row.get("id") == case["id"]
                 and row.get("node") == case["node"]
             ]
-            if len(current) != 1 or "incomplete" in current:
+            if current not in ([True], [False]):
                 gaps.append(f"{case['id']}: expected one complete current result for {kind}")
-            if "failed" in current:
+            if False in current:
                 failures.append(f"{case['id']}: counter {kind} failed")
     return failures, gaps

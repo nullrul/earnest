@@ -5,18 +5,56 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
+from earnest import evidence
 from tests.sarif import located, rows, run_earnest, sarif_run, write
 
 
 collect_ignore = ["fixtures"]  # fixture projects are data, and their tests are not this package's
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def no_signal_beyond_a_child() -> Iterator[None]:
+    """Refuse a signal to anything but one process or group above 1, whatever a mutant or a mock makes of the number.
+
+    A mock's `pid` counts as 1, the group of init, so a stop of a mock process can restart the machine. The patch is not
+    the test's own `monkeypatch`, which a test can undo.
+    """
+
+    def guard(send: Callable[[int, int], None]) -> Callable[[int, int], None]:
+        def guarded(pid: int, sig: int) -> None:
+            if type(pid) is not int or pid <= 1:
+                msg = f"a test must not signal {pid!r}"
+                raise AssertionError(msg)
+            send(pid, sig)
+
+        return guarded
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, "kill", guard(os.kill))
+        patch.setattr(os, "killpg", guard(os.killpg))
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_mutmut_statistics_in_a_child() -> Iterator[None]:
+    """Keep mutmut's statistics mode out of the test runs that Earnest starts.
+
+    That mode lists the functions that each test uses, which a child cannot add to. A changed function reads mutmut's
+    settings in it, and a small project has none, so the run would fail. Any other value still reaches the child: a
+    mutant can be detected there. The fixture lasts one session, since mutmut runs several in one process.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        if os.environ.get("MUTANT_UNDER_TEST") == "stats":
+            patch.setattr(evidence, "_INHERITED", (*evidence._INHERITED, "MUTANT_UNDER_TEST"))
+        yield
 
 
 def verdicts_file(name, file="judge-verdicts.json"):

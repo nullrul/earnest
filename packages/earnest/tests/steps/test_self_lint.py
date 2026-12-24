@@ -133,8 +133,11 @@ def hooks_installed(copy, tmp_path, monkeypatch):
     config = yaml.safe_load((copy / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     others = [hook["id"] for repo in config["repos"] for hook in repo["hooks"] if hook["id"] != "earnest-lint"]
     commit_all(copy)
-    for name, value in lint_env().items():
+    env = lint_env()
+    for name, value in env.items():
         monkeypatch.setenv(name, value)
+    if "MUTANT_UNDER_TEST" not in env:  # dropped by `child_env`: the hook would inherit it from this process
+        monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
     monkeypatch.setenv("SKIP", ",".join(others))
     monkeypatch.setenv("PRE_COMMIT_HOME", str(tmp_path / "pre-commit"))
     subprocess.run([sys.executable, "-m", "pre_commit", "install"], cwd=copy, capture_output=True, check=True)

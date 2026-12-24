@@ -58,6 +58,11 @@ def test_initial():
     assert initial() == 1
 ```
 
+A tag covers each test below it, down to the next tag or the end of the file. A test is a `def test…` function at the top
+level of a Python file or directly in a top-level `class Test…`, and in TypeScript a `test`, `it`, `xtest`, `xit` or
+`fit` call, or `.only`, `.skip` or `.todo` of `test` or `it`. Tags with nothing but comments and blank lines between
+them cover the same tests. Put a test that needs no tag above the first one.
+
 Bind the feature to an executable test in `tests/test_counter_bdd.py`.
 
 ```python
@@ -293,17 +298,19 @@ plain `Equivalent:` works too. An override can likewise start with `Override:` o
 
 The next `earnest check` asks the judge one question for this mark: are the two versions functionally equivalent? The
 judge sees the whole file and both versions, but not your reason. Only the answer `equivalent` stops the mutant from
-counting.
+counting, and then for every requirement whose tests run that code. So a change in shared code needs one line, in the
+text of any requirement, although the error of each requirement prints one.
 
 | What happened | Result |
 | --- | --- |
-| The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. |
+| The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. A change that several requirements mark has one note, at the first mark, with every reason. |
 | The judge rejects it, fails or gives a malformed answer | The mutant still counts, the check exits 1 and the error says why. Earnest does not retry. After a failed Claude Code request it asks no further equivalence question in that run. |
-| Different changes in the requirement's survivors share the fingerprint | All still count, the judge is not asked and the error says why. One mark covers survivors with the identical change. |
-| No surviving mutant has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
+| Different changes among the survivors of all requirements share the fingerprint | All still count, the judge is not asked and the error says why. One mark covers survivors with the identical change. |
+| No surviving mutant of any requirement has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
 
-- One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on. A line
-  inside an HTML comment marks nothing, and an `Override:` line there overrides nothing.
+- One line marks one mutant. It names the requirement whose text holds it, and counts for every requirement that measures
+  the mutant. There are no wildcards, and no setting turns this off or on. A line inside an HTML comment marks nothing, and
+  an `Override:` line there overrides nothing.
 - A mark or override that a reader might not see is an error. Anywhere above it in the file, even in a code fence, write
   each comment on a line of its own, and `<` before a letter, `/`, `!` or `?` only in a code span that closes on the same
   line. If a `[` stands in the lines directly above it, put a blank line between them.
@@ -311,9 +318,9 @@ counting.
   Any edit to the function voids the mark. Moving the function within its file does not. In TypeScript the whole file
   takes the function's place, so any edit to the file voids the mark.
 - The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
-  another `EARNEST_JUDGE`, asks again. A rejection stays saved when you remove the mark, so writing it again does not ask
-  again. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while the mark, the saved
-  answer, the file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
+  another `EARNEST_JUDGE`, asks again. [A rejection is final](#a-rejection-is-final) for its judge and question.
+- `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while a mark, the saved answer, the
+  file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
 - A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
   function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
 - A requirement still needs one mutation that its own tests detect to be evidenced. Marks alone leave it judged.
@@ -352,11 +359,35 @@ measured code and the tagged tests, but not your reason. Only `satisfied` with a
   reads, and editing it asks the question again.
 - The answer is saved in the assessment for the same judge and the same statement, scenario steps, code and tests. Code or
   tests that only move to other lines ask nothing again, except that a confirmation is asked again once its cited line is no
-  longer in a tagged test. Rewording the reason asks nothing again, and a rejection stays saved when you remove the mark.
+  longer in a tagged test. Rewording the reason asks nothing again. [A rejection is final](#a-rejection-is-final) for its
+  judge and question.
 
 The judge can be wrong, and it sees only the tagged tests, not their helpers. So editing a test helper does not void a mark:
 a confirmation stays even when the helper no longer checks anything. Review each `**Unmutable**:` line like any other change
 to the specs.
+
+### A rejection is final
+
+Once a check has saved a judge's rejection of an `**Equivalent**:` or `**Unmutable**:` mark, Earnest never asks that judge
+the same question again, and no confirmation of it counts. You can remove the mark or its requirement and restore it, move
+the mark, edit the file and go back, or use another judge in between. The assessment keeps every rejection, by judge and
+question, under `rejections` in its `judge` part, and nothing removes one. An edit that changes the question, or another
+`EARNEST_JUDGE`, can still win a confirmation. A failed or malformed answer is no rejection.
+
+A rejection can still be lost or have no effect in these cases:
+
+- The check ends with exit 2 or is interrupted after the judge answered. It leaves the assessment as it was, so the next
+  check asks again.
+- A supervised worker runs its own `earnest check`. The supervisor puts the assessment back and stops the attempt, so the
+  next check asks again.
+- Main and each open change have separate histories. A rejection in a preview does not stop the question in main, nor the
+  other way round.
+- Two checks of one scope overlap. One can still pass on a confirmation while the other saves a rejection of the same
+  question. Every later check and lint refuse that confirmation.
+- The assessment is a file in Git. A rejection saved on one branch is unknown on another. If you resolve a merge conflict
+  by taking one side, the rejections that only the other side holds are lost.
+- A release of Earnest changes the question's prompt or answer schema. Every question is then new and can be asked.
+- Someone edits, deletes or restores an older `.earnest/assessment.json`. Review changes to it like changes to the specs.
 
 ### Check TypeScript with Jest
 
@@ -414,6 +445,16 @@ production code counts as a production assertion; wrap it in an arrow function, 
 | A test ran again after `jest.retryTimes`, or work of one test's body runs in the next one (exit 2) | Remove the retry, or await the work. |
 | Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
 | A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
+
+Tags are read from comments only. An `earnest/unread-tag` warning, from lint and check alike, points at a tag that Earnest
+finds outside every comment it reads, since it reads TypeScript without a full parser and can take a comment for something
+else. If the tag is in a comment, rewrite the code before it, such as a regular expression with a backtick or a statement
+without `;`. A template that holds TypeScript for a test can cause the warning too: split the tag there, as in
+`` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
+
+Earnest takes a direct `fit` call for Jest's focused test, except inside another test or in a file that imports a `fit` of
+its own or declares one without `declare`. It does not see a parameter named `fit`, or one after the first in `const a = 1, fit = 2`: rename
+it.
 
 Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
 are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.
@@ -719,6 +760,8 @@ unchanged and grants no project completion credit. Proving arbitrary application
 - Delete a `.earnest/.gitignore` that an earlier release wrote, and commit the record (see [Usage](#usage)).
 - Replace the retired `anthropic:<model>` selector with `claude-code:<full-id>` or select `stub:<path>` explicitly.
   Neither SDK nor stub verdicts satisfy a Claude Code request. Changing the requested model also requires fresh verdicts.
+- A tag no longer covers the tests below the next tag of the same ID. Each tag needs a test of its own, and a `tested`
+  override of a requirement with two such tags in a row needs the fingerprint that the next check prints.
 - Keep the existing record. Version 3 history belongs to main. Checking a change first preserves that history
   with `mainVersion: 3` until a completed main check migrates it. Lint leaves the record untouched.
 
@@ -757,6 +800,45 @@ block there, which the change could otherwise hide. Several open changes are lin
 then errors in the run of the other, so two open changes that both have tests fail each other: give tests to only one
 change at a time. While a change is open, a tag that names a pending or planned ID can pass. The hook also runs on a
 commit that only deletes files. It lints the working tree, not the staged files, so CI is the backstop.
+
+### Guard a passing requirement
+
+`.github/guarded-requirements.txt` lists the requirements of this repository that a pull request must not break. The
+workflow `.github/workflows/guard.yml` checks them on every pull request into `main` and on every push to `main`, also
+when only tests changed. While the list is empty, it says that nothing is guarded and passes. A pull request that moves
+to `main` from another base gets its first run with the next push.
+
+It covers the offline part of `earnest check` alone. Canned answers stand in for the judge, so a pass does not say that
+the code and tests satisfy a requirement, or that its `**Equivalent**` and `**Unmutable**` marks are right. The names
+and the output of the jobs say so too.
+
+1. `guard plan` compares the list with the base branch, runs the linked tests once and splits the measured lines of the
+   listed requirements into shards. A listed requirement with a failing or missing test stops it here.
+2. Each `guard shard` tries the mutants on its lines under the linked tests of all listed requirements. If one without a
+   mark survives, the shard starts again with the tests of the unlisted requirements too.
+3. `guarded requirements` joins the shards and applies [the rules of the check](#see-which-tests-catch-a-mutant). A
+   shard that failed, was cancelled or is missing fails it. Require this one in the branch protection.
+
+`earnest check` stops at an unmet test of any requirement. The guard differs in that: it leaves an unlisted requirement
+with an unmet test out, and names it. The tests of that requirement then catch nothing, so this can only fail a listed
+requirement, never pass one.
+
+Only a requirement that the check can call evidenced can be guarded. One whose tests run a decorated function that
+[mutmut leaves out](#know-the-limit-of-mutation-checks) stays judged, so the guard fails it and names the function.
+
+To guard a requirement, add its ID on a line of its own. To stop, replace that line with a reason. The line stays, and
+the check shows a warning in the pull request that adds it:
+
+```text
+earnest-req-1
+retired earnest-req-2: replaced by earnest-req-1
+```
+
+An entry that goes in any other way fails the check, and so does a listed requirement that the main specs no longer
+define. A pull request can still edit the workflow or `scripts/guard.py` themselves, so review changes to them as you
+would review the list. The guard reads the main specs alone, without the changes that are still open.
+
+To run it by hand, use the commands at the top of `scripts/guard.py`. It saves no assessment.
 
 ## Pre-commit Hooks
 

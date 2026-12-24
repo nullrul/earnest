@@ -19,6 +19,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `package`, `clean`. `LINT_FILE=<path> make lint-file` lints one file. The only sub-project is
 `packages/earnest` (Python 3.12+, `uv`); its settings live in its `pyproject.toml`.
 
+After the suite, CI runs `scripts/idle_links.py`, which fails on a linked test that ran no implementation code, since
+`earnest check` leaves its requirement untraced. A test of a constant or of the source text needs no tag. To run it
+after `make test`: `uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage`.
+
 `make lint` covers the Python package (ruff, ruff format, mypy, vulture) and, through `make lint-specs`,
 runs `earnest lint` on this repository's own specs: main, or each open change with spec deltas applied
 to it. Markdown and YAML
@@ -93,10 +97,15 @@ Non-obvious rules:
   text, above its first scenario. It names a fingerprint: 12 hex digits of a SHA-256 over the text of the implementation or test regions. A finding prints the one to copy.
 - A mark of an equivalent mutant is an `**Equivalent**: <req-id> at <fingerprint>, <reason>` line in the same place, with or
   without the bold, which keeps it out of OpenSpec's 500 characters of requirement text. An override can be bold too. The error of a
-  surviving mutant prints it. `judge/equivalent.py` asks one question for each marked survivor, and only a confirmed answer
-  takes that mutant out of the evidence. A failed or malformed answer leaves it counting and never stops the check. Different
-  changes with one fingerprint all count. Keep a rejection in the record when its mark goes. Each
-  saved answer holds a hash of the prompt and schema, which lint requires. Its sibling `**Unmutable**: <req-id> at
+  surviving mutant prints it. One mark counts for every requirement that measures the change, so read marks with
+  `equivalent.fingerprints(index)`, never from one item. An `**Unmutable**` mark stays with its own requirement.
+  `judge/equivalent.py` asks one question for each marked survivor, and only a confirmed answer takes that mutant out of
+  the evidence. A failed or malformed answer leaves it counting and never stops the check. Different
+  changes with one fingerprint all count. Each rejection, also of an `**Unmutable**` mark, goes into the `rejections` part of
+  the scope's `judge` slot, by judge and question. That part only grows: never drop a judge and question, never ask that judge the question
+  again and never count a confirmation of it. `equivalents` and `unmutable` hold confirmations, and in older records
+  rejections too, so read rejections with `equivalent.rejections(slot)`. `write_record` adds the ones that another check
+  saved meanwhile. Each saved answer holds a hash of the prompt and schema, which lint requires. Its sibling `**Unmutable**: <req-id> at
   <override fingerprint>, <reason>` clears only the nothing-to-mutate error, after the same judge confirmation.
 - A supervised attempt stops if `.earnest/assessment.json`, which `input_version` leaves out, changed or became unreadable
   before the check. It puts the launch version back after the worker and after output validation, also when either is
@@ -200,6 +209,11 @@ GitHub Actions pipeline (`.github/workflows/ci.yml`) jobs: `lint-python` → `te
 for `git commit --no-verify`, then `make test-pre-pr-gate`. Nothing is published,
 uploaded or deployed yet — add a `publish` stage once there is a package
 worth releasing.
+
+`.github/workflows/guard.yml` keeps the requirements in `.github/guarded-requirements.txt` passing, through
+`scripts/guard.py`: [offline test evidence only](README.md#guard-a-passing-requirement). Never remove an entry. Retire it
+with a reason, and only when a person decided so. The script calls private functions of `cli.py` and `evidence.py`, so
+keep `tests/unit/test_guard.py` green when you change them.
 
 The `test-real-tools` job runs the Jest tests with `EARNEST_TEST_REAL_JEST=1` and the capacity proof tests with
 `EARNEST_TEST_REAL_LEAN=1`, using pinned Node, root packages and Lean. Keep the package versions in the root

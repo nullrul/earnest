@@ -107,3 +107,33 @@ Feature: Trace check
     Given a copy of a test file and of a feature file, each with a NUL byte
     When the coding agent runs earnest lint
     Then the SARIF log is the same as without the copies
+
+  @earnest-scn-381
+  Scenario: A tag in a comment is read and one that no comment seems to hold is reported
+    Given a file of each TypeScript suffix with a tag in a string on line 1 and a tag in a comment on line 2
+    And a TypeScript file with a tag on line 2 in a comment that Earnest misreads as template text
+    When the coding agent runs earnest lint
+    And the coding agent runs earnest check with an offline judge
+    Then both SARIF logs add only these broken and unread tags to those of the project:
+      | rule               | level   | file            | line | subject              |
+      | earnest/orphaned   | error   | web/read.cts    | 2    | shop-req-91          |
+      | earnest/orphaned   | error   | web/read.mts    | 2    | shop-req-91          |
+      | earnest/orphaned   | error   | web/read.ts     | 2    | shop-req-91          |
+      | earnest/orphaned   | error   | web/read.tsx    | 2    | shop-req-91          |
+      | earnest/unread-tag | warning | web/misread.ts  | 2    | [utest->shop-req-92] |
+
+  @earnest-scn-382
+  Scenario: Half-written files keep the tags below the gap
+    Given these files, which do not parse, each with a tag:
+      | file             | text                                                       |
+      | web/open.ts      | const a = { b: f(1;\n// [utest->shop-req-93]\n              |
+      | web/extra.ts     | f(1)) }\n// [utest->shop-req-93]\n                         |
+      | web/element.tsx  | const a = <p>it's<b>\n// [utest->shop-req-93]\n            |
+      | web/broken.py    | # [utest->shop-req-93]\nNAME = 'shop\n                     |
+    When the coding agent runs earnest lint
+    Then the report adds a link to each of these tags to the findings of the project:
+      | file             | line |
+      | web/broken.py    | 1    |
+      | web/element.tsx  | 2    |
+      | web/extra.ts     | 2    |
+      | web/open.ts      | 2    |

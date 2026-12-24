@@ -16,6 +16,7 @@ from tests.spec_text import spec
 
 
 MAIN = "openspec/specs/orders/spec.md"
+WITH_UNUSED = "def value():\n    return 1\n\n\ndef unused():\n    return 2\n"
 
 
 def delta(name: str, cap: str = "orders") -> str:
@@ -83,6 +84,14 @@ def offline(root: Path, *numbers: int, matches: dict[int, str] | None = None) ->
         matches = {n: f"Count {n} works" for n in numbers}
     for n, title in matches.items():
         pair(root, f"shop-scn-{n}", title, imports="from pkg.value import value", assertion="assert value() == 1")
+
+
+def pending_change(root: Path) -> None:
+    """Add a second requirement, still being written, whose unit test is missing."""
+    offline(root, 1, 2)
+    (root / "tests/test_2.py").unlink()
+    write(root, delta("add"), section("ADDED", item(2)))
+    write(root, tasks("add"), "- [ ] Count twice.\n")
 
 
 def finished(root: Path, *, missing: bool = True) -> None:

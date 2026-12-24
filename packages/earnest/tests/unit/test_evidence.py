@@ -19,7 +19,7 @@ from earnest.index import BddNode, Id, Item, Region, build_index
 from earnest.specs import Specs
 from tests.bdd_support import pair
 from tests.judge_support import measured
-from tests.sarif import write
+from tests.sarif import child_env, write
 
 
 def fake_python(tmp_path, script):
@@ -56,7 +56,7 @@ def test_a_terminated_earnest_kills_the_processes_its_command_started(tmp_path):
         f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
-    child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
+    child = subprocess.Popen([sys.executable, "-c", script], env=child_env(), stderr=subprocess.PIPE, text=True)
     grandchild = None
     try:
         deadline = time.monotonic() + 30
@@ -86,7 +86,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path
         f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
-    child = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE)
+    child = subprocess.Popen([sys.executable, "-c", script], env=child_env(), stderr=subprocess.PIPE)
     grandchild = None
     try:
         deadline = time.monotonic() + 30
@@ -106,7 +106,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path
 def test_an_error_exit_is_2_when_the_reader_of_stderr_is_gone(tmp_path):
     script = "import sys\nfrom earnest import cli\nraise SystemExit(cli.main(['check']))\n"
     write(tmp_path, ".earnest/assessment.json", "{not json")
-    child = subprocess.Popen([sys.executable, "-c", script], cwd=tmp_path, stderr=subprocess.PIPE)
+    child = subprocess.Popen([sys.executable, "-c", script], cwd=tmp_path, env=child_env(), stderr=subprocess.PIPE)
     try:
         child.stderr.close()  # long before the child has imported enough to write
         assert child.wait(timeout=30) == 2
@@ -120,7 +120,7 @@ def test_an_error_exit_is_2_when_the_reader_of_stderr_is_gone(tmp_path):
 def test_an_argparse_exit_never_becomes_120(args, gone):
     script = "import sys; from earnest import cli; raise SystemExit(cli.main(sys.argv[1:]))"
     streams = {name: subprocess.PIPE if name in gone else subprocess.DEVNULL for name in ("stdout", "stderr")}
-    child = subprocess.Popen([sys.executable, "-c", script, *args], **streams)
+    child = subprocess.Popen([sys.executable, "-c", script, *args], env=child_env(), **streams)
     try:
         for name in gone:
             getattr(child, name).close()  # long before the child has imported enough to write
@@ -146,7 +146,12 @@ def _check_with_stdout_raising(tmp_path, raising):
         "raise SystemExit(cli.main(['check']))\n"
     )
     return subprocess.run(
-        [sys.executable, "-c", script], cwd=tmp_path, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=child_env(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        check=False,
     )
 
 
@@ -168,6 +173,7 @@ def test_a_closed_standard_stream_exits_2_not_a_traceback(closed):
     script = "from earnest import cli; raise SystemExit(cli.main(['check']))"
     child = subprocess.run(
         ["/bin/sh", "-c", f'exec "$0" -c "$1" {closed}>&-', sys.executable, script],
+        env=child_env(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         check=False,
@@ -185,7 +191,7 @@ def test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_byt
         f"cli._check = lambda *_, **_options: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
-    child = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)
+    child = subprocess.Popen([sys.executable, "-c", script], env=child_env(), stdout=subprocess.PIPE)
     grandchild = None
     try:
         deadline = time.monotonic() + 30
@@ -1004,7 +1010,7 @@ def test_every_code_that_is_no_kill_and_no_survivor_makes_the_run_incomplete():
 def test_an_own_catch_in_either_language_is_enough(files_repo, caught):
     repo = files_repo(EVIDENCE)
     runs = [evidence._Found([], {"shop-req-1": each}) for each in caught]
-    own = evidence._own_catches(scanned(repo), {}, [], runs)
+    own = evidence._own_catches(scanned(repo), [], runs)
     assert own == ({"shop-req-1": any(caught)} if caught else {})
 
 
@@ -1149,8 +1155,8 @@ def test_the_mutation_run_links_each_requirement_to_its_own_tagged_tests_and_exa
 def test_a_function_that_one_requirement_tags_selects_the_examples_of_another_only_once():
     function = evidence.test_name(OUTLINE[0])
     owners = {
-        "shop-req-1": evidence._Owner((), frozenset(), evidence._Selection(OUTLINE, frozenset(OUTLINE))),
-        "shop-req-2": evidence._Owner((), frozenset(), evidence._Selection((function, U_NODE), frozenset({U_NODE}))),
+        "shop-req-1": evidence._Owner((), evidence._Selection(OUTLINE, frozenset(OUTLINE))),
+        "shop-req-2": evidence._Owner((), evidence._Selection((function, U_NODE), frozenset({U_NODE}))),
     }
     selection = evidence._union(owners, (), evidence._Effort())
     assert selection == evidence._Selection((function, U_NODE), frozenset({U_NODE}))

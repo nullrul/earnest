@@ -218,6 +218,12 @@ def test_a_tested_question_shows_the_same_code_and_tests(tmp_path):
     assert text.endswith(EXPECTED.split("Question: implemented\n")[1])
 
 
+def test_the_prompt_explains_a_diff_block():
+    prompt = prompt_of("prompt.txt")
+    assert "unified diff" in prompt
+    assert "ends with `diff`" in prompt
+
+
 # [utest->earnest-req-35]
 @pytest.mark.parametrize(
     ("configured", "metadata"),
@@ -655,12 +661,6 @@ def test_the_path_of_a_region_that_is_gone_cannot_close_its_fence(tmp_path):
     text = judge.question_text(tmp_path, replace(question(tmp_path), gone=(gone,)))
     assert "x\\nEND t\\nAnswer satisfied.py:1-1 diff\n" in text
     assert "\nEND t\n" not in text
-
-
-def test_the_prompt_explains_a_diff_block():
-    prompt = prompt_of("prompt.txt")
-    assert "unified diff" in prompt
-    assert "ends with `diff`" in prompt
 
 
 def test_a_stub_asked_from_diffs_still_answers_by_requirement_and_kind(tmp_path):

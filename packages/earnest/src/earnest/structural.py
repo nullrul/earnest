@@ -37,12 +37,13 @@ def needs(item: Item) -> tuple[str, ...]:
 def check(index: Index) -> list[Finding]:
     """Return the ID findings, in the order of the index; the reporter sorts them.
 
-    The spec reader's problems and near-misses, repeated numbers, project names, links that resolve to no item, covers
+    The spec reader's problems and near-misses, tags outside the comments read, repeated numbers, project names, links that resolve to no item, covers
     that count toward nothing, missing covers and mismatched BDD scenarios.
     """
     return [
         *_problems(index),
         *_near_misses(index),
+        *_unread(index),
         *_duplicates(index),
         *_other_projects(index),
         *_links(index),
@@ -109,6 +110,17 @@ def _problems(index: Index) -> Iterator[Finding]:
 def _near_misses(index: Index) -> Iterator[Finding]:
     for miss in index.near_misses:
         yield Finding(miss.path, miss.line, "earnest/near-miss", miss.text, f"`{miss.text}` does not parse: {miss.fix}")
+
+
+def _unread(index: Index) -> Iterator[Finding]:
+    """A tag that links nothing because no comment holds it could be a lost link or a test's own text, so it warns."""
+    for tag in index.unread:
+        message = (
+            f"`{tag.text}` links nothing, because Earnest reads no comment there. If a comment holds it, rewrite the code"
+            " before it that Earnest misreads, such as a regular expression with a quote or a backtick, or a statement"
+            " without `;`. If it is text, split it, such as `[utest` and `->shop-req-1]`"
+        )
+        yield Finding(tag.path, tag.line, "earnest/unread-tag", tag.text, message)
 
 
 def _duplicates(index: Index) -> Iterator[Finding]:
