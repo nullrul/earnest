@@ -820,7 +820,7 @@ def test_the_question_about_code_with_nothing_to_mutate_is_answered_with_a_cited
 
 
 # [utest->earnest-req-26]
-def test_the_schema_fingerprint_covers_everything_that_frames_a_question_and_its_answer():
+def test_the_schema_fingerprint_is_taken_over_the_formats_of_the_verdict_and_change_questions():
     change = object_schema(answer={"type": "string", "enum": ["yes", "no"]}, reasoning={"type": "string"})
     assert judge.claude_code.protocol(("implemented", "tested"), "sha256:of-the-change-prompt") == {
         "batch": EXPECTED_BATCH,
