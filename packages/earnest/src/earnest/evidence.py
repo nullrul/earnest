@@ -1301,7 +1301,7 @@ class _Lines:
 
 
 class _Try(NamedTuple):
-    """One run of a mutant with the tests of these requirements alone."""
+    """One run of a mutant with tests of these requirements, which counts for them."""
 
     name: str
     reqs: frozenset[str]
@@ -1309,7 +1309,7 @@ class _Try(NamedTuple):
 
 
 def _campaign(tree: Path, owners: Mapping[str, _Owner], selection: _Selection) -> _Found:
-    """Run the linked tests of all requirements, one requirement at a time, on the mutants of the measured lines.
+    """Run the linked tests of all requirements on the mutants of the measured lines, as `mutmut_runner` describes.
 
     tree is a copy of the whole project. All other paths start at the test folder in it.
     """

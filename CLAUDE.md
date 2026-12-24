@@ -114,8 +114,9 @@ Non-obvious rules:
   SIGTERM or SIGHUP when `supervise` runs off the main thread): the edit stays and no `result.json` is written.
 - An override or mark that a reader might not see is a near-miss (`specs._obscured`). The rule is stricter than Markdown on
   purpose. Do not loosen it by emulating a parser.
-- `mutmut_runner.py` replaces `mutmut run`, so that only measured mutants are tried, with one requirement's tests at a time and
-  the unchanged code checked around each set. One run covers all requirements. It leaves out a mutant only when each
+- `mutmut_runner.py` replaces `mutmut run`, so that only measured mutants are tried. All linked tests that reach a mutant
+  first search it in one run. The failed test then runs alone, or else one requirement's tests at a time, with the
+  unchanged code checked around each set. A search counts no catch, only a survivor. One run covers all requirements. It leaves out a mutant only when each
   requirement that holds it has 20 survivors without a mark. Like the observers, it runs as a private copy and imports nothing of Earnest. One rule,
   `evidence._inside`, says what is tried, counted and credited. A mutant left out has the code `_UNTRIED`,
   which always fails its requirement. A missing result without the runner's `stopped` file is incomplete (exit 2).

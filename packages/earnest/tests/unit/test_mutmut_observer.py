@@ -1,6 +1,7 @@
 """Call the hooks of `mutmut_observer` in this process, and read what they leave for Earnest."""
 
 import io
+import json
 import os
 from types import SimpleNamespace
 
@@ -53,6 +54,16 @@ def test_a_failed_test_proves_the_mutant_of_its_run(plugin):
     assert not (plugin.folder / "unchanged").exists()
 
 
+# [utest->earnest-req-127]
+def test_a_search_learns_which_test_failed_for_which_mutant(plugin):
+    plugin.environ["MUTANT_UNDER_TEST"] = MUTANT
+    mutmut_observer.pytest_addoption()
+    _report("test_a.py::test_a", failed=False)
+    _report("test_a.py::test_a[two words]", failed=True)
+    (row,) = (plugin.folder / "failed_tests").read_text(encoding="utf-8").splitlines()
+    assert json.loads(row) == [MUTANT, "test_a.py::test_a[two words]"]
+
+
 # [utest->earnest-req-72]
 def test_a_failed_test_without_a_mutant_is_named(plugin):
     mutmut_observer.pytest_addoption()
@@ -61,6 +72,7 @@ def test_a_failed_test_without_a_mutant_is_named(plugin):
     mutmut_observer.pytest_sessionfinish(1)
     rows = (plugin.folder / "failures").read_text(encoding="utf-8").splitlines()
     assert rows == [f"{NAME} test_a.py::test_a", f"{NAME} test_a.py::test_b"]
+    assert not (plugin.folder / "failed_tests").exists()
     assert not (plugin.folder / "unchanged").exists()
 
 

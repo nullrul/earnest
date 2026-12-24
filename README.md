@@ -173,12 +173,18 @@ happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError
 `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
 `os._exit(1)`. Check that code in a fixture or a test instead.
 
-A mutation run is not the full run of your tests: it starts only the tests that reach the changed function, one
-requirement's tests at a time, the fastest first. Earnest tries all mutants with the same tests one after another. Right before the first and right after the
+A mutation run is not the full run of your tests: it starts only the tests that reach the changed function, the fastest
+first. It runs all of them on a mutant at once, up to the first failure. A mutant that all of them miss has survived, also
+when a test would catch it apart from the others. Else the test that failed runs on the mutant alone. If it does not catch
+the mutant alone, or no test reported a failure, the tests of one requirement after the other run. Only a test alone, or
+the tests of one requirement, can catch a mutant.
+
+For these runs Earnest tries all mutants with the same tests one after another. Right before the first and right after the
 last of them it runs exactly these tests in this order on the unchanged Python code, and twice after a single mutant, to
 notice a test that fails every second time. If one of them fails, the check stops with exit 2 and names it, because it
-could fail for every mutant, whatever it checks. Let each test pass alone and in any order, set up what it needs in a
-fixture, and clean up in the fixture's teardown, so that a failed test leaves nothing behind.
+could fail for every mutant, whatever it checks. Only a test that fails there before it runs alone on its first mutant
+does not stop the check: the tests of each requirement run instead. Let each test pass alone and in any order, set up
+what it needs in a fixture, and clean up in the fixture's teardown, so that a failed test leaves nothing behind.
 
 A failure that has nothing to do with the mutant can still count as a detection when:
 
