@@ -285,7 +285,7 @@ def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
     gates = {flag: example.lean.with_name(flag) for flag in spend}
     for gate in gates.values():
         gate.touch()
-    skipped, budgets = [], []
+    skipped, budgets, left = [], [], []
     clock = SimpleNamespace(
         time=lambda: time.time() + sum(skipped),
         monotonic=lambda: time.monotonic() + sum(skipped),
@@ -296,6 +296,8 @@ def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
         def communicate(self, input=None, timeout=None):  # noqa: A002 - the name in Popen
             """Wait for as long as the supervisor asks, on its own clock."""
             budgets.append(timeout)
+            left.append(limit - clock.time())
+            cap = time.monotonic() + 60
             end = float("inf") if timeout is None else clock.monotonic() + timeout
             while True:
                 try:
@@ -303,6 +305,8 @@ def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
                 except subprocess.TimeoutExpired:
                     if clock.monotonic() >= end:
                         raise
+                if time.monotonic() >= cap:
+                    pytest.fail(f"child still running after 60 real seconds, with a timeout of {timeout}")
                 for flag in [flag for flag in spend if gates[flag].with_suffix(".active").exists()]:
                     skipped.append(spend.pop(flag))
                     if flag == "--stdin":
@@ -310,8 +314,12 @@ def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
 
     monkeypatch.setattr(supervisor, "time", clock)
     monkeypatch.setattr(subprocess, "Popen", Child)
-    code, result = example.run("shared-budget", deadline=time.time() + 1000)
+    limit = time.time() + 1000
+    code, result = example.run("shared-budget", deadline=limit)
     assert not spend, "a phase never reached its compiler"
+    assert None not in budgets, "a phase got no timeout"
+    for budget, rest in zip(budgets[:2], left[:2], strict=True):
+        assert budget == pytest.approx(rest, abs=1), "a phase got a budget other than what is left of the deadline"
     validation, proof_check, *_ = budgets
     assert 900 < validation <= 1000
     assert 0 < proof_check <= 100, "the proof check got more than validation left"
