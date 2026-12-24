@@ -4,7 +4,7 @@ import pytest
 
 from earnest import specs
 from tests.open_changes_support import MAIN, delta, item, main, rename_section, section
-from tests.sarif import located, results, run_earnest
+from tests.sarif import located, results, run_earnest, write
 
 
 DELTA = delta("preview")
@@ -72,17 +72,6 @@ def _at(*problems):
             "pair FROM with a TO heading in the same section",
             id="destination-without-a-name",
         ),
-    ],
-)
-def test_a_conflicting_or_unpaired_edit_names_its_directive_and_its_repair(files_repo, change, line, subject, fix):
-    found = _preview(files_repo, change, item(1), item(2))
-    assert found.invalid
-    assert _problems(found) == _at((line, subject, fix))
-
-
-@pytest.mark.parametrize(
-    ("change", "line", "subject", "fix"),
-    [
         pytest.param(
             section("REMOVED", "### Requirement: count  1"),
             3,
@@ -106,7 +95,9 @@ def test_a_conflicting_or_unpaired_edit_names_its_directive_and_its_repair(files
         ),
     ],
 )
-def test_a_missing_target_or_a_taken_destination_names_the_heading_in_the_way(files_repo, change, line, subject, fix):
+def test_an_edit_that_cannot_be_applied_names_its_line_its_heading_and_its_repair(
+    files_repo, change, line, subject, fix
+):
     found = _preview(files_repo, change, item(1), item(2))
     assert found.invalid
     assert _problems(found) == _at((line, subject, fix))
@@ -168,8 +159,7 @@ def test_a_renamed_requirement_keeps_its_findings_under_its_new_heading_as_after
         unstated.replace("Requirement: Count 2", "Requirement: Total"),
     )
     after = tmp_path / "after"
-    (after / MAIN).parent.mkdir(parents=True)
-    (after / MAIN).write_text(archived, encoding="utf-8")
+    write(after, MAIN, archived)
     baseline = run_earnest(after, "lint")
 
     assert (previewed.returncode, results(previewed)) == (baseline.returncode, results(baseline))
