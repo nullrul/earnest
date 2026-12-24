@@ -280,6 +280,15 @@ def test_a_repeated_test_is_named_whole_also_in_a_folder_with_a_bracket(tmp_path
 
 
 # [utest->earnest-req-33]
+def test_a_required_location_registered_in_a_loop_is_refused_in_a_folder_with_a_bracket(tmp_path):
+    path = "tests/[#1]/a.test.ts"
+    node = f"{path}::2:1"
+    run = Run(tmp_path, {path: FILES[TEST]}, required=(node,))
+    message = f"{node} is registered more than once, so its evidence is ambiguous"
+    assert run.refusal(cases=[case(f"{node}[#1]")]) == message
+
+
+# [utest->earnest-req-33]
 def test_an_accepted_case_keeps_arm_zero_and_the_first_300_characters_of_its_message(tmp_path):
     found = Run(tmp_path).one(case(excluded={SRC: [[0, 2]]}, message="x" * 301))
     assert found.excluded == frozenset({(SRC, 0, 2)})

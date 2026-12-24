@@ -416,7 +416,7 @@ class _Reader:
         """A loop may repeat an optional test, but one tagged location or one example names one execution."""
         names = Counter(case.node for case in cases)
         for name, count in names.items():
-            base = name.partition("[#")[0] if name.endswith("]") else name
+            base = re.sub(r"\[#\d+\]\Z", "", name)  # only the last suffix, for a path can hold "[#" too
             if count > 1 or (base != name and base in self.inputs.required):
                 _stop(f"{base} is registered more than once, so its evidence is ambiguous")
         selected = self.request["selected"]
