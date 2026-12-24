@@ -405,3 +405,7 @@ def _check(
         comparison=comparison,
     )
     return _report(index, levels, findings, run)
+
+
+if __name__ == "__main__":  # without this, `python -m earnest.cli` runs nothing and exits 0, which reads as a pass
+    sys.exit(main())
