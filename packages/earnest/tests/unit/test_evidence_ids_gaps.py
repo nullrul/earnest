@@ -413,7 +413,8 @@ def test_mutmut_predicts_each_change_of_the_copy_at_its_line_and_no_other_run_re
 
 
 # [utest->earnest-req-4]
-def test_mutation_targets_are_predicted_from_utf8_sources_in_any_locale(tmp_path):
+def test_the_caller_of_the_mutant_prediction_reads_the_sources_as_utf8_in_any_locale(tmp_path):
+    # Only the reads in the process that calls _targets are checked: its mutmut child is in UTF-8 mode anyway.
     files = package(tmp_path)
     code = "import sys; from pathlib import Path; from earnest import evidence as e; "
     code += "print(len(e._targets(Path(sys.argv[1]), 'shop-req-1', sys.argv[2:])))"

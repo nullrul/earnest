@@ -55,7 +55,7 @@ def with_jest(files_repo):
     return repo
 
 
-def stubbed_runs(monkeypatch, python=None, jest=None):
+def stubbed_runs(monkeypatch, python=None):
     """Replace both campaigns and the look for mutmut, and return the selections that the Python run gets."""
     selections = []
 
@@ -65,7 +65,7 @@ def stubbed_runs(monkeypatch, python=None, jest=None):
 
     monkeypatch.setattr(evidence, "_tool", lambda: TOOL)
     monkeypatch.setattr(evidence, "_campaign", campaign)
-    monkeypatch.setattr(evidence, "_jest_campaign", lambda *_: jest or evidence._Found())
+    monkeypatch.setattr(evidence, "_jest_campaign", lambda *_: evidence._Found())
     return selections
 
 
@@ -389,9 +389,9 @@ def test_a_mutation_run_that_takes_exactly_its_limit_is_not_over_it():
 # What the check reports.
 
 
-def told(repo, *mutants, failing=(), doubts=None):
+def told(repo, *mutants, failing=()):
     """Return the messages of the findings of this evidence."""
-    found = evidence.Evidence(TOOL, failing, mutants, doubts=doubts or {})
+    found = evidence.Evidence(TOOL, failing, mutants)
     return [each.message for each in evidence.evidence_failed(repo, scanned(repo), found)]
 
 
@@ -567,12 +567,13 @@ def test_python_code_cannot_be_bound_without_mutmut(files_repo):
 
 
 # [utest->earnest-req-5]
-def test_a_file_whose_name_is_not_utf_8_can_be_measured(tmp_path):
-    path = os.fsdecode(b"caf\xe9.py")
-    (tmp_path / path).write_text("x = 1\n")
+def test_a_file_whose_name_is_not_utf_8_can_be_measured(tmp_path, monkeypatch):
+    path = os.fsdecode(b"caf\xe9.py")  # never created: a macOS disk refuses such a name
     region = [Region(Id("shop", "req", 1), path, 1, 1)]
+    content = {path: b"x = 1"}
+    monkeypatch.setattr(evidence.judge, "region_bytes", lambda _, each: content[each.path])
     before = evidence.region_hash(tmp_path, region)
-    (tmp_path / path).write_text("x = 2\n")
+    content[path] = b"x = 2"
     assert evidence.region_hash(tmp_path, region) != before
 
 
