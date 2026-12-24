@@ -81,6 +81,9 @@ def test_a_pytest_case_stays_one_when_its_parameter_looks_like_a_jest_node():
     lookalike = "tests/test_names.py::TestName::test_name[src/sign.ts::3:1[4]"  # the parameter ends before the last "]"
     assert not jest_runner.is_node(lookalike)
     assert evidence.test_name(lookalike) == "tests/test_names.py::TestName::test_name"
+    in_folder = "tests/a::b/test_names.py::test_name[src/sign.ts::3:1[4]"  # the folder holds the separator too
+    assert not jest_runner.is_node(in_folder)
+    assert evidence.test_name(in_folder) == "tests/a::b/test_names.py::test_name"
 
 
 # [utest->earnest-req-33]

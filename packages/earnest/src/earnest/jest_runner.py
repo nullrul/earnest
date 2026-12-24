@@ -50,8 +50,6 @@ _REPLACEMENTS = {
 }
 _PUNCTUATOR = re.compile(r">>>=?|<<=?|>>=?|[!=]==?|[<>]=|=>|\+[+=]|-[-=]|[-+<>]")
 _BRIDGE = Path(__file__).resolve().with_name("jest_bridge.cjs")
-# What follows the file in a Jest case name. test_name drops the brackets.
-_PLACE = re.compile(r"(?:[0-9]+:[0-9]+|unlocated)(?:\[#?[0-9]+\])?")
 _VERSION = re.compile(r"([0-9]+)\.[0-9]+\.[0-9]+[\w.+-]*")
 # Settings that would steer the controlled run, and the judge's own settings, which no test needs.
 _WITHHELD = ("EARNEST_", "ANTHROPIC_", "CLAUDE_", "JEST_", "NODE_OPTIONS", "NODE_PATH", "BABEL_ENV")
@@ -172,14 +170,13 @@ def _node() -> str:
 def case_file(name: str) -> str:
     """Return the file in the case name of either runner, whose path can hold "::" for Jest.
 
-    A Jest place holds no "::", but a pytest parameter can hold any text, also a whole Jest name. So a name that starts
-    with a Python file and has a bracket before its last "::" is a pytest one.
+    A Jest name is cut at its last "::", as its place holds none. A pytest parameter can hold any text, also a whole
+    Jest name, so a name with a bracket after ".py::" is cut at its first "::".
     """
-    first = name.partition("::")[0]
-    path, _, place = name.rpartition("::")
-    if PurePosixPath(path).suffix not in adapters.TYPESCRIPT or not _PLACE.fullmatch(place):
-        return first
-    return first if first.endswith(".py") and "[" in path else path
+    path = name.rpartition("::")[0]
+    if PurePosixPath(path).suffix in adapters.TYPESCRIPT and "[" not in path.partition(".py::")[2]:
+        return path
+    return name.partition("::")[0]
 
 
 def is_node(name: str) -> bool:
