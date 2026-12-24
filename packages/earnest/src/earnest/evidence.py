@@ -1709,8 +1709,9 @@ def _configure(copy: Path, files: Sequence[str], tests: Sequence[str], options: 
     if config.has_section("mutmut"):
         msg = "evidence: setup.cfg has its own [mutmut], which Earnest's section would replace"
         raise EvidenceError(msg)
-    # every top-level entry, so the tests find what they need beside `src/` and `tests/`, such as a `pytest.ini`
-    entries = sorted({path.name for path in copy.iterdir()} | {"setup.cfg"})
+    # every top-level entry, so the tests find what they need beside `src/` and `tests/`, such as a `pytest.ini`.
+    # A `setup.cfg` that only the section below creates is not one yet: mutmut always copies that file.
+    entries = sorted(path.name for path in copy.iterdir())
     if any("\n" in value or "\r" in value for value in (*files, *entries, *tests)):
         msg = "evidence: mutmut cannot represent a path containing a line break"
         raise EvidenceError(msg)
