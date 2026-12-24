@@ -20,6 +20,7 @@ import hashlib
 import os
 import pickle
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,6 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import inf
 from pathlib import Path, PurePosixPath
-from typing import Any
 from unittest import mock
 
 from earnest import (
@@ -56,6 +56,9 @@ _BINDINGS = re.compile(
     r"^from pytest_bdd import (?:\([^)]*|.*)\bscenarios?\b", re.MULTILINE
 )
 _RETIRED = re.compile(r"retired (?P<id>[a-z0-9-]+-req-[1-9][0-9]*): (?P<reason>\S.*)")
+
+# pytest's exit codes when it collected tests, met an error in some files, or found none
+_COLLECTED = (0, 2, 5)
 
 type Line = tuple[str, int]  # a file and a line
 type Block = tuple[str, int]  # a file and the first line of a statement
@@ -285,15 +288,52 @@ def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
     return [evidence.within(folder, name) for name in (*left, *files)]
 
 
+def collected(copy: Path, options: list[str], folder: str, root: Path) -> list[str]:
+    """Return the cases that pytest collects by the project's own settings, named from the test folder.
+
+    A file with a collection error adds none, so the tests in it are missing for their own requirements alone.
+    """
+    path = os.pathsep.join(evidence.python_path(root, copy.resolve()))
+    env = evidence._environment() | ({"PYTHONPATH": path} if path else {})
+    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"]
+    command += ["-o", f"addopts={shlex.join(options)}", "--rootdir=."]
+    # The number replaces any -q or -v of the project, so that each case is one line
+    command += ["--collect-only", "--verbosity=-1"]
+    done = evidence._process(command, copy / folder, env)
+    if done is None:
+        message = "pytest timed out while it collected the tests"
+        raise GuardError(message)
+    out = done.stdout.decode(errors="replace")
+    if done.returncode not in _COLLECTED:
+        rest = (out + done.stderr.decode(errors="replace"))[-1000:]
+        message = (
+            f"pytest cannot collect the tests, exit code {done.returncode}: {rest}"
+        )
+        raise GuardError(message)
+    return [line for line in out.splitlines() if "::" in line]
+
+
 def run_only(tests: Sequence[str]) -> Callable[..., pytest_runner.RunnerResult]:
-    """Return a stand-in for `pytest_runner.run` that runs these tests alone, through that function itself."""
+    """Return a stand-in for `pytest_runner.run` that runs these tests alone, through that function itself.
+
+    pytest runs a test that is named to it even if the project's settings no longer collect it, and stops at a name
+    that it cannot find. So a test that a whole run does not collect is not named, and counts as missing.
+    """
     original = pytest_runner.run
 
-    def run(copy: Path, options: list[str], *rest: Any) -> pytest_runner.RunnerResult:
+    def run(
+        copy: Path, options: list[str], binding: str, test_folder: str, root: Path
+    ) -> pytest_runner.RunnerResult:
+        cases = collected(copy, options, test_folder, root)
+        known = {case.partition("[")[0] for case in cases}
+        known |= {case.partition("::")[0] for case in cases}
+        found = [test for test in tests if test in known]
+        if not found:  # an empty list of names would run every test
+            return pytest_runner.RunnerResult((), {}, (), set())
         with tempfile.TemporaryDirectory(prefix="earnest-guard-") as folder:
             names = Path(folder) / "tests"
-            names.write_text("\n".join(tests), encoding="utf-8")
-            return original(copy, [*options, f"@{names}"], *rest)
+            names.write_text("\n".join(found), encoding="utf-8")
+            return original(copy, [*options, f"@{names}"], binding, test_folder, root)
 
     return run
 

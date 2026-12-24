@@ -128,6 +128,29 @@ def test_an_unlisted_requirement_with_an_unmet_test_is_left_out_and_catches_noth
     assert "survives the tests of every requirement" in err
 
 
+def test_a_test_that_the_project_no_longer_collects_is_missing_for_a_guarded_requirement(guard, project):
+    root = project(EXACT, listed=[FIRST])
+    (root / "tests/test_counter_1.py").rename(root / "tests/checks_1.py")
+    code, _, err = guard(root, "plan", guard.work / "plan.pkl")
+    assert code == 1
+    assert "a guarded requirement has an unmet test" in err
+    assert "tests/checks_1.py::test_count" in err
+
+
+@pytest.mark.parametrize(
+    "line", ["del test_count", "import pytest\npytest.skip('no tool', allow_module_level=True)", "raise ValueError"]
+)
+def test_an_unlisted_test_that_pytest_cannot_find_leaves_out_its_own_requirement_alone(guard, project, line):
+    root = project(EXACT, listed=[FIRST])
+    path = "tests/test_counter_2.py"
+    write(root, path, f"{read(root, path)}\n\n{line}\n")
+    code, out, err = all_steps(guard, root)
+    assert (code, err) == (0, "")
+    assert f"{FIRST}: evidenced offline" in out
+    code, out, _ = guard(root, "plan", guard.work / "plan.pkl")
+    assert f"Left out, since their own tests do not all pass on their code: {SECOND}" in out
+
+
 def test_a_guarded_requirement_that_lost_its_test_tag_fails_before_any_test_runs(guard, project):
     root = project()
     write(root, "tests/test_counter_1.py", read(root, "tests/test_counter_1.py").replace("utest->", "test "))
