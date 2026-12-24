@@ -8,6 +8,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import tests.conftest
+from earnest import specs
+from earnest.adapters import typescript
 
 
 @pytest.mark.parametrize("send", ["kill", "killpg"])
@@ -23,6 +25,23 @@ def test_a_signal_to_a_real_process_still_goes_through():
     with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, start_new_session=True) as child:
         os.killpg(child.pid, 0)  # pytest's own group can be 0 or 1, as in a container without an init
         child.communicate(b"\n")
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "read"),
+    [
+        (typescript._Lexer, "emit", lambda: typescript.scan("a")),
+        (specs, "_line_end", lambda: specs._shown_lines([specs.Line(1, "<!-- a -->")], frozenset())),
+    ],
+    ids=["typescript", "specs"],
+)
+def test_a_reader_that_stands_still_fails_its_test_and_only_one_call_counts(monkeypatch, owner, name, read):
+    monkeypatch.setattr(tests.conftest, "_TURNS", 100)
+    for _ in range(200):
+        read()
+    monkeypatch.setattr(owner, name, lambda *_: 0)
+    with pytest.raises(pytest.fail.Exception, match="does not end: it took more than 100 turns"):
+        read()
 
 
 def test_a_fixture_copy_and_an_overlay_hold_the_project_s_files_alone(tmp_path, monkeypatch, fixture_repo):
