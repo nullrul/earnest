@@ -366,9 +366,9 @@ def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
         return []
     # A file ast cannot read, which pytest cannot import either: the line scan still names its tests.
     try:
-        # The parse alone is muted: a warning about a test file is not ours to print.
+        # The parse alone is muted: a SyntaxWarning in a test file is not ours to print.
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+            warnings.simplefilter("ignore", SyntaxWarning)
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _scanned_ids(path, text.split("\n"), first, last)
@@ -1063,7 +1063,7 @@ def _hidden(
         raise EvidenceError(msg) from error
     if not files:
         return [], {}
-    with tempfile.TemporaryDirectory() as temporary:
+    with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
         (Path(temporary) / "files.json").write_bytes(json.dumps(files).encode())
         # mutmut reads its settings on the first use
         (Path(temporary) / "setup.cfg").write_bytes(b"[mutmut]\nsource_paths = .\n")
@@ -1117,7 +1117,7 @@ def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
     lines = source.split("\n")
     skipped = []
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+        warnings.simplefilter("ignore", SyntaxWarning)
         tree = ast.parse(source)
     classes = (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
     owners = {method: f"{owner.name}." for owner in classes for method in owner.body}
@@ -1829,7 +1829,7 @@ def _change(
 
     def text(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
         head, *rest = lines[node.lineno - 1 : node.end_lineno or node.lineno]
-        return "\n".join([head.replace(node.name, original[qualified].name), *rest])
+        return "\n".join([head.replace(node.name, original[qualified].name, 1), *rest])
 
     unchanged, changed = text(variants[f"{prefix}{base}__mutmut_orig"]), text(variants[prefix + name])
     return Change(qualified, original[qualified].lineno, unchanged, changed)

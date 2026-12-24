@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import warnings
 
 import pytest
 
@@ -21,11 +22,16 @@ ITEMS = Specs(items=(Item(Id("shop", "req", 1), "openspec/specs/a/spec.md", 9),)
 TEST_FILE = "tests/test_n.py"
 
 
-def tagged(root, data):
-    """Return the pytest node ids that the tags of one test file with these bytes give."""
+def indexed(root, data):
+    """Write one test file with these bytes, and return the index of its tags."""
     (root / "tests").mkdir()
     (root / TEST_FILE).write_bytes(data)
-    return evidence.tagged_tests(root, build_index(ITEMS, adapters.scan(root)), {("req", 1)})
+    return build_index(ITEMS, adapters.scan(root))
+
+
+def tagged(root, data):
+    """Return the pytest node ids that the tags of one test file with these bytes give."""
+    return evidence.tagged_tests(root, indexed(root, data), {("req", 1)})
 
 
 # [utest->earnest-req-33]
@@ -61,8 +67,12 @@ def test_a_test_file_with_a_syntax_error_still_names_the_tagged_tests(tmp_path):
 
 # [utest->earnest-req-33]
 def test_a_test_file_with_an_unknown_escape_gives_its_tests_without_a_warning(tmp_path):
-    text = f'# [utest->{REQ}]\ndef test_one():\n    assert "\\d"\n'
-    assert tagged(tmp_path, text.encode()) == [f"{TEST_FILE}::test_one"]
+    index = indexed(tmp_path, f'# [utest->{REQ}]\ndef test_one():\n    assert "\\d"\n'.encode())
+    # Recorded, not raised: a raised warning would be a SyntaxError, which the line scan hides.
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        assert evidence.tagged_tests(tmp_path, index, {("req", 1)}) == [f"{TEST_FILE}::test_one"]
+    assert seen == []
 
 
 def hidden(root, files, regions=None):
@@ -94,9 +104,10 @@ def test_a_file_with_a_byte_order_mark_is_searched_for_pragmas(tmp_path):
 
 
 # [utest->earnest-req-67]
-def test_the_pragmas_of_every_file_are_reported(tmp_path):
-    found = hidden(tmp_path, {"one.py": ONE_HIDDEN, "two.py": ONE_HIDDEN})
-    assert places(found) == [("one.py", 2), ("two.py", 2)]
+def test_the_pragmas_of_every_file_are_reported_on_its_own_measured_lines(tmp_path):
+    source = f"def f(n):\n    a = n + 1{PRAGMA}\n    return a + 2{PRAGMA}\n"
+    found = hidden(tmp_path, {"one.py": source, "two.py": source}, [("one.py", 2, 2), ("two.py", 3, 3)])
+    assert places(found) == [("one.py", 2), ("two.py", 3)]
 
 
 # [utest->earnest-req-67]
@@ -111,7 +122,7 @@ def test_only_the_measured_lines_are_reported(tmp_path):
     [
         ("def f(n): return n + 1  # pragma: no cover\n", [1]),
         ("def f(n):\n    return n + 1  # pragma: no cover", [2]),
-        ('def f(n):\n    # no pragma\n    return n + 1, "# pragma: no cover"\n', []),
+        ('def f(n):\n    return n + 1, "# pragma: no cover"  # no pragma\n', []),
     ],
     ids=["first line", "last line without a newline", "another comment and a string"],
 )
@@ -139,7 +150,7 @@ def test_the_search_does_not_join_a_coverage_run_that_is_going(tmp_path, monkeyp
     assert list(data.iterdir()) == []
 
 
-# [utest->earnest-req-67]
+# [utest->earnest-req-106]
 def test_a_search_that_times_out_is_an_evidence_error_that_names_the_files(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.001)
     with pytest.raises(evidence.EvidenceError, match=r"could not tell what it leaves out of one\.py, two\.py$"):
@@ -215,10 +226,10 @@ class Box:
 """
 
 
-def variants(root):
-    """Return the mutants that the installed mutmut makes of MUTATED, as the evidence run reads them."""
+def variants(root, source):
+    """Return the mutants that the installed mutmut makes of source, as the evidence run reads them."""
     write(root, "setup.cfg", "[mutmut]\nsource_paths = .\n")
-    write(root, CODE, MUTATED)
+    write(root, CODE, source)
     done = subprocess.run(
         [sys.executable, "-I", "-c", evidence._TARGETS, CODE], cwd=root, capture_output=True, text=True, check=True
     )
@@ -228,7 +239,7 @@ def variants(root):
 
 # [utest->earnest-req-4]
 def test_each_mutant_names_its_function_its_line_and_what_it_changes(tmp_path):
-    found = variants(tmp_path)
+    found = variants(tmp_path, MUTATED)
     total, size = ("total__mutmut_sum", 2), ("Box.size__mutmut_n", 8)
     assert sorted((each.change.name, each.change.first, each.line, *each.edit) for each in found) == [
         (*size, 9, "return n - 1", "return n + 1"),
@@ -239,6 +250,13 @@ def test_each_mutant_names_its_function_its_line_and_what_it_changes(tmp_path):
     first = min((each for each in found if each.line == 3), key=lambda each: each.key)
     assert first.change.original == "def total__mutmut_sum(a, b):\n    first = a\n    return first + b"
     assert first.change.mutated == "def total__mutmut_sum(a, b):\n    first = None\n    return first + b"
+
+
+# mutmut's fourth mutant has the name that the default holds, which is no part of the change.
+# [utest->earnest-req-4]
+def test_a_default_that_holds_a_mutants_name_moves_no_line(tmp_path):
+    found = variants(tmp_path, 'def f(n, key="x_f__mutmut_4"):\n    a = n\n    return a + 1\n')
+    assert [(each.line, each.edit[1]) for each in found if each.key.endswith("__mutmut_4")] == [(3, "return a - 1")]
 
 
 def quoted(root, data):
