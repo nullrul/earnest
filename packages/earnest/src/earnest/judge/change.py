@@ -136,7 +136,7 @@ def pair(old: Sequence[Part], new: Sequence[Part]) -> tuple[Pair, ...]:
     )
 
 
-def diff(old: str, new: str, old_first: int = 1, new_first: int = 1) -> str:
+def diff(old: str, new: str, old_first: int, new_first: int) -> str:
     """Return the unified diff of two region texts with as many context lines as the longer one, and no file header.
 
     The header counts from each region's first file line, so a line it gives is a line of the file.
@@ -146,18 +146,9 @@ def diff(old: str, new: str, old_first: int = 1, new_first: int = 1) -> str:
     lines = lines[2:]  # the first two lines name the files, and there are none
     if not lines:
         return ""
-    lines[0] = re.sub(
-        r"-(\d+)(,\d+)? \+(\d+)",
-        lambda m: f"-{_start(m[1], old_first)}{m[2] or ''} +{_start(m[3], new_first)}",
-        lines[0],
-        count=1,
-    )
+    # the context holds both texts whole, so the one hunk starts at the first line of each side
+    lines[0] = re.sub(r"-\d+(,\d+)? \+\d+", rf"-{old_first}\1 +{new_first}", lines[0])
     return "\n".join(lines)
-
-
-def _start(shown: str, first: int) -> int:
-    """Return a hunk start counted from a region's first file line; a side with no lines shows 0 and keeps that line."""
-    return first if shown == "0" else int(shown) + first - 1
 
 
 def _places(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:
