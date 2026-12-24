@@ -381,7 +381,7 @@ def run_shard(root: Path, plan: Plan, digest: str, number: int) -> Result:
     source = evidence._KeyInputs(root, index, evidence._tool())
     inputs = {req: source.key(item) for req, (item, _) in {**listed, **callers}.items()}
     found = evidence._python_campaign(source, listed, inputs, every=False)
-    open_ = evidence._open_survivors(index, listed, found.mutants)
+    open_ = evidence._open_survivors(index, found.mutants)
     print(
         f"survivors under the tests of the listed requirements: {dict(open_)}",
         flush=True,
