@@ -263,8 +263,12 @@ mutants are left out, the number of workers can change which survivors are shown
 result is reached (exit 2 instead of 1). It never makes a pass.
 
 A check stops with exit 2 and saves nothing when a worker finishes neither a test nor a mutant for 15 minutes, or when the
-whole run takes longer than `time_limit` times the number of requirements whose tests run Python code. Neither is ever a pass. Every
-other run of pytest or a tool has 15 minutes in total, and so does each run of [Jest](#check-typescript-with-jest), whose changes these settings do not touch.
+whole run takes longer than `time_limit` times the number of requirements whose tests run Python code. Neither is ever a pass.
+
+The first pytest run of a check, before any mutant, stops in the same way when it finishes no test phase (the setup, call
+or teardown of a case) for 15 minutes, or when it takes more than 4 hours in total. No setting changes these two limits.
+Every other run of a tool has 15 minutes in total, and so does each run of [Jest](#check-typescript-with-jest), whose
+changes these settings do not touch.
 
 ### Mark an equivalent mutant
 
