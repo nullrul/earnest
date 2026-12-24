@@ -183,10 +183,8 @@ def settings(root: Path) -> Settings:
         _refuse_setting(f"cannot read it: {error}")
     unknown = sorted(data.keys() - _SETTINGS.keys())
     for name, table in data.items():
-        if not isinstance(table, dict):
-            unknown.append(f"a plain `{name}`")
-        elif name in _SETTINGS:
-            unknown += sorted(table.keys() - _SETTINGS[name])
+        if name in _SETTINGS:
+            unknown += sorted(table.keys() - _SETTINGS[name]) if isinstance(table, dict) else [f"a plain `{name}`"]
     if unknown:
         _refuse_setting(
             "only `folder` under `[pytest]`, and `workers` and `time_limit` under `[mutation]`, can be set, not "
@@ -1099,7 +1097,9 @@ def _excluded(source: str) -> list[int]:
         if token.type == tokenize.COMMENT and re.search(_NO_COVER, token.string):
             lines[token.start[0] - 1] += mark  # still within the comment
     parser = PythonParser(text="\n".join(lines), exclude=mark)
-    parser.parse_source()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        parser.parse_source()
     return [line for line, _ in enumerate(lines, 1) if parser.first_line(line) in parser.excluded]
 
 
@@ -1600,6 +1600,7 @@ def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
         return
     target = file.resolve()
     base = root.resolve()
+    reason = "outside the project"
     if target.is_relative_to(base):
         relative = target.relative_to(base)
         visible = not any(part.startswith(".") for part in relative.parts)
@@ -1607,7 +1608,13 @@ def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
             return
         if path in active and relative.suffix == ".md" and visible and target.is_file():
             return
-    msg = f"evidence: cannot verify linked input {path}"
+        if not visible:
+            reason = "into a hidden folder or to a hidden file"
+        elif path in active:  # such a target can be bound as data, but not as a spec
+            reason = "to no `.md` file"
+        else:
+            reason = "to a file that is not a bound input"
+    msg = f"evidence: cannot verify linked input {path}: the link leads {reason}"
     raise EvidenceError(msg)
 
 
@@ -1797,7 +1804,10 @@ def _code(code: object) -> int | None:
 def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     """Return the functions of a module, and the methods of its classes as `Class.method`, by name."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    for node in ast.parse(text).body:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        tree = ast.parse(text)
+    for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             found[node.name] = node
         elif isinstance(node, ast.ClassDef):

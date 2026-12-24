@@ -133,6 +133,13 @@ def test_no_cover_is_found_on_the_lines_that_it_excludes(tmp_path, source, lines
     assert all(does.endswith("move the pragma to lines that no test runs, or remove it") for _, _, does in pragmas)
 
 
+# A warning would fail the test, as any warning here does.
+# [utest->earnest-req-67]
+def test_no_cover_is_found_in_a_file_with_an_unknown_escape_without_a_warning(tmp_path):
+    source = 'def f():\n    return "\\d"  # pragma: no cover\n'
+    assert places(hidden(tmp_path, {CODE: source})) == [(CODE, 2)]
+
+
 # [utest->earnest-req-67]
 def test_a_pythonpath_of_the_caller_does_not_change_the_search(tmp_path, monkeypatch):
     write(tmp_path, "other/mutmut/__init__.py", "raise ImportError('not the installed mutmut')\n")
@@ -257,6 +264,15 @@ def test_each_mutant_names_its_function_its_line_and_what_it_changes(tmp_path):
 def test_a_default_that_holds_a_mutants_name_moves_no_line(tmp_path):
     found = variants(tmp_path, 'def f(n, key="x_f__mutmut_4"):\n    a = n\n    return a + 1\n')
     assert [(each.line, each.edit[1]) for each in found if each.key.endswith("__mutmut_4")] == [(3, "return a - 1")]
+
+
+# A warning would fail the test, as any warning here does.
+# [utest->earnest-req-4]
+def test_the_mutants_of_a_file_with_an_unknown_escape_are_read_without_a_warning(tmp_path):
+    write(tmp_path, "setup.cfg", "[mutmut]\nsource_paths = .\n")
+    write(tmp_path, CODE, 'def f(n):\n    a = "\\d"\n    return n + 1\n')
+    _, mutants = evidence._targets(tmp_path, REQ, [CODE])[CODE]
+    assert 3 in {each.line for each in mutants}
 
 
 def quoted(root, data):
