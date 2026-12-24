@@ -124,6 +124,13 @@ def test_the_refusal_says_what_can_be_set_and_lists_every_unknown_key(tmp_path):
     assert str(refused.value) == f"evidence: earnest.toml: {allowed}, not more, other"
 
 
+# [utest->earnest-req-60]
+def test_an_unknown_plain_key_is_named_once(tmp_path):
+    write(tmp_path, "earnest.toml", "other = 1\n")
+    with pytest.raises(evidence.EvidenceError, match=r"can be set, not other$"):
+        evidence.settings(tmp_path)
+
+
 # [utest->earnest-req-105]
 def test_one_worker_and_a_limit_of_one_second_are_valid_settings(tmp_path):
     write(tmp_path, "earnest.toml", "[mutation]\nworkers = 1\ntime_limit = 1\n")

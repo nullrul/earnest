@@ -181,10 +181,8 @@ def settings(root: Path) -> Settings:
         _refuse_setting(f"cannot read it: {error}")
     unknown = sorted(data.keys() - _SETTINGS.keys())
     for name, table in data.items():
-        if not isinstance(table, dict):
-            unknown.append(f"a plain `{name}`")
-        elif name in _SETTINGS:
-            unknown += sorted(table.keys() - _SETTINGS[name])
+        if name in _SETTINGS:
+            unknown += sorted(table.keys() - _SETTINGS[name]) if isinstance(table, dict) else [f"a plain `{name}`"]
     if unknown:
         _refuse_setting(
             "only `folder` under `[pytest]`, and `workers` and `time_limit` under `[mutation]`, can be set, not "
