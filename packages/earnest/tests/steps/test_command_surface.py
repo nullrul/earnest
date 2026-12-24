@@ -9,6 +9,7 @@ from pytest_bdd import given, scenarios, then, when
 
 from earnest import cli
 from tests.spec_text import block, spec
+from tests.surface_support import Stream, default_handlers, raise_if_handled
 
 
 scenarios("command_surface.feature")
@@ -19,23 +20,6 @@ _UNTESTED = spec(block("A", "shop-req-1", "shop-scn-1"))  # no code and no test,
 @pytest.fixture
 def repo(files_repo):
     return files_repo({"openspec/specs/a/spec.md": _UNTESTED})
-
-
-class _Stream(io.StringIO):
-    """A stdout or stderr over a file of its own, which a command can point elsewhere. Writes fail with any error."""
-
-    def __init__(self, path, error=None):
-        super().__init__()
-        self.error = error
-        self.file = os.open(path, os.O_WRONLY | os.O_CREAT)
-
-    def write(self, text):
-        if self.error:
-            raise self.error
-        return super().write(text)
-
-    def fileno(self):
-        return self.file
 
 
 def _lint(repo, out, err):
@@ -53,11 +37,7 @@ def _refused(repo, args):
 
 @given("the coding agent has a project with the signal handlers of a fresh process", target_fixture="numbers")
 def fresh_handlers():
-    numbers = [signal.SIGTERM, signal.SIGHUP]
-    before = [signal.signal(number, signal.SIG_DFL) for number in numbers]
-    yield numbers
-    for number, handler in zip(numbers, before, strict=True):
-        signal.signal(number, handler)
+    yield from default_handlers()
 
 
 @when("earnest lint receives SIGTERM in one run and SIGHUP in another", target_fixture="runs")
@@ -67,10 +47,7 @@ def interrupted_runs(repo, numbers, monkeypatch):
     for number in numbers:
 
         def receive(*args, number=number):
-            # without this look, a missing handler would end the test run itself
-            if signal.getsignal(number) is not signal.default_int_handler:
-                pytest.fail(f"signal {number} would end the process without unwinding")
-            signal.raise_signal(number)
+            raise_if_handled(number)
             return read(*args)
 
         monkeypatch.setattr(cli.specs, "read", receive)
@@ -96,9 +73,9 @@ def failing_project(repo):
 
 def _unwritable(repo, tmp_path, error):
     """Run lint with a stdout that fails with error, and return the exit code and stderr."""
-    out, err = _Stream(tmp_path / "stdout", error), _Stream(tmp_path / "stderr")
+    out, err = Stream(tmp_path / "stdout", write_error=error), Stream(tmp_path / "stderr")
     try:
-        return _lint(repo, out, err), err.getvalue()
+        return _lint(repo, out, err), err.text
     finally:
         os.close(out.file)
         os.close(err.file)

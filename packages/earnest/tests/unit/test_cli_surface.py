@@ -4,22 +4,21 @@ import errno
 import io
 import os
 import signal
-import stat
 import sys
-from pathlib import Path
 
 import pytest
 
 from earnest import cli, evidence
-from tests.equivalent_support import LINE, MARK_LINE, REQ, confirmed
-from tests.open_changes_support import MAIN, delta, item, main, offline, section, tasks
-from tests.sarif import located, record, results, run_earnest, sarif_run, write
+from tests import surface_support
+from tests.equivalent_support import CODE, LINE, MARK_LINE, REASON, REQ, STATEMENT, YES, answers, limited, run
+from tests.open_changes_support import MAIN, WITH_UNUSED, delta, item, main, offline, pending_change, section
+from tests.sarif import located, read, record, results, run_earnest, sarif_run, write
 from tests.spec_text import HEAD, SPEC, block, requirement, spec
+from tests.surface_support import SIGNALS, VALUE, Stream, caught, mutmut, raise_if_handled
 
 
 A_SPEC = {"openspec/specs/a/spec.md": spec(block("A", "shop-req-1", "shop-scn-1"))}
-SIGNALS = ["SIGTERM", "SIGHUP"]
-UNFENCED = "openspec/specs/b/spec.md"  # a second spec whose code fence never closes, which makes the index invalid
+UNFENCED = "openspec/specs/b/spec.md"
 
 
 @pytest.fixture
@@ -32,43 +31,7 @@ def project(files_repo, monkeypatch):
 
 @pytest.fixture
 def default_handlers():
-    """Start from the handlers a fresh Python process has, and put the test runner's own back."""
-    numbers = [getattr(signal, name) for name in SIGNALS]
-    before = [signal.signal(number, signal.SIG_DFL) for number in numbers]
-    yield numbers
-    for number, handler in zip(numbers, before, strict=True):
-        signal.signal(number, handler)
-
-
-class Stream:
-    """A stdout or stderr over a file of its own, whose writes or flushes fail on request."""
-
-    def __init__(self, path, *, write_error=None, flushes=None):
-        """Open the file at path, and set how the writes and flushes fail."""
-        self.file = os.open(path, os.O_WRONLY | os.O_CREAT)
-        self.write_error = write_error
-        self.flushes = flushes  # how many flushes work before the reader goes away
-        self.text = ""
-
-    def write(self, text):
-        if self.write_error:
-            raise self.write_error
-        self.text += text
-
-    def flush(self):
-        if self.flushes is None:
-            return
-        if not self.flushes:
-            raise BrokenPipeError(errno.EPIPE, "Broken pipe")
-        self.flushes -= 1
-
-    def fileno(self):
-        return self.file
-
-    def quiet(self):
-        """Say whether the file descriptor now leads to the null device, so that the shutdown flush cannot fail."""
-        found = os.fstat(self.file)
-        return stat.S_ISCHR(found.st_mode) and found.st_rdev == Path(os.devnull).stat().st_rdev
+    yield from surface_support.default_handlers()
 
 
 @pytest.fixture
@@ -116,13 +79,7 @@ def test_a_closed_stream_ends_the_command_with_exit_2_and_no_output(closed, proj
 def test_a_termination_signal_unwinds_the_run_and_exits_2(name, project, default_handlers, monkeypatch, capsys):
     number = getattr(signal, name)
 
-    def terminate():
-        # without this look, a missing handler would end the test run itself
-        if signal.getsignal(number) is not signal.default_int_handler:
-            pytest.fail(f"{name} would end the process without unwinding")
-        signal.raise_signal(number)
-
-    during_the_run(monkeypatch, terminate)
+    during_the_run(monkeypatch, lambda: raise_if_handled(number))
     assert cli.main(["lint"]) == 2
     assert capsys.readouterr() == ("", "earnest: interrupted\n")
     assert [signal.getsignal(each) for each in default_handlers] == [signal.SIG_DFL, signal.SIG_DFL]
@@ -248,16 +205,37 @@ def test_a_bare_earnest_prints_its_usage_and_runs_nothing(project, monkeypatch, 
     )
 
 
+# at exactly 10 both branches return 10, so this mutant behaves like the original
+SURVIVOR = evidence.Mutant(
+    CODE,
+    LINE,
+    "pkg.limit.x_limit__mutmut_1",
+    0,
+    REQ,
+    evidence.Change("limit", 1, "def limit(n):\n    return n > 10", "def limit(n):\n    return n >= 10"),
+)
+
+
 @pytest.fixture
 def evidenced(tmp_path):
-    """A project after one completed check with a confirmed equivalence mark."""
-    root = tmp_path / "project"
-    confirmed(root)
+    """A project after one completed check with a confirmed equivalence mark, and mutmut stood in for."""
+    root = limited(tmp_path / "project")
+    line = f"**Equivalent**: {REQ} at {SURVIVOR.fingerprint}, {REASON}"
+    write(root, SPEC, read(root, SPEC).replace(STATEMENT, f"{STATEMENT}\n\n{line}"))
+    answers(root, **{f"m{SURVIVOR.fingerprint}": YES})
+    with mutmut(SURVIVOR, evidence.Mutant(CODE, 3, "pkg.limit.x_limit__mutmut_2", 1, REQ)):
+        found = run(root)
+    assert found.returncode == 0, found.stderr
     return root
 
 
 def levels(found):
     return sarif_run(found.stdout)["properties"]["traceLevels"]
+
+
+def break_specs(root):
+    """Add a second spec whose code fence never closes, which makes the index invalid."""
+    write(root, UNFENCED, HEAD + "```\n" + requirement("shop-req-2", "shop-scn-2"))
 
 
 # [utest->earnest-req-62]
@@ -272,7 +250,7 @@ def test_lint_shows_the_confirmed_mark_behind_a_saved_result(evidenced):
 
 # [utest->earnest-req-5]
 def test_lint_credits_no_saved_result_while_the_specs_are_invalid(evidenced):
-    write(evidenced, UNFENCED, HEAD + "```\n" + requirement("shop-req-2", "shop-scn-2"))
+    break_specs(evidenced)
     found = run_earnest(evidenced, "lint")
     assert found.returncode == 1
     assert levels(found)[REQ] == "traced"
@@ -294,7 +272,8 @@ def test_lint_of_a_change_reads_what_the_check_of_that_change_saved(files_repo, 
     write(root, delta("add"), section("ADDED", item(2)))
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     both = {"shop-req-1": "evidenced", "shop-req-2": "evidenced"}
-    done = run_earnest(root, "check", "--change", "add")
+    with mutmut(caught("shop-req-1"), caught("shop-req-2")):
+        done = run_earnest(root, "check", "--change", "add")
     assert (done.returncode, levels(done)) == (0, both)
     saved = record(root)
     assert saved["evidence"] == {}
@@ -306,10 +285,8 @@ def test_lint_of_a_change_reads_what_the_check_of_that_change_saved(files_repo, 
 def pending(files_repo, monkeypatch):
     """A change whose addition still lacks its unit test, beside a function that no test runs."""
     root = files_repo({MAIN: main(item(1))})
-    offline(root, 1, matches={1: "Count 1 works", 2: "Count 2 works"})
-    write(root, "src/pkg/value.py", "def value():\n    return 1\n\n\ndef unused():\n    return 2\n")
-    write(root, delta("add"), section("ADDED", item(2)))
-    write(root, tasks("add"), "- [ ] Add the second count.\n")
+    pending_change(root)
+    write(root, VALUE, WITH_UNUSED)
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     return root
 
@@ -402,7 +379,7 @@ def test_invalid_specs_plan_no_case(files_repo):
     root = files_repo({MAIN: main(item(1))})
     offline(root, 1)
     assert cli.plan_check(root)["cases"]
-    write(root, UNFENCED, HEAD + "```\n" + requirement("shop-req-2", "shop-scn-2"))
+    break_specs(root)
     assert cli.plan_check(root)["cases"] == []
 
 

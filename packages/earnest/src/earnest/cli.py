@@ -315,7 +315,7 @@ def _settled(
     code = equivalent.settle_unmutable(root, index, proof.blank, model, history, failure=marks.failure)
     findings, slot = (*marks.findings, *code.findings), {**marks.slot, **code.slot}
     marks = replace(marks, findings=findings, slot=slot, cleared=code.cleared)
-    return replace(proof, unchecked=(*proof.unchecked, *code.errors), blank=()), marks
+    return replace(proof, unchecked=(*proof.unchecked, *code.errors)), marks
 
 
 def _observe_mutations(

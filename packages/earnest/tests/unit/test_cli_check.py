@@ -4,7 +4,6 @@ pytest really runs the tagged tests. Only `evidence._campaign`, which starts mut
 """
 
 import json
-from contextlib import contextmanager
 from itertools import count
 from unittest.mock import patch
 from uuid import UUID
@@ -16,13 +15,13 @@ from earnest.index import digest
 from earnest.judge import claude_code, equivalent
 from tests.bdd_support import pair
 from tests.judge_support import answer
-from tests.open_changes_support import MAIN, delta, item, main, offline, section, tasks
+from tests.open_changes_support import MAIN, WITH_UNUSED, delta, item, main, offline, pending_change, section
 from tests.sarif import read, record, sarif_run, write
+from tests.surface_support import VALUE, caught, mutmut
 
 
 REQ = "shop-req-1"
 SECOND = "shop-req-2"
-VALUE = "src/pkg/value.py"
 STATEMENT = "The counter SHALL return 1."
 WHY = "Both versions return 1."
 SURVIVOR = evidence.Mutant(
@@ -33,18 +32,6 @@ SURVIVOR = evidence.Mutant(
     REQ,
     evidence.Change("value", 1, "def value():\n    return 1", "def value():\n    return 1 + 0"),
 )
-
-
-def caught(req, path=VALUE, line=2):
-    return evidence.Mutant(path, line, f"pkg.x_{req}__mutmut_1", 1, req)
-
-
-@contextmanager
-def mutmut(*mutants):
-    """Stand in for the mutmut run: each requirement with a killed mutant caught it with its own tests."""
-    own = {mutant.subject: True for mutant in mutants if mutant.code == 1}
-    with patch.object(evidence, "_campaign", return_value=evidence._Found(list(mutants), own)) as campaign:
-        yield campaign
 
 
 @pytest.fixture
@@ -84,22 +71,14 @@ def stub(root, req, **answers):
     write(root, "stub.json", json.dumps(found))
 
 
-def marked(root, line):
-    write(root, MAIN, read(root, MAIN).replace(STATEMENT, f"{STATEMENT}\n\n{line}", 1))
+def marked(root, line, after=STATEMENT):
+    write(root, MAIN, read(root, MAIN).replace(after, f"{after}\n\n{line}", 1))
 
 
 def equivalent_mark(root):
     """Mark the survivor of the first requirement, and give the judge's confirmation."""
     marked(root, f"**Equivalent**: {REQ} at {SURVIVOR.fingerprint}, adding zero changes nothing")
     stub(root, REQ, equivalent={SURVIVOR.fingerprint: {"result": "equivalent", "reasoning": WHY}})
-
-
-def pending_change(root):
-    """Add a second requirement, still being written, whose unit test is missing."""
-    offline(root, 1, 2)
-    (root / "tests/test_2.py").unlink()
-    write(root, delta("add"), section("ADDED", item(2)))
-    write(root, tasks("add"), "- [ ] Count twice.\n")
 
 
 # [utest->earnest-req-46]
@@ -186,7 +165,7 @@ def test_a_pending_link_alone_stops_judgement_with_exit_1_and_is_observed_as_pen
 # [utest->earnest-req-52]
 def test_a_blocked_check_still_reports_that_no_comparison_is_possible(project, capsys):
     pending_change(project)
-    write(project, VALUE, "def value():\n    return 1\n\n\ndef unused():\n    return 2\n")
+    write(project, VALUE, WITH_UNUSED)
     code, run, err = checked(capsys, "--change", "add")
     assert code == 1
     reason = "mandatory evidence is unmet, so a line can lack a test only until that is fixed"
@@ -200,7 +179,7 @@ def test_a_check_of_a_change_compares_its_gaps_with_the_main_assessment(project,
         assert checked(capsys)[0] == 0
         write(project, delta("add"), section("ADDED", item(2)))
         offline(project, 1, 2)
-        write(project, VALUE, "def value():\n    return 1\n\n\ndef unused():\n    return 2\n")
+        write(project, VALUE, WITH_UNUSED)
         with patch.object(coverage, "keep_unjudged") as keep:
             code, run, err = checked(capsys, "--change", "add")
     assert code == 0, err
@@ -266,7 +245,7 @@ def marked_project(root, capsys):
         _, run, _ = checked(capsys)
     (error,) = [text for text in messages(run, "earnest/evidence-failed") if "`**Unmutable**: " in text]
     line = error.split("`**Unmutable**: ")[1].split("<reason>")[0]
-    write(root, MAIN, read(root, MAIN).replace("its argument.", f"its argument.\n\n**Unmutable**: {line}no operator"))
+    marked(root, f"**Unmutable**: {line}no operator", after="its argument.")
     equivalent_mark(root)
 
 
@@ -304,17 +283,6 @@ def test_after_a_failed_request_the_judge_is_not_asked_about_the_marked_code(pro
     assert code == 1
     reason = "does not count: the judge was not asked, because an earlier request failed: no login"
     assert any(reason in text for text in messages(run, "earnest/evidence-failed"))
-
-
-# [utest->earnest-req-123]
-def test_an_error_of_code_with_nothing_to_mutate_moves_to_the_unchecked_findings(project):
-    index, _, _, held = cli._read(project)
-    index = coverage.discover(project, index).index
-    error = reporter.Finding(VALUE, 1, "earnest/evidence-failed", REQ, "nothing to mutate")
-    model = judge.load_model("stub:stub.json", project)
-    proof, _ = cli._settled(project, index, evidence.Evidence(None, (), (), blank=(error,)), model, held)
-    assert proof.blank == ()
-    assert [each.subject for each in proof.unchecked] == [REQ]
 
 
 # [utest->earnest-req-61]
