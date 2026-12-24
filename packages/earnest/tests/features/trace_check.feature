@@ -107,3 +107,16 @@ Feature: Trace check
     Given a copy of a test file and of a feature file, each with a NUL byte
     When the coding agent runs earnest lint
     Then the SARIF log is the same as without the copies
+
+  @earnest-scn-381
+  Scenario: A tag in a comment is read and one that no comment seems to hold is reported
+    Given a file of each TypeScript suffix with a tag in a string on line 1 and a tag in a comment on line 2
+    And a TypeScript file with a tag on line 2 in a comment that Earnest misreads as template text
+    When the coding agent runs earnest lint
+    Then the SARIF log adds only these findings to those of the project:
+      | rule               | level   | file            | line | subject              |
+      | earnest/orphaned   | error   | web/read.cts    | 2    | shop-req-91          |
+      | earnest/orphaned   | error   | web/read.mts    | 2    | shop-req-91          |
+      | earnest/orphaned   | error   | web/read.ts     | 2    | shop-req-91          |
+      | earnest/orphaned   | error   | web/read.tsx    | 2    | shop-req-91          |
+      | earnest/unread-tag | warning | web/misread.ts  | 2    | [utest->shop-req-92] |

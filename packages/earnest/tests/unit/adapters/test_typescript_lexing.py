@@ -78,7 +78,7 @@ def test_a_test_file_cut_off_inside_a_call_keeps_the_calls_above(after):
 
 # Each test below reads the comment lines that test tags are read from. A comment that is missed, or read where there is
 # none, is a broken link reported wrongly or not at all.
-# [utest->earnest-req-1]
+# [utest->earnest-req-144]
 def test_a_tag_keeps_its_line_after_a_leading_blank_line():
     assert typescript.scan(f"\n{TAG}\n") == (Line(2, TAG),)
 
@@ -219,6 +219,174 @@ def test_in_a_tsx_file_an_element_is_a_value(code):
 def test_in_a_tsx_file_the_comments_of_a_generic_type_are_read_once():
     text = f"// one\ntype F = <T>(x: T) /* two */ => T;\n{TAG}\n"
     assert comments(text, jsx=True) == [(1, "// one"), (2, "/* two */"), (3, TAG)]
+
+
+@pytest.mark.parametrize("name", ["function", "class"])
+@pytest.mark.parametrize(
+    "members",
+    ["{a, NAME: 1}", "{a, NAME() {}}", "{NAME() {}}", "{a, b: 1, NAME: {}}", "{get NAME() { return 1 }}"],
+)
+def test_a_property_named_like_a_declaration_leaves_the_next_block_a_block(name, members):
+    code = f"f({members.replace('NAME', name)}, () => {{ {{}} {RE} }})"
+    assert comments(f"{code} {TAG}\n") == [(1, TAG)]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "interface I { a: 1, function(): void }\nfunction g() { if (a) {} RE }",
+        "type T = { a: 1, class(): void };\nfunction g() { if (a) {} RE }",
+        "class A { function!: T }\nfunction g() { if (a) {} RE }",
+        "function f(): void;\nfunction f() {} RE",
+        "function f(): void\nasync function f() {} RE",
+        "function f(): void\nclass A extends B<{}> {} RE",
+        "class A<T extends {} = {}> {} RE",
+        "export default async function () {} RE",
+        "async\nfunction f() {} RE",
+        "x = 1\nasync function f() {} RE",
+        "x = 1\nlabel: {} RE",
+    ],
+)
+def test_a_declaration_after_one_without_a_body_or_a_semicolon_still_ends_before_a_regular_expression(code):
+    assert comments(f"{code.replace('RE', RE)} {TAG}\n") == [(code.count("\n") + 1, TAG)]
+
+
+@pytest.mark.parametrize("name", ["case", "default"])
+@pytest.mark.parametrize(
+    "code",
+    [
+        'export {NAME} from "a";',
+        'export {NAME as x} from "a";',
+        "export {x as NAME};",
+        'import {NAME as x} from "a";',
+        "class K {NAME}",
+        "class K {NAME = 1}",
+        "class K {NAME() {}}",
+        "class K {static NAME; get NAME() { return 1 }}",
+        "interface I {NAME}",
+        "interface I {NAME?: string}",
+        "enum E {NAME}",
+    ],
+)
+def test_a_member_or_export_named_like_a_switch_clause_awaits_no_colon(name, code):
+    # The division stands as deep as the name did and deeper, where a clause left waiting would take up the `:`.
+    text = code.replace("NAME", name)
+    for after in ("(c ? d : {} / 1)", "{ (c ? d : {} / 1) }"):
+        assert comments(f"{text}\n{after} {TAG}\n") == [(2, TAG)]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "switch (a) { case b ? 1 : 2: {} RE }",
+        "switch (a) { case 1: switch (b) { default: {} RE } case 2: {} RE }",
+        "switch (a) { case (() => { switch (b) { case 1: } })(): {} RE }",
+    ],
+)
+def test_a_switch_clause_ends_at_its_own_colon(code):
+    assert comments(f"{code.replace('RE', RE)} {TAG}\n") == [(1, TAG)]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "for (;;) { break\nRE }",
+        "for (;;) { continue\nRE }",
+        "debugger\nRE",
+        "a: for (;;) { break a\nRE }",
+        "a: for (;;) { continue /* why */ a // now\nRE }",
+        "a: for (;;) { break\na: {} RE }",
+        "for (;;) { break /*\n*/ a\n/ 1 }",
+        "for (;;) { break\nfunction f() {} RE }",
+        'import "a"\nRE',
+        'export * from "a"\nRE',
+    ],
+)
+def test_a_statement_that_a_line_break_ends_is_followed_by_a_regular_expression(code):
+    assert comments(f"{code.replace('RE', RE)} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "x = async function () {} / 1;",
+        "x = async function* () {} / 1;",
+        "x = async /* why */ function f() {} / 1;",
+        "f(async function () {} / 1);",
+        "x = c ? a : async function () {} / 1;",
+        "x = function <T extends {} = {}>() {} / 1;",
+    ],
+)
+def test_a_function_expression_is_a_value_that_a_slash_divides(code):
+    assert comments(f"{code} {TAG}\n")[-1] == (1, TAG)
+
+
+@pytest.mark.parametrize("name", ["a.b", "a-b", "a:b"])
+@pytest.mark.parametrize("attribute", ["extends q", 'extends q="1"', "/* c */ extends /* d */ q"])
+def test_in_a_tsx_file_no_generic_has_a_name_with_a_dot_hyphen_or_colon(name, attribute):
+    code = f"<{name} {attribute}>it() // text</{name}>"
+    assert TAG not in [text for _, text in comments(f"{code}\n", jsx=True)]
+    assert "// text" not in "".join(text for _, text in comments(f"{code}\n", jsx=True))
+    assert forms(code, jsx=True) == []
+
+
+def unread(text, *, jsx=False):
+    return [(line.number, line.text) for line in typescript.unread(text, jsx=jsx)]
+
+
+LOST = "[utest->shop-req-1]"
+
+
+# TypeScript accepts the first two and rejects the others: whatever the reader makes of them, the tag is not dropped.
+@pytest.mark.parametrize(
+    ("code", "line"),
+    [
+        ("type A = {}\n/`/.test(s); // TAG\n", 2),
+        ("type A = {}\n/`/.test(s); // a `b` TAG\n", 2),
+        ("const s = 'a; // TAG\n", 1),
+        ("const s = 'a; // TAG\\'\n", 1),
+        ("const s = 1; TAG\n", 1),
+        ("const r = /a TAG/;\n", 1),
+        ("#! // TAG\n", 1),
+        ("\ufeffconst s = 1;\r\n[ itest -> shop-req-1 ]\r\n", 2),
+    ],
+)
+def test_a_tag_that_cannot_be_text_is_reported_when_it_is_read_from_no_comment(code, line):
+    text = code.replace("TAG", LOST)
+    assert comments(text) == []
+    assert unread(text) == [(line, "[ itest -> shop-req-1 ]" if "itest" in text else LOST)]
+
+
+@pytest.mark.parametrize(
+    ("template", "lines"),
+    [
+        ("`\n// TAG\n`", [2]),
+        ("`\n/*\n  TAG\n*/ TAG`", [3]),
+        ("`\n/**\n * TAG\n * TAG\n`", [3, 4]),
+        ("`${a} // TAG\n${b}\n// TAG`", [1, 3]),
+        ("`TAG`", []),
+        ("`// a\nTAG`", []),
+        ("`https://example.com/TAG`", []),
+    ],
+)
+def test_a_tag_in_a_template_is_reported_only_behind_a_comment_mark(template, lines):
+    assert unread(f"const t = {template.replace('TAG', LOST)};\n") == [(line, LOST) for line in lines]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        f"const s = '// {LOST}';",
+        f'const s = "/* {LOST} */";',
+        f"const s = 'it\\'s // {LOST}';",
+        f"// {LOST}",
+        f"/* a\n{LOST} */",
+        "const s = 1; [utest->shop];",
+        "x[utest-shop-req-1];",
+    ],
+)
+def test_a_tag_in_a_comment_or_a_closed_string_and_text_that_is_no_tag_are_not_reported(code):
+    assert unread(f"{code}\n") == []
 
 
 # Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
