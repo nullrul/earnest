@@ -272,7 +272,7 @@ def run(
         "mutation": None if mutation is None else asdict(mutation),
     }
     reader = _Reader(copy, inputs, request, versions)  # before the run, which could write to the copy
-    with tempfile.TemporaryDirectory(prefix="earnest-jest-") as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         scratch = Path(temporary).resolve()
         output = scratch / "result.json"
         file = scratch / "request.json"
@@ -725,7 +725,7 @@ def _change(project: Path, site: Site) -> evidence.Change:
 def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:
     """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
     inputs = original.inputs
-    with tempfile.TemporaryDirectory(prefix="earnest-jest-") as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         copy = evidence._copy(inputs.project, Path(temporary) / "tree", inputs.scope)
         evidence.verify_inputs(copy, inputs.version, inputs.scope)
         result = run(copy, inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
