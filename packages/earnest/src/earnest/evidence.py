@@ -1605,6 +1605,7 @@ def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
         return
     target = file.resolve()
     base = root.resolve()
+    reason = "outside the project"
     if target.is_relative_to(base):
         relative = target.relative_to(base)
         visible = not any(part.startswith(".") for part in relative.parts)
@@ -1612,7 +1613,13 @@ def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
             return
         if path in active and relative.suffix == ".md" and visible and target.is_file():
             return
-    msg = f"evidence: cannot verify linked input {path}"
+        if not visible:
+            reason = "into a hidden folder or to a hidden file"
+        elif path in active:  # such a target can be bound as data, but not as a spec
+            reason = "to no `.md` file"
+        else:
+            reason = "to a file that is not a bound input"
+    msg = f"evidence: cannot verify linked input {path}: the link leads {reason}"
     raise EvidenceError(msg)
 
 
