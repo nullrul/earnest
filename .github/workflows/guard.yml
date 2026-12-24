@@ -4,7 +4,11 @@
 name: Guard
 
 on:
+  # Only into main: a pass against another base would still stand after the pull request is moved to main, since GitHub
+  # starts no run for that. Without a run, the required check is missing and the merge waits for the next push.
   pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
@@ -115,7 +119,7 @@ jobs:
           echo "Offline test evidence only: no judge was asked whether code or tests satisfy a requirement."
           echo "plan: $PLAN, shards: $SHARDS, guarded requirements: $GUARDED"
           case "$PLAN/$SHARDS/$GUARDED" in
-            success/skipped/0) echo "::notice title=Guard::NOTHING IS GUARDED: the list is empty." ;;
+            success/skipped/0) echo "::notice title=Guard::NOTHING IS GUARDED: the list names no requirement." ;;
             success/success/[1-9]*) ;;
             *) echo "::error title=Guard::the plan or a shard failed, was cancelled or is missing"; exit 1 ;;
           esac

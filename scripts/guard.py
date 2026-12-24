@@ -23,7 +23,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -52,8 +51,6 @@ MEASURED_LINES = (
     250  # of the listed requirements in one shard, before the next shard starts
 )
 MAX_SHARDS = 20  # the jobs that a free GitHub account runs at once
-GROUP = 100  # linked tests in one pytest run, whose coverage report would else outgrow the memory of the machine
-BINDING_WEIGHT = 20  # linked tests that a file of BDD bindings stands for
 _ENTRY = re.compile(r"(?P<id>[a-z0-9-]+-req-[1-9][0-9]*)")
 _BINDINGS = re.compile(
     r"^from pytest_bdd import (?:\([^)]*|.*)\bscenarios?\b", re.MULTILINE
@@ -267,8 +264,8 @@ def _selected(
     }
 
 
-def groups(root: Path, required: Iterable[evidence.RequiredCase]) -> list[list[str]]:
-    """Share out the tagged tests and all files that bind BDD scenarios, named from the test folder.
+def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
+    """Return the tagged tests and all files that bind BDD scenarios, named from the test folder.
 
     A file of bindings that this misses leaves its scenario without a run, which stops the plan.
     """
@@ -280,67 +277,19 @@ def groups(root: Path, required: Iterable[evidence.RequiredCase]) -> list[list[s
         and not {"fixtures", ".venv"} & set(path.relative_to(root).parts)
     ]
     nodes = sorted({case.node for case in required if case.node is not None})
-    left = [(node, 1) for node in nodes if node.partition("::")[0] not in files]
-    found: list[list[str]] = [[]]
-    room = GROUP
-    for name, weight in [*left, *((file, BINDING_WEIGHT) for file in files)]:
-        if room < weight and found[-1]:
-            found.append([])
-            room = GROUP
-        found[-1].append(evidence.within(folder, name))
-        room -= weight
-    return found
+    left = [node for node in nodes if node.partition("::")[0] not in files]
+    return [evidence.within(folder, name) for name in (*left, *files)]
 
 
-def _merged(
-    held: dict[str, pytest_runner.FileCoverage],
-    more: Mapping[str, pytest_runner.FileCoverage],
-) -> None:
-    """Add the lines and contexts of one more run, with each repeated name kept once in memory."""
-    for path, data in more.items():
-        old = held.get(path, pytest_runner.FileCoverage((), frozenset(), {}))
-        contexts = old.contexts
-        for line, names in data.contexts.items():
-            contexts.setdefault(line, []).extend(map(sys.intern, names))
-        statements = tuple(sorted({*old.statements, *data.statements}))
-        held[path] = pytest_runner.FileCoverage(
-            statements, old.executed | data.executed, contexts
-        )
-
-
-def run_in_groups(
-    selections: Sequence[Sequence[str]],
-) -> Callable[..., pytest_runner.RunnerResult]:
-    """Return a stand-in for `pytest_runner.run` that runs only these tests, one group after the other.
-
-    Every group goes through that function itself, so each check of its reports still applies.
-    """
+def run_only(tests: Sequence[str]) -> Callable[..., pytest_runner.RunnerResult]:
+    """Return a stand-in for `pytest_runner.run` that runs these tests alone, through that function itself."""
     original = pytest_runner.run
 
     def run(copy: Path, options: list[str], *rest: Any) -> pytest_runner.RunnerResult:
-        phases: list[evidence.Phase] = []
-        files: dict[str, pytest_runner.FileCoverage] = {}
-        failing: set[str] = set()
-        tests: set[str] = set()
-        bdd: list[pytest_runner.BddExecution] = []
         with tempfile.TemporaryDirectory(prefix="earnest-guard-") as folder:
             names = Path(folder) / "tests"
-            for number, selection in enumerate(selections, 1):
-                started = time.monotonic()
-                names.write_text("\n".join(selection), encoding="utf-8")
-                part = original(copy, [*options, f"@{names}"], *rest)
-                phases += part.phases
-                _merged(files, part.files)
-                failing.update(part.failing)
-                tests |= part.tests
-                bdd += part.bdd
-                seconds = time.monotonic() - started
-                print(
-                    f"group {number} of {len(selections)}: {seconds:.0f} s", flush=True
-                )
-        return pytest_runner.RunnerResult(
-            tuple(phases), files, tuple(sorted(failing)), tests, tuple(bdd)
-        )
+            names.write_text("\n".join(tests), encoding="utf-8")
+            return original(copy, [*options, f"@{names}"], *rest)
 
     return run
 
@@ -358,8 +307,9 @@ def make_plan(root: Path, reqs: tuple[str, ...]) -> Plan:
             f"{', '.join(untraced)} lacks a linked test or scenario: see `earnest lint`"
         )
         raise GuardError(message)
-    in_groups = run_in_groups(groups(root, required))
-    with mock.patch.object(pytest_runner, "run", in_groups):
+    tests = linked(root, required)
+    print(f"running {len(tests)} linked tests and files of BDD bindings", flush=True)
+    with mock.patch.object(pytest_runner, "run", run_only(tests)):
         measured = coverage.discover(root, index, required, version=version)
     if measured.jest is not None:
         message = "a linked test runs under Jest, which this guard cannot split"
@@ -548,7 +498,7 @@ def _run(root: Path, args: argparse.Namespace) -> None:
         print(
             f"{len(reqs)} requirements are guarded."
             if reqs
-            else "::notice title=Guard::NOTHING IS GUARDED: the list is empty."
+            else "::notice title=Guard::NOTHING IS GUARDED: the list names no requirement."
         )
         return
     if args.command == "plan":

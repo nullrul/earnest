@@ -761,8 +761,9 @@ commit that only deletes files. It lints the working tree, not the staged files,
 ### Guard a passing requirement
 
 `.github/guarded-requirements.txt` lists the requirements of this repository that a pull request must not break. The
-workflow `.github/workflows/guard.yml` checks them on every pull request and on every push to `main`, also when only
-tests changed. While the list is empty, it says that nothing is guarded and passes.
+workflow `.github/workflows/guard.yml` checks them on every pull request into `main` and on every push to `main`, also
+when only tests changed. While the list is empty, it says that nothing is guarded and passes. A pull request that moves
+to `main` from another base gets its first run with the next push.
 
 It covers the offline part of `earnest check` alone. Canned answers stand in for the judge, so a pass does not say that
 the code and tests satisfy a requirement, or that its `**Equivalent**` and `**Unmutable**` marks are right. The names

@@ -134,7 +134,7 @@ def test_a_guarded_requirement_that_lost_its_test_tag_fails_before_any_test_runs
     code, out, err = guard(root, "plan", guard.work / "plan.pkl")
     assert code == 1
     assert f"{FIRST} lacks a linked test" in err
-    assert "group" not in out
+    assert "running" not in out
 
 
 @pytest.mark.parametrize(
@@ -292,6 +292,13 @@ def test_an_unknown_base_fails(guard, project):
     code, _, err = guard(root, "list", "--base", "0" * 40)
     assert code == 1
     assert "rev-parse" in err
+
+
+def test_the_workflow_runs_for_every_change_into_main_and_no_other_base():
+    triggers = read(REPOSITORY, ".github/workflows/guard.yml").partition("\non:\n")[2].partition("\npermissions:")[0]
+    lines = [line for line in triggers.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    into_main = ["    branches:", "      - main"]
+    assert lines == ["  pull_request:", *into_main, "  push:", *into_main]
 
 
 def test_the_final_job_waits_for_every_shard_and_never_skips():
