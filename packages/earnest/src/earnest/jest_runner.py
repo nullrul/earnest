@@ -353,7 +353,7 @@ def _choice(value: object, choices: frozenset[str], what: str) -> str:
 def _source_lines(file: Path) -> tuple[bytes, ...]:
     """Split as the locations count: no byte order mark, one newline per CRLF, and two bytes per column."""
     text = file.read_bytes().decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
-    return tuple(line.encode("utf-16-le", "surrogatepass") for line in text.removesuffix("\n").split("\n"))
+    return tuple(line.encode("utf-16-le") for line in text.removesuffix("\n").split("\n"))
 
 
 class _Reader:
@@ -362,7 +362,7 @@ class _Reader:
     def __init__(self, copy: Path, inputs: Inputs, request: Mapping[str, object], versions: dict[str, str]) -> None:
         self.copy, self.inputs, self.request, self.versions = copy.resolve(), inputs, request, versions
         self.lines = {path: _source_lines(copy / path) for path in (*inputs.tests, *inputs.production)}
-        self.inventory: dict[str, frozenset[int]] = {}
+        self.inventory: dict[str, frozenset[int]]  # result() sets it before it reads a case or a source
         self.sources: dict[str, evidence.Source] = {}
 
     def read(self, output: Path) -> tuple[Case, ...]:
