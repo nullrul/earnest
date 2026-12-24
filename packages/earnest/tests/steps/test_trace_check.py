@@ -4,10 +4,12 @@ import shutil
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tests.sarif import located, rows, run_earnest, run_earnest_apart, sarif_run, write
+from tests.sarif import located, results, rows, run_earnest, run_earnest_apart, sarif_run, write
 
 
 scenarios("trace_check.feature")
+
+_TAG_RULES = {"earnest/orphaned", "earnest/unread-tag"}
 
 
 @given(
@@ -36,6 +38,31 @@ def binary_copies(repo):
     return before
 
 
+@given(
+    "a file of each TypeScript suffix with a tag in a string on line 1 and a tag in a comment on line 2",
+    target_fixture="project_findings",
+)
+def typescript_files(repo):
+    before = results(run_earnest(repo, "lint"))
+    for suffix in ("ts", "tsx", "mts", "cts"):
+        text = 'const s = "// [utest->shop-req-90]";\nconst r = /["`]/; // [utest->shop-req-91]\n'
+        write(repo, f"web/read.{suffix}", text)
+    return before
+
+
+@given("a TypeScript file with a tag on line 2 in a comment that Earnest misreads as template text")
+def misread_file(repo):
+    # A known limit of the reader: the `/` after a type without `;` reads as a division, and the backtick as a template.
+    write(repo, "web/misread.ts", "type Names = {}\n/`/.test(name); // [utest->shop-req-92]\n")
+
+
+@when("the coding agent runs earnest check with an offline judge", target_fixture="check_run")
+def agent_runs_check(repo, monkeypatch):
+    write(repo, "stub.json", "{}")
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    return run_earnest(repo, "check")
+
+
 @when("the coding agent runs earnest lint twice", target_fixture="runs")
 def agent_runs_lint_twice(repo):
     return [run_earnest(repo, "lint"), run_earnest_apart(repo, "lint")]
@@ -44,6 +71,20 @@ def agent_runs_lint_twice(repo):
 @then("the SARIF log is the same as without the copies")
 def same_log(run, without_copies):
     assert run.stdout == without_copies
+
+
+@then("both SARIF logs add only these broken and unread tags to those of the project:")
+def added_tags(run, check_run, project_findings, datatable):
+    expected = [(row["rule"], row["level"], row["file"], int(row["line"]), row["subject"]) for row in rows(datatable)]
+    assert [each for each in results(run) if each not in project_findings] == [
+        each for each in results(run) if each["ruleId"] in _TAG_RULES and each not in project_findings
+    ]
+    for done in (run, check_run):
+        added = [each for each in results(done) if each["ruleId"] in _TAG_RULES and each not in project_findings]
+        assert sorted(
+            (each["ruleId"], each["level"], *located(each), each["properties"]["observations"][0]["subject"])
+            for each in added
+        ) == sorted(expected)
 
 
 @then("every finding carries the trace observation behind it")

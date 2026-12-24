@@ -40,6 +40,7 @@ def test_each_rule_has_its_sarif_level():
         "earnest/unmeasured": "note",
         "earnest/newly-uncovered": "warning",
         "earnest/unmutated": "warning",
+        "earnest/unread-tag": "warning",
         "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",
         "earnest/override-drift": "warning",
@@ -79,6 +80,17 @@ def test_the_log_is_one_sarif_2_1_0_run_with_located_results_in_order():
     assert run["invocations"] == [
         {"executionSuccessful": True, "properties": {"layers": ["trace"]}},
     ]
+
+
+def test_reporter_imports_no_earnest_module():
+    tree = ast.parse(Path(reporter.__file__).read_text(encoding="utf-8"))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            names.add(node.module or "")
+    assert not {name for name in names if name.startswith("earnest")}
 
 
 # [utest->earnest-req-41]
@@ -348,17 +360,6 @@ def test_write_is_atomic_when_replace_fails(tmp_path, monkeypatch):
         reporter.write_record(tmp_path, Record(extra={"n": 5}))
     assert (tmp_path / ".earnest" / "assessment.json").read_bytes() == before
     assert sorted(path.name for path in (tmp_path / ".earnest").iterdir()) == ["assessment.json"]
-
-
-def test_reporter_imports_no_earnest_module():
-    tree = ast.parse(Path(reporter.__file__).read_text(encoding="utf-8"))
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            names.add(node.module or "")
-    assert not {name for name in names if name.startswith("earnest")}
 
 
 def test_a_judged_run_names_all_three_layers():

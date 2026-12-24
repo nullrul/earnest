@@ -101,8 +101,8 @@ def test_a_confirmation_is_reported_with_both_reasons_and_saved_with_the_change(
     text = equivalent.question_text(tmp_path, MUTANT)
     assert model.asked == [(REQ, MUTANT.fingerprint, text)]
     message = (
-        f"`{REQ}` counts a surviving mutant as equivalent: it turns `return 1` into `return 2` at src/a.py:2; marked"
-        f" here because: {REASON}; confirmed by the judge {MODEL}: {WHY}"
+        f"`{REQ}` marks a surviving mutant that counts as equivalent for every requirement that measures it: it turns"
+        f" `return 1` into `return 2` at src/a.py:2; marked here because: {REASON}; confirmed by the judge {MODEL}: {WHY}"
     )
     (note,) = settled.findings
     assert note == Finding(SPEC, 15, "earnest/equivalent", REQ, message)
@@ -156,7 +156,7 @@ def test_a_mark_whose_mutant_is_gone_is_reported_at_its_line(tmp_path):
     settled = equivalent.settle(tmp_path, marked(tmp_path, mark_of(MUTANT)), [], Model({}), {})
 
     message = (
-        f"no surviving mutant of `{REQ}` has the fingerprint {MUTANT.fingerprint}, so this mark counts for nothing:"
+        f"no surviving mutant of any requirement has the fingerprint {MUTANT.fingerprint}, so this mark counts for nothing:"
         " its code changed or a test now kills it; remove the mark, or write the line that the mutant's error prints"
     )
     assert settled.findings == (Finding(SPEC, 15, "earnest/equivalent-drift", REQ, message),)
@@ -257,7 +257,7 @@ def test_lint_credits_nothing_that_the_record_does_not_vouch_for(slot):
 
 
 # [utest->earnest-req-61]
-def test_a_rejection_is_kept_for_each_requirement_at_hand_and_a_confirmation_is_not(tmp_path):
+def test_a_rejection_is_kept_also_without_its_requirement_and_a_confirmation_is_not(tmp_path):
     found = marked(tmp_path)
     rejected = answered("not-equivalent")
     slot = {
@@ -266,7 +266,7 @@ def test_a_rejection_is_kept_for_each_requirement_at_hand_and_a_confirmation_is_
             "shop-req-9": {"b" * 32: rejected},
         }
     }
-    assert equivalent.rejections(found, slot) == {REQ: {"b" * 32: rejected}}
+    assert equivalent.rejections(found, slot) == {REQ: {"b" * 32: rejected}, "shop-req-9": {"b" * 32: rejected}}
     assert equivalent.rejections(found, {"equivalents": [REQ]}) == {}
 
 

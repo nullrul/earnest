@@ -91,6 +91,15 @@ class Declaration:
 
 
 @dataclass(frozen=True)
+class UnreadTag:
+    """A tag in a TypeScript file that is in no comment as Earnest reads the file, though it was probably meant as one."""
+
+    path: str
+    line: int
+    text: str
+
+
+@dataclass(frozen=True)
 class Source:
     """One scanned file with code and comments or the scenarios in a feature."""
 
@@ -100,6 +109,7 @@ class Source:
     line_count: int = 0
     scenarios: tuple[BddScenario, ...] = ()
     declarations: tuple[Declaration, ...] = ()
+    unread: tuple[UnreadTag, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -146,8 +156,9 @@ class Override:
 class Mark:
     """A maintainer's mark, which only the judge's confirmation lets count: what it names, the reason, and its place.
 
-    An `Equivalent:` line names the fingerprint of one surviving mutant of the requirement. An `Unmutable:` line names
-    that of the requirement's measured code, in which mutation testing can change nothing. Either key can be bold.
+    An `Equivalent:` line names the fingerprint of one surviving mutant, and counts for every requirement that measures
+    it. An `Unmutable:` line names that of the measured code of its own requirement, in which mutation testing can change
+    nothing. Either key can be bold.
     """
 
     target: Id
@@ -323,6 +334,7 @@ class Index:
     scenarios: tuple[BddScenario, ...] = ()
     bdd_nodes: tuple[BddNode, ...] = ()
     declarations: tuple[Declaration, ...] = ()
+    unread: tuple[UnreadTag, ...] = ()
 
     @cached_property
     def defined(self) -> dict[tuple[str, int], Item]:
@@ -454,9 +466,11 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
     regions: list[Region] = []
     scenarios: list[BddScenario] = []
     declarations: list[Declaration] = []
+    unread: list[UnreadTag] = []
     for source in sources:
         scenarios.extend(source.scenarios)
         declarations.extend(source.declarations)
+        unread.extend(source.unread)
         found_links, found_misses = _tags(source)
         links.extend(found_links)
         misses.extend(found_misses)
@@ -475,6 +489,7 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
         invalid=specs.invalid,
         scenarios=tuple(scenarios),
         declarations=tuple(declarations),
+        unread=tuple(unread),
     )
 
 

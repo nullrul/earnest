@@ -44,6 +44,8 @@ jobs:
       # The version that mise.toml pins: test_openspec_cli.py fails when the two differ
       - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install test
+      # A linked test that runs no implementation code leaves its requirement untraced in `earnest check`
+      - run: uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage
 
   # The tests that need the real tools: every Jest module with the root packages, and the Lean proof exit
   test-real-tools:

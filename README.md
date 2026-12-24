@@ -293,17 +293,19 @@ plain `Equivalent:` works too. An override can likewise start with `Override:` o
 
 The next `earnest check` asks the judge one question for this mark: are the two versions functionally equivalent? The
 judge sees the whole file and both versions, but not your reason. Only the answer `equivalent` stops the mutant from
-counting.
+counting, and then for every requirement whose tests run that code. So a change in shared code needs one line, in the
+text of any requirement, although the error of each requirement prints one.
 
 | What happened | Result |
 | --- | --- |
-| The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. |
+| The judge confirms the mark | An `earnest/equivalent` note at the mark gives the change, your reason, the judge and its reasoning. The summary ends with `equivalent: 1`. A change that several requirements mark has one note, at the first mark, with every reason. |
 | The judge rejects it, fails or gives a malformed answer | The mutant still counts, the check exits 1 and the error says why. Earnest does not retry. After a failed Claude Code request it asks no further equivalence question in that run. |
-| Different changes in the requirement's survivors share the fingerprint | All still count, the judge is not asked and the error says why. One mark covers survivors with the identical change. |
-| No surviving mutant has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
+| Different changes among the survivors of all requirements share the fingerprint | All still count, the judge is not asked and the error says why. One mark covers survivors with the identical change. |
+| No surviving mutant of any requirement has the fingerprint | An `earnest/equivalent-drift` warning at the mark. The code changed, or a test now kills the mutant. |
 
-- One line marks one mutant of one requirement. There are no wildcards, and no setting turns this off or on. A line
-  inside an HTML comment marks nothing, and an `Override:` line there overrides nothing.
+- One line marks one mutant. It names the requirement whose text holds it, and counts for every requirement that measures
+  the mutant. There are no wildcards, and no setting turns this off or on. A line inside an HTML comment marks nothing, and
+  an `Override:` line there overrides nothing.
 - A mark or override that a reader might not see is an error. Anywhere above it in the file, even in a code fence, write
   each comment on a line of its own, and `<` before a letter, `/`, `!` or `?` only in a code span that closes on the same
   line. If a `[` stands in the lines directly above it, put a blank line between them.
@@ -312,8 +314,11 @@ counting.
   takes the function's place, so any edit to the file voids the mark.
 - The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
   another `EARNEST_JUDGE`, asks again. A rejection stays saved when you remove the mark, so writing it again does not ask
-  again. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while the mark, the saved
-  answer, the file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
+  again, neither there nor in the text of another requirement. If saved answers to one question differ, the rejection
+  wins. The assessment holds one answer for each requirement and fingerprint, so after an edit elsewhere in the file or a
+  change of judge, a confirmation can replace an older rejection, and going back asks again. `earnest lint` asks nobody.
+  It shows the note and keeps the evidenced level only while a mark, the saved answer, the file and Earnest's own question
+  are unchanged and the same judge gave the requirement's verdicts.
 - A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
   function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
 - A requirement still needs one mutation that its own tests detect to be evidenced. Marks alone leave it judged.
@@ -414,6 +419,12 @@ production code counts as a production assertion; wrap it in an arrow function, 
 | A test ran again after `jest.retryTimes`, or work of one test's body runs in the next one (exit 2) | Remove the retry, or await the work. |
 | Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
 | A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
+
+Tags are read from comments only. An `earnest/unread-tag` warning, from lint and check alike, points at a tag that Earnest
+finds outside every comment it reads, since it reads TypeScript without a full parser and can take a comment for something
+else. If the tag is in a comment, rewrite the code before it, such as a regular expression with a backtick or a statement
+without `;`. A template that holds TypeScript for a test can cause the warning too: split the tag there, as in
+`` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
 
 Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
 are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.

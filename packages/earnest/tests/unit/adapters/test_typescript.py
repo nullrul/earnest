@@ -68,7 +68,7 @@ def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
 
 # Each test below reads the comment lines that test tags are read from, at their own lines: a tag that is
 # missed, or read from a literal, is a broken link reported wrongly or not at all.
-# [utest->earnest-req-1]
+# [utest->earnest-req-144]
 def test_line_and_block_comments_are_read_line_by_line():
     lines = typescript.scan("// [utest->shop-req-1]\nconst x = 1; /* one\n[utest->shop-req-2] */\n")
     assert lines == (Line(1, "// [utest->shop-req-1]"), Line(2, "/* one"), Line(3, "[utest->shop-req-2] */"))

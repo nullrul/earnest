@@ -746,7 +746,7 @@ after their last, with no other test between. Else the check SHALL exit 2 and na
 `earnest-req-103`
 
 `earnest check` SHALL try only the Python mutants on measured lines. It SHALL skip one only when every requirement that
-measures it already has 20 survivors without an `**Equivalent**` mark, and none of them marks it. A requirement with a
+measures it already has 20 survivors without an `**Equivalent**` mark, and no requirement marks it. A requirement with a
 skipped mutant SHALL fail, whatever the judge says about its survivors. The error SHALL count the measured mutants not
 tried and name `--all-mutants`. A missing result without this rule, or an inconclusive one, SHALL still exit 2.
 
