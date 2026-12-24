@@ -164,10 +164,8 @@ class _Lexer:
         else:
             operand = value not in _BEFORE_REGEX
             if value in {"function", "class"} and self.declares():
-                statement = state.previous
-                if statement == "async":
-                    statement = state.before
-                elif statement == "default" and state.before == "export":
+                statement = state.previous  # `async` is a word, so an operand, and needs no entry there
+                if statement == "default" and state.before == "export":
                     statement = "export"
                 expression = not (state.operand or statement in _BEFORE_DECLARATION)
                 self.state = state._replace(pending=(*state.pending, (len(self.frames), expression)))
@@ -220,7 +218,7 @@ class _Lexer:
         if value == ":" and self.ends_label():
             value = ";"
             self.state = self.state._replace(case_depth=-1)
-        self.significant("." if value == "?." else value, operand=value in {"]", ")"})
+        self.significant("." if value == "?." else value, operand=value == "]")
 
     def type_arguments(self, top: _Frame, value: str) -> None:
         if value == "<":
@@ -268,9 +266,7 @@ class _Lexer:
 
     def regex_end(self) -> int:
         """Return where the regular expression that opens here ends, or 0 when its line closes none."""
-        start = self.position
-        if self.text.startswith(("//", "/*"), start):
-            return 0
+        start = self.position  # no `//` or `/*` here: `_TOKEN` takes those as a comment
         if not self.line_start <= start < self.line_end:
             self.index_line(start)
         end = self.outside[start + 1 - self.line_start]

@@ -8,6 +8,31 @@ from earnest.adapters import typescript
 from earnest.index import Line
 
 
+TAG = "// [utest->shop-req-1]"
+
+
+def test_code_lines_skip_comments_and_blank_lines():
+    text = "// [utest->shop-req-1]\nlet x = 1; // trailing\n\n/* block\n comment */\nlet y = 2;\n"
+    assert typescript.code_lines(text) == frozenset({2, 6})
+
+
+def test_code_lines_count_template_literal_lines():
+    assert typescript.code_lines("const s = `a\n// not a comment\nb`;\n// done\n") == frozenset({1, 2, 3})
+
+
+def test_code_lines_after_a_block_comment_on_the_same_line():
+    assert typescript.code_lines("/* a\n b */ let x = 1;\n") == frozenset({2})
+
+
+def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time():
+    started = time.perf_counter()
+    assert typescript.scan("(/a[" * 200_000 + f"\n{TAG}\n") == (Line(2, TAG),)
+    assert time.perf_counter() - started < 20
+
+
+# Each test below reads the comment lines that test tags are read from, at their own lines: a tag that is
+# missed, or read from a literal, is a broken link reported wrongly or not at all.
+# [utest->earnest-req-1]
 def test_line_and_block_comments_are_read_line_by_line():
     lines = typescript.scan("// [utest->shop-req-1]\nconst x = 1; /* one\n[utest->shop-req-2] */\n")
     assert lines == (Line(1, "// [utest->shop-req-1]"), Line(2, "/* one"), Line(3, "[utest->shop-req-2] */"))
@@ -58,22 +83,6 @@ def test_a_string_continued_by_a_backslash_under_crlf_ends_on_its_next_line(quot
     assert typescript.scan(lf) == (Line(2, "// [utest->shop-req-1]"), Line(3, "// [utest->shop-req-2]"))
     crlf = typescript.scan(lf.replace("\n", "\r\n"))
     assert tuple(Line(line.number, line.text.rstrip()) for line in crlf) == typescript.scan(lf)
-
-
-def test_code_lines_skip_comments_and_blank_lines():
-    text = "// [utest->shop-req-1]\nlet x = 1; // trailing\n\n/* block\n comment */\nlet y = 2;\n"
-    assert typescript.code_lines(text) == frozenset({2, 6})
-
-
-def test_code_lines_count_template_literal_lines():
-    assert typescript.code_lines("const s = `a\n// not a comment\nb`;\n// done\n") == frozenset({1, 2, 3})
-
-
-def test_code_lines_after_a_block_comment_on_the_same_line():
-    assert typescript.code_lines("/* a\n b */ let x = 1;\n") == frozenset({2})
-
-
-TAG = "// [utest->shop-req-1]"
 
 
 def test_a_line_past_256_keeps_its_number():
@@ -194,12 +203,6 @@ def test_what_typescript_reads_as_a_regular_expression_hides_its_slashes(code):
     assert typescript.scan(f"{code}\n{TAG}\n") == (Line(code.count("\n") + 2, TAG),)
 
 
-def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time():
-    started = time.perf_counter()
-    assert typescript.scan("(/a[" * 200_000 + f"\n{TAG}\n") == (Line(2, TAG),)
-    assert time.perf_counter() - started < 20
-
-
 def test_in_a_tsx_file_a_less_than_before_a_regular_expression_stays_an_operator():
     assert typescript.scan(f"return <p>Loading</p>; {TAG}\n", jsx=True) == (Line(1, TAG),)
     for code in ("1 < /`/.lastIndex;", "1 <</`/.lastIndex;"):
@@ -260,6 +263,36 @@ def test_bom_crlf_and_lone_cr_keep_line_numbers():
     assert typescript.code_lines(text) == frozenset({1, 2})
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        "x = x.of\n{}\n/`/.test(s);",
+        "if (a) label: {} /`/.test(s);",
+        "x = function () { label: {} /`/.test(s); } / 2;",
+    ],
+)
+def test_a_block_after_a_property_name_or_a_label_still_ends_before_a_regular_expression(code):
+    assert typescript.scan(f"{code}\n{TAG}\n") == (Line(code.count("\n") + 2, TAG),)
+
+
+def test_in_a_tsx_file_type_arguments_right_after_a_name_keep_the_element_open():
+    text = "x = <Foo<string> /* c */>// t</Foo>;\n" + f"{TAG}\n"
+    assert typescript.scan(text, jsx=True) == (Line(1, "/* c */"), Line(2, TAG))
+
+
+def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
+    text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
+    assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
+
+
+def test_a_shebang_line_is_code_and_holds_no_comment():
+    text = f"#!/usr/bin/env node // x\n{TAG}\n"
+    assert typescript.scan(text) == (Line(2, TAG),)
+    assert typescript.code_lines(text) == frozenset({1})
+
+
+# Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
+# [utest->earnest-req-33]
 def test_declarations_give_one_based_positions_of_the_identifier():
     text = (
         '\ufefftest("a", () => {});\r\n'
@@ -384,31 +417,3 @@ def test_jests_own_fit_still_declares_a_case(declaration):
 def test_jsx_text_and_tag_names_declare_no_case():
     text = "const a = <test it='it('>test('a')</test>;\nconst b = <p>{it('b', f)}</p>;\n"
     assert typescript.declarations(text, jsx=True) == ((2, 15, "test"),)
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        "x = x.of\n{}\n/`/.test(s);",
-        "if (a) label: {} /`/.test(s);",
-        "x = function () { label: {} /`/.test(s); } / 2;",
-    ],
-)
-def test_a_block_after_a_property_name_or_a_label_still_ends_before_a_regular_expression(code):
-    assert typescript.scan(f"{code}\n{TAG}\n") == (Line(code.count("\n") + 2, TAG),)
-
-
-def test_in_a_tsx_file_type_arguments_right_after_a_name_keep_the_element_open():
-    text = "x = <Foo<string> /* c */>// t</Foo>;\n" + f"{TAG}\n"
-    assert typescript.scan(text, jsx=True) == (Line(1, "/* c */"), Line(2, TAG))
-
-
-def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
-    text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
-    assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
-
-
-def test_a_shebang_line_is_code_and_holds_no_comment():
-    text = f"#!/usr/bin/env node // x\n{TAG}\n"
-    assert typescript.scan(text) == (Line(2, TAG),)
-    assert typescript.code_lines(text) == frozenset({1})
