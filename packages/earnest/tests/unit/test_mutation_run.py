@@ -487,11 +487,10 @@ def split(tmp_path, wanted, *, marks=frozenset(), **effort):
     write(tree, "data.txt", "shared\n")
     paths = (str(tree / FOLDER / "mutants/src"), "/elsewhere")
     tests = _Selection((A, f"{B}[1]"), frozenset({f"{B}[1]"}))
-    owners = {REQ: _Owner((Region(Id("shop", "req", 1), PATH, 1, 99),), marks, tests)}
-    held = _Lines.of(wanted, owners, FOLDER)
-    parts = evidence._parts(
-        tree, "plugin", wanted, (owners, held), replace(tests, pythonpath=paths, effort=_Effort(FOLDER, **effort))
-    )
+    owners = {REQ: _Owner((Region(Id("shop", "req", 1), PATH, 1, 99),), tests)}
+    effort = _Effort(FOLDER, marks=marks, **effort)
+    held = _Lines.of(wanted, owners, effort)
+    parts = evidence._parts(tree, "plugin", wanted, (owners, held), replace(tests, pythonpath=paths, effort=effort))
     return parts, [json.loads((part.observer / "order.json").read_text()) for part in parts]
 
 
@@ -557,7 +556,7 @@ def test_a_mutant_may_be_left_out_only_if_every_requirement_that_holds_it_has_fa
     found = [mutant(1, 0), mutant(2, 0), mutant(3, evidence._UNTRIED)]
     evidence._require_reasons(found, held(m1=BOTH, m2=BOTH, m3=BOTH), 2)
     evidence._require_reasons(found[:2], held(m1=BOTH, m2=[REQ]), 0)
-    marked = replace(held(m1=BOTH, m2=BOTH, m3=BOTH), counts={ONE: BOTH, TWO: BOTH, THREE: [REQ]})
+    marked = replace(held(m1=BOTH, m2=BOTH, m3=BOTH), counts={ONE: BOTH, TWO: BOTH, THREE: []})
     for lines, limit in [
         (held(m1=BOTH, m2=[REQ], m3=BOTH), 2),
         (held(m1=BOTH, m2=BOTH, m3=BOTH), 3),
@@ -607,11 +606,9 @@ def test_a_missing_or_unclear_try_is_incomplete(code, seen, message):
 # [utest->earnest-req-127]
 def test_each_requirement_gets_every_mutant_in_its_lines_and_no_other():
     def owner(number, first, last):
-        return _Owner(
-            (Region(Id("shop", "req", number), PATH, first, last),), frozenset(), _Selection((A,), frozenset())
-        )
+        return _Owner((Region(Id("shop", "req", number), PATH, first, last),), _Selection((A,), frozenset()))
 
-    lines = _Lines.of([mutant(line) for line in (1, 2, 3)], {REQ: owner(1, 1, 2), SECOND: owner(2, 2, 2)}, ".")
+    lines = _Lines.of([mutant(line) for line in (1, 2, 3)], {REQ: owner(1, 1, 2), SECOND: owner(2, 2, 2)}, _Effort())
     assert lines.lines == {ONE: [REQ], TWO: BOTH, THREE: []}
 
 

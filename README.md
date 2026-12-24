@@ -311,8 +311,10 @@ text of any requirement, although the error of each requirement prints one.
 - The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
   another `EARNEST_JUDGE`, asks again. A rejection stays saved when you remove the mark, so writing it again does not ask
   again, neither there nor in the text of another requirement. If saved answers to one question differ, the rejection
-  wins. `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while a mark, the saved
-  answer, the file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
+  wins. The assessment holds one answer for each requirement and fingerprint, so after an edit elsewhere in the file or a
+  change of judge, a confirmation can replace an older rejection, and going back asks again. `earnest lint` asks nobody.
+  It shows the note and keeps the evidenced level only while a mark, the saved answer, the file and Earnest's own question
+  are unchanged and the same judge gave the requirement's verdicts.
 - A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
   function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
 - A requirement still needs one mutation that its own tests detect to be evidenced. Marks alone leave it judged.

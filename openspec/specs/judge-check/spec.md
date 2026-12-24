@@ -485,10 +485,9 @@ diagnostic, preserve the previous assessment and stop without retry or fallback.
 `earnest-req-61`
 
 For each surviving mutant `earnest check` SHALL print the change and the `**Equivalent**:` line that marks it. For a mark
-that names exactly one change it SHALL ask the judge once whether original and mutated code are functionally
-equivalent. Only a confirmed mark SHALL stop that mutant from counting as a miss. Otherwise it SHALL still count, and the
-report SHALL say why. An answer SHALL be reused only for the same judge and file, and a rejection SHALL outlive a
-removed mark or requirement.
+that names exactly one change it SHALL ask the judge once whether both versions are functionally equivalent.
+Only a confirmed mark SHALL stop the mutant from counting as a miss. Otherwise the report SHALL say why it still counts.
+An answer SHALL be reused only for the same judge and file, and a rejection SHALL outlive a removed mark or requirement.
 
 #### Scenario: A confirmed mark stops one equivalent mutant from counting
 

@@ -883,14 +883,12 @@ def _python_campaign(
         found = settings(copy)
         folder = found.folder
         owners = {}
-        marks = equivalent.fingerprints(index)
         for req, (item, regions) in selected.items():  # a test that reaches a mutant has measured lines there too
             cases = _campaign_nodes(copy, index, item.id)
             if not cases.nodes:  # an empty mutmut selection means the entire project
                 continue
             owners[req] = _Owner(
                 tuple(replace(region, path=within(folder, region.path)) for region in regions),
-                marks,
                 _Selection(
                     tuple(within(folder, node) for node in cases.nodes),
                     frozenset(within(folder, node) for node in cases.exact),
@@ -899,7 +897,8 @@ def _python_campaign(
         if not owners:
             return _Found()
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
-        effort = _Effort(folder, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
+        limit = 0 if every else SURVIVOR_LIMIT
+        effort = _Effort(folder, limit, found.workers, found.time_limit, equivalent.fingerprints(index))
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
         return _campaign(copy, owners, _union(owners, paths, effort))
@@ -1004,12 +1003,13 @@ def verify_tools(root: Path, measured: Measurement) -> None:
 
 
 class _Effort(NamedTuple):
-    """How a mutation run goes about its mutants. None of it changes which mutants count or what detects them."""
+    """How a mutation run goes about its mutants. None of it changes a requirement's result or what detects a mutant."""
 
     folder: str = "."  # the test folder, from which the run names its files
     limit: int = 0  # a requirement has failed once this many mutants without a mark survive, or never before the end
     workers: int = 1
     time_limit: int = MUTATION_TIMEOUT
+    marks: frozenset[str] = frozenset()  # what a person marked in any requirement, always tried: the judge needs it
 
 
 @dataclass(frozen=True)
@@ -1026,7 +1026,6 @@ class _Owner(NamedTuple):
     """A requirement in the mutation run, with its paths from the test folder."""
 
     regions: tuple[Region, ...]  # its measured Python lines, or none if only its tests take part
-    marks: frozenset[str]  # the mutants a person marked in any requirement, always tried: the judge needs them
     tests: _Selection
 
 
@@ -1218,13 +1217,13 @@ class _Part(NamedTuple):
 
 @dataclass(frozen=True)
 class _Lines:
-    """Which requirements' measured lines hold each mutant, and for which of them no mark names it."""
+    """Which requirements' measured lines hold each mutant, and for which it counts: none if a mark names it."""
 
     lines: Mapping[str, list[str]]
     counts: Mapping[str, list[str]]
 
     @classmethod
-    def of(cls, mutants: Sequence[Mutant], owners: Mapping[str, _Owner], folder: str) -> "_Lines":
+    def of(cls, mutants: Sequence[Mutant], owners: Mapping[str, _Owner], effort: _Effort) -> "_Lines":
         """Apply the one rule of `_inside` to each mutant and requirement."""
         lines, counts = {}, {}
         places: dict[tuple[str, int], list[str]] = {}
@@ -1233,11 +1232,10 @@ class _Lines:
             if place not in places:
                 places[place] = [req for req, owner in owners.items() if _inside(mutant, owner.regions)]
             lines[mutant.key] = places[place]
-            marked = {req for req in places[place] if owners[req].marks}
-            if marked:  # each fingerprint takes a diff
-                name = _from_root(folder, mutant).fingerprint
-                marked = {req for req in marked if name in owners[req].marks}
-            counts[mutant.key] = [req for req in places[place] if req not in marked]
+            # a fingerprint costs a digest, so take it only where it can matter
+            maybe = places[place] and effort.marks
+            marked = maybe and _from_root(effort.folder, mutant).fingerprint in effort.marks
+            counts[mutant.key] = [] if marked else places[place]
         return cls(lines, counts)
 
     def survivors(self, mutants: Iterable[Mutant]) -> Counter[str]:
@@ -1265,7 +1263,7 @@ def _campaign(tree: Path, owners: Mapping[str, _Owner], selection: _Selection) -
     plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
     _configure(copy, files, selection.nodes, ("-p", plugin))
     targets = _targets(copy, label, files)
-    held = _Lines.of([each for _, mutants in targets.values() for each in mutants], owners, selection.effort.folder)
+    held = _Lines.of([each for _, mutants in targets.values() for each in mutants], owners, selection.effort)
     wanted = [each for _, mutants in targets.values() for each in mutants if held.lines[each.key]]
     if not wanted:
         return _Found()

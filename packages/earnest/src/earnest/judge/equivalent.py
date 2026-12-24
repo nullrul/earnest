@@ -95,16 +95,16 @@ def saved(slot: Mapping[str, object] | None, req: str, fingerprint: str, kind: s
     return None
 
 
-def _same(slot: Mapping[str, object], fingerprint: str, asked: Mapping[str, object]) -> list[dict[str, object]]:
-    """Return the saved answers of one judge to one question under all requirements, a rejection first, so that it wins."""
+def _same(slot: Mapping[str, object], fingerprint: str, asked: Mapping[str, object]) -> dict[str, object] | None:
+    """Return the saved answer of one judge to one question, from any requirement. A rejection wins."""
     rows = slot.get(SLOT)
-    found = [
+    found = (
         row
         for req in (rows if isinstance(rows, dict) else ())
         if (row := saved(slot, req, fingerprint)) is not None
         and (row["model"], row["question"]) == (asked["model"], asked["question"])
-    ]
-    return sorted(found, key=lambda row: row["result"] == claude_code.EQUIVALENT)
+    )
+    return min(found, key=lambda row: row["result"] == claude_code.EQUIVALENT, default=None)
 
 
 def confirmed(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> dict[str, object] | None:
@@ -122,7 +122,7 @@ def confirmed(slot: Mapping[str, object] | None, req: str, fingerprint: str) -> 
         or row["prompt"] != _protocol()
         or not isinstance(entry, dict)
         or row["model"] != entry.get("model")
-        or _same(slot, fingerprint, row)[0]["result"] != claude_code.EQUIVALENT
+        or (_same(slot, fingerprint, row) or row)["result"] != claude_code.EQUIVALENT
     ):
         return None
     return row
@@ -188,7 +188,7 @@ def settle(
             question = digest((text + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())
             asked = {"model": model.id, "prompt": _protocol(), "question": question}
             ask = partial(_ask, model, (str(holders[0].target), fingerprint), text)
-            row, why, failure = _answer(next(iter(_same(slot, fingerprint, asked)), None), asked, ask, failure)
+            row, why, failure = _answer(_same(slot, fingerprint, asked), asked, ask, failure)
             if row is not None:
                 before, after = mutant.edit
                 row = {**row, "path": mutant.path, "line": mutant.line, "before": before, "after": after}
