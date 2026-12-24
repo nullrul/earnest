@@ -1004,7 +1004,7 @@ def test_every_code_that_is_no_kill_and_no_survivor_makes_the_run_incomplete():
 def test_an_own_catch_in_either_language_is_enough(files_repo, caught):
     repo = files_repo(EVIDENCE)
     runs = [evidence._Found([], {"shop-req-1": each}) for each in caught]
-    own = evidence._own_catches(scanned(repo), {}, [], runs)
+    own = evidence._own_catches(scanned(repo), [], runs)
     assert own == ({"shop-req-1": any(caught)} if caught else {})
 
 

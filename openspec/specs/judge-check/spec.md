@@ -488,7 +488,7 @@ For each surviving mutant `earnest check` SHALL print the change and the `**Equi
 that names exactly one change it SHALL ask the judge once whether original and mutated code are functionally
 equivalent. Only a confirmed mark SHALL stop that mutant from counting as a miss. Otherwise it SHALL still count, and the
 report SHALL say why. An answer SHALL be reused only for the same judge and file, and a rejection SHALL outlive a
-removed mark.
+removed mark or requirement.
 
 #### Scenario: A confirmed mark stops one equivalent mutant from counting
 
@@ -542,10 +542,10 @@ removed mark.
 
 `earnest-req-62`
 
-`earnest check` and `earnest lint` SHALL report each confirmed mark that supports a result as a note at its line, with the
-change, the maintainer's reason, and the judge and its reasoning. The summary SHALL count these notes. Lint SHALL credit
-the saved result only while the mark, the saved answer, the file and the question's rules are unchanged, and SHALL ask
-no judge.
+`earnest check` and `earnest lint` SHALL report each change whose confirmed mark supports a result as one note at its
+first mark, with the change, each maintainer's reason, and the judge and its reasoning. The summary SHALL count these
+notes. Lint SHALL credit the saved result only while a mark of the change, the saved answer, the file and the question's
+rules are unchanged, and SHALL ask no judge.
 
 #### Scenario: Lint shows a confirmed mark and withdraws the credit with it
 
@@ -557,6 +557,58 @@ no judge.
 - **AND** the summary counts one equivalent mutant
 - **WHEN** the repo maintainer removes the mark, or edits another function of the file, and lint runs again
 - **THEN** the requirement is only traced and no note remains
+
+### Requirement: A confirmed mark counts for every requirement that measures the change
+
+`earnest-req-171`
+
+`earnest check` SHALL count a confirmed `**Equivalent**` mark for every requirement that measures the change, whichever
+requirement's text holds the mark. It SHALL ask the judge once for each change and reuse a saved answer to the same
+question from any requirement. Where saved answers differ, a rejection SHALL win. A mark that fits different changes
+SHALL count for none. Check SHALL warn about a mark only when no requirement has a survivor with its fingerprint.
+
+**Decision**: the repo maintainer chose this rule, so that a change in shared code needs one mark, not one for each requirement.
+
+**Reason**: the question shows the file and the change and names no requirement, so its answer is the same for all of them.
+
+**Limit**: an `**Unmutable**` mark counts only for its own requirement, because its question shows that requirement's text and tests.
+
+#### Scenario: One mark counts for every requirement that measures the change
+
+`earnest-scn-450`
+
+- **GIVEN** the repo maintainer has two requirements for one function and a mark of its only survivor in the first
+- **WHEN** the coding agent runs `earnest check` with an offline judge that confirms the mark
+- **THEN** the judge is asked once, both requirements reach evidenced and the check exits 0
+- **AND** one note stands at the mark and the summary counts one equivalent mutant
+
+#### Scenario: A rejected mark wins no second answer in another requirement
+
+`earnest-scn-451`
+
+- **GIVEN** the repo maintainer has two requirements for one function and a mark that the offline judge rejected in the first
+- **WHEN** the repo maintainer moves the mark into the second requirement, where the judge would confirm it, and the coding agent runs `earnest check`
+- **THEN** the judge is not asked and the check exits 1
+- **AND** both requirements have an error that points to the moved mark and gives the first answer
+
+#### Scenario: Lint credits a requirement that rests on another's mark only while the mark stands
+
+`earnest-scn-452`
+
+- **GIVEN** the coding agent has completed a check in which both requirements rest on the mark in the first
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** both requirements are evidenced and one note stands at the mark
+- **WHEN** the repo maintainer removes the mark and the coding agent runs `earnest lint`
+- **THEN** both requirements are only traced and no note remains
+
+#### Scenario: A change that two requirements mark is asked about and reported once
+
+`earnest-scn-453`
+
+- **GIVEN** the repo maintainer has two requirements for one function, and both mark its only survivor
+- **WHEN** the coding agent runs `earnest check` with an offline judge that confirms the mark
+- **THEN** the judge is asked once, both requirements reach evidenced and the check exits 0
+- **AND** one note gives both reasons and the summary counts one equivalent mutant
 
 ### Requirement: Personal Claude Code customizations do not reach the judge
 

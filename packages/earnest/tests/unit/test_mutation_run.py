@@ -143,7 +143,7 @@ ONE_OWNER = linked(r1=[A, B])
 def tried(tmp_path, caught, *, limit=2, marked=(), lines=None, tests=ONE_OWNER, others=(), tool=Mutmut, **more):
     """Run the runner on numbered mutants.
 
-    marked names those with a mark in the first requirement, and lines the requirements that hold each one, if not the
+    marked names those with a mark, and lines the requirements that hold each one, if not the
     first alone. others holds the requirement of each survivor of another worker. The run is not asked to try those in
     unwanted.
     """
@@ -155,9 +155,7 @@ def tried(tmp_path, caught, *, limit=2, marked=(), lines=None, tests=ONE_OWNER, 
     held = {name: (lines or {}).get(name, [REQ]) for name in caught if name not in more.get("unwanted", ())}
     order = {
         "lines": held,
-        "counts": {
-            name: [req for req in reqs if (name, req) not in {(m, REQ) for m in marked}] for name, reqs in held.items()
-        },
+        "counts": {name: [] if name in marked else reqs for name, reqs in held.items()},
         "tests": tests,
         "surviving": [0, 5, 33],
         "killed": [1],
@@ -208,10 +206,10 @@ def test_a_marked_mutant_is_always_tried_and_never_counts_toward_the_limit(tmp_p
 
 
 # [utest->earnest-req-103]
-def test_a_mark_in_one_requirement_leaves_the_mutant_counting_in_another(tmp_path):
+def test_a_marked_mutant_counts_toward_the_limit_of_no_requirement(tmp_path):
     lines = {name: [REQ, SECOND] for name in "012"}
     tried(tmp_path, [0, 0, 0], marked=["0"], lines=lines)
-    assert sorted(rows(tmp_path / "survivors")) == [*[REQ] * 2, *[SECOND] * 3]
+    assert sorted(rows(tmp_path / "survivors")) == [*[REQ] * 2, *[SECOND] * 2]
 
 
 # [utest->earnest-req-103]
