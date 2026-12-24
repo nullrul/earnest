@@ -79,8 +79,12 @@ def linked(root, path, target):
     (root / path).symlink_to(target, target_is_directory=target.is_dir())
 
 
-def refused(root, path):
-    with pytest.raises(evidence.EvidenceError, match=rf"cannot verify linked input {path}$"):
+OUTSIDE = "the link leads outside the project"
+HIDDEN = "the link leads into a hidden folder or to a hidden file"
+
+
+def refused(root, path, reason):
+    with pytest.raises(evidence.EvidenceError, match=rf"cannot verify linked input {path}: {reason}$"):
         evidence.input_version(root)
 
 
@@ -91,7 +95,7 @@ def test_a_spec_folder_that_links_outside_the_project_is_refused(tmp_path, path)
     write(tmp_path, "outside/notes.txt", "x\n")
     root.mkdir()
     linked(root, path, tmp_path / "outside")
-    refused(root, path)
+    refused(root, path, OUTSIDE)
 
 
 # [utest->earnest-req-33]
@@ -100,14 +104,19 @@ def test_a_source_file_that_links_outside_the_project_is_refused(tmp_path):
     write(tmp_path, "outside.py", "x = 1\n")
     root.mkdir()
     linked(root, "total.py", tmp_path / "outside.py")
-    refused(root, "total.py")
+    refused(root, "total.py", OUTSIDE)
 
 
 # [utest->earnest-req-33]
-def test_a_data_file_that_links_to_data_the_run_cannot_bind_is_refused(tmp_path):
-    write(tmp_path, ".cache/expected.json", "3\n")
-    linked(tmp_path, "expected.json", tmp_path / ".cache/expected.json")
-    refused(tmp_path, "expected.json")
+@pytest.mark.parametrize(
+    "target",
+    [".cache/expected.json", "tests/fixtures/shop/.drafts/expected.json", "data/.expected.json"],
+    ids=["hidden folder", "hidden folder of a fixture project", "hidden file"],
+)
+def test_a_data_file_that_links_to_hidden_data_is_refused(tmp_path, target):
+    write(tmp_path, target, "3\n")
+    linked(tmp_path, "expected.json", tmp_path / target)
+    refused(tmp_path, "expected.json", HIDDEN)
 
 
 # [utest->earnest-req-33]
