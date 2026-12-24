@@ -909,8 +909,6 @@ def _python_campaign(
             return _Found()
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
         effort = _Effort(folder, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
-        if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
-            shutil.rmtree(stale)
         return _campaign(copy, owners, _union(owners, paths, effort))
 
 
@@ -1792,7 +1790,7 @@ def _tried(part: _Part, targets: Mapping[str, tuple[str, Sequence[Mutant]]]) -> 
 
 def _code(code: object) -> int | None:
     if code is not None and (not isinstance(code, int) or isinstance(code, bool)):
-        raise TypeError(code)
+        raise TypeError
     return code
 
 
@@ -2377,7 +2375,7 @@ def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str
             f"the mutant {', '.join(map(_short, found))} survives the tests of every requirement: add a test that kills it"
             + "".join(_shown(mutant, doubts.get((req, mutant.fingerprint))) for mutant in found if mutant.change),
         )
-        for (path, line, req), found in sorted(lines.items(), key=lambda pair: pair[0])
+        for (path, line, req), found in sorted(lines.items())
     ]
 
 
