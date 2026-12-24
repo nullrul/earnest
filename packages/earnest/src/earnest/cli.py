@@ -306,12 +306,14 @@ def _settled(
     record: Record,
 ) -> tuple[evidence.Evidence, equivalent.Settled]:
     """Settle the maintainer's marks, and take the saved answers that this check replaces out of the record."""
-    history = {slot: record.judge.pop(slot, None) for slot in (equivalent.SLOT, equivalent.UNMUTABLE)}
+    parts = (equivalent.SLOT, equivalent.UNMUTABLE, reporter.REJECTIONS)
+    history = {slot: record.judge.pop(slot, None) for slot in parts}
     if proof.failing:  # no mutation ran, so no mark can be told stale
-        kept = {slot: rows for slot in history if (rows := equivalent.rejections(index, history, slot))}
-        return proof, equivalent.Settled(slot=kept)
+        kept = equivalent.rejections(history)
+        return proof, equivalent.Settled(slot={reporter.REJECTIONS: kept} if kept else {})
     marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history)
     proof = evidence.settled(proof, marks)
+    history |= marks.slot  # with the rejections of this check, which `code.slot` then holds as well
     code = equivalent.settle_unmutable(root, index, proof.blank, model, history, failure=marks.failure)
     findings, slot = (*marks.findings, *code.findings), {**marks.slot, **code.slot}
     marks = replace(marks, findings=findings, slot=slot, cleared=code.cleared)
