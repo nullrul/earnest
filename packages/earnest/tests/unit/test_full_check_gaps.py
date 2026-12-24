@@ -82,9 +82,10 @@ def test_the_note_of_a_change_that_three_requirements_mark_gives_each_reason_apa
         ("src/pkg/other.py", "shop-req-1", 1),
         ("src/pkg/core.py", "shop-req-2", 0),
     ],
-    ids=["another's catch", "a catch outside its code", "another's survivor in its code"],
+    ids=["a catch in another's code", "a catch outside its code", "a survivor only"],
 )
-def test_no_pass_without_a_catch_that_is_its_own_and_in_its_measured_code(tmp_path, path, subject, code):
+def test_no_pass_without_a_caught_mutant_in_its_measured_code(tmp_path, path, subject, code):
+    """The hand-built evidence is deliberately inconsistent, with `own` always true, to hold this second guard."""
     blocks = [requirement(f"shop-req-{n}", f"shop-scn-{n}", name=f"Work {n}") for n in (1, 2)]
     write(tmp_path, SPEC, HEAD + "".join(blocks))
     write(tmp_path, "src/pkg/core.py", "def one():\n    return 1\n")
