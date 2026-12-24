@@ -366,9 +366,9 @@ def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
         return []
     # A file ast cannot read, which pytest cannot import either: the line scan still names its tests.
     try:
-        # The parse alone is muted: a SyntaxWarning in a test file is not ours to print.
+        # The parse alone is muted: a warning about a test file is not ours to print.
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
+            warnings.simplefilter("ignore")
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _scanned_ids(path, text.split("\n"), first, last)
@@ -1063,10 +1063,10 @@ def _hidden(
         raise EvidenceError(msg) from error
     if not files:
         return [], {}
-    with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-        (Path(temporary) / "files.json").write_text(json.dumps(files), encoding="utf-8")
+    with tempfile.TemporaryDirectory() as temporary:
+        (Path(temporary) / "files.json").write_bytes(json.dumps(files).encode())
         # mutmut reads its settings on the first use
-        (Path(temporary) / "setup.cfg").write_text("[mutmut]\nsource_paths = .\n", encoding="utf-8")
+        (Path(temporary) / "setup.cfg").write_bytes(b"[mutmut]\nsource_paths = .\n")
         done = _process([sys.executable, "-I", "-c", _HIDDEN], Path(temporary), _environment())
     if done is None or done.returncode != 0:
         msg = f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}"
@@ -1099,7 +1099,7 @@ def _excluded(source: str) -> list[int]:
             lines[token.start[0] - 1] += mark  # still within the comment
     parser = PythonParser(text="\n".join(lines), exclude=mark)
     parser.parse_source()
-    return [line for line in range(1, source.count("\n") + 2) if parser.first_line(line) in parser.excluded]
+    return [line for line, _ in enumerate(lines, 1) if parser.first_line(line) in parser.excluded]
 
 
 def _unmarked(source: str) -> str:
@@ -1117,7 +1117,7 @@ def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
     lines = source.split("\n")
     skipped = []
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
+        warnings.simplefilter("ignore")
         tree = ast.parse(source)
     classes = (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
     owners = {method: f"{owner.name}." for owner in classes for method in owner.body}
@@ -1811,7 +1811,7 @@ def _function(key: str) -> tuple[str, str]:
     """Return the name of the function that a mutant's key names, as `Class.method` for a method, and its `Class.`."""
     base = key.rpartition(".")[2].rpartition("__mutmut_")[0]
     if base.startswith(f"x{_CLICK}"):  # a method, `x<click>Class<click>method`
-        owner, _, method = base[2:].partition(_CLICK)
+        owner, method = base[2:].split(_CLICK)  # mutmut refuses a name that holds its separator
         return f"{owner}.{method}", f"{owner}."
     return base.removeprefix("x_"), ""
 
@@ -1829,7 +1829,7 @@ def _change(
 
     def text(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
         head, *rest = lines[node.lineno - 1 : node.end_lineno or node.lineno]
-        return "\n".join([head.replace(node.name, original[qualified].name, 1), *rest])
+        return "\n".join([head.replace(node.name, original[qualified].name), *rest])
 
     unchanged, changed = text(variants[f"{prefix}{base}__mutmut_orig"]), text(variants[prefix + name])
     return Change(qualified, original[qualified].lineno, unchanged, changed)
@@ -1841,9 +1841,7 @@ def _line(change: Change) -> int:
     The offset is that of the first line where both versions differ, so comments above a `def` never shift it.
     """
     unchanged, changed = change.original.split("\n"), change.mutated.split("\n")
-    pairs = zip(changed, unchanged, strict=False)
-    offset = next((at for at, (one, other) in enumerate(pairs) if one != other), min(len(changed), len(unchanged)))
-    return change.first + offset
+    return change.first + len(os.path.commonprefix([changed, unchanged]))  # the lines that both start with
 
 
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
