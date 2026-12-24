@@ -29,15 +29,11 @@ jobs:
           - variant: four-workers-all-mutants
             mutation: 'workers = 4\ntime_limit = 18000'
             arguments: '--all-mutants'
-          # Not a check: every linked test once against mutmut's rewritten code, to list all that fail there at once
-          - variant: tests-in-mutmut-tree
-            mutation: ''
-            arguments: ''
     steps:
       # The commit of main that is measured, not this branch
       - uses: actions/checkout@v4
         with:
-          ref: 3f7f41c3b64e2e66c55dd9f663811436adc3c288
+          ref: d5004b8a062610cc55182f851b7e8456fc5808c3
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-node@v4
@@ -46,51 +42,20 @@ jobs:
       # The same setup as the test-python job of ci.yml
       - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install
-      # Run 1 stopped as blocked on five tagged tests that run no implementation code, so they can catch no mutant.
-      # Run 2 stopped on one untagged test that fails when the suite runs from a copy (issue #142); an untagged test
-      # catches no mutant for any requirement. Taking all six out of the measured copy lets the rest of the check run.
-      # main stays as it is.
-      - name: Take out the six tests that stop the check
+      # This untagged test fails when the suite runs from a copy, as it does under mutmut (issue #142, whose fix is not
+      # merged). An untagged test catches no mutant for any requirement. main stays as it is.
+      - name: Take out the one test that stops the check
         run: |
           python3 - <<'EOF'
-          import ast, pathlib, re
-          tag = re.compile(r"\s*#.*\[[ui]test->")
-          for file, name in (
-              ("unit/test_judge_claude_code.py", "test_the_prompt_explains_a_diff_block"),
-              ("unit/test_reporter.py", "test_reporter_imports_no_earnest_module"),
-              ("unit/test_unchecked_mutations.py", "test_the_no_cover_pattern_is_the_first_default_exclusion_of_coverage"),
-              ("unit/test_mutation_proof.py",
-               "test_the_campaign_s_folder_name_leaves_room_for_more_digits_of_pytest_s_folders"),
-              ("unit/test_original_run.py", "test_the_original_run_may_take_four_hours"),
-              ("integration/test_capacity_proof.py",
-               "test_receipt_binds_the_input_bytes_review_and_checked_artifact"),
-          ):
-              path = pathlib.Path("packages/earnest/tests", file)
-              lines = path.read_text().split("\n")
-              (found,) = [n for n in ast.parse(path.read_text()).body if getattr(n, "name", "") == name]
-              first = min([found.lineno, *(d.lineno for d in found.decorator_list)]) - 1
-              last = found.end_lineno
-              after = next((line for line in lines[last:] if line.strip()), None)
-              # a tag that only this test carried would else move to the next tag group
-              if tag.match(lines[first - 1]) and (after is None or tag.match(after)):
-                  first -= 1
-              del lines[first:last]
-              path.write_text("\n".join(lines).rstrip("\n") + "\n")
-              print("removed", name)
-          EOF
-      # Run 3 stopped because this step reads function names, which mutmut rewrites. It now reads the names mutmut
-      # gave back to the plain ones, so the step still checks the same lines. In the measured copy only.
-      - name: Let the step for earnest-scn-170 read mutmut's function names
-        run: |
-          python3 - <<'EOF'
-          import pathlib
-          path = pathlib.Path("packages/earnest/tests/steps/test_own_package.py")
-          old = 'assert ran == {"_relative": 2}'
-          new = ('plain = lambda name: __import__("re").sub(r"^x_(?=.*__mutmut_)|__mutmut_(?:orig|\\d+)$", "", name)\n'
-                 '        assert {plain(name): count for name, count in ran.items()} == {"_relative": 2}')
-          text = path.read_text()
-          assert text.count(old) == 1
-          path.write_text(text.replace(old, new))
+          import ast, pathlib
+          path = pathlib.Path("packages/earnest/tests/integration/test_capacity_proof.py")
+          name = "test_receipt_binds_the_input_bytes_review_and_checked_artifact"
+          lines = path.read_text().split("\n")
+          (found,) = [n for n in ast.parse(path.read_text()).body if getattr(n, "name", "") == name]
+          first = min([found.lineno, *(d.lineno for d in found.decorator_list)]) - 1
+          del lines[first : found.end_lineno]
+          path.write_text("\n".join(lines).rstrip("\n") + "\n")
+          print("removed", name)
           EOF
       - name: Write the stub judge and the settings of this variant
         env:
@@ -121,7 +86,6 @@ jobs:
       - name: Run earnest check
         env:
           ARGUMENTS: ${{ matrix.arguments }}
-          VARIANT: ${{ matrix.variant }}
         run: |
           out="$RUNNER_TEMP/out"
           mkdir -p "$out"
@@ -132,34 +96,10 @@ jobs:
           done) > "$out/samples.txt" &
           sampler=$!
           code=0
-          if [ "$VARIANT" = tests-in-mutmut-tree ]; then
-            cat > "$RUNNER_TEMP/rewrite.py" <<'EOF'
-          import sys
-          from pathlib import Path
-
-          from earnest import cli, evidence
-
-          root = Path.cwd()
-          index = cli._read(root)[0]
-          requirements = [item.id for item in index.defined.values() if item.id.kind == "req"]
-          nodes = {n for req in requirements for n in evidence._campaign_nodes(root, index, req).nodes}
-          Path(sys.argv[1]).write_text("".join(n.removeprefix("packages/earnest/") + "\n" for n in sorted(nodes)))
-          tree = root / "packages/earnest"
-          files = sorted(path.relative_to(tree).as_posix() for path in (tree / "src/earnest").rglob("*.py"))
-          evidence._configure(tree, files, [])
-          for path, (text, _) in evidence._targets(tree, "all", files).items():
-              (tree / path).write_text(text)
-          EOF
-            uv run --project packages/earnest python "$RUNNER_TEMP/rewrite.py" "$RUNNER_TEMP/nodes.txt"
-            mapfile -t nodes < "$RUNNER_TEMP/nodes.txt"
-            (cd packages/earnest && /usr/bin/time -v -o "$out/time.txt" \
-              uv run pytest -p no:cacheprovider -q -rf "${nodes[@]}" > "$out/stderr.txt" 2>&1) || code=$?
-          else
-            # Unquoted on purpose: an empty ARGUMENTS gives no argument
-            EARNEST_JUDGE="stub:$RUNNER_TEMP/stub.json" /usr/bin/time -v -o "$out/time.txt" \
-              uv run --project packages/earnest earnest check $ARGUMENTS \
-              > "$out/check.sarif" 2> "$out/stderr.txt" || code=$?
-          fi
+          # Unquoted on purpose: an empty ARGUMENTS gives no argument
+          EARNEST_JUDGE="stub:$RUNNER_TEMP/stub.json" /usr/bin/time -v -o "$out/time.txt" \
+            uv run --project packages/earnest earnest check $ARGUMENTS \
+            > "$out/check.sarif" 2> "$out/stderr.txt" || code=$?
           kill "$sampler"
           echo "$code" > "$out/exit.txt"
           echo "earnest check exited $code"
