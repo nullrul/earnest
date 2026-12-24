@@ -85,6 +85,32 @@ file of the folder ([`earnest-req-8`](#requirement-the-check-reads-the-project-f
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the SARIF log is the same as the one of the project without the copies
 
+### Requirement: Tags in TypeScript are read from comments
+
+`earnest-req-144`
+
+`earnest lint` and `earnest check` SHALL read test tags in `.ts`, `.tsx`, `.mts` and `.cts` files from comments only,
+never from a string, template, regular expression or JSX text, at the line Git counts. For each tag elsewhere in such a
+file they SHALL report an `earnest/unread-tag` warning at its line, unless it is in a string closed on its line, or in a
+template and, with the file read as plain text, in nothing that looks like a `//` or `/*` comment.
+
+**Reason**: no reader of TypeScript without a full parser reads every file right, and a tag that it loses would vanish
+without a trace. The rule therefore does not depend on what made the reader lose it. It is a warning, because a template can hold
+the TypeScript of a test's own fixture. A `//` after a colon, as in a URL, and a `/*` right after a letter, a digit, a
+quote or one of `_.*@}/\`, as in `src/*`, look like no comment.
+
+#### Scenario: A tag in a comment is read and one that no comment seems to hold is reported
+
+`earnest-scn-381`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a file of each TypeScript suffix, with a tag in a string and another in a comment after a regular expression
+  that holds a quote and a backtick
+- **AND** a TypeScript file with a tag in a comment that Earnest misreads as template text
+- **WHEN** the coding agent runs `earnest lint` and `earnest check` with an offline judge
+- **THEN** in both, each tag in a comment that Earnest reads is a link, and no tag in a string is a link or a finding
+- **AND** in both, the misread tag is an `earnest/unread-tag` warning at its file and line
+
 ### Requirement: Every finding names its fix
 
 `earnest-req-15`
