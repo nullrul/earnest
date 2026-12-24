@@ -306,9 +306,9 @@ in a fence from the first loose indentation on. `earnest check` SHALL then exit 
 `earnest-req-157`
 
 `earnest lint` and `earnest check` SHALL exit 2 when stdout or stderr is closed, Ctrl-C, SIGTERM or SIGHUP interrupts
-them, a reader goes away or the result cannot be written. An interrupt SHALL unwind the run and say `interrupted`,
-and a failed write SHALL give its reason. A stream lost after the result SHALL keep the exit code. Only a default
-signal handler SHALL be replaced, and only for the run.
+them, a reader goes away or the result cannot be written. An interrupt SHALL unwind the run and say `interrupted`.
+A write that fails for another reason than a gone reader SHALL give its reason on a working stderr. A stream lost
+after the result SHALL keep the exit code. Only a default signal handler SHALL be replaced, and only for the run.
 
 **Reason**: otherwise a run that reported nothing could read as a pass, or leave its processes and copies behind.
 
@@ -335,8 +335,8 @@ signal handler SHALL be replaced, and only for the run.
 
 `earnest-req-158`
 
-`earnest --help`, `earnest lint --help` and `earnest check --help` SHALL say what each command and option does, and
-exit 0. `earnest` without a command SHALL run none: it SHALL print its usage and what is missing on stderr, and exit 2.
+`earnest --help` SHALL say what each command does, and `earnest lint --help` and `earnest check --help` what each
+option does; all three SHALL exit 0. `earnest` without a command SHALL run none: it SHALL print its usage and what is missing on stderr, and exit 2.
 
 **Reason**: the help is where the repo maintainer and the coding agent learn what a command runs and changes.
 

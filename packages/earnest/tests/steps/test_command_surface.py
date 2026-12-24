@@ -151,7 +151,8 @@ def all_succeed(helps):
 
 
 @given("the coding agent has a project with specs")
-def has_specs(repo):
+def has_specs(repo, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "1000")  # wide enough that the usage line is not wrapped
     assert (repo / "openspec/specs/a/spec.md").is_file()
 
 

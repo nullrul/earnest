@@ -154,6 +154,7 @@ def test_an_edit_before_the_measurement_stops_the_check_before_any_test_runs(pro
     ):
         assert checked(capsys) == (2, {}, "earnest: evidence: project inputs changed during the check\n")
     tests.assert_not_called()
+    assert not (project / reporter.RECORD).exists()
 
 
 # [utest->earnest-req-33]
@@ -238,7 +239,7 @@ def test_the_option_for_all_mutants_lifts_the_survivor_limit_of_the_run(project,
     assert campaign.call_args.args[2].effort.limit == limit
 
 
-# [utest->earnest-req-104]
+# [utest->earnest-req-103]
 def test_a_check_that_no_caller_asks_for_all_mutants_keeps_the_survivor_limit(project):
     with mutmut(caught(REQ)) as campaign:
         assert cli._check(project).code == 0

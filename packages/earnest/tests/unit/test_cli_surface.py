@@ -3,7 +3,6 @@
 import errno
 import io
 import os
-import shutil
 import signal
 import stat
 import sys
@@ -130,6 +129,16 @@ def test_a_termination_signal_unwinds_the_run_and_exits_2(name, project, default
 
 
 # [utest->earnest-req-157]
+def test_ctrl_c_unwinds_the_run_and_exits_2(project, monkeypatch, capsys):
+    def ctrl_c():
+        raise KeyboardInterrupt  # what Python raises for Ctrl-C
+
+    during_the_run(monkeypatch, ctrl_c)
+    assert cli.main(["lint"]) == 2
+    assert capsys.readouterr() == ("", "earnest: interrupted\n")
+
+
+# [utest->earnest-req-157]
 def test_an_ignored_signal_stays_ignored_during_the_run(project, default_handlers, monkeypatch, capsys):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)  # as nohup does
     seen = []
@@ -239,17 +248,12 @@ def test_a_bare_earnest_prints_its_usage_and_runs_nothing(project, monkeypatch, 
     )
 
 
-@pytest.fixture(scope="module")
-def checked(tmp_path_factory):
-    """One completed check of a project with a confirmed equivalence mark, which every user copies."""
-    root = tmp_path_factory.mktemp("checked") / "project"
+@pytest.fixture
+def evidenced(tmp_path):
+    """A project after one completed check with a confirmed equivalence mark."""
+    root = tmp_path / "project"
     confirmed(root)
     return root
-
-
-@pytest.fixture
-def evidenced(checked, tmp_path):
-    return shutil.copytree(checked, tmp_path / "project")
 
 
 def levels(found):
