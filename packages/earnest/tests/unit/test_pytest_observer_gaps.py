@@ -1,5 +1,6 @@
 """Record what pytest collected with the observer's hooks in this process, and read it as `pytest_runner` does."""
 
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -61,7 +62,9 @@ def pytest_collect_file(file_path, parent):
 
 
 # [utest->earnest-req-183]
-def test_a_python_test_is_recorded_by_its_names_and_another_item_by_its_line(tmp_path, report):
+def test_a_python_test_is_recorded_by_its_names_and_another_item_by_its_line(tmp_path, report, monkeypatch):
+    for inherited in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"):  # of a run by hand, which must not steer the inner one
+        monkeypatch.delenv(inherited, raising=False)
     write(tmp_path, "test_observed_cart.py", _CART)
     write(tmp_path, "conftest.py", _CHECKER)
     write(tmp_path, "shop.rules", "total\n")
@@ -70,11 +73,18 @@ def test_a_python_test_is_recorded_by_its_names_and_another_item_by_its_line(tmp
         "--collect-only",
         "-p",
         "no:cacheprovider",
+        "-p",
+        "no:asyncio",  # it warns about a setting that the inner pytest.ini lacks
         "--import-mode=importlib",
         "-c",
         str(tmp_path / "pytest.ini"),
     ]
-    code = pytest.main([*options, f"--rootdir={tmp_path}", str(tmp_path)], plugins=[pytest_observer])
+    try:
+        code = pytest.main([*options, f"--rootdir={tmp_path}", str(tmp_path)], plugins=[pytest_observer])
+    finally:
+        # mutmut runs a test more than once in one process, and pytest would reuse these from the first project.
+        for module in ("conftest", "test_observed_cart"):
+            sys.modules.pop(module, None)
     assert code == pytest.ExitCode.OK
     found = {case.node: case for case in pytest_runner.read_collected(report, BINDING_ID)}
     size = found["test_observed_cart.py::test_size[1]"]
