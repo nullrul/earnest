@@ -146,8 +146,9 @@ class Override:
 class Mark:
     """A maintainer's mark, which only the judge's confirmation lets count: what it names, the reason, and its place.
 
-    An `Equivalent:` line names the fingerprint of one surviving mutant of the requirement. An `Unmutable:` line names
-    that of the requirement's measured code, in which mutation testing can change nothing. Either key can be bold.
+    An `Equivalent:` line names the fingerprint of one surviving mutant, and counts for every requirement that measures
+    it. An `Unmutable:` line names that of the measured code of its own requirement, in which mutation testing can change
+    nothing. Either key can be bold.
     """
 
     target: Id
