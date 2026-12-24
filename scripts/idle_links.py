@@ -4,7 +4,10 @@
     uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage
 
 It reads what a run of the whole suite with `--cov --cov-context=test` left in the data file, so it costs one collection
-of the linked test files. `make test` runs it, and so CI does. It runs no judge and is no evidence for `earnest check`.
+of the linked test files. CI runs it after the suite. It runs no judge and is no evidence for `earnest check`.
+It looks at the pytest tests tagged for main alone, not at BDD cases or open changes. It also lists a linked test that
+was skipped or that pytest does not collect, which the check refuses too. `make test` leaves it out, since a test that
+only Linux runs is skipped elsewhere.
 """
 
 import argparse
@@ -15,11 +18,13 @@ from pathlib import Path
 from coverage import CoverageData
 from coverage.exceptions import CoverageException
 
-from earnest import cli, evidence, specs
+from earnest import cli, evidence, reporter, specs
 
 
 def idle(root: Path, data: Path) -> list[str]:
     """Return each case of a linked pytest test under which data holds no line of a measured file.
+
+    A linked test of which pytest collects no case is returned too.
 
     The data must come from a run that measured implementation files alone, as `[tool.coverage.run] source` does here.
     """
@@ -43,12 +48,20 @@ def idle(root: Path, data: Path) -> list[str]:
 
     files = sorted({node.partition("::")[0] for node in linked})
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *files]
-    collected = subprocess.run(command, cwd=root / folder, capture_output=True, text=True, check=False)  # noqa: S603
+    collected = subprocess.run(  # noqa: S603
+        command,
+        cwd=root / folder,
+        env=evidence._environment(),  # PYTEST_ADDOPTS could change what the collection prints
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if collected.returncode != 0:
         message = f"pytest could not collect the linked tests:\n{collected.stdout}{collected.stderr}"
         raise evidence.EvidenceError(message)
     cases = [line for line in collected.stdout.splitlines() if ".py::" in line]
-    return [node for node in cases if evidence.test_name(node) in linked and node not in ran]
+    idle_cases = [node for node in cases if evidence.test_name(node) in linked and node not in ran]
+    return idle_cases + sorted(linked - {evidence.test_name(node) for node in cases})
 
 
 def main() -> int:
@@ -58,7 +71,7 @@ def main() -> int:
     data = parser.parse_args().data
     try:
         found = idle(Path.cwd(), data.resolve())
-    except (CoverageException, evidence.EvidenceError, specs.SpecsError, OSError) as error:
+    except (CoverageException, evidence.EvidenceError, reporter.RecordError, specs.SpecsError, OSError) as error:
         print(f"idle links: {error}", file=sys.stderr)
         return 2
     for node in found:

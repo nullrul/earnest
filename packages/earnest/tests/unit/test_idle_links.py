@@ -41,13 +41,25 @@ def test_each_case(n):
 """
 
 
+UNCOLLECTED = """
+
+class TestBuilt:
+    def __init__(self):
+        pass
+
+    # [utest->shop-req-1]
+    def test_built(self):
+        pass
+"""
+
+
 @pytest.fixture
 def listed(tmp_path, monkeypatch, capsys):
     """Run the script on a project whose coverage data holds the given test contexts for one line."""
 
-    def run(*contexts):
+    def run(*contexts, tests=TESTS):
         write(tmp_path, "openspec/specs/orders/spec.md", SPEC)
-        write(tmp_path, "tests/test_count.py", TESTS)
+        write(tmp_path, "tests/test_count.py", tests)
         data = CoverageData(str(tmp_path / ".coverage"))
         for context in contexts:
             data.set_context(context)
@@ -80,3 +92,15 @@ def test_data_without_test_contexts_is_an_error(listed):
     code, out, err = listed("")
     assert (code, out) == (2, "")
     assert "holds no test contexts" in err
+
+
+def test_it_lists_a_linked_test_that_pytest_does_not_collect(listed, monkeypatch):
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-v")  # which must not change what the script reads
+    cases = ("test_runs_code", "test_each_case[1]", "test_each_case[2]")
+    ran = (f"tests/test_count.py::{name}|run" for name in cases)
+    code, out, _ = listed(*ran, tests=TESTS + UNCOLLECTED)
+    assert code == 1
+    assert (
+        out
+        == "tests/test_count.py::TestBuilt::test_built: this linked test ran no implementation code, or did not run\n"
+    )

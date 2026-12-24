@@ -14,7 +14,6 @@ lint: install
 
 test: install
 	uv run pytest --cov --cov-context=test --cov-report=term-missing --cov-report=xml:coverage.xml
-	cd ../.. && uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage
 
 package: build
 

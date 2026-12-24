@@ -19,8 +19,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `package`, `clean`. `LINT_FILE=<path> make lint-file` lints one file. The only sub-project is
 `packages/earnest` (Python 3.12+, `uv`); its settings live in its `pyproject.toml`.
 
-`make test` ends with `scripts/idle_links.py`, which fails on a linked test that ran no implementation code, since
-`earnest check` leaves its requirement untraced. A test of a constant or of the source text needs no tag.
+After the suite, CI runs `scripts/idle_links.py`, which fails on a linked test that ran no implementation code, since
+`earnest check` leaves its requirement untraced. A test of a constant or of the source text needs no tag. To run it
+after `make test`: `uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage`.
 
 `make lint` covers the Python package (ruff, ruff format, mypy, vulture) and, through `make lint-specs`,
 runs `earnest lint` on this repository's own specs: main, or each open change with spec deltas applied
