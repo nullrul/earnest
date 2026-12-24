@@ -115,7 +115,7 @@ def _run_root_test(tmp_path, monkeypatch, junit, status=0, *, call="passed", cal
     """Supply one bound case whose only measured line is in the test itself."""
     (tmp_path / "test_slots.py").write_text("def test_full():\n    assert 1 + 1 == 2\n", encoding="utf-8")
 
-    def process(command, root, env):
+    def process(command, root, env, *over):
         if command[1:3] == ["-m", "pytest"]:
             assert "junit_family=xunit1" in command
             report = next(arg.partition("=")[2] for arg in command if arg.startswith("--junitxml="))

@@ -19,7 +19,7 @@ import tomllib
 import warnings
 import xml.etree.ElementTree as ET
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -43,12 +43,14 @@ from earnest.reporter import Finding, canonical, evidence_message
 # The variables of a test run that is already going, which would steer the evidence run into that run's data and options.
 _INHERITED = ("PYTEST_", "COV_CORE_", "COVERAGE_")
 
-# Seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate. A mutation run may take them
-# for each test and mutant, up to the total of its requirements.
+# Seconds a run may take, generous for a slow suite, so a hanging test cannot hang the gate. The original pytest run may
+# take them for each test phase, up to ORIGINAL_TIMEOUT. A mutation run may take them for each test and mutant, up to the
+# total of its requirements.
 RUN_TIMEOUT = 900
+ORIGINAL_TIMEOUT = 4 * 60 * 60
 MUTATION_TIMEOUT = 4 * 60 * 60
 SURVIVOR_LIMIT = 20  # this many survivors fail a requirement as surely as all of them, and each reruns all its tests
-_POLL = 0.5  # seconds between two looks at a mutation run
+_POLL = 0.5  # seconds between two looks at a mutation run or at the original run
 # The names of the runs' temporary folders. A Unix socket below tmp_path has a short limit on its path. A campaign's
 # pytest folders reach `pytest-10` and beyond, so its name stays at least 3 characters shorter than the original run's.
 # Else a path that just fits in the original run fails under a mutation, and counts as a detected mutation.
@@ -279,12 +281,13 @@ def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
 
 
 def _process(
-    command: list[str], root: Path | None, env: Mapping[str, str]
+    command: list[str], root: Path | None, env: Mapping[str, str], over: Callable[[], bool] | None = None
 ) -> subprocess.CompletedProcess[bytes] | None:
     """Run command with no stdin, its output captured, for at most `RUN_TIMEOUT` seconds; None when it timed out.
 
-    The command runs in its own session, so a timeout or an interrupt kills its whole process group, such as the
-    workers mutmut forks, not the direct child alone.
+    With over, that total does not apply: over is asked every `_POLL` seconds, and a true answer stops the run.
+    The command runs in its own session, so a stop or an interrupt kills its whole process group, such as the workers
+    mutmut forks, not the direct child alone.
     """
     with subprocess.Popen(  # noqa: S603
         command,
@@ -296,7 +299,13 @@ def _process(
         start_new_session=True,
     ) as child:
         try:
-            out, err = child.communicate(timeout=RUN_TIMEOUT)
+            while True:
+                try:
+                    out, err = child.communicate(timeout=RUN_TIMEOUT if over is None else _POLL)
+                    break
+                except subprocess.TimeoutExpired:  # communicate keeps what it has read for the next call
+                    if over is None or over():
+                        raise
         except BaseException as error:
             _end(child)
             if isinstance(error, subprocess.TimeoutExpired):

@@ -349,10 +349,10 @@ def recording(monkeypatch):
     calls = []
     process = evidence._process
 
-    def record(command, root, env):
+    def record(command, root, env, *over):
         if command[1:3] == ["-m", "pytest"]:
             calls.append(command)
-        return process(command, root, env)
+        return process(command, root, env, *over)
 
     def mutate(parts, label, files, time_limit):
         ((root, _, _, command, _),) = parts
@@ -532,10 +532,10 @@ def test_incomplete_mutation_work_preserves_the_assessment(
     before = (repo / ASSESSMENT).read_bytes()
     process, mutate = evidence._process, evidence._mutate
 
-    def generate(command, root, env):
+    def generate(command, root, env, *over):
         if evidence._TARGETS in command:
             return subprocess.CompletedProcess(command, 1, b"{}\n", b"")
-        return process(command, root, env)
+        return process(command, root, env, *over)
 
     def incomplete(parts, *args):
         if failure == "job":

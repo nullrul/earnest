@@ -8,6 +8,7 @@ import posixpath
 import shlex
 import shutil
 import sys
+import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -366,6 +367,29 @@ def _install_observer(directory: Path) -> str:
     return name
 
 
+class _Limits:
+    """The two limits of the original run, which makes progress while the observer's outcomes grow."""
+
+    def __init__(self, outcomes: Path) -> None:
+        """Start both clocks."""
+        self._outcomes = outcomes
+        self._started = self._grown = time.monotonic()
+        self._size = 0
+        self.passed = ""  # the limit that the run went over
+
+    def over(self) -> bool:
+        """Look at the outcomes and say whether the run is over a limit."""
+        now = time.monotonic()
+        size = self._outcomes.stat().st_size if self._outcomes.exists() else 0
+        if size != self._size:
+            self._size, self._grown = size, now
+        if now - self._grown > evidence.RUN_TIMEOUT:
+            self.passed = f"it finished no test phase for {evidence.RUN_TIMEOUT} s"
+        elif now - self._started > evidence.ORIGINAL_TIMEOUT:
+            self.passed = f"it took more than {evidence.ORIGINAL_TIMEOUT} s in total"
+        return bool(self.passed)
+
+
 def run(copy: Path, options: list[str], binding: str, folder: str = ".", project: Path | None = None) -> RunnerResult:
     """Measure pytest once in the copy's test folder and read its private attempt reports.
 
@@ -422,9 +446,10 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             "--junit-prefix=",  # Keep private class names independent of project report prefixes.
             "-q",
         ]
-        done = evidence._process(command, copy / folder, env)
+        limits = _Limits(outcomes)
+        done = evidence._process(command, copy / folder, env, limits.over)
         if done is None:
-            msg = f"coverage: pytest timed out after {evidence.RUN_TIMEOUT} s"
+            msg = f"coverage: pytest timed out: {limits.passed}"
             raise evidence.EvidenceError(msg)
         _refuse_hooks(hooks)  # before the exit code, which such a hook can change
         if done.returncode == pytest.ExitCode.NO_TESTS_COLLECTED:

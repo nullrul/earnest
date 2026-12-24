@@ -43,8 +43,8 @@ def siblings(files_repo):
 def _observe_report(monkeypatch, observe):
     launch = evidence._process
 
-    def run(command, root, env):
-        done = launch(command, root, env)
+    def run(command, root, env, *over):
+        done = launch(command, root, env, *over)
         if command[1:4] == ["-m", "coverage", "json"]:
             assert done.returncode == 0
             observe(Path(command[command.index("-o") + 1]))

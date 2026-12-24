@@ -71,12 +71,12 @@ def invoke(repo, monkeypatch, capsys):
     def run(command="check", *, during_pytest=None, during_ask=None, report=None):
         stages, questions = [], []
 
-        def observe_process(args, root, env):
+        def observe_process(args, root, env, *over):
             if args[1:3] == ["-m", "pytest"]:
                 stages.append("pytest")
                 if during_pytest:
                     during_pytest()
-            done = launch(args, root, env)
+            done = launch(args, root, env, *over)
             if report and "coverage" in args and "json" in args:
                 assert done.returncode == 0
                 report(Path(args[args.index("-o") + 1]))
