@@ -1809,7 +1809,10 @@ def _code(code: object) -> int | None:
 def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     """Return the functions of a module, and the methods of its classes as `Class.method`, by name."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    for node in ast.parse(text).body:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        tree = ast.parse(text)
+    for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             found[node.name] = node
         elif isinstance(node, ast.ClassDef):

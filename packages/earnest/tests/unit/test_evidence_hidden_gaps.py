@@ -266,6 +266,15 @@ def test_a_default_that_holds_a_mutants_name_moves_no_line(tmp_path):
     assert [(each.line, each.edit[1]) for each in found if each.key.endswith("__mutmut_4")] == [(3, "return a - 1")]
 
 
+# A warning would fail the test, as any warning here does.
+# [utest->earnest-req-4]
+def test_the_mutants_of_a_file_with_an_unknown_escape_are_read_without_a_warning(tmp_path):
+    write(tmp_path, "setup.cfg", "[mutmut]\nsource_paths = .\n")
+    write(tmp_path, CODE, 'def f(n):\n    a = "\\d"\n    return n + 1\n')
+    _, mutants = evidence._targets(tmp_path, REQ, [CODE])[CODE]
+    assert 3 in {each.line for each in mutants}
+
+
 def quoted(root, data):
     (root / "output").write_bytes(data)
     return evidence._last_lines(root / "output")
