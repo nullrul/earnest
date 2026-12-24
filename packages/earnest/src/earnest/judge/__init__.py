@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from importlib.resources import files
@@ -239,7 +240,7 @@ def question_text(root: Path, question: Question) -> str:
     that is gone has no lines now, so its diff follows the regions of its label.
     """
     lines = ["", f"Question: {question.kind}", *shown_blocks(root, question)]
-    return _PROMPT.decode("utf-8") + "\n".join(lines) + "\n"
+    return _PROMPT.decode() + "\n".join(lines) + "\n"
 
 
 def shown_blocks(root: Path, question: Question) -> list[str]:
@@ -269,7 +270,7 @@ def change_text(old: Item, new: Item) -> str:
         "New text:",
         *_block("new", judged_text(new).encode()),
     ]
-    return _CHANGE.decode("utf-8") + "\n".join(both) + "\n"
+    return _CHANGE.decode() + "\n".join(both) + "\n"
 
 
 def _block(name: str, data: bytes) -> list[str]:
@@ -501,11 +502,11 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
             "verdicts": {kind: _saved(verdict) for kind, verdict in verdicts.items()},
         }
     levels = {req: "judged" if satisfied.get(req) == len(QUESTIONS) else level for req, level in levels.items()}
-    observations.sort(key=lambda each: (str(each["subject"]), str(each["question"])))
+    observations.sort(key=lambda each: str(each["subject"]))  # stable, so `implemented` stays before `tested`
     return Judgement(found, observations, levels, {"requirements": requirements})
 
 
-def compatible(entry: Mapping[str, object], version: int | None, item: Item, scope: str = "main") -> bool:
+def compatible(entry: Mapping[str, object], version: int | None, item: Item, scope: str) -> bool:
     """Check protocol fields for the active scope. Implicit legacy keys only describe main."""
     if not identified(item) or entry.get("prompt") != PROMPT_HASH:
         return False
@@ -614,7 +615,7 @@ def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequen
         for kind, value in settled.items()
         if isinstance(value, Question)
     }
-    answers = model.verdicts(rendered) if rendered else {}
+    answers = model.verdicts(rendered)
     return {kind: value if isinstance(value, Verdict) else Verdict(*answers[kind]) for kind, value in settled.items()}
 
 
@@ -716,23 +717,18 @@ def _saved(verdict: Verdict) -> dict[str, object]:
 def located(root: Path, question: Question, verdict: Verdict) -> Verdict:
     """Return the verdict, at the item's heading when its location is no line of a file in root's work tree."""
     path = PurePosixPath(verdict.path)  # drops `.` parts and doubled slashes, keeps `..`
-    parts = path.parts
     file = root / path
-    try:  # a symlink anywhere on the path may point out of the tree, and an unreadable file is no location either
-        inside = (
-            bool(parts)
-            and not path.is_absolute()
-            and ".." not in parts
-            and ".git" not in parts
+    with suppress(OSError):  # an unreadable file is no location either
+        # a symlink anywhere on the path may point out of the tree; `resolve` keeps no `..`, so a path that has one differs
+        if (
+            not path.is_absolute()
+            and ".git" not in path.parts
             and file.is_file()
             and file.resolve() == root.resolve() / path
             and verdict.line <= line_count(file.read_bytes())
-        )
-    except OSError:
-        inside = False
-    if not inside:
-        return replace(verdict, path=question.item.path, line=question.item.line)
-    return replace(verdict, path=path.as_posix())
+        ):
+            return replace(verdict, path=path.as_posix())
+    return replace(verdict, path=question.item.path, line=question.item.line)
 
 
 def overrides(index: Index) -> tuple[dict[tuple[str, str], Override], list[Finding]]:
