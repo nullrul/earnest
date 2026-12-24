@@ -589,3 +589,33 @@ certificate path SHALL fail the judge request before either process starts.
 - **GIVEN** the CI pipeline runs behind a proxy with a custom certificate authority and has an API key in its environment
 - **WHEN** `earnest check` runs
 - **THEN** both processes receive the proxy and certificate variables and no key or token
+
+### Requirement: An unusable file of canned answers stops the check
+
+`earnest-req-139`
+
+`earnest check` SHALL exit 2 and say what is wrong when the file of canned answers cannot be read, is not in the
+documented form, names a key twice or holds no answer to a verdict or change question that it must ask.
+
+#### Scenario: A file that holds no answer to a question stops the check
+
+`earnest-scn-370`
+
+- **GIVEN** the repo maintainer has a requirement with passing tests and a file of canned answers that holds none of them
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** it exits 2, names the requirement and the question that have no answer and writes no SARIF log
+
+### Requirement: A second override of one question is an error
+
+`earnest-req-140`
+
+`earnest check` SHALL report each override that repeats the requirement and question of an earlier one as an
+`earnest/duplicate` error at its line, and SHALL use the earlier one.
+
+#### Scenario: A repeated override is reported at its line
+
+`earnest-scn-371`
+
+- **GIVEN** the repo maintainer has written two implementation overrides of one requirement
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** an `earnest/duplicate` error at the second override's line names the requirement
