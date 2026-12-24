@@ -82,6 +82,22 @@ def test_a_failure_is_recorded_as_utf_8_in_any_locale(plugin, monkeypatch):
     assert (plugin.folder / "failures").read_bytes() == f"{NAME} test_é.py::test_é{os.linesep}".encode()
 
 
+def _refuse_default(encoding, *_):
+    if encoding is None:
+        msg = "'encoding' argument not specified"
+        raise EncodingWarning(msg)
+    return encoding
+
+
+# [utest->earnest-req-72]
+def test_a_passing_run_is_recorded_when_a_default_encoding_is_an_error(plugin, monkeypatch):
+    mutmut_observer.pytest_addoption()
+    with monkeypatch.context() as strict:  # as under PYTHONWARNDEFAULTENCODING with warnings as errors
+        strict.setattr(io, "text_encoding", _refuse_default)
+        mutmut_observer.pytest_sessionfinish(0)
+    assert (plugin.folder / "unchanged").stat().st_size > 0
+
+
 # [utest->earnest-req-106]
 def test_each_finished_test_updates_the_mark_of_progress(plugin):
     mark = plugin.folder / "finished"

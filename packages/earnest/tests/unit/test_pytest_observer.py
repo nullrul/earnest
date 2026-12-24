@@ -1,5 +1,6 @@
 """Call the hooks of `pytest_observer` in this process and read what they record, as `pytest_runner` does."""
 
+import io
 import json
 import sys
 import threading
@@ -65,6 +66,20 @@ def _load(monkeypatch, file, name=None, **names):
     monkeypatch.setitem(sys.modules, name, module)
     spec.loader.exec_module(module)
     return module
+
+
+def _refuse_default(encoding, *_):
+    if encoding is None:
+        msg = "'encoding' argument not specified"
+        raise EncodingWarning(msg)
+    return encoding
+
+
+def _strictly(monkeypatch, call, *args):
+    """Call a hook as under PYTHONWARNDEFAULTENCODING with warnings as errors, and only the hook."""
+    with monkeypatch.context() as strict:
+        strict.setattr(io, "text_encoding", _refuse_default)
+        call(*args)
 
 
 @dataclass
@@ -171,7 +186,7 @@ _DECORATED = {
 }
 
 
-# [utest->earnest-req-129]
+# [utest->earnest-req-33]
 @pytest.mark.parametrize(("step", "extra"), _DECORATED.values(), ids=_DECORATED)
 def test_a_wrapped_step_names_the_file_of_each_layer(case, step, extra):
     execution = case.execute(step(case))
@@ -248,6 +263,24 @@ def test_each_phase_of_a_case_is_recorded_for_this_attempt(tmp_path, monkeypatch
         evidence.Phase("a.py::test_a", "setup", "passed", "b.py"),
         evidence.Phase("a.py::test_a", "call", "failed", "b.py"),
     )
+
+
+# [utest->earnest-req-33]
+def test_a_phase_is_recorded_when_a_default_encoding_is_an_error(tmp_path, monkeypatch):
+    report = tmp_path / "outcomes.jsonl"
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", BINDING_ID)
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_OUTCOMES", str(report))
+    phase = SimpleNamespace(nodeid="a.py::test_a", location=("a.py", 0, "test_a"), when="call", outcome="passed")
+    _strictly(monkeypatch, pytest_observer.pytest_runtest_logreport, phase)
+    assert pytest_runner.read_outcomes(report, BINDING_ID) == (
+        evidence.Phase("a.py::test_a", "call", "passed", "a.py"),
+    )
+
+
+# [utest->earnest-req-33]
+def test_a_bdd_event_is_recorded_when_a_default_encoding_is_an_error(case, monkeypatch):
+    _strictly(monkeypatch, pytest_observer.pytest_bdd_before_scenario, case.request, case.feature, case.scenario)
+    assert json.loads(case.report.read_text(encoding="utf-8"))["event"] == "start"
 
 
 # [utest->earnest-req-60]
@@ -361,6 +394,14 @@ _PROJECT_HOOKS = {
 @pytest.mark.parametrize(("plugin", "file"), _PROJECT_HOOKS.values(), ids=_PROJECT_HOOKS)
 def test_a_hook_of_the_project_is_recorded_with_the_file_that_brings_it(plugins, plugin, file):
     assert plugins.recorded(plugin(plugins)) == [[file, "pytest_runtest_call"]]
+
+
+# [utest->earnest-req-71]
+def test_a_hook_is_recorded_when_a_default_encoding_is_an_error(plugins):
+    plugin = _a_builtin(plugins)
+    plugins.manager.register(plugin)
+    _strictly(plugins.monkeypatch, pytest_observer.pytest_plugin_registered, plugin, plugins.manager)
+    assert json.loads(plugins.report.read_text(encoding="utf-8")) == ["conftest.py", "pytest_runtest_call"]
 
 
 _STANDARD_HOLDERS = {"a built-in module": threading.local, "a submodule": type("Holder", (), {"__module__": "xml.a.b"})}
