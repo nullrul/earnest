@@ -1,6 +1,5 @@
 """Run this repository's own lint in the repository, in copies of it and in small projects that borrow its Makefile."""
 
-import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +7,7 @@ from pathlib import Path
 
 from earnest import specs
 from earnest.specs import Block
+from tests.sarif import child_env
 
 
 # Found by a marker, not by depth: `earnest check` also runs these tests from mutmut's `mutants/` copy, one level down.
@@ -31,8 +31,11 @@ def borrow_lint(root: Path) -> Path:
 
 
 def lint_env() -> dict[str, str]:
-    """Return the environment in which `uv run` uses the running tests' own packages and installs nothing."""
-    outer = {name: value for name, value in os.environ.items() if name not in {"MAKEFLAGS", "MAKELEVEL", "MFLAGS"}}
+    """Return the environment in which `uv run` uses the running tests' own packages and installs nothing.
+
+    Its `earnest` is the copy that the tests import, not the one that the environment has installed.
+    """
+    outer = {name: value for name, value in child_env().items() if name not in {"MAKEFLAGS", "MAKELEVEL", "MFLAGS"}}
     return outer | {"UV_NO_SYNC": "1", "UV_OFFLINE": "1", "UV_PROJECT_ENVIRONMENT": sys.prefix}
 
 

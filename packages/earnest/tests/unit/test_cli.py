@@ -15,7 +15,7 @@ from earnest.judge import equivalent
 from tests.bdd_support import pair
 from tests.conftest import lay_over, location_cell, verdicts_file
 from tests.judge_support import answer, cli_result, fake_claude
-from tests.sarif import REQUIREMENTS, located, sarif_run, write
+from tests.sarif import REQUIREMENTS, child_env, located, sarif_run, write
 from tests.spec_text import block, code, spec
 
 
@@ -73,7 +73,7 @@ def test_an_interrupted_run_exits_2_with_one_line_on_stderr(command, function, m
 
 def test_a_reader_that_goes_away_early_gets_exit_code_2_and_no_traceback(files_repo):
     repo = files_repo(A_SPEC)
-    with subprocess.Popen(LINT, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as lint:
+    with subprocess.Popen(LINT, cwd=repo, env=child_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE) as lint:
         lint.stdout.close()
         err = lint.stderr.read()
     assert lint.returncode == 2
@@ -82,7 +82,7 @@ def test_a_reader_that_goes_away_early_gets_exit_code_2_and_no_traceback(files_r
 
 def test_a_reader_of_the_summary_that_goes_away_early_gets_exit_code_2(files_repo):
     repo = files_repo(A_SPEC)
-    with subprocess.Popen(LINT, cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as lint:
+    with subprocess.Popen(LINT, cwd=repo, env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as lint:
         lint.stderr.close()
     assert lint.returncode == 2
 
