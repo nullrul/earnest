@@ -196,7 +196,7 @@ def test_a_campaign_tries_every_operator_unless_asked_to_end_at_the_first_detect
     assert jest_runner.campaign(result, "shop-req-1", [NEGATIVE], first=True) == every[:1]
 
 
-# [utest->earnest-req-4]
+# [utest->earnest-req-61]
 def test_a_mutant_states_the_whole_file_before_and_after_the_change(project, node):
     (mutant,) = campaign(project, NEGATIVE)
     before = FILES[SIGN].removesuffix("\n")
@@ -204,7 +204,7 @@ def test_a_mutant_states_the_whole_file_before_and_after_the_change(project, nod
     assert mutant.edit == ("if (value < 0) {", "if (value >= 0) {")
 
 
-# [utest->earnest-req-127]
+# [utest->earnest-req-4]
 def test_a_change_runs_only_the_test_files_of_the_cases_it_is_tried_with(project, node):
     campaign(project, NEGATIVE)
     original, *tried = node.requests
@@ -263,7 +263,7 @@ def test_packages_that_change_after_the_original_run_end_the_campaign(project, n
         jest_runner.campaign(result, "shop-req-1", [NEGATIVE])
 
 
-# [utest->earnest-req-4]
+# [utest->earnest-req-42]
 def test_a_change_of_a_selected_scope_runs_in_a_copy_that_holds_that_scope(project, node):
     added = "## ADDED Requirements\n\n" + requirement("shop-req-3", "shop-scn-3", name="Built")
     # A copy leaves out `node_modules` folders, but never the specs of the selected change.
