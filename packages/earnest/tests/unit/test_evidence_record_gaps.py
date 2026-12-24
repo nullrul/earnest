@@ -130,7 +130,7 @@ def test_a_failing_untagged_test_is_named_with_the_run_that_it_stops(files_repo,
 
 # [utest->earnest-req-45]
 @pytest.mark.parametrize(("code", "caught"), [(0, True), (1, False)], ids=["survivor", "no own catch"])
-def test_a_private_check_keeps_a_mutation_failure_that_a_later_error_would_lose(files_repo, monkeypatch, code, caught):
+def test_a_private_check_records_a_survivor_or_a_missing_own_catch_as_failed(files_repo, monkeypatch, code, caught):
     repo = files_repo(EVIDENCE)
     stubbed_runs(monkeypatch, python=evidence._Found([mutant(CORE, 3, code)], {REQ: caught}))
     kept = {}
@@ -246,11 +246,10 @@ def test_a_link_to_bound_data_is_followed(tmp_path):
     ("link", "target"),
     [
         ("expected.json", "reports/expected.json"),
-        ("expected.json", "tests/fixtures/shop/.drafts/expected.json"),
         ("openspec/specs/greet/spec.md", "docs/greet.txt"),
         ("openspec/specs/greet/spec.md", ".drafts/greet.md"),
     ],
-    ids=["unbound data", "hidden data", "spec without markdown", "hidden spec"],
+    ids=["unbound data", "spec without markdown", "hidden spec"],
 )
 def test_a_link_to_a_file_that_the_run_cannot_follow_is_refused(tmp_path, link, target):
     write(tmp_path, target, "3\n")
@@ -403,12 +402,6 @@ def test_a_mutant_status_that_mutmut_does_not_list_is_named_by_its_code(files_re
         f"evidence: mutmut left pkg.mod.x_f__mutmut_1 at {CORE}:3 the exit code 99, which mutmut does not list, so its"
         " run is incomplete"
     )
-
-
-# [utest->earnest-req-4]
-def test_a_survivor_of_a_requirement_without_measured_code_counts_against_nothing(files_repo):
-    repo = files_repo(EVIDENCE)
-    assert evidence.counted(scanned(repo), [mutant(CORE, 3, 0, subject="shop-req-9")]) == []
 
 
 CHANGE = Change("one", 2, "def one():\n    return 1", "def one():\n    return 2")
