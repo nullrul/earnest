@@ -243,19 +243,19 @@ def test_a_link_to_bound_data_is_followed(tmp_path):
 
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
-    ("link", "target"),
+    ("link", "target", "reason"),
     [
-        ("expected.json", "reports/expected.json"),
-        ("openspec/specs/greet/spec.md", "docs/greet.txt"),
-        ("openspec/specs/greet/spec.md", ".drafts/greet.md"),
+        ("expected.json", "reports/expected.json", "the link leads to a file that is not a bound input"),
+        ("openspec/specs/greet/spec.md", "docs/greet.txt", "the link leads to no `.md` file"),
+        ("openspec/specs/greet/spec.md", ".drafts/greet.md", "the link leads into a hidden folder or to a hidden file"),
     ],
     ids=["unbound data", "spec without markdown", "hidden spec"],
 )
-def test_a_link_to_a_file_that_the_run_cannot_follow_is_refused(tmp_path, link, target):
+def test_a_link_to_a_file_that_the_run_cannot_follow_is_refused(tmp_path, link, target, reason):
     write(tmp_path, target, "3\n")
     (tmp_path / link).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / link).symlink_to(tmp_path / target)
-    assert refusal(evidence.input_version, tmp_path) == f"evidence: cannot verify linked input {link}"
+    assert refusal(evidence.input_version, tmp_path) == f"evidence: cannot verify linked input {link}: {reason}"
 
 
 # mutmut and what it leaves behind.
