@@ -292,21 +292,33 @@ def test_a_check_with_a_failing_test_keeps_only_the_saved_rejections(project, ca
         "tests/test_extra.py",
         f"from pkg.value import value\n\n# [itest->{REQ}]\ndef test_extra():\n    assert value() == 2\n",
     )
-    row = {"model": "stub:x", "question": "q", "reasoning": "r", "path": VALUE, "line": 2}
+    row = {"model": "stub:x", "question": "q1", "reasoning": "r", "path": VALUE, "line": 2}
     mutant = {**row, "prompt": "p", "before": "a", "after": "b"}
-    rejected = {
-        equivalent.SLOT: {REQ: {"a" * 32: {**mutant, "result": "not-equivalent"}}},
-        equivalent.UNMUTABLE: {REQ: {"b" * 12: {**row, "result": "not-satisfied"}}},
+    code = {**row, "question": "q2"}
+    held = {
+        equivalent.SLOT: {
+            REQ: {
+                "a" * 32: {**mutant, "result": "not-equivalent"},
+                "c" * 32: {**mutant, "question": "q3", "result": "equivalent"},
+            }
+        },
+        equivalent.UNMUTABLE: {
+            REQ: {
+                "b" * 12: {**code, "result": "not-satisfied"},
+                "d" * 12: {**code, "question": "q4", "result": "satisfied"},
+            }
+        },
     }
-    held = json.loads(json.dumps(rejected))
-    held[equivalent.SLOT][REQ]["c" * 32] = {**mutant, "result": "equivalent"}
-    held[equivalent.UNMUTABLE][REQ]["d" * 12] = {**row, "result": "satisfied"}
     reporter.write_record(project, reporter.Record(judge={"requirements": {}, **held}))
     with mutmut() as campaign:
         assert checked(capsys)[0] == 1
     campaign.assert_not_called()
     saved = record(project)["judge"]
-    assert {slot: saved.get(slot) for slot in rejected} == rejected
+    assert equivalent.SLOT not in saved
+    assert equivalent.UNMUTABLE not in saved
+    assert saved[reporter.REJECTIONS] == {
+        "stub:x": {"q1": {**mutant, "result": "not-equivalent"}, "q2": {**code, "result": "not-satisfied"}}
+    }
 
 
 # [utest->earnest-req-67]
