@@ -186,7 +186,7 @@ def test_an_unfinished_run_is_refused_with_the_end_of_its_output(tmp_path):
 def test_a_run_that_takes_too_long_is_refused_as_such(tmp_path, monkeypatch):
     root = _project(tmp_path / "project", {"test_slow.py": "import time\n\n\ndef test_slow():\n    time.sleep(60)\n"})
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 1)
-    _refused(lambda: pytest_runner.run(root, [], _BINDING), "coverage: pytest timed out after 1 s")
+    _refused(lambda: pytest_runner.run(root, [], _BINDING), "coverage: pytest timed out: it finished no test phase for 1 s")
 
 
 # [utest->earnest-req-33]
