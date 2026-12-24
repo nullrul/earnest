@@ -95,22 +95,21 @@ def _path(value: object, suffix: str) -> str:
     return name
 
 
-def _identity(row: dict[str, object]) -> BddExecution:
+def _identity(row: dict[str, object]) -> tuple[str, str, int, tuple[str, ...], str, tuple[str, ...]]:
+    """Return the node, feature, line, tags, title and sources that every row of one scenario must repeat."""
     tags = row["tags"]
     node = _text(row["node"])
     source = _path(row["source"], ".py")
     if not isinstance(tags, list) or not node.startswith(source + "::"):
         msg = "invalid BDD tags or binding"
         raise ValueError(msg)
-    return BddExecution(
+    return (
         node,
         _path(row["path"], ".feature"),
         _line(row["line"]),
         tuple(map(_text, tags)),
         _text(row["title"]),
-        (),
         tuple(sorted({source, *_sources(row["callbacks"], allow_generated=True)})),
-        False,
     )
 
 
@@ -151,7 +150,8 @@ def _execution(rows: list[dict[str, object]]) -> BddExecution:
     if _expected(last) != expected or any(_identity(row) != case for row in rows[1:]):
         msg = "inconsistent BDD scenario identity"
         raise ValueError(msg)
-    paths = set(case.paths)
+    node, path, line, tags, title, sources = case
+    paths = set(sources)
     events = []
     for row in rows[1:-1]:
         event = _text(row["event"])
@@ -161,11 +161,11 @@ def _execution(rows: list[dict[str, object]]) -> BddExecution:
         helpers = _sources(row["helpers"])
         paths.update(helpers)
         events.append((event, _step(row["step"]), helpers))
-    passed = [(step, sources) for event, step, sources in events if event == "passed"]
-    complete = bool(expected) and [step for step, _ in passed] == expected
-    paired = [(kind, step, sources) for step, sources in passed for kind in ("attempt", "passed")]
-    complete = complete and events == paired
-    return replace(case, steps=tuple(name for _, name in expected), paths=tuple(sorted(paths)), complete=complete)
+    results = events[1::2]  # each step is one attempt and then its success, by the same functions
+    paired = [(kind, step, helpers) for _, step, helpers in results for kind in ("attempt", "passed")]
+    complete = bool(expected) and events == paired and [step for _, step, _ in results] == expected
+    steps = tuple(name for _, name in expected)
+    return BddExecution(node, path, line, tags, title, steps, tuple(sorted(paths)), complete)
 
 
 def _bound_event(line: str, binding: str) -> dict[str, object]:
@@ -312,9 +312,9 @@ def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = No
         raise evidence.EvidenceError(msg)
     reported = Counter(
         (
-            case.get("file", ""),
-            case.get("classname", ""),
-            case.get("name", ""),
+            case.get("file"),
+            case.get("classname"),
+            case.get("name"),
             tuple(child.tag for child in case if child.tag not in {"properties", "system-out", "system-err"}),
         )
         for case in cases
