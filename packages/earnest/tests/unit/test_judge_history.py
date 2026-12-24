@@ -1,7 +1,7 @@
 """Which saved verdicts the judge still trusts: the record's protocol, the saved regions and the history in Git."""
 
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +9,7 @@ import pytest
 from earnest import judge, specs
 from earnest.index import Region, build_index
 from earnest.judge import claude_code
+from earnest.judge.change import Comparison, Pair, Part, compare, text_digest
 from earnest.reporter import VERSION, Record
 from earnest.specs import Specs
 from tests.judge_support import (
@@ -236,6 +237,30 @@ def test_an_entry_without_a_table_of_verdicts_asks_both_questions(tmp_path, hist
     run(tmp_path, again, first.slot)
     asked = [kind for _, kind in again.asked] if model == "stub" else list(again.requests[0])
     assert asked == BOTH
+
+
+# [utest->earnest-req-29]
+def test_a_replaced_scenario_id_is_judged_in_full_without_a_change_question(tmp_path, history):
+    model = stub(tmp_path, {REQ: GREET})
+    history.files = {(HEAD, SPEC): (TWO,)}
+    first = run(tmp_path, model, at=found(item=TWO))
+    replaced = replace(TWO, statement=REWORDED.statement, scenario_ids=("shop-scn-3", "shop-scn-9"))
+    counted = Counting(model)
+    run(tmp_path, counted, first.slot, at=found(item=replaced))
+    assert (counted.changes, [kind for _, kind in counted.asked]) == ([], BOTH)
+
+
+# [utest->earnest-req-26]
+def test_an_entry_with_other_scenario_ids_leaves_every_current_region_new():
+    part = Part("impl", "src/a.py", 1, 1, "x")
+    entry = {
+        "model": SELECTOR,
+        "prompt": judge.PROMPT_HASH,
+        "text": text_digest(TWO),
+        "regions": [asdict(part)],
+        "scenario_ids": ["shop-scn-3", "shop-scn-9"],
+    }
+    assert compare(entry, TWO, SELECTOR, judge.PROMPT_HASH, [part]) == Comparison("unusable", (Pair(None, part),))
 
 
 def from_version_three(tmp_path, history, item):

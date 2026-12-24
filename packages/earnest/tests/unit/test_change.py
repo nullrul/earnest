@@ -288,20 +288,21 @@ def test_a_new_tag_below_all_old_regions_pairs_the_old_ones_by_place_and_leaves_
 # The diff (C8)
 
 
+# [utest->earnest-req-28]
 def test_a_diff_holds_the_whole_current_region_with_the_changed_lines_marked():
-    assert diff("a\nb\nc\nd\ne", "a\nb\nX\nd\ne") == "@@ -1,5 +1,5 @@\n a\n b\n-c\n+X\n d\n e"
+    assert diff("a\nb\nc\nd\ne", "a\nb\nX\nd\ne", 1, 1) == "@@ -1,5 +1,5 @@\n a\n b\n-c\n+X\n d\n e"
 
 
 def test_a_diff_has_as_many_context_lines_as_the_longer_text():
-    assert diff("a\nb", "a\nb\nc\nd\ne\nf") == "@@ -1,2 +1,6 @@\n a\n b\n+c\n+d\n+e\n+f"
-    assert diff("a\nb\nc\nd\ne\nf", "a\nb") == "@@ -1,6 +1,2 @@\n a\n b\n-c\n-d\n-e\n-f"
+    assert diff("a\nb", "a\nb\nc\nd\ne\nf", 1, 1) == "@@ -1,2 +1,6 @@\n a\n b\n+c\n+d\n+e\n+f"
+    assert diff("a\nb\nc\nd\ne\nf", "a\nb", 1, 1) == "@@ -1,6 +1,2 @@\n a\n b\n-c\n-d\n-e\n-f"
 
 
 def test_a_diff_of_a_long_region_with_changes_far_apart_is_one_hunk_of_every_line():
     old = "\n".join(f"line {number}" for number in range(1, 13))
     new = old.replace("line 1\n", "LINE 1\n").replace("line 12", "LINE 12")
 
-    shown = diff(old, new).split("\n")
+    shown = diff(old, new, 1, 1).split("\n")
 
     assert shown[0] == "@@ -1,12 +1,12 @@"
     assert shown[1:3] == ["-line 1", "+LINE 1"]
@@ -310,7 +311,7 @@ def test_a_diff_of_a_long_region_with_changes_far_apart_is_one_hunk_of_every_lin
 
 
 def test_a_removed_region_is_a_diff_that_removes_each_line():
-    assert diff("x\ny\nz", "") == "@@ -1,3 +1,0 @@\n-x\n-y\n-z"
+    assert diff("x\ny\nz", "", 1, 1) == "@@ -1,3 +1,0 @@\n-x\n-y\n-z"
 
 
 def test_a_diff_header_counts_from_the_first_file_line_of_each_region():
@@ -321,17 +322,21 @@ def test_a_diff_header_of_a_moved_region_starts_at_each_regions_own_line():
     assert diff("a\nb\nc", "a\nb\nX", 40, 42).split("\n")[0] == "@@ -40,3 +42,3 @@"
 
 
+def test_a_diff_header_of_a_one_line_region_counts_from_its_own_line():
+    assert diff("x", "y", 40, 42).split("\n")[0] == "@@ -40 +42 @@"
+
+
 def test_a_diff_header_of_a_gone_region_has_no_new_lines_at_its_old_first_line():
     assert diff("x\ny\nz", "", 40, 40) == "@@ -40,3 +40,0 @@\n-x\n-y\n-z"
 
 
 def test_a_diff_of_two_equal_texts_is_empty():
-    assert diff("a\nb", "a\nb") == ""
+    assert diff("a\nb", "a\nb", 1, 1) == ""
 
 
 def test_a_diff_splits_the_text_at_each_newline_alone():
-    assert diff("a\x0cb\rc", "a\x0cb\rd") == "@@ -1 +1 @@\n-a\x0cb\rc\n+a\x0cb\rd"
+    assert diff("a\x0cb\rc", "a\x0cb\rd", 1, 1) == "@@ -1 +1 @@\n-a\x0cb\rc\n+a\x0cb\rd"
 
 
 def test_a_diff_keeps_a_blank_line_as_a_line():
-    assert diff("a\n\nb", "a\n\nB") == "@@ -1,3 +1,3 @@\n a\n \n-b\n+B"
+    assert diff("a\n\nb", "a\n\nB", 1, 1) == "@@ -1,3 +1,3 @@\n a\n \n-b\n+B"
