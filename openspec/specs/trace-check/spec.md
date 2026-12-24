@@ -66,6 +66,25 @@ subfolder that has its own `openspec/` folder.
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the SARIF log holds exactly one finding for each seeded link in the project's own files
 
+### Requirement: A binary file is not scanned
+
+`earnest-req-165`
+
+`earnest lint` and `earnest check` SHALL take no test tag and no BDD scenario from a file that has a NUL byte, the mark
+of a binary file, in its first 8000 bytes.
+
+**Reason**: a file that holds a NUL byte near its start is treated as binary, so it is an exception to reading every
+file of the folder ([`earnest-req-8`](#requirement-the-check-reads-the-project-folder)).
+
+#### Scenario: Binary copies of tests and features change no finding
+
+`earnest-scn-436`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a copy of a test file and of a feature file of it, each with a NUL byte
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the SARIF log is the same as the one of the project without the copies
+
 ### Requirement: Every finding names its fix
 
 `earnest-req-15`

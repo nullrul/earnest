@@ -78,13 +78,28 @@ def exactly(message):
 def test_a_pytest_case_stays_one_when_its_parameter_looks_like_a_jest_node():
     assert jest_runner.is_node("tests/sign.test.ts::3:1")
     assert not jest_runner.is_node("tests/test_names.py::test_name[src/sign.ts::1]")
+    lookalike = "tests/test_names.py::TestName::test_name[src/sign.ts::3:1[4]"  # the parameter ends before the last "]"
+    assert not jest_runner.is_node(lookalike)
+    assert evidence.test_name(lookalike) == "tests/test_names.py::TestName::test_name"
+    in_folder = "tests/a::b/test_names.py::test_name[src/sign.ts::3:1[4]"  # the folder holds the separator too
+    assert not jest_runner.is_node(in_folder)
+    assert evidence.test_name(in_folder) == "tests/a::b/test_names.py::test_name"
+
+
+# [utest->earnest-req-33]
+@pytest.mark.parametrize("place", ["3:1", "3:1[#2]", "3:1[12]", "unlocated[#1]"])
+@pytest.mark.parametrize("path", ["tests/a::b.test.ts", "tests/a.py::b.test.tsx", "a::[id].test.mts", "::a::::b.cts"])
+def test_a_jest_case_belongs_to_its_whole_file_path(path, place):
+    assert jest_runner.is_node(f"{path}::{place}")
+    assert jest_runner.case_file(f"{path}::{place}") == path
+    assert evidence.test_name(f"{path}::{place}") == f"{path}::{place.partition('[')[0]}"
 
 
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
     ("path", "text"),
-    [("tests/sign.checks.ts", TAGGED), ("tests/sign.steps.ts", BINDS)],
-    ids=["a tagged test alone", "a feature binding alone"],
+    [("tests/sign.checks.ts", TAGGED), ("tests/sign.steps.ts", BINDS), ("src/a::b.checks.ts", TAGGED)],
+    ids=["a tagged test alone", "a feature binding alone", "a tagged test with a separator in its path"],
 )
 def test_a_tag_or_a_binding_makes_jest_run_its_file_whatever_its_name(tmp_path, node, path, text):
     root = project_of(tmp_path, {**ONE, path: text, FEATURE: FILES[FEATURE]})
@@ -210,6 +225,17 @@ def test_a_change_runs_only_the_test_files_of_the_cases_it_is_tried_with(project
     original, *tried = node.requests
     assert original["tests"] == [STEPS, UNIT]
     assert [request["tests"] for request in tried] == [[UNIT], [UNIT]]
+
+
+# [utest->earnest-req-4]
+def test_a_change_runs_the_test_file_whose_path_holds_the_separator_of_a_case_name(tmp_path, node):
+    path = "tests/a::b.test.ts"
+    root = project_of(tmp_path / "repo", {**ONE, path: TAGGED})
+    node.original = [case(f"{path}::3:1", [1, 2, 3])]
+    node.changed = lambda row, _: {**row, **failure()}
+    (mutant,) = campaign(root, f"{path}::3:1")
+    assert mutant.code == 1
+    assert [request["tests"] for request in node.requests] == [[path]] * 3
 
 
 # [utest->earnest-req-4]

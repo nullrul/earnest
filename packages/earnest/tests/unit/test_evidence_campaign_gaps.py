@@ -330,6 +330,8 @@ def test_a_scenario_without_one_usable_binding_gets_no_key_and_says_why(tmp_path
     index = build_index(specs.read(tmp_path), adapters.scan(tmp_path))
     with pytest.raises(evidence.EvidenceError, match="missing or incompatible BDD binding"):
         binding_key(tmp_path, index, BOUND)  # one scenario is paired with no feature
+    with pytest.raises(evidence.EvidenceError, match="missing or incompatible BDD binding"):
+        binding_key(tmp_path, project, replace(BOUND, node=f"{BINDING}::"))  # a file without a case
 
 
 # [utest->earnest-req-127]
