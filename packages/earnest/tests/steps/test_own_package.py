@@ -1,6 +1,8 @@
 """Run the CLI in the top folder of disposable projects whose package lies below it."""
 
 import ast
+import re
+from collections import Counter
 
 from pytest_bdd import given, scenarios, then, when
 
@@ -88,17 +90,27 @@ def stopped(run, repo):
     assert not (repo / ".earnest").exists()
 
 
+def _written(name):
+    """Return a function's name in the source. mutmut's tree holds it as `x_<name>__mutmut_orig` and numbered mutants."""
+    return re.sub(r"^x_(.+)__mutmut_(?:orig|\d+)$", r"\1", name)
+
+
 @then("each case is credited with the lines it runs in that function and in no other")
 def exact_credit(repo):
     index, levels, _, _ = cli._read(repo)
     hits = coverage.discover(repo, index, cli._expected(repo, index, levels)).hits
     module = ast.parse((repo / FOLDER / OBSERVER).read_text())
-    bodies = {f.name: range(f.body[0].lineno, f.end_lineno + 1) for f in module.body if isinstance(f, ast.FunctionDef)}
+    # Under a mutation run any copy of the function may run, so only a changed behaviour fails here and never a new name.
+    owners = {
+        line: _written(f.name)
+        for f in module.body
+        if isinstance(f, ast.FunctionDef)
+        for line in range(f.body[0].lineno, f.end_lineno + 1)
+    }
     for node in (UNIT, CASE):
         # The first case also loads the module, so only the lines inside a function tell what ran.
         lines = {line for path, line in hits[f"{FOLDER}/{node}"] if path == f"{FOLDER}/{OBSERVER}"}
-        ran = {name: len(lines.intersection(body)) for name, body in bodies.items() if lines.intersection(body)}
-        assert ran == {"_relative": 2}
+        assert Counter(owners[line] for line in lines if line in owners) == {"_relative": 2}
 
 
 @then("the check goes on to ask the judge")

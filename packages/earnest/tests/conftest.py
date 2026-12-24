@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, then, when
 
+from earnest import evidence
 from tests.sarif import located, rows, run_earnest, sarif_run, write
 
 
@@ -39,6 +40,20 @@ def no_signal_beyond_a_child() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(os, "kill", guard(os.kill))
         patch.setattr(os, "killpg", guard(os.killpg))
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_mutmut_statistics_in_a_child() -> Iterator[None]:
+    """Keep mutmut's statistics mode out of the test runs that Earnest starts.
+
+    That mode lists the functions that each test uses, which a child cannot add to. A changed function reads mutmut's
+    settings in it, and a small project has none, so the run would fail. Any other value still reaches the child: a
+    mutant can be detected there. The fixture lasts one session, since mutmut runs several in one process.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        if os.environ.get("MUTANT_UNDER_TEST") == "stats":
+            patch.setattr(evidence, "_INHERITED", (*evidence._INHERITED, "MUTANT_UNDER_TEST"))
         yield
 
 
