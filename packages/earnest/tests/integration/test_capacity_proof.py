@@ -58,7 +58,7 @@ def _command(example, folder, *options, pause=()):
     with subprocess.Popen(
         [sys.executable, "-B", example.project / "prove.py", "run", folder, *options],
         cwd=example.project.parents[1],
-        env={"PATH": str(example.lean.parent), "LANG": "C.UTF-8"},
+        env=example.env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=True,
@@ -380,7 +380,7 @@ print(json.dumps([reply, builds]))
     child = subprocess.run(
         [sys.executable, "-B", "-c", script, folder, alias],
         cwd=example.project,
-        env={"PATH": str(example.lean.parent), "LANG": "C.UTF-8"},
+        env=example.env,
         capture_output=True,
         text=True,
         timeout=30,

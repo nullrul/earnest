@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
-import earnest.supervisor  # noqa: F401 - loaded here, or the first scenario alone would be measured running its imports
+import earnest.supervisor  # loaded here, or the first scenario alone would be measured running its imports
 
 
 _EXAMPLE = "examples/capacity-counter"
@@ -86,6 +86,12 @@ class Example:
     def record(self, name: str) -> Path:
         return self._root / "records" / name
 
+    @property
+    def env(self) -> dict[str, str]:
+        """Give a child only the selected compiler, and the copy of `earnest` that the tests import."""
+        package = str(Path(earnest.__file__).parents[1])
+        return {"PATH": str(self.lean.parent), "LANG": "C.UTF-8", "PYTHONPATH": package}
+
     def withhold(self) -> None:
         """Remove only the copied over-capacity binding. Keep its feature, spec and expected case."""
         path = self.project / "tests/test_counter.py"
@@ -125,7 +131,7 @@ class Example:
         return subprocess.run(
             [sys.executable, "-B", str(self.project / "prove.py"), *args],
             cwd=self._root,
-            env={"PATH": str(self.lean.parent), "LANG": "C.UTF-8"},
+            env=self.env,
             capture_output=True,
             text=True,
             timeout=135,
