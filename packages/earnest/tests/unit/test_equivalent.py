@@ -73,13 +73,6 @@ def test_each_mark_settles_its_own_mutant_only(tmp_path):
 
 
 # [utest->earnest-req-61]
-def test_a_mark_under_one_requirement_settles_nothing_for_another(tmp_path):
-    settled = equivalent.settle(tmp_path, marked(tmp_path, FIRST), [replace(FIRST, subject="shop-req-2")], stub(), {})
-    assert not settled.confirmed
-    assert [each.rule for each in settled.findings] == ["earnest/equivalent-drift"]
-
-
-# [utest->earnest-req-61]
 def test_a_repeated_mark_is_a_duplicate(tmp_path):
     settled = equivalent.settle(
         tmp_path, marked(tmp_path, FIRST, FIRST), [FIRST], stub(**{f"m{FIRST.fingerprint}": YES}), {}
@@ -207,7 +200,7 @@ def test_a_rejection_outlives_a_check_that_does_not_ask(tmp_path, pause):
 
 
 # [utest->earnest-req-61]
-def test_a_kept_rejection_answers_no_other_question_and_leaves_with_its_requirement(tmp_path):
+def test_a_kept_rejection_answers_no_other_question_and_outlives_its_requirement(tmp_path):
     index = marked(tmp_path, FIRST)
     slot = equivalent.settle(tmp_path, index, [FIRST], stub(**{f"m{FIRST.fingerprint}": NO}), {}).slot
     write(tmp_path, CODE, SOURCE + "\n\nLIMIT = 3\n")
@@ -215,7 +208,7 @@ def test_a_kept_rejection_answers_no_other_question_and_leaves_with_its_requirem
     assert equivalent.settle(tmp_path, index, [FIRST], yes, slot).confirmed
     write(tmp_path, SPEC, HEAD + requirement("shop-req-2", "shop-scn-2"))
     other = build_index(specs.read(tmp_path), [])
-    assert equivalent.settle(tmp_path, other, [], stub(), slot).slot == {}
+    assert equivalent.settle(tmp_path, other, [], stub(), slot).slot == slot
 
 
 # [utest->earnest-req-62]

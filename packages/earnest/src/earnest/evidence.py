@@ -833,13 +833,11 @@ def gather(  # noqa: PLR0913 - the options are passed by name
     # Both languages must finish before a survivor in either one counts for its owner.
     runs = [_python_campaign(source, python, inputs, every=every), _jest_campaign(index, selected, jest)]
     mutants = [mutant for req in selected for run in runs for mutant in run.mutants if mutant.subject == req]
-    own = _own_catches(index, selected, mutants, runs)
+    own = _own_catches(index, mutants, runs)
     survivors = verified_survivors.get()
     if survivors is not None:
         fresh = _KeyInputs(root, index, name)
-        for req in _open_survivors(index, selected, mutants).keys() | {
-            req for req, caught in own.items() if not caught
-        }:
+        for req in _open_survivors(index, mutants).keys() | {req for req, caught in own.items() if not caught}:
             _verified_key(fresh, selected[req][0], inputs[req])
             survivors[req] = "failed"
     hidden = _hidden(root, [region for _, code in selected.values() for region in code if region.path.endswith(".py")])
@@ -856,26 +854,15 @@ class _Found(NamedTuple):
     own: Mapping[str, bool] = {}
 
 
-def _open_survivors(
-    index: Index, selected: Mapping[str, tuple[Item, Sequence[Region]]], mutants: Iterable[Mutant]
-) -> Counter[str]:
+def _open_survivors(index: Index, mutants: Iterable[Mutant]) -> Counter[str]:
     """Count the survivors of each requirement that no mark names. The others stay open until the judge has answered."""
-    marks = {req: {mark.fingerprint for mark in item.marks} for req, (item, _) in selected.items()}
-    return Counter(
-        mutant.subject
-        for mutant in counted(index, mutants)
-        if not marks[mutant.subject] or mutant.fingerprint not in marks[mutant.subject]
-    )
+    marks = equivalent.fingerprints(index)
+    return Counter(mutant.subject for mutant in counted(index, mutants) if not marks or mutant.fingerprint not in marks)
 
 
-def _own_catches(
-    index: Index,
-    selected: Mapping[str, tuple[Item, Sequence[Region]]],
-    mutants: Iterable[Mutant],
-    runs: Iterable[_Found],
-) -> dict[str, bool]:
+def _own_catches(index: Index, mutants: Iterable[Mutant], runs: Iterable[_Found]) -> dict[str, bool]:
     """Join both languages: one catch in either is enough. With a survivor the search for one stops, so it is open."""
-    failed = _open_survivors(index, selected, mutants)
+    failed = _open_survivors(index, mutants)
     own: dict[str, bool] = {}
     for run in runs:
         for req, caught in run.own.items():
@@ -909,7 +896,6 @@ def _python_campaign(
                 continue
             owners[req] = _Owner(
                 tuple(replace(region, path=within(folder, region.path)) for region in regions),
-                frozenset(mark.fingerprint for mark in item.marks),
                 _Selection(
                     tuple(within(folder, node) for node in cases.nodes),
                     frozenset(within(folder, node) for node in cases.exact),
@@ -918,7 +904,8 @@ def _python_campaign(
         if not owners:
             return _Found()
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
-        effort = _Effort(folder, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
+        limit = 0 if every else SURVIVOR_LIMIT
+        effort = _Effort(folder, limit, found.workers, found.time_limit, equivalent.fingerprints(index))
         if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
             shutil.rmtree(stale)
         return _campaign(copy, owners, _union(owners, paths, effort))
@@ -972,11 +959,11 @@ def _jest_campaign(
     mutants: list[Mutant] = []
     own: dict[str, bool] = {}
     for req in owners.keys() & selected.keys():
-        item, code = selected[req]
+        _, code = selected[req]
         held = {site: replace(each, subject=req) for site, each in outcomes.items() if _inside(each, code)}
         mutants += held.values()
         killed = {site for site, mutant in held.items() if mutant.code in _KILLED}
-        if killed and not (caught[req] & killed or _open_survivors(index, {req: (item, code)}, held.values())):
+        if killed and not (caught[req] & killed or _open_survivors(index, held.values())):
             open_ = sorted(killed.intersection(jest_runner.sites(jest, owners[req])) - tried[req])
             found = _jest_outcomes(jest, req, owners[req], open_, first=True)
             caught[req] |= {site for site, mutant in found.items() if mutant.code in _KILLED}
@@ -1023,12 +1010,13 @@ def verify_tools(root: Path, measured: Measurement) -> None:
 
 
 class _Effort(NamedTuple):
-    """How a mutation run goes about its mutants. None of it changes which mutants count or what detects them."""
+    """How a mutation run goes about its mutants. None of it changes a requirement's result or what detects a mutant."""
 
     folder: str = "."  # the test folder, from which the run names its files
     limit: int = 0  # a requirement has failed once this many mutants without a mark survive, or never before the end
     workers: int = 1
     time_limit: int = MUTATION_TIMEOUT
+    marks: frozenset[str] = frozenset()  # what a person marked in any requirement, always tried: the judge needs it
 
 
 @dataclass(frozen=True)
@@ -1045,7 +1033,6 @@ class _Owner(NamedTuple):
     """A requirement in the mutation run, with its paths from the test folder."""
 
     regions: tuple[Region, ...]  # its measured Python lines, or none if only its tests take part
-    marks: frozenset[str]  # the mutants a person marked for it, which are always tried: the judge needs them
     tests: _Selection
 
 
@@ -1239,13 +1226,13 @@ class _Part(NamedTuple):
 
 @dataclass(frozen=True)
 class _Lines:
-    """Which requirements' measured lines hold each mutant, and for which of them no mark names it."""
+    """Which requirements' measured lines hold each mutant, and for which it counts: none if a mark names it."""
 
     lines: Mapping[str, list[str]]
     counts: Mapping[str, list[str]]
 
     @classmethod
-    def of(cls, mutants: Sequence[Mutant], owners: Mapping[str, _Owner], folder: str) -> "_Lines":
+    def of(cls, mutants: Sequence[Mutant], owners: Mapping[str, _Owner], effort: _Effort) -> "_Lines":
         """Apply the one rule of `_inside` to each mutant and requirement."""
         lines, counts = {}, {}
         places: dict[tuple[str, int], list[str]] = {}
@@ -1254,11 +1241,10 @@ class _Lines:
             if place not in places:
                 places[place] = [req for req, owner in owners.items() if _inside(mutant, owner.regions)]
             lines[mutant.key] = places[place]
-            marked = {req for req in places[place] if owners[req].marks}
-            if marked:  # each fingerprint takes a diff
-                name = _from_root(folder, mutant).fingerprint
-                marked = {req for req in marked if name in owners[req].marks}
-            counts[mutant.key] = [req for req in places[place] if req not in marked]
+            # a fingerprint costs a digest, so take it only where it can matter
+            maybe = places[place] and effort.marks
+            marked = maybe and _from_root(effort.folder, mutant).fingerprint in effort.marks
+            counts[mutant.key] = [] if marked else places[place]
         return cls(lines, counts)
 
     def survivors(self, mutants: Iterable[Mutant]) -> Counter[str]:
@@ -1286,7 +1272,7 @@ def _campaign(tree: Path, owners: Mapping[str, _Owner], selection: _Selection) -
     plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
     _configure(copy, files, selection.nodes, ("-p", plugin))
     targets = _targets(copy, label, files)
-    held = _Lines.of([each for _, mutants in targets.values() for each in mutants], owners, selection.effort.folder)
+    held = _Lines.of([each for _, mutants in targets.values() for each in mutants], owners, selection.effort)
     wanted = [each for _, mutants in targets.values() for each in mutants if held.lines[each.key]]
     if not wanted:
         return _Found()
@@ -2190,7 +2176,7 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
                     bound = source.key(
                         item, code, saved=_saved_bindings(previous), pool=named.union(_saved_pool(previous))
                     )
-                    current[req] = source.marked(bound, _standing(item, previous, recorded))
+                    current[req] = source.marked(bound, _standing(index, item, previous, recorded))
     return current
 
 
@@ -2238,9 +2224,9 @@ def _saved_pool(key: object) -> list[str]:
     return [row["path"] for row in rows]
 
 
-def _standing(item: Item, key: object, recorded: Mapping[str, object]) -> dict[str, str]:
-    """Keep the recorded marks that the spec still holds and whose saved answer still confirms them."""
-    marks = {mark.fingerprint for mark in item.marks}
+def _standing(index: Index, item: Item, key: object, recorded: Mapping[str, object]) -> dict[str, str]:
+    """Keep the recorded marks that any requirement still holds and whose saved answer still confirms them."""
+    marks = equivalent.fingerprints(index)
     return {
         mark: path
         for mark, path in _saved_equivalents(key).items()
@@ -2437,7 +2423,8 @@ def _shown(mutant: Mutant, doubt: str | None) -> str:
     before, after = map(judge.escaped, mutant.edit)
     advice = doubt or (
         "if both always behave the same, put this line with your reason into the requirement's text and the judge checks"
-        f" it: `**Equivalent**: {mutant.subject} at {mutant.fingerprint}, <reason>`"
+        " it, once for every requirement that measures this code:"
+        f" `**Equivalent**: {mutant.subject} at {mutant.fingerprint}, <reason>`"
     )
     return f"; {_short(mutant)} turns `{before}` into `{after}`: {advice}"
 

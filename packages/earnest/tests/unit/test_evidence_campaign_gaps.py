@@ -153,12 +153,13 @@ def test_a_survivor_leaves_own_detection_open_unless_a_mark_names_it(files_repo,
     repo = files_repo(REGIONS)
     index = scanned(repo)
     alive = survivor()
-    req, code = "shop-req-1", [Region(Id("shop", "req", 1), LINES, 8, 8)]
+    req = "shop-req-1"
     item = index.defined["req", 1]
     fingerprints = {"own": alive.fingerprint, "other": "0" * 32}
     if marked:
         item = replace(item, marks=(Mark(item.id, fingerprints[marked], "same", "spec.md", 1),))
-    own = evidence._own_catches(index, {req: (item, code)}, [alive], [evidence._Found([], {req: False})])
+    index = replace(index, items=tuple(item if each.id == item.id else each for each in index.items))
+    own = evidence._own_catches(index, [alive], [evidence._Found([], {req: False})])
     assert own == ({req: False} if settled else {})
 
 

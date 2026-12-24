@@ -436,16 +436,14 @@ def test_a_typescript_survivor_is_marked_confirmed_and_shown_like_a_python_one(p
     write(project, "stub.json", json.dumps(answers))
     with patch.object(judge.Stub, "equivalent", autospec=True, side_effect=judge.Stub.equivalent) as asked:
         run = invoke(project, capsys, "check")
-    (_, subject, name, question), other = [call.args for call in asked.call_args_list]
+    ((_, subject, name, question),) = [call.args for call in asked.call_args_list]
     assert (subject, name) == (REQ, fingerprint)
-    assert other[1:3] == (REST, fingerprint)
     assert SOURCE in question
     assert SOURCE.replace("value < 0", "value >= 0").rstrip() in question
     assert run.code == 0, run.err
-    for note in run.results:
-        assert note["ruleId"] == "earnest/equivalent"
-        assert f"{SIGN}:3" in note["message"]["text"]
-    assert len(run.results) == 2
+    (note,) = run.results  # one change, although both requirements mark it
+    assert note["ruleId"] == "earnest/equivalent"
+    assert f"{SIGN}:3" in note["message"]["text"]
     assert run.levels == {REQ: "judged", REST: "judged"}  # no test detected any change
     write(project, SIGN, SOURCE + "// edited\n")
     run = invoke(project, capsys, "check")

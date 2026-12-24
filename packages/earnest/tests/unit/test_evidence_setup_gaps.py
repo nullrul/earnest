@@ -131,8 +131,8 @@ def test_three_workers_get_three_copies_that_are_laid_out_alike(tmp_path):
     write(tree, "src/a.py", "x\n")
     wanted = [evidence.Mutant("src/a.py", 1, f"a.x_f{at}__mutmut_1", None, "shop-req-1") for at in range(3)]
     tests = evidence._Selection(("test_a.py::test_a",), frozenset(), effort=evidence._Effort(workers=3))
-    owners = {"shop-req-1": evidence._Owner((), frozenset(), tests)}
-    parts = evidence._parts(tree, "plugin", wanted, (owners, evidence._Lines.of(wanted, owners, ".")), tests)
+    owners = {"shop-req-1": evidence._Owner((), tests)}
+    parts = evidence._parts(tree, "plugin", wanted, (owners, evidence._Lines.of(wanted, owners, tests.effort)), tests)
     copies = [each.copy for each in parts]
     assert len(set(copies)) == 3
     assert [(copy / "src/a.py").read_text() for copy in copies] == ["x\n"] * 3
@@ -196,8 +196,8 @@ def test_pythonpath_folders_inside_one_another_are_both_made_for_the_mutants(tmp
     # What `PYTHONPATH=src:.` becomes: the second folder is there as soon as the first one is made.
     paths = (str(tree / "mutants/src"), str(tree / "mutants"))
     tests = evidence._Selection(("test_a.py::test_a",), frozenset(), paths)
-    owners = {"shop-req-1": evidence._Owner((), frozenset(), tests)}
-    (only,) = evidence._parts(tree, "plugin", wanted, (owners, evidence._Lines.of(wanted, owners, ".")), tests)
+    owners = {"shop-req-1": evidence._Owner((), tests)}
+    (only,) = evidence._parts(tree, "plugin", wanted, (owners, evidence._Lines.of(wanted, owners, tests.effort)), tests)
     assert only.env["PYTHONPATH"].split(os.pathsep)[1:] == list(paths)
     assert (tree / "mutants/src").is_dir()
 
