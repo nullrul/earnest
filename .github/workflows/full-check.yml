@@ -33,7 +33,7 @@ jobs:
       # The commit of main that is measured, not this branch
       - uses: actions/checkout@v4
         with:
-          ref: b60670d962ac73dac49c9ec4bf890c4c02ad5f8c
+          ref: 3f7f41c3b64e2e66c55dd9f663811436adc3c288
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-node@v4
