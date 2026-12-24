@@ -63,6 +63,13 @@ level of a Python file or directly in a top-level `class Test…`, and in TypeSc
 `fit` call, or `.only`, `.skip` or `.todo` of `test` or `it`. Tags with nothing but comments and blank lines between
 them cover the same tests. Put a test that needs no tag above the first one.
 
+Pytest collects other forms too: a test below `if` or `try` or in a nested class, a method of a `unittest.TestCase` class
+of another name, an inherited or assigned test, or a name from `python_functions` or `python_classes`. Check binds none of
+them to a tag. If pytest collects one below a tag, check stops with exit 1 and names it, also if it passes. Write it in
+the plain form, or move it above the first tag or to a file without tags. In a file with tags, a test whose name appears
+nowhere, such as one that `setattr` or a star import adds, stops the check wherever it is. Every parameter of a tagged test must run,
+so deselecting one with `-m` or `-k` stops the check. Lint runs no pytest, so it reports none of this.
+
 Bind the feature to an executable test in `tests/test_counter_bdd.py`.
 
 ```python
@@ -451,6 +458,9 @@ finds outside every comment it reads, since it reads TypeScript without a full p
 else. If the tag is in a comment, rewrite the code before it, such as a regular expression with a backtick or a statement
 without `;`. A template that holds TypeScript for a test can cause the warning too: split the tag there, as in
 `` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
+
+In Python the same warning means that the file cannot be split into tokens, so every tag below the error is lost. Close
+the string or correct the indentation that breaks it. A file without such an error never causes the warning.
 
 Earnest takes a direct `fit` call for Jest's focused test, except inside another test or in a file that imports a `fit` of
 its own or declares one without `declare`. It does not see a parameter named `fit`, or one after the first in `const a = 1, fit = 2`: rename

@@ -144,6 +144,8 @@ def _run_root_test(tmp_path, monkeypatch, junit, status=0, *, call="passed", cal
                 + _phase(_ROOT_NODE, "teardown", "passed", location="test_slots.py")
             )
             Path(env["PYTEST_EARNEST_OUTCOMES"]).write_text(phases, encoding="utf-8")
+            row = {"binding": _CURRENT, "node": _ROOT_NODE, "names": ["test_full"], "places": [], "inherited": False}
+            Path(env["PYTEST_EARNEST_COLLECTED"]).write_text(json.dumps(row | {"feature": None}), encoding="utf-8")
             return CompletedProcess(command, status, b"", b"")
         assert command[2:4] == [pytest_runner._REPORT, "json"]
         lines = {"executed_lines": [2], "missing_lines": [], "contexts": {"2": [f"{_CURRENT}|{_ROOT_NODE}|run"]}}

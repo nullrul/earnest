@@ -53,6 +53,7 @@ _ALLOWED_HOOKS = frozenset(
 
 # Read once, when the plugin loads: a test may replace or clear os.environ.
 _SETTINGS = {name: value for name, value in os.environ.items() if name.startswith("PYTEST_EARNEST_")}
+_COLLECTED: list[pytest.Item] = []
 
 
 def _relative(source: str | Path | None) -> str | None:
@@ -211,6 +212,42 @@ def pytest_itemcollected(item: pytest.Item) -> None:
         file = os.path.relpath(item.path, _SETTINGS["PYTEST_EARNEST_ROOT"])
         msg = f"{file} lies outside the folder in which pytest runs"
         raise pytest.UsageError(msg)
+    _COLLECTED.append(item)
+
+
+def _collected(item: pytest.Item) -> dict[str, object]:
+    """Describe a case by its classes and function, and by where its code starts, for `collection.Collected`."""
+    row: dict[str, object] = {"binding": _SETTINGS["PYTEST_EARNEST_BINDING"], "node": item.nodeid}
+    function = getattr(item, "function", None)
+    if not isinstance(item, pytest.Function) or function is None:
+        file, line, _ = item.location
+        places = [] if line is None else [(_relative(item.config.rootpath / file), line + 1)]
+        return row | {
+            "names": [],
+            "places": [place for place in places if place[0]],
+            "inherited": False,
+            "feature": None,
+        }
+    codes = [getattr(part, "__code__", None) for part in (function, inspect.unwrap(function))]
+    places = [(_relative(code.co_filename), code.co_firstlineno) for code in codes if code is not None]
+    name = item.originalname
+    feature = getattr(getattr(function, "__scenario__", None), "feature", None)  # pytest-bdd leaves it there
+    return row | {
+        "names": [*(node.name for node in item.listchain() if isinstance(node, pytest.Class)), name],
+        "places": sorted({place for place in places if place[0]}),
+        "inherited": item.cls is not None and name not in vars(item.cls),
+        "feature": None if feature is None else _relative(feature.filename),
+    }
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Record every collected case under its final node ID, also one that was then deselected or added by a hook."""
+    known = set(map(id, _COLLECTED))
+    items = [*_COLLECTED, *(item for item in session.items if id(item) not in known)]
+    _COLLECTED.clear()
+    with Path(_SETTINGS["PYTEST_EARNEST_COLLECTED"]).open("a", encoding="utf-8") as output:
+        output.writelines(json.dumps(_collected(item)) + "\n" for item in items)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:

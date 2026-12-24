@@ -24,6 +24,7 @@ _TAG = re.compile(rf"\[\s*({'|'.join(TYPES)})\s*->\s*{_ID}\s*\]")
 _BRACKETS = re.compile(r"\[[^\[\]]*\]")  # no bracket inside, so that every line parses in one pass
 _MARKS = ("-req-", "-scn-")  # a token with none of them is no attempt at an ID
 _FORM = "<project>-<req|scn>-<number>"
+TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")  # also a malformed one, for the readers
 _TAG_SHAPE = re.compile(r"\[\s*([^\]\s>-]*)\s*->\s*(\S*?)\s*\]")
 
 
@@ -92,7 +93,7 @@ class Declaration:
 
 @dataclass(frozen=True)
 class UnreadTag:
-    """A tag in a TypeScript file that is in no comment as Earnest reads the file, though it was probably meant as one."""
+    """A tag of a code file that is in no comment as Earnest reads the file, though it was probably meant as one."""
 
     path: str
     line: int

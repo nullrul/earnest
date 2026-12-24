@@ -34,6 +34,7 @@ from coverage.config import DEFAULT_EXCLUDE
 from coverage.parser import PythonParser
 
 from earnest import adapters, jest_runner, judge, specs, structural
+from earnest.collection import Collected, Starts
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
 from earnest.judge import equivalent
 from earnest.judge.change import entry_parts, matches_scenario_ids
@@ -471,6 +472,7 @@ class Measurement:
     jest: "jest_runner.Result | None" = None  # The original Jest run, which each TypeScript change repeats.
     unresolved: tuple[str, ...] = ()  # Lines of a passing owner that also hold an arm none of its cases ran.
     sources: Mapping[str, Source] = field(default_factory=dict)  # Every production file, loaded or not.
+    collected: tuple[Collected, ...] = ()  # Every case that pytest collected, also one that it then deselected.
 
 
 class CaseOutcome(TypedDict):
@@ -616,6 +618,42 @@ def _bdd_failures(
             yield _failed(pair.case.path, line, str(case.item.id), f"{label}: {reason}")
 
 
+def _unbound(root: Path, measured: Measurement) -> Iterator[Finding]:
+    """Report each collected test in a tagged region that no tag binds, at each tag of that region.
+
+    pytest decides what a test is, and `_node_ids` names only the plain forms. Whatever else pytest finds there would be
+    skipped without a word. A pytest-bdd scenario of a scanned feature is required, or has a finding, by its ID instead.
+    """
+    index = measured.index
+    keys = _req_keys(index)
+    tags: dict[str, list[tuple[Link, int]]] = {}
+    for link, last in sorted(_tag_regions(index, keys), key=lambda region: region[0].line):
+        tags.setdefault(link.path, []).append((link, last))
+    bound = set(tagged_tests(root, index, keys))
+    features = {scenario.path for scenario in index.scenarios}
+    starts = Starts(root)
+    for case in {each.test: each for each in measured.collected}.values():
+        paths = {case.path, *(path for path, _ in case.places)}
+        if case.test in bound or case.feature in features or paths.isdisjoint(tags):
+            continue
+        places, complete = starts.of(case)
+        held = {
+            link: f"starts at {path}:{line}, below this tag"
+            for path, line in sorted(places)
+            for link, last in tags.get(path, ())
+            if link.line <= line <= last
+        }
+        if not held and not complete and case.path in tags:
+            held = {tags[case.path][0][0]: "starts at a line that Earnest cannot find, maybe below a tag of this file"}
+        for link, place in held.items():
+            cause = (
+                f"pytest collects {case.test}, which {place}. Earnest binds only a `def test…` at the top level of the"
+                " file or directly in a top-level `class Test…`. Write the test that way, or move it above the first tag"
+                " or to a file without tags"
+            )
+            yield _failed(link.path, link.line, str(link.target), cause)
+
+
 def _binding_hint(index: Index) -> str:
     if any(call.form == "scenario" for call in index.declarations):
         return "Check the pytest-bdd plugin or the `earnestScenario` arguments"
@@ -640,7 +678,7 @@ def validate(
     for phase in measured.phases:
         phases.setdefault(phase.node, []).append(phase)
     observed: dict[str, list[str]] = {}
-    for node in sorted(phases.keys() | measured.hits.keys()):
+    for node in sorted(phases.keys() | measured.hits.keys() | {case.node for case in measured.collected}):
         observed.setdefault(test_name(node), []).append(node)
 
     missing = False
@@ -670,6 +708,7 @@ def validate(
             elif not measured.hits[node]:
                 empty.setdefault(case.item.id, set()).add(node)
     failures.extend(_bdd_failures(required, measured, phases, empty, outcomes))
+    failures.extend(_unbound(root, measured))
     gaps = {target: tuple(sorted(nodes)) for target, nodes in empty.items()}
     blocked = missing or bool(failures or gaps)
     _require_resolved(measured, blocked=blocked)

@@ -131,7 +131,9 @@ def discover(
     if jest is None:
         measured = _with_regions(index, regions, bdd_nodes)
         sources.update(dict.fromkeys(jest_runner.production(root), _NO_JEST))
-        return evidence.Measurement(measured, result.phases, hits, result.failing, incomplete, sources=sources)
+        return evidence.Measurement(
+            measured, result.phases, hits, result.failing, incomplete, sources=sources, collected=result.collected
+        )
     cases = _owned_cases(jest, nodes, bdd_nodes)
     phases = jest_runner.phases(jest)
     return evidence.Measurement(
@@ -143,6 +145,7 @@ def discover(
         jest,
         tuple(_unresolved(cases)),
         {**sources, **jest.sources},
+        result.collected,
     )
 
 

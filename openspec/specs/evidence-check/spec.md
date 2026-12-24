@@ -354,6 +354,33 @@ code.
 - **THEN** the first run reports the failed test at the tags of the first two requirements only
 - **AND** the second run reports the failed test at the tag of the third requirement only
 
+### Requirement: No collected test below a tag is left out
+
+`earnest-req-183`
+
+`earnest check` SHALL exit nonzero before the judge if pytest collects a test below a tag that no tag
+[binds](#requirement-a-tag-covers-the-tests-down-to-the-next-tags). An error at the tag SHALL name the test and its
+line. An inherited test counts where its class or its code is. If its file does not show where a test starts, the error
+SHALL be at the file's first tag. Each collected parameter of a bound test SHALL be required.
+
+**Reason**: pytest collects more forms than Earnest binds, such as a test below `if` or in a nested class, a method of a
+`unittest.TestCase` of any name, an assigned function, or what `python_functions` names. Such a test could be skipped
+while its requirement counts as judged. The rule asks pytest what it collected, so it holds for a form that nobody
+listed. A linked BDD scenario is required by its ID instead.
+
+**Limit**: `earnest lint` runs no pytest, so it cannot tell which other forms are tests, and says nothing of them. A test
+that pytest does not collect at all, such as one that an `if` leaves out, is not reported.
+
+#### Scenario: A skipped TestCase below a tag stops the check
+
+`earnest-scn-480`
+
+- **GIVEN** the repo maintainer has a passing test below a tag, and below it a skipped method of a `unittest.TestCase`
+  class whose name does not start with `Test`
+- **WHEN** the coding agent runs `earnest check` with an offline judge, and again with the class above the tag
+- **THEN** the first run names the method and its line in an error at the tag, asks no judge and exits 1
+- **AND** the second run judges the requirement and exits 0
+
 ### Requirement: A project's own fit is no Jest case
 
 `earnest-req-146`
