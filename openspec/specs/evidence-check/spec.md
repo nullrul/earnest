@@ -839,7 +839,7 @@ runs.
 `earnest check` SHALL stop the Python mutation run when one of its workers finishes neither a test nor a mutant for 900
 seconds, or when the run takes longer in total than `time_limit` under `[mutation]` in `earnest.toml`, by default 14400
 seconds, times the number of requirements in it. It SHALL then end every process of the run, save nothing and exit 2 with the limit that was passed. Every other
-run of a tool SHALL keep its total of 900 seconds.
+run of a tool but the original pytest run SHALL keep its total of 900 seconds.
 
 #### Scenario: A mutation run over its total time ends without a result
 
@@ -848,6 +848,34 @@ run of a tool SHALL keep its total of 900 seconds.
 - **GIVEN** the repo maintainer has set `time_limit` to 1, and each linked case takes longer than that
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the message names the requirements, the limit and the setting, no assessment is saved and the check exits 2
+
+### Requirement: The first test run has a limit without progress and one in total
+
+`earnest-req-167`
+
+`earnest check` SHALL stop its original pytest run when no test phase, the setup, call or teardown of a case, finishes
+for 900 seconds, or when the run takes more than 14400 seconds in total. It SHALL then end every process of the run, save
+nothing and exit 2 with the limit that was passed.
+
+**Reason**: a suite that keeps finishing tests is slow, not stuck, and one total of 900 seconds stopped a check of such a
+suite before it could judge anything.
+
+#### Scenario: Tests that together take longer than the idle limit complete
+
+`earnest-scn-440`
+
+- **GIVEN** the repo maintainer has tests that each finish within the limit without progress and together take longer
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the check completes and exits 0
+
+#### Scenario: A test that never finishes ends the run without a result
+
+`earnest-scn-441`
+
+- **GIVEN** the repo maintainer has a linked test that never finishes
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message starts with `coverage: pytest timed out` and names the limit that was passed
+- **AND** no assessment is saved and the check exits 2
 
 ### Requirement: Other test runs do not change a result
 

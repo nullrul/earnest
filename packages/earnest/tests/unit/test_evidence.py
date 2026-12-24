@@ -484,8 +484,8 @@ def test_an_unconfirmed_mutation_target_check_stops_before_a_job(files_repo, mon
     calls = stub_run(monkeypatch)
     process = evidence._process
 
-    def target_check(command, root, env):
-        return done if evidence._TARGETS in command else process(command, root, env)
+    def target_check(command, root, env, *over):
+        return done if evidence._TARGETS in command else process(command, root, env, *over)
 
     monkeypatch.setattr(evidence, "_process", target_check)
     with pytest.raises(evidence.EvidenceError, match=r"mutmut.*target.*incomplete"):
