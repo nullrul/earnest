@@ -18,15 +18,15 @@ PLAIN = "def test_total():\n    assert total() == 1\n\n\n"
 TAG = "# [utest->shop-req-1]\n"
 HEAD = "import unittest\n\nimport pytest\n\nfrom shop import total\n\n\n"
 SKIPPED = '@pytest.mark.skip(reason="broken")\n'
+PLAIN_ITEMS = (Item(Id("shop", "req", 1), "openspec/specs/shop/spec.md", 9),)
 
 
-def checked(root, text, **files):
+def checked(root, text, *, items=PLAIN_ITEMS, **files):
     """Measure a project with one requirement and these tests, and validate its evidence as `earnest check` does."""
     write(root, "conftest.py", "")  # puts the project on the import path
     write(root, "shop.py", "def total():\n    return 1\n")
     for path, content in {TESTS: text, **files}.items():
         write(root, path, content)
-    items = (Item(Id("shop", "req", 1), "openspec/specs/shop/spec.md", 9),)
     index = build_index(Specs(items=items, project="shop"), adapters.scan(root))
     required = evidence.required_cases(root, index)
     measured = coverage.discover(root, index, required)
@@ -168,17 +168,83 @@ def test_a_deselected_parameter_of_a_required_test_is_a_missing_case(tmp_path):
     assert f"required test {TESTS}::test_total[2]: missing result" in finding.message
 
 
+FEATURE = "Feature: Shop\n\n  @shop-scn-1\n  Scenario: Pay\n    Then it works\n"
+STEPS = (
+    "import pytest\nfrom pytest_bdd import scenario, scenarios, then\n\nfrom shop import total\n\n\n"
+    '@then("it works")\ndef works():\n    assert total() == 1\n\n\n'
+)
+LINKED = (
+    Item(Id("shop", "req", 1), "openspec/specs/shop/spec.md", 9, scenario_ids=("shop-scn-1",)),
+    Item(Id("shop", "scn", 1), "openspec/specs/shop/spec.md", 12, name="Pay"),
+)
+
+
 # [utest->earnest-req-183]
-def test_a_scenario_of_a_scanned_feature_counts_by_its_id_and_not_by_a_tag(tmp_path):
-    feature = "Feature: Shop\n\n  Scenario: Pay\n    Then it works\n"
-    steps = (
-        "from pytest_bdd import scenarios, then\n\nfrom shop import total\n\n"
-        f'{TAG}{PLAIN}scenarios("shop.feature")\n\n\n@then("it works")\ndef works():\n    pass\n'
+def test_a_scenario_that_ran_and_matched_by_its_id_needs_no_tag(tmp_path):
+    text = f'{STEPS}{TAG}{PLAIN}scenarios("shop.feature")\n'
+    assert not checked(tmp_path, text, items=LINKED, **{"tests/shop.feature": FEATURE}).blocked
+
+
+# [utest->earnest-req-183]
+def test_a_skipped_second_binding_of_a_satisfied_scenario_is_named(tmp_path):
+    again = f'if total():\n    {SKIPPED}    @scenario("shop.feature", "Pay")\n    def test_again():\n        pass\n'
+    text = f"{STEPS}{TAG}{PLAIN}{again}"
+    bound = f'{STEPS}@scenario("shop.feature", "Pay")\ndef test_pay():\n    pass\n'
+    files = {"tests/shop.feature": FEATURE, "tests/test_pay.py": bound}
+    (finding,) = checked(tmp_path, text, items=LINKED, **files).findings
+    assert f"{TESTS}::test_again, which starts at {TESTS}:{line_of(text, 'def test_again')}, below" in finding.message
+
+
+# [utest->earnest-req-183]
+def test_a_test_cannot_pass_itself_off_as_a_scenario(tmp_path):
+    fake = (
+        "if total():\n    def test_again():\n        pass\n\n"
+        '    test_again.__scenario__ = type("S", (), {"feature": type("F", (), {"filename": "tests/shop.feature"})})\n'
     )
-    assert not checked(tmp_path / "scanned", steps, **{"tests/shop.feature": feature}).blocked
-    hidden = steps.replace("shop.feature", ".hidden/shop.feature")
-    (finding,) = checked(tmp_path / "hidden", hidden, **{"tests/.hidden/shop.feature": feature}).findings
-    assert f"{TESTS}::test_pay, which starts at a line that Earnest cannot find" in finding.message
+    text = f'{STEPS}scenarios("shop.feature")\n\n\n{TAG}{PLAIN}{fake}'
+    (finding,) = checked(tmp_path, text, items=LINKED, **{"tests/shop.feature": FEATURE}).findings
+    assert f"{TESTS}::test_again, which starts at" in finding.message
+
+
+# [utest->earnest-req-183]
+@pytest.mark.parametrize("line", [-1, None])
+def test_an_item_for_a_whole_file_has_no_place_and_stops_nothing(tmp_path, line):
+    conftest = (
+        "import pytest\n\n\nclass Lint(pytest.Item):\n    def runtest(self):\n        pass\n\n"
+        f"    def reportinfo(self):\n        return self.path, {line}, 'lint'\n\n\n"
+        "class Whole(pytest.File):\n    def collect(self):\n        yield Lint.from_parent(self, name='lint')\n\n\n"
+        "def pytest_collect_file(file_path, parent):\n    if file_path.name == 'test_shop.py':\n"
+        "        return Whole.from_parent(parent, path=file_path)\n"
+    )
+    assert checked(tmp_path, HEAD + TAG + PLAIN, **{"conftest.py": conftest}) == evidence.Validation(False, (), {})
+
+
+# [utest->earnest-req-183]
+def test_a_lone_carriage_return_moves_no_test_out_of_its_region(tmp_path):
+    text = f"NOTE = 1\r\rMORE = 2\r\r\n{HEAD}{TAG}{PLAIN}{SKIPPED}def test_last():\n    pass\n"
+    (finding,) = checked(tmp_path / "plain", text).findings
+    assert f"required test {TESTS}::test_last: setup skipped" in finding.message
+    nested = text.replace(
+        "def test_last():\n    pass", "class TestA:\n    class TestB:\n        def test_last(self): pass"
+    )
+    (finding,) = checked(tmp_path / "nested", nested.replace(SKIPPED, "")).findings
+    assert (
+        f"test_last, which starts at {TESTS}:{line_of(nested.replace(SKIPPED, ''), 'def test_last')}, "
+        in finding.message
+    )
+
+
+# [utest->earnest-req-183]
+def test_a_tagged_test_that_is_collected_again_is_said_to_be_shared(tmp_path):
+    write(tmp_path, "tests/__init__.py", "")
+    base = "class TestBase:\n    def test_cart(self):\n        assert total() == 1\n\n\n"
+    child = "class TestChild(TestBase):\n    pass\n"
+    other = "from tests.test_shop import test_total\n"
+    found = checked(tmp_path, HEAD + TAG + PLAIN + base + child, **{"tests/test_other.py": other}).findings
+    assert [each.message.partition("It is ")[2].partition(" again")[0] for each in found] == [
+        f"{TESTS}::test_total",
+        f"{TESTS}::TestBase::test_cart",
+    ]
 
 
 # [utest->earnest-req-183]
@@ -226,7 +292,7 @@ def test_a_case_that_ran_without_a_collection_record_is_refused(tmp_path, monkey
         pytest_runner.run(tmp_path, [], BINDING)
 
 
-def test_a_report_that_is_no_json_is_refused(tmp_path):
+def test_a_collection_record_without_names_is_refused(tmp_path):
     write(tmp_path, "collected.jsonl", json.dumps({"binding": BINDING, "node": "a.py::test_a"}))
     with pytest.raises(evidence.EvidenceError, match="names"):
         pytest_runner.read_collected(tmp_path / "collected.jsonl", BINDING)

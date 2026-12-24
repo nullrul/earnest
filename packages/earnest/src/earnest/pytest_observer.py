@@ -221,22 +221,20 @@ def _collected(item: pytest.Item) -> dict[str, object]:
     function = getattr(item, "function", None)
     if not isinstance(item, pytest.Function) or function is None:
         file, line, _ = item.location
-        places = [] if line is None else [(_relative(item.config.rootpath / file), line + 1)]
+        path = _relative(item.config.rootpath / file)
+        # an item for a whole file, such as a linter's, has no line, and some plugins write that as -1
         return row | {
             "names": [],
-            "places": [place for place in places if place[0]],
+            "places": [(path, line + 1)] if path and line is not None and line >= 0 else [],
             "inherited": False,
-            "feature": None,
         }
     codes = [getattr(part, "__code__", None) for part in (function, inspect.unwrap(function))]
     places = [(_relative(code.co_filename), code.co_firstlineno) for code in codes if code is not None]
     name = item.originalname
-    feature = getattr(getattr(function, "__scenario__", None), "feature", None)  # pytest-bdd leaves it there
     return row | {
         "names": [*(node.name for node in item.listchain() if isinstance(node, pytest.Class)), name],
-        "places": sorted({place for place in places if place[0]}),
+        "places": sorted({(path, line) for path, line in places if path and line > 0}),
         "inherited": item.cls is not None and name not in vars(item.cls),
-        "feature": None if feature is None else _relative(feature.filename),
     }
 
 

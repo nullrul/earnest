@@ -67,7 +67,10 @@ Pytest collects other forms too: a test below `if` or `try` or in a nested class
 of another name, an inherited or assigned test, or a name from `python_functions` or `python_classes`. Check binds none of
 them to a tag. If pytest collects one below a tag, check stops with exit 1 and names it, also if it passes. Write it in
 the plain form, or move it above the first tag or to a file without tags. In a file with tags, a test whose name appears
-nowhere, such as one that `setattr` or a star import adds, stops the check wherever it is. Every parameter of a tagged test must run,
+nowhere, such as one that `setattr`, the `parameterized` package or a star import adds, stops the check wherever it is. A
+tagged test or class cannot be shared: if another file imports it or another class inherits it, pytest collects it again
+under a name that no tag binds, and check stops. Share a helper function without a tag instead. A pytest-bdd test below a
+tag that is in none of the plain forms must run and match a linked scenario by its ID. Every parameter of a tagged test must run,
 so deselecting one with `-m` or `-k` stops the check. Lint runs no pytest, so it reports none of this.
 
 Bind the feature to an executable test in `tests/test_counter_bdd.py`.

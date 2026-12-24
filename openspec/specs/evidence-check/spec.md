@@ -366,10 +366,13 @@ SHALL be at the file's first tag. Each collected parameter of a bound test SHALL
 **Reason**: pytest collects more forms than Earnest binds, such as a test below `if` or in a nested class, a method of a
 `unittest.TestCase` of any name, an assigned function, or what `python_functions` names. Such a test could be skipped
 while its requirement counts as judged. The rule asks pytest what it collected, so it holds for a form that nobody
-listed. A linked BDD scenario is required by its ID instead.
+listed. A BDD case that ran and matched a linked scenario by its ID is required by that ID instead.
 
 **Limit**: `earnest lint` runs no pytest, so it cannot tell which other forms are tests, and says nothing of them. A test
-that pytest does not collect at all, such as one that an `if` leaves out, is not reported.
+that pytest does not collect at all, such as one that an `if` leaves out, is not reported. A method that a class in
+another file inherits is placed by its code. So the tag above the base class does not see a method there that a decorator
+without `functools.wraps` replaces, or that the base class takes from an import. Nor does a tag see an item without a
+line, such as a linter's for a whole file.
 
 #### Scenario: A skipped TestCase below a tag stops the check
 

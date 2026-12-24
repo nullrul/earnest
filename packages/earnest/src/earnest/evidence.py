@@ -34,7 +34,7 @@ from coverage.config import DEFAULT_EXCLUDE
 from coverage.parser import PythonParser
 
 from earnest import adapters, jest_runner, judge, specs, structural
-from earnest.collection import Collected, Starts
+from earnest.collection import Collected, Starts, git_lines
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
 from earnest.judge import equivalent
 from earnest.judge.change import entry_parts, matches_scenario_ids
@@ -371,9 +371,11 @@ def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tu
 
 def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
     try:
-        text = (root / path).read_text(encoding="utf-8-sig", errors="replace")
+        text = (root / path).read_bytes().decode("utf-8-sig", errors="replace")
     except OSError:
         return []
+    numbers = git_lines(text)
+    inside = {at for at, line in enumerate(numbers, 1) if first <= line <= last}
     # A file ast cannot read, which pytest cannot import either: the line scan still names its tests.
     try:
         # The parse alone is muted: a SyntaxWarning in a test file is not ours to print.
@@ -385,19 +387,19 @@ def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
     found: list[str] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            found += [f"{path}::{node.name}::{name}" for name in _tests(node.body, first, last)]
-        found += [f"{path}::{name}" for name in _tests([node], first, last)]
+            found += [f"{path}::{node.name}::{name}" for name in _tests(node.body, inside)]
+        found += [f"{path}::{name}" for name in _tests([node], inside)]
     return found
 
 
-def _tests(body: Iterable[ast.stmt], first: int, last: int) -> list[str]:
-    """Return the names of the `test…` functions of body whose `def` line is in [first, last]."""
+def _tests(body: Iterable[ast.stmt], lines: Collection[int]) -> list[str]:
+    """Return the names of the `test…` functions of body whose `def` line, as Python counts, is one of lines."""
     return [
         node.name
         for node in body
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         and node.name.startswith("test")
-        and first <= node.lineno <= last
+        and node.lineno in lines
     ]
 
 
@@ -622,7 +624,7 @@ def _unbound(root: Path, measured: Measurement) -> Iterator[Finding]:
     """Report each collected test in a tagged region that no tag binds, at each tag of that region.
 
     pytest decides what a test is, and `_node_ids` names only the plain forms. Whatever else pytest finds there would be
-    skipped without a word. A pytest-bdd scenario of a scanned feature is required, or has a finding, by its ID instead.
+    skipped without a word. Only a pytest-bdd case that ran and matched a linked scenario by its ID is required by that.
     """
     index = measured.index
     keys = _req_keys(index)
@@ -630,11 +632,11 @@ def _unbound(root: Path, measured: Measurement) -> Iterator[Finding]:
     for link, last in sorted(_tag_regions(index, keys), key=lambda region: region[0].line):
         tags.setdefault(link.path, []).append((link, last))
     bound = set(tagged_tests(root, index, keys))
-    features = {scenario.path for scenario in index.scenarios}
+    matched = {match.node for match in index.bdd_nodes}.union(measured.incomplete.values())
     starts = Starts(root)
-    for case in {each.test: each for each in measured.collected}.values():
+    for case in {each.test: each for each in measured.collected if each.node not in matched}.values():
         paths = {case.path, *(path for path, _ in case.places)}
-        if case.test in bound or case.feature in features or paths.isdisjoint(tags):
+        if case.test in bound or paths.isdisjoint(tags):
             continue
         places, complete = starts.of(case)
         held = {
@@ -645,12 +647,19 @@ def _unbound(root: Path, measured: Measurement) -> Iterator[Finding]:
         }
         if not held and not complete and case.path in tags:
             held = {tags[case.path][0][0]: "starts at a line that Earnest cannot find, maybe below a tag of this file"}
-        for link, place in held.items():
-            cause = (
-                f"pytest collects {case.test}, which {place}. Earnest binds only a `def test…` at the top level of the"
-                " file or directly in a top-level `class Test…`. Write the test that way, or move it above the first tag"
-                " or to a file without tags"
+        advice = (
+            "Earnest binds only a `def test…` at the top level of the file or directly in a top-level `class Test…`."
+            " Write the test that way, or move it above the first tag or to a file without tags. A pytest-bdd case must"
+            " instead run and match a linked scenario by its ID"
+        )
+        if held and (first := starts.same(case, bound)):
+            advice = (
+                f"It is {first} again under another name, through an import or a class that inherits it, and a tag binds"
+                " only the first. Do not share a tagged test or class: move what they share into a helper function"
+                " without a tag, and write a test in each place"
             )
+        for link, place in held.items():
+            cause = f"pytest collects {case.test}, which {place}. {advice}"
             yield _failed(link.path, link.line, str(link.target), cause)
 
 

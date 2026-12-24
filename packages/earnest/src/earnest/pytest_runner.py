@@ -238,7 +238,6 @@ def _collected(row: dict[str, Any], folder: str) -> Collected:
         tuple(map(_text, row["names"])),
         tuple((_text(file), _line(line)) for file, line in row["places"]),
         row["inherited"] is True,
-        row["feature"],
     )
 
 
