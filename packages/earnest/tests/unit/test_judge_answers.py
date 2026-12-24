@@ -138,7 +138,7 @@ def test_one_requirement_can_hold_each_kind_of_answer(tmp_path):
     assert model.unmutable(REQ, "", [Region(REQ_ID, "tests/a.py", 1, 4)]) == ("satisfied", "it does", "tests/a.py", 2)
 
 
-# [utest->earnest-req-139]
+# [utest->earnest-req-123]
 def test_marked_code_that_the_file_does_not_answer_is_named(tmp_path):
     with pytest.raises(judge.JudgeError) as error:
         stub(tmp_path, {REQ: GREET}).unmutable(REQ, "", [])
@@ -159,7 +159,7 @@ def test_a_mark_without_a_usable_answer_says_what_the_file_lacks(tmp_path, entry
     assert str(error.value) == f"the stub model's file holds {fault} to `{REQ}` equivalent abc"
 
 
-# [utest->earnest-req-36]
+# [utest->earnest-req-35]
 def test_the_model_keeps_the_full_id_that_the_selector_names(tmp_path):
     selector = "claude-code:claude-opus-9-9"
     assert judge.load_model(selector, tmp_path).id == selector
@@ -214,7 +214,7 @@ def test_a_fingerprint_reads_the_same_text_alike_and_keeps_its_value(tmp_path):
     assert judge.fingerprint(tmp_path, both) == hashlib.sha256("".join(digests).encode()).hexdigest()[:12]
 
 
-# [utest->earnest-req-2]
+# [utest->earnest-req-141]
 @pytest.mark.parametrize(
     ("cited", "where"),
     [
@@ -230,7 +230,7 @@ def test_a_negative_verdict_warns_where_it_cites_the_asked_code_else_at_the_head
     assert (found.path, found.line, found.subject) == (*where, REQ)
 
 
-# [utest->earnest-req-2]
+# [utest->earnest-req-141]
 @pytest.mark.parametrize(
     ("path", "line"),
     [
@@ -258,7 +258,7 @@ def test_the_warning_shows_control_characters_of_the_reasoning_as_escapes(tmp_pa
     assert one(result, "earnest/judge-not-satisfied").message.endswith(": né\\nno\\x1b")
 
 
-# [utest->earnest-req-2]
+# [utest->earnest-req-141]
 def test_the_observations_of_a_run_are_whole_and_ordered_by_requirement(tmp_path):
     second = replace(PROSE_ITEM, shall=True)
     found = index(items=(second, replace(second, id=REQ_ID, line=HEADING)))
@@ -276,14 +276,15 @@ def test_the_observations_of_a_run_are_whole_and_ordered_by_requirement(tmp_path
 # [utest->earnest-req-46]
 def test_a_supervised_check_receives_each_pair_of_effective_verdicts(tmp_path):
     received: list[dict[str, object]] = []
+    standing = over("tested", at(tmp_path, "tests/a.py", 4), "the maintainer read it")
     token = judge.completed_pairs.set(received)
     try:
-        judged_with(tmp_path, answer("not-satisfied"))
+        judged_with(tmp_path, answer("not-satisfied"), overridden(standing))
     finally:
         judge.completed_pairs.reset(token)
     assert received == [
         {"subject": REQ, "question": "implemented", "result": "not-satisfied", "author": "judge"},
-        {"subject": REQ, "question": "tested", "result": "satisfied", "author": "judge"},
+        {"subject": REQ, "question": "tested", "result": "satisfied", "author": "maintainer"},
     ]
 
 

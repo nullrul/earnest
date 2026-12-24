@@ -594,8 +594,9 @@ certificate path SHALL fail the judge request before either process starts.
 
 `earnest-req-139`
 
-`earnest check` SHALL exit 2 and say what is wrong when the file of canned answers cannot be read, is not in the
-documented form, names a key twice or holds no answer to a verdict or change question that it must ask.
+`earnest check` SHALL exit 2 and say what is wrong when the file of canned answers cannot be read, is not an object
+of requirement entries with well-formed verdict and change answers, names a key twice or lacks a verdict or change
+answer that it must ask for. A missing or unusable answer about a mark SHALL NOT stop the check.
 
 #### Scenario: A file that holds no answer to a question stops the check
 
@@ -609,7 +610,7 @@ documented form, names a key twice or holds no answer to a verdict or change que
 
 `earnest-req-140`
 
-`earnest check` SHALL report each override that repeats the requirement and question of an earlier one as an
+After mandatory passes, `earnest check` SHALL report each override that repeats the requirement and question of an earlier one as an
 `earnest/duplicate` error at its line, and SHALL use the earlier one.
 
 #### Scenario: A repeated override is reported at its line
@@ -619,3 +620,19 @@ documented form, names a key twice or holds no answer to a verdict or change que
 - **GIVEN** the repo maintainer has written two implementation overrides of one requirement
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** an `earnest/duplicate` error at the second override's line names the requirement
+
+### Requirement: Each verdict is listed at a line that can be read
+
+`earnest-req-141`
+
+`earnest check` SHALL list the observations by requirement ID, `implemented` before `tested`, each at the line that
+its verdict cites. A verdict that cites no line of a file in the work tree SHALL be listed at the requirement's
+heading, and a warning whose citation lies outside the asked code or tests SHALL sit there too.
+
+#### Scenario: A verdict that cites a missing file is listed at the heading
+
+`earnest-scn-372`
+
+- **GIVEN** the repo maintainer has a judge whose verdicts cite a file that the work tree does not hold
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** each observation of record is at the line of its requirement's heading

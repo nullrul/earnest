@@ -38,7 +38,7 @@ GONE = {"type": "impl", "path": "src/gone.py", "first": 1, "last": 1, "text": "o
 
 @dataclass(frozen=True)
 class Recorded(claude_code.ClaudeCode):
-    """The Claude Code judge with both of its requests replaced by recording doubles, so that no process can start."""
+    """The Claude Code judge with the two requests of `judge.judge` replaced by recording doubles."""
 
     answers: dict[str, object] = field(default_factory=lambda: deepcopy(GREET))
     failure: str = ""
@@ -176,7 +176,7 @@ def test_a_region_that_is_gone_is_shown_as_its_diff_beside_the_changed_one(tmp_p
     assert "src/gone.py:1-1 diff\n" in model.requests[0]["implemented"][0]
 
 
-# [utest->earnest-req-35]
+# [utest->earnest-req-26]
 @pytest.mark.parametrize(
     "fault",
     [
@@ -196,7 +196,7 @@ def test_a_saved_region_that_no_check_could_have_written_is_never_shown_as_a_dif
     assert full_and_diffed(model) == (BOTH, [])
 
 
-# [utest->earnest-req-37]
+# [utest->earnest-req-26]
 def test_a_saved_verdict_without_reasoning_is_asked_in_full_beside_a_diff(tmp_path, history):
     model = changed_with(tmp_path, lambda entry: entry["verdicts"]["implemented"].update(reasoning="  "))
     assert full_and_diffed(model) == (["implemented"], ["tested"])

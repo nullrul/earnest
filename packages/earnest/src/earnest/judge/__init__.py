@@ -721,8 +721,7 @@ def located(root: Path, question: Question, verdict: Verdict) -> Verdict:
     with suppress(OSError):  # an unreadable file is no location either
         # a symlink anywhere on the path may point out of the tree; `resolve` keeps no `..`, so a path that has one differs
         if (
-            path.parts
-            and not path.is_absolute()
+            not path.is_absolute()
             and ".git" not in path.parts
             and file.is_file()
             and file.resolve() == root.resolve() / path

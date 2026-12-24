@@ -414,3 +414,10 @@ Feature: Judge check
     When the coding agent runs earnest check
     Then the earnest/duplicate error at "openspec/specs/lockout/spec.md" line 17 names "checkout-req-1"
     And the check exits with code 1
+
+  @earnest-scn-372
+  Scenario: A verdict that cites a missing file is listed at the heading
+    Given the repo maintainer's "seeded-change" repository
+    And the judge is the stub model whose verdicts all cite a file that is not there
+    When the coding agent runs earnest check
+    Then each observation of record is at the line of its requirement's heading

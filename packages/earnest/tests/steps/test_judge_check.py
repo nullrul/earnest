@@ -398,6 +398,14 @@ def stub_without_answers(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'empty.json'}")
 
 
+@given("the judge is the stub model whose verdicts all cite a file that is not there")
+def stub_citing_nothing(tmp_path, monkeypatch):
+    lost = answer(file="gone.py", line=1)
+    answers = {f"checkout-req-{number}": dict.fromkeys(QUESTIONS, lost) for number in (1, 2, 3)}
+    write(tmp_path, "lost.json", json.dumps(answers))
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'lost.json'}")
+
+
 @given(parsers.parse('the repo maintainer has written a second implementation override of "{req}"'))
 def second_override(repo, req):
     spec = repo / "openspec/specs/lockout/spec.md"
@@ -985,6 +993,19 @@ def summary_lists_reasoning(run):
 @then(parsers.parse("the SARIF log gives the judged percentage as {percent:d}"))
 def judged_percentage(run, percent):
     assert sarif_run(run.stdout)["properties"]["percentages"]["judged"] == percent
+
+
+@then("each observation of record is at the line of its requirement's heading")
+def observations_at_headings(repo, run):
+    spec = "openspec/specs/lockout/spec.md"
+    lines = (repo / spec).read_text().split("\n")
+    headings = [n for n, line in enumerate(lines, 1) if line.startswith("### Requirement:")]
+    found = [(each["subject"], each["question"], location_cell(each["location"])) for each in observations(run)]
+    assert found == [
+        (f"checkout-req-{number}", question, f"{spec}:{heading}")
+        for number, heading in enumerate(headings, 1)
+        for question in QUESTIONS
+    ], run.stderr
 
 
 @then("the SARIF log holds exactly these observations of record:")
