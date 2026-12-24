@@ -102,11 +102,11 @@ def test_a_requirement_does_not_own_the_tests_under_another_requirements_tag(tmp
 
 
 # [utest->earnest-req-127]
-def test_no_tag_holds_a_line_of_a_file_without_one(tmp_path):
+def test_a_test_in_a_file_without_a_tag_is_linked_to_nothing(tmp_path):
     write(tmp_path, "test_other.py", "def test_other():\n    pass\n")
     index = scanned(tmp_path, NEIGHBOURS)
-    assert index.regions_at("test_other.py", 1) == ()
     assert bound(tmp_path, index, 1) == ["test_one"]
+    assert index.regions_at("test_other.py", 1) == ()
 
 
 # [utest->earnest-req-43]
@@ -149,4 +149,4 @@ def test_a_verdict_about_a_last_line_without_a_newline_is_a_warning_at_that_line
     verdicts = {"implemented": answer("not-satisfied", file="src/a.py", line=5), "tested": answer()}
     result = ask(index(), stub(tmp_path, {"shop-req-1": verdicts}), tmp_path)
     found = one(result, "earnest/judge-not-satisfied")
-    assert (found.path, found.line) == ("src/a.py", 5)
+    assert (found.path, found.line, found.level) == ("src/a.py", 5, "warning")
