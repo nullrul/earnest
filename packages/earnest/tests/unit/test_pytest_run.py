@@ -95,7 +95,7 @@ def test_the_temporary_files_of_the_tests_go_to_a_private_folder_of_the_run(tmp_
         {
             "test_tmp.py": "import os\nfrom pathlib import Path\n\n\n"
             "def test_tmp(tmp_path):\n"
-            "    private = Path(os.environ['PYTEST_DEBUG_TEMPROOT'])\n"
+            "    private = Path(os.environ['PYTEST_DEBUG_TEMPROOT']).resolve()\n"
             f"    assert private.name.startswith({evidence.ORIGINAL_PREFIX!r})\n"
             "    assert tmp_path.is_relative_to(private)\n",
         },
