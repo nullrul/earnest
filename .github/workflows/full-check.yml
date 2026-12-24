@@ -29,6 +29,10 @@ jobs:
           - variant: four-workers-all-mutants
             mutation: 'workers = 4\ntime_limit = 18000'
             arguments: '--all-mutants'
+          # Not a check: every linked test once against mutmut's rewritten code, to list all that fail there at once
+          - variant: tests-in-mutmut-tree
+            mutation: ''
+            arguments: ''
     steps:
       # The commit of main that is measured, not this branch
       - uses: actions/checkout@v4
@@ -74,6 +78,20 @@ jobs:
               path.write_text("\n".join(lines).rstrip("\n") + "\n")
               print("removed", name)
           EOF
+      # Run 3 stopped because this step reads function names, which mutmut rewrites. It now reads the names mutmut
+      # gave back to the plain ones, so the step still checks the same lines. In the measured copy only.
+      - name: Let the step for earnest-scn-170 read mutmut's function names
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+          path = pathlib.Path("packages/earnest/tests/steps/test_own_package.py")
+          old = 'assert ran == {"_relative": 2}'
+          new = ('plain = lambda name: __import__("re").sub(r"^x_(?=.*__mutmut_)|__mutmut_(?:orig|\\d+)$", "", name)\n'
+                 '        assert {plain(name): count for name, count in ran.items()} == {"_relative": 2}')
+          text = path.read_text()
+          assert text.count(old) == 1
+          path.write_text(text.replace(old, new))
+          EOF
       - name: Write the stub judge and the settings of this variant
         env:
           MUTATION: ${{ matrix.mutation }}
@@ -103,6 +121,7 @@ jobs:
       - name: Run earnest check
         env:
           ARGUMENTS: ${{ matrix.arguments }}
+          VARIANT: ${{ matrix.variant }}
         run: |
           out="$RUNNER_TEMP/out"
           mkdir -p "$out"
@@ -113,10 +132,34 @@ jobs:
           done) > "$out/samples.txt" &
           sampler=$!
           code=0
-          # Unquoted on purpose: an empty ARGUMENTS gives no argument
-          EARNEST_JUDGE="stub:$RUNNER_TEMP/stub.json" /usr/bin/time -v -o "$out/time.txt" \
-            uv run --project packages/earnest earnest check $ARGUMENTS \
-            > "$out/check.sarif" 2> "$out/stderr.txt" || code=$?
+          if [ "$VARIANT" = tests-in-mutmut-tree ]; then
+            cat > "$RUNNER_TEMP/rewrite.py" <<'EOF'
+          import sys
+          from pathlib import Path
+
+          from earnest import cli, evidence
+
+          root = Path.cwd()
+          index = cli._read(root)[0]
+          requirements = [item.id for item in index.defined.values() if item.id.kind == "req"]
+          nodes = {n for req in requirements for n in evidence._campaign_nodes(root, index, req).nodes}
+          Path(sys.argv[1]).write_text("".join(n.removeprefix("packages/earnest/") + "\n" for n in sorted(nodes)))
+          tree = root / "packages/earnest"
+          files = sorted(path.relative_to(tree).as_posix() for path in (tree / "src/earnest").rglob("*.py"))
+          evidence._configure(tree, files, [])
+          for path, (text, _) in evidence._targets(tree, "all", files).items():
+              (tree / path).write_text(text)
+          EOF
+            uv run --project packages/earnest python "$RUNNER_TEMP/rewrite.py" "$RUNNER_TEMP/nodes.txt"
+            mapfile -t nodes < "$RUNNER_TEMP/nodes.txt"
+            (cd packages/earnest && /usr/bin/time -v -o "$out/time.txt" \
+              uv run pytest -p no:cacheprovider -q -rf "${nodes[@]}" > "$out/stderr.txt" 2>&1) || code=$?
+          else
+            # Unquoted on purpose: an empty ARGUMENTS gives no argument
+            EARNEST_JUDGE="stub:$RUNNER_TEMP/stub.json" /usr/bin/time -v -o "$out/time.txt" \
+              uv run --project packages/earnest earnest check $ARGUMENTS \
+              > "$out/check.sarif" 2> "$out/stderr.txt" || code=$?
+          fi
           kill "$sampler"
           echo "$code" > "$out/exit.txt"
           echo "earnest check exited $code"
