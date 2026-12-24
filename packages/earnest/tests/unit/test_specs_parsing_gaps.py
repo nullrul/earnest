@@ -299,5 +299,12 @@ def test_a_mark_that_the_lines_above_could_hide_says_exactly_what_to_change(tmp_
     ids=["commit", "bad-byte", "other-text", "failure"],
 )
 def test_only_a_commit_id_that_git_gives_can_be_kept(tmp_path, monkeypatch, code, out, commit):
-    monkeypatch.setattr(subprocess, "run", lambda *args, **_: subprocess.CompletedProcess(args, code, out, b""))
+
+    def run(args, *, check, **_):
+        done = subprocess.CompletedProcess(args, code, out, b"")
+        if check:
+            done.check_returncode()  # as the real `run` does
+        return done
+
+    monkeypatch.setattr(subprocess, "run", run)
     assert specs.head(tmp_path) == commit
