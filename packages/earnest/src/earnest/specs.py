@@ -6,6 +6,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from io import BytesIO
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple
@@ -302,7 +303,7 @@ def _assemble(
     bundles = [bundle for key in sorted(effective) for bundle in effective[key]]
     affected = frozenset(i for update in updates.values() for i in update.affected)
     removed = frozenset(i for update in updates.values() for i in update.removed)
-    invalid, retained = _check_owners(main, effective, files, removed) if files else (False, set())
+    invalid, retained = _check_owners(main, effective, files, removed)
     # Keep errors from surviving main blocks and all selected edits, including rejected ones.
     diagnostics = [bundle for bundle in bundles if bundle.block.path.startswith("openspec/specs/")]
     fences = tuple(source.fence for source in sources.values() if source.fence)
@@ -355,7 +356,7 @@ def _check_owners(
                     retained.add(item)
                 if active[number] > 1 or item.id.project != file.project:
                     invalid = True  # Structural checks locate the duplicate or wrong project.
-                elif number in retired or (number in owners and item not in retained):
+                elif number in retired:  # An ID can only leave its owner by an edit that retires it there.
                     fix = "keep this ID with its original requirement and use a new number here"
                     file.problems.append(Problem("delta", file.path, bundle.id_line(item), str(item.id), fix))
     return invalid, retained
@@ -375,7 +376,7 @@ def _check_boundaries(main: _Main, file: _File, bundles: Sequence[Bundle]) -> No
     for bundle in bundles[:-1]:
         block = bundle.block
         tail = main.tail if block.path != file.path else None
-        if tail and block.line <= tail.line <= block.line + bundle.raw.count("\n"):
+        if tail and tail.line <= block.line + bundle.raw.count("\n"):
             file.problems.append(tail)
 
 
@@ -443,8 +444,7 @@ def _spec_path(path: str) -> tuple[str, str] | None:
             return "main", path.removeprefix("openspec/specs/")
         case ["openspec", "changes", name, "specs", _, *_, "spec.md"] if valid_change_name(name):
             return f"change:{name}", path.removeprefix(f"openspec/changes/{name}/specs/")
-        case _:
-            return None
+    return None
 
 
 def history_paths(path: str, scope: str) -> tuple[str, ...]:
@@ -471,24 +471,22 @@ def _blobs(root: Path, names: Sequence[str]) -> list[bytes | None]:
     if not names:
         return nothing
     # a folder name that is not UTF-8 reaches here as surrogates, which `surrogateescape` turns back into its bytes
-    batch = "".join(f"{name}\n" for name in names).encode("utf-8", "surrogateescape")
+    batch = "".join(f"{name}\n" for name in names).encode(errors="surrogateescape")
     out = _git(root, ["cat-file", "--batch"], batch)
     if out is None:
         return nothing
     found: list[bytes | None] = []
-    at = 0
+    answers = BytesIO(out)
     for _ in names:
-        end = out.find(b"\n", at)
-        if end < 0:
+        line = answers.readline()
+        if not line.endswith(b"\n"):
             return nothing
-        answer = out[at:end].split(b" ")
-        at = end + 1
+        answer = line.removesuffix(b"\n").split(b" ")
         if len(answer) == 3 and answer[2].isdigit():  # noqa: PLR2004 # an object: its id, its type and its size
-            stop = at + int(answer[2])
-            if out[stop : stop + 1] != b"\n":
+            data = answers.read(int(answer[2]))
+            if answers.read(1) != b"\n":
                 return nothing
-            found.append(out[at:stop] if answer[1] == b"blob" else None)
-            at = stop + 1
+            found.append(data if answer[1] == b"blob" else None)
         else:
             found.append(None)
     return found
@@ -509,11 +507,11 @@ def _git(root: Path, args: Sequence[str], data: bytes = b"") -> bytes | None:
             input=data,
             capture_output=True,
             timeout=GIT_TIMEOUT,
-            check=False,
+            check=True,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout if done.returncode == 0 else None
+    return done.stdout
 
 
 def _walk(folder: Path) -> list[str]:
@@ -558,7 +556,7 @@ def _next_free(tokens: Sequence[str]) -> dict[str, int]:
 
 def _project(tokens: Sequence[str]) -> str | None:
     """Return the name that most IDs among the tokens start with, the first one met when two are equal."""
-    common = Counter(each[1] for token in tokens if (each := ID_ENTRY.fullmatch(token))).most_common(1)
+    common = Counter(each[1] for token in tokens if (each := ID_ENTRY.fullmatch(token))).most_common()
     return common[0][0] if common else None
 
 
@@ -804,7 +802,7 @@ def _bundle(file: _File, heads: Sequence[_Heading], index: int) -> Bundle:
     local = _File(file.path, file.lines, file.fenced, file.visible, file.shown, file.project)
     block = _requirement(local, heads, index)
     # Archive includes a trailing H1 in the raw block a replacement removes.
-    stop = next((h.number - 1 for h in heads[index + 1 :] if 1 < h.level <= heads[index].level), len(file.lines))
+    stop = next((h.number - 1 for h in heads[index + 1 :] if 1 < h.level <= heads[index].level), None)
     raw = "\n".join(line.text for line in file.lines[block.line - 1 : stop])
     return Bundle(block, tuple(local.items), raw, tuple(local.misses), tuple(local.problems))
 
@@ -854,7 +852,7 @@ def _body_edits(file: _File, heads: Sequence[_Heading], indices: range, kind: Li
         elif head.level == 1 and edits:
             fix = "move the top-level heading above the delta sections or fence it as an example"
             file.problems.append(Problem("delta", file.path, head.number, head.title, fix))
-        elif head.level == _SCENARIO_LEVEL or re.match(r"Scenario\b", head.title, re.IGNORECASE):
+        elif head.level == _SCENARIO_LEVEL or re.match(r"(?i:scenario)\b", head.title):
             if head.number not in filled:
                 file.problems.append(Problem("delta", file.path, head.number, head.title, _SCENARIO_FIX))
     return edits
@@ -878,7 +876,7 @@ def _renames(file: _File, lines: Sequence[Line]) -> list[Edit]:
     for line in lines:
         match = _RENAME.fullmatch(line.text)
         if not match:
-            if re.match(r"\s*[-*+]?\s*(?:FROM|TO)\b", line.text, re.IGNORECASE):
+            if re.match(r"\s*[-*+]?\s*(?i:from|to)\b", line.text):
                 file.problems.append(Problem("delta", file.path, line.number, line.text.strip(), fix))
             continue
         name = _trim(match[2])
@@ -1069,7 +1067,7 @@ def _key_match(file: _File, line: Line) -> re.Match[str] | None:
 
     A `Needs:` line there stays a key line, so that `_key` can refuse it: as text it could drop a needed test silently.
     """
-    key = None if line.number in file.fenced else _KEY.match(line.text.rstrip())
+    key = None if line.number in file.fenced else _KEY.match(line.text)
     if key and key.group(1).lower() != "needs":
         return key if _KEY.match(file.visible[line.number - 1]) else None
     return key

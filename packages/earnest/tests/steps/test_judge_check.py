@@ -392,6 +392,29 @@ def stub_judge_evidence(monkeypatch, name):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file(name, 'evidence-verdicts.json')}")
 
 
+@given("the judge is the stub model with a file of canned verdicts that holds no answer")
+def stub_without_answers(tmp_path, monkeypatch):
+    write(tmp_path, "empty.json", "{}")
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'empty.json'}")
+
+
+@given("the judge is the stub model whose verdicts all cite a file that is not there")
+def stub_citing_nothing(tmp_path, monkeypatch):
+    lost = answer(file="gone.py", line=1)
+    answers = {f"checkout-req-{number}": dict.fromkeys(QUESTIONS, lost) for number in (1, 2, 3)}
+    write(tmp_path, "lost.json", json.dumps(answers))
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'lost.json'}")
+
+
+@given(parsers.parse('the repo maintainer has written a second implementation override of "{req}"'))
+def second_override(repo, req):
+    spec = repo / "openspec/specs/lockout/spec.md"
+    lines = spec.read_text().split("\n")
+    (at,) = [n for n, line in enumerate(lines) if line.startswith(f"Override: {req} implemented ")]
+    lines.insert(at + 1, lines[at])
+    spec.write_text("\n".join(lines))
+
+
 @given("no EARNEST_JUDGE is set")
 def no_model(monkeypatch):
     monkeypatch.delenv("EARNEST_JUDGE", raising=False)
@@ -685,6 +708,11 @@ def says_to_set_the_model(run):
     assert "set EARNEST_JUDGE" in run.stderr
 
 
+@then(parsers.parse('stderr says that "{req}" has no answer to its {kind} question'))
+def says_which_answer_is_missing(run, req, kind):
+    assert f"holds no answer to `{req}` {kind}" in run.stderr
+
+
 @then("both verdict questions hold both sentences and both scenarios in order in one untrusted block")
 def questions_hold_the_statement(run):
     assert sorted(each.kind for each in run.asked) == list(QUESTIONS), run.stderr
@@ -916,6 +944,13 @@ def asked_in_full(repo, run, req):
         assert [(name, text) for _, name, text in blocks(asked) if name != "requirement"] == expected
 
 
+@then(parsers.parse('the earnest/duplicate error at "{path}" line {line:d} names "{req}"'))
+def duplicate_at(run, path, line, req):
+    repeated = finding(run, "earnest/duplicate")
+    assert (repeated["level"], located(repeated)) == ("error", (path, line))
+    assert req in repeated["message"]["text"]
+
+
 @then(parsers.parse('the earnest/no-statement finding is at "{path}" line {line:d}'))
 def no_statement_at(run, path, line):
     missing = finding(run, "earnest/no-statement")
@@ -958,6 +993,19 @@ def summary_lists_reasoning(run):
 @then(parsers.parse("the SARIF log gives the judged percentage as {percent:d}"))
 def judged_percentage(run, percent):
     assert sarif_run(run.stdout)["properties"]["percentages"]["judged"] == percent
+
+
+@then("each observation of record is at the line of its requirement's heading")
+def observations_at_headings(repo, run):
+    spec = "openspec/specs/lockout/spec.md"
+    lines = (repo / spec).read_text().split("\n")
+    headings = [n for n, line in enumerate(lines, 1) if line.startswith("### Requirement:")]
+    found = [(each["subject"], each["question"], location_cell(each["location"])) for each in observations(run)]
+    assert found == [
+        (f"checkout-req-{number}", question, f"{spec}:{heading}")
+        for number, heading in enumerate(headings, 1)
+        for question in QUESTIONS
+    ], run.stderr
 
 
 @then("the SARIF log holds exactly these observations of record:")
