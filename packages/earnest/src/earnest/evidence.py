@@ -24,6 +24,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
+from itertools import takewhile
+from operator import eq
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
@@ -1066,9 +1068,9 @@ def _hidden(
     if not files:
         return [], {}
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
-        (Path(temporary) / "files.json").write_text(json.dumps(files), encoding="utf-8")
+        (Path(temporary) / "files.json").write_bytes(json.dumps(files).encode())
         # mutmut reads its settings on the first use
-        (Path(temporary) / "setup.cfg").write_text("[mutmut]\nsource_paths = .\n", encoding="utf-8")
+        (Path(temporary) / "setup.cfg").write_bytes(b"[mutmut]\nsource_paths = .\n")
         done = _process([sys.executable, "-I", "-c", _HIDDEN], Path(temporary), _environment())
     if done is None or done.returncode != 0:
         msg = f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}"
@@ -1101,7 +1103,7 @@ def _excluded(source: str) -> list[int]:
             lines[token.start[0] - 1] += mark  # still within the comment
     parser = PythonParser(text="\n".join(lines), exclude=mark)
     parser.parse_source()
-    return [line for line in range(1, source.count("\n") + 2) if parser.first_line(line) in parser.excluded]
+    return [line for line, _ in enumerate(lines, 1) if parser.first_line(line) in parser.excluded]
 
 
 def _unmarked(source: str) -> str:
@@ -1709,8 +1711,9 @@ def _configure(copy: Path, files: Sequence[str], tests: Sequence[str], options: 
     if config.has_section("mutmut"):
         msg = "evidence: setup.cfg has its own [mutmut], which Earnest's section would replace"
         raise EvidenceError(msg)
-    # every top-level entry, so the tests find what they need beside `src/` and `tests/`, such as a `pytest.ini`
-    entries = sorted({path.name for path in copy.iterdir()} | {"setup.cfg"})
+    # every top-level entry, so the tests find what they need beside `src/` and `tests/`, such as a `pytest.ini`.
+    # A `setup.cfg` that only the section below creates is not one yet: mutmut always copies that file.
+    entries = sorted(path.name for path in copy.iterdir())
     if any("\n" in value or "\r" in value for value in (*files, *entries, *tests)):
         msg = "evidence: mutmut cannot represent a path containing a line break"
         raise EvidenceError(msg)
@@ -1791,7 +1794,7 @@ def _tried(part: _Part, targets: Mapping[str, tuple[str, Sequence[Mutant]]]) -> 
 
 def _code(code: object) -> int | None:
     if code is not None and (not isinstance(code, int) or isinstance(code, bool)):
-        raise TypeError(code)
+        raise TypeError
     return code
 
 
@@ -1812,7 +1815,7 @@ def _function(key: str) -> tuple[str, str]:
     """Return the name of the function that a mutant's key names, as `Class.method` for a method, and its `Class.`."""
     base = key.rpartition(".")[2].rpartition("__mutmut_")[0]
     if base.startswith(f"x{_CLICK}"):  # a method, `x<click>Class<click>method`
-        owner, _, method = base[2:].partition(_CLICK)
+        owner, method = base[2:].split(_CLICK)  # mutmut refuses a name that holds its separator
         return f"{owner}.{method}", f"{owner}."
     return base.removeprefix("x_"), ""
 
@@ -1842,9 +1845,7 @@ def _line(change: Change) -> int:
     The offset is that of the first line where both versions differ, so comments above a `def` never shift it.
     """
     unchanged, changed = change.original.split("\n"), change.mutated.split("\n")
-    pairs = zip(changed, unchanged, strict=False)
-    offset = next((at for at, (one, other) in enumerate(pairs) if one != other), min(len(changed), len(unchanged)))
-    return change.first + offset
+    return change.first + len(list(takewhile(bool, map(eq, changed, unchanged))))  # the lines that both start with
 
 
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
@@ -2376,7 +2377,7 @@ def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str
             f"the mutant {', '.join(map(_short, found))} survives the tests of every requirement: add a test that kills it"
             + "".join(_shown(mutant, doubts.get((req, mutant.fingerprint))) for mutant in found if mutant.change),
         )
-        for (path, line, req), found in sorted(lines.items(), key=lambda pair: pair[0])
+        for (path, line, req), found in sorted(lines.items())
     ]
 
 
