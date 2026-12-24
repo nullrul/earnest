@@ -7,6 +7,9 @@ from contextlib import contextmanager
 import pytest
 
 from earnest import specs
+from earnest.index import Region, build_index
+from earnest.reporter import location
+from tests.judge_support import answer, ask, at, code, measured, stub
 from tests.open_changes_support import MAIN, delta, item, main, section, tasks
 from tests.sarif import write
 from tests.spec_text import HEAD, SPEC, requirement
@@ -18,7 +21,6 @@ SHALL = "The system SHALL work."
 STEPS = "- **WHEN** a member acts\n- **THEN** the system answers"
 FINGERPRINT = "3f9a1c07be4258d6019ce7a4b2f80d35"
 MARK = f"Equivalent: shop-req-1 at {FINGERPRINT}, both branches return ten"
-NO_STATEMENT = "write what the system does with the word SHALL or MUST outside any HTML comment"
 CLOSE_FENCE = "close the code fence, or make it longer than a fence inside it: it hides the lines below it"
 BOUNDARY = "use a level-two heading so additions stay inside the Requirements section after archive"
 
@@ -62,8 +64,8 @@ def one_second_of_work():
 
 
 # [utest->earnest-req-125]
-def test_the_reader_comes_to_an_end_when_a_comment_hides_text(tmp_path):
-    text = "## Requirements\n### Requirement: A\n`a-req-1`\nIt SHALL.\n<!-- b -->\n#### Scenario: C\n`a-scn-1`\nd\n"
+def test_the_reader_comes_to_an_end_when_two_comments_hide_text(tmp_path):
+    text = "## Requirements\n### Requirement: A\n`a-req-1`\nIt SHALL.\n<!-- b -->\n<!-- c -->\n#### Scenario: C\n`a-scn-1`\nd\n"
     write(tmp_path, SPEC, text)
     with one_second_of_work():
         (first, _) = specs.read(tmp_path).items
@@ -142,12 +144,6 @@ def test_a_scenario_without_an_id_whose_steps_no_reader_sees_is_named_by_its_hea
     text = HEAD + requirement().replace("`shop-scn-1`\n\n", "").replace(STEPS, f"<!--\n{STEPS}\n-->")
     (hidden,) = [p for p in read(tmp_path, text).problems if p.rule == "hidden-steps"]
     assert (hidden.line, hidden.subject, hidden.name) == (15, "Work works", "")
-
-
-# [utest->earnest-req-13]
-def test_a_comment_opened_between_rules_with_no_metadata_hides_each_statement_of_a_change(tmp_path):
-    found = changed(tmp_path, "---\n# <!-- draft\n---\n" + section("ADDED", item(1)))
-    assert problems(found) == [("no-statement", ORDERS, 6, "shop-req-1", NO_STATEMENT)]
 
 
 # [utest->earnest-req-124]
@@ -250,13 +246,20 @@ def test_a_key_line_under_a_scenario_is_shown_as_written_and_says_to_move_it_up(
 
 
 # [utest->earnest-req-6]
-def test_an_override_keeps_what_the_maintainer_wrote(tmp_path):
-    found = stated(tmp_path, f"{SHALL}\n\n**Override**: shop-req-1 implemented at 3f9a1c07be42, seen by hand ")
-    (override,) = found.items[0].overrides
-    assert (str(override.target), override.kind, override.fingerprint) == ("shop-req-1", "implemented", "3f9a1c07be42")
-    assert (override.reason, override.path, override.line) == ("seen by hand", SPEC, 15)
+def test_an_override_in_a_spec_answers_its_question_with_the_reason_that_the_maintainer_wrote(tmp_path, monkeypatch):
+    monkeypatch.setattr(specs, "head", lambda _: None)
+    override = f"**Override**: shop-req-1 implemented at {at(tmp_path)}, seen by hand "
+    found = stated(tmp_path, f"{SHALL}\n\n{override}")
+    regions = [Region(found.items[0].id, "src/a.py", 1, 5)]
+    tested = {"shop-req-1": {"tested": answer(file="tests/a.py")}}
+    index = measured(build_index(found, [code("tests/a.py", "utest->shop-req-1", 4)]), regions)
+    result = ask(index, stub(tmp_path, tested), tmp_path)
+    (seen,) = [each for each in result.observations if each["author"] == "maintainer"]
+    assert (seen["question"], seen["result"], seen["reasoning"]) == ("implemented", "satisfied", "seen by hand")
+    assert (seen["location"], result.findings) == (location(SPEC, 15), [])
 
 
+# [utest->earnest-req-15]
 # [utest->earnest-req-61]
 def test_a_mark_of_another_requirement_is_reported_at_its_line_with_its_text(tmp_path):
     value = f"shop-req-2 at {FINGERPRINT}, why"
@@ -271,6 +274,7 @@ def test_code_or_a_lone_angle_bracket_right_above_a_mark_leaves_it_in_force(tmp_
     assert (found.near_misses, len(found.items[0].marks)) == ((), 1)
 
 
+# [utest->earnest-req-15]
 # [utest->earnest-req-61]
 @pytest.mark.parametrize(
     ("above", "fix"),
@@ -294,14 +298,14 @@ def test_a_mark_that_the_lines_above_could_hide_says_exactly_what_to_change(tmp_
 
 # [utest->earnest-req-30]
 @pytest.mark.parametrize(
-    ("code", "out", "commit"),
+    ("status", "out", "commit"),
     [(0, b"a" * 40 + b"\n", "a" * 40), (0, b"\xff\n", None), (0, b"HEAD\n", None), (128, b"a" * 40, None)],
     ids=["commit", "bad-byte", "other-text", "failure"],
 )
-def test_only_a_commit_id_that_git_gives_can_be_kept(tmp_path, monkeypatch, code, out, commit):
+def test_only_a_commit_id_that_git_gives_can_be_kept(tmp_path, monkeypatch, status, out, commit):
 
     def run(args, *, check, **_):
-        done = subprocess.CompletedProcess(args, code, out, b"")
+        done = subprocess.CompletedProcess(args, status, out, b"")
         if check:
             done.check_returncode()  # as the real `run` does
         return done

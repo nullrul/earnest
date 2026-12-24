@@ -575,7 +575,7 @@ def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int 
     below it could be masked. Masking from the marker on instead could hide a heading that OpenSpec and a reader see.
     """
     start = _frontmatter(lines) if delta else 0
-    fenced = set(range(start + 1))  # no line has the number 0
+    fenced = set(range(1, start + 1))
     opener: re.Match[str] | None = None
     opening = unclosed = None
     doubt = len(lines) + 1
@@ -612,16 +612,15 @@ def _opens(marker: re.Match[str]) -> bool:
 
 def _frontmatter(lines: Sequence[Line]) -> int:
     """Distinguish leading metadata from thematic breaks using OpenSpec's mapping and heading tests."""
-    opened = bool(lines) and lines[0].text.rstrip() == "---"
+    if not lines or lines[0].text.rstrip() != "---":
+        return 0
     keyed = commented = False
-    for line in lines[1:] if opened else ():
+    for line in lines[1:]:
         text = line.text
         if re.match(r"^#{2,6}(?:\s|$)", text) or _REQUIREMENT.fullmatch(text):
-            break
+            return 0
         if text.rstrip() == "---":
-            if keyed or not commented:
-                return line.number
-            break
+            return line.number if keyed or not commented else 0
         if keyed or not text.strip():
             continue
         if text.lstrip().startswith("#"):
@@ -629,7 +628,7 @@ def _frontmatter(lines: Sequence[Line]) -> int:
         elif _MAPPING_KEY.match(text):
             keyed = True
         else:
-            break
+            return 0
     return 0
 
 
@@ -661,9 +660,8 @@ def _shown_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
             stray = True
         elif found["block"]:
             start = found.start("block")
-            # Markdown sees no fence in it, and `<!-->` is whole
-            _, newline, rest = raw[start:].partition("-->")[2].partition("\n")
-            end = len(raw) - len(newline + rest)
+            closer = raw.find("-->", start + 2)  # Markdown sees no fence in it, and `<!-->` is whole
+            end = _line_end(raw, closer) if closer >= 0 else len(raw)
             indent = start - found.start()
             if any(_leaves(line, indent) for line in raw[start:end].split("\n")[1:]):
                 paragraph, stray = start, True
@@ -674,13 +672,18 @@ def _shown_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
             if raw[:at].count("\n") + 1 in masked:  # it ends inside a fence, so all later fences are in doubt
                 break
         elif found["inline"] or (found["code"] and re.search(r"[\n|]", found[0])):
-            below = "\n".join(text[at:].split("\n")[:2])
+            below = text[at : _line_end(text, _line_end(text, at) + 1)]
             stray = stray or _in_doubt(text[paragraph:start], found[0], below)
             if found["inline"] and not stray:
                 left += [raw[kept:start], "\n" * found[0].count("\n")]
                 kept = at
     shown = "".join([*left, raw[kept:]]).split("\n")
-    return [now if now == lines[n].text else now.rstrip() for n, now in enumerate(shown)]
+    return [now if now == line.text else now.rstrip() for now, line in zip(shown, lines, strict=True)]
+
+
+def _line_end(text: str, at: int) -> int:
+    end = text.find("\n", at)
+    return end if end >= 0 else len(text)
 
 
 def _in_doubt(before: str, token: str, after: str) -> bool:
