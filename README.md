@@ -441,6 +441,12 @@ production code counts as a production assertion; wrap it in an arrow function, 
 | Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
 | A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
 
+Tags are read from comments only. An `earnest/unread-tag` warning, from lint and check alike, points at a tag that Earnest
+finds outside every comment it reads, since it reads TypeScript without a full parser and can take a comment for something
+else. If the tag is in a comment, rewrite the code before it, such as a regular expression with a backtick or a statement
+without `;`. A template that holds TypeScript for a test can cause the warning too: split the tag there, as in
+`` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
+
 Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
 are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.
 

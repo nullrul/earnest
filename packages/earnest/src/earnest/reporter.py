@@ -34,6 +34,7 @@ RuleId = Literal[
     "earnest/unmutable",
     "earnest/unmutable-drift",
     "earnest/unmutated",
+    "earnest/unread-tag",
     "earnest/unwanted",
 ]
 RULES: dict[RuleId, str] = {
@@ -59,6 +60,7 @@ RULES: dict[RuleId, str] = {
     "earnest/unmutable": "note",
     "earnest/unmutable-drift": "warning",
     "earnest/unmutated": "warning",
+    "earnest/unread-tag": "warning",
     "earnest/unwanted": "error",
 }
 LEVELS = ("untraced", "traced", "judged", "evidenced")

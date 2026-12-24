@@ -13,7 +13,7 @@ from earnest import supervisor
 from tests.bdd_support import pair
 from tests.equivalent_support import MARK, YES, run
 from tests.judge_support import answer
-from tests.sarif import located, read, record, results, sarif_run, write
+from tests.sarif import child_env, located, read, record, results, sarif_run, write
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -196,7 +196,8 @@ def test_many_decorated_functions_are_looked_at_without_a_probe_for_each(tmp_pat
 def completion(root):
     """Return the failures and gaps that supervised completion draws from one observed check."""
     code = "import sys\nfrom earnest.cli import observe_check\nsys.exit(observe_check('attempt'))"
-    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False)
+    command = [sys.executable, "-c", code]
+    done = subprocess.run(command, cwd=root, env=child_env(), capture_output=True, text=True, check=False)
     observed = supervisor._Observed(check=json.loads(done.stdout.splitlines()[-1]))
     supervisor._evaluate(observed.check["plan"], observed)
     return observed.failures, observed.gaps

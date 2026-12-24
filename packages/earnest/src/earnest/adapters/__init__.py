@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 
 from earnest.adapters import gherkin, python, typescript
-from earnest.index import Declaration, Line, Source, has_marks, split_lines
+from earnest.index import Declaration, Line, Source, UnreadTag, has_marks, split_lines
 
 
 _Adapter = tuple[Callable[[str], tuple[Line, ...]], Callable[[str], frozenset[int]]]
@@ -110,7 +110,12 @@ def _source(path: str, data: bytes, adapter: _Adapter | None) -> Source | None:
         return None
     scan_lines, code_lines = adapter
     return Source(
-        path, scan_lines(text), code_lines(text), len(split_lines(text)), declarations=_declarations(path, text)
+        path,
+        scan_lines(text),
+        code_lines(text),
+        len(split_lines(text)),
+        declarations=_declarations(path, text),
+        unread=_unread(path, text),
     )
 
 
@@ -120,3 +125,11 @@ def _declarations(path: str, text: str) -> tuple[Declaration, ...]:
     if suffix not in TYPESCRIPT:
         return ()
     return tuple(Declaration(path, *place) for place in typescript.declarations(text, jsx=suffix == ".tsx"))
+
+
+def _unread(path: str, text: str) -> tuple[UnreadTag, ...]:
+    """Locate the tags that a TypeScript file holds outside every comment read there."""
+    suffix = PurePosixPath(path).suffix
+    if suffix not in TYPESCRIPT:
+        return ()
+    return tuple(UnreadTag(path, line.number, line.text) for line in typescript.unread(text, jsx=suffix == ".tsx"))
