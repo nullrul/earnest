@@ -248,6 +248,13 @@ def test_a_searched_mutant_without_a_result_still_runs_when_later_survivors_fail
 
 
 # [utest->earnest-req-103]
+def test_a_searched_mutant_without_a_result_reaches_every_requirement_past_the_limit(tmp_path):
+    tool = prepared([], first={"0": 1})
+    mutmut = tried(tmp_path, [[B], [], [], []], tests=linked(r1=[A], r2=[B]), tool=tool)
+    assert mutmut.codes == {"0": 1, "1": 0, "2": 0, "3": None}
+
+
+# [utest->earnest-req-103]
 def test_only_the_named_mutants_are_tried_and_counted(tmp_path):
     assert tried(tmp_path, [0, 0, 1, 0, 0], unwanted=["0", "3"]).tried == ["1", "2", "4"]
 
@@ -316,8 +323,8 @@ def test_a_catch_counts_for_the_requirements_of_the_test_that_ran_alone(tmp_path
     lines = {"0": [REQ, SECOND], "1": [REQ]}
     mutmut = tried(tmp_path, [[A], [B]], lines=lines, tests=linked(r1=[A], r2=[B]))
     assert mutmut.codes == {"0": 1, "1": 1}  # the second one only through a test of a requirement that does not hold it
-    pool = [("0", A, B), ("1", A, B), *checked("0", A), *checked("1", B)[:2]]
-    assert mutmut.runs == [*pool, ("0", B), ("", B)]  # then the second requirement looks for a catch of its own
+    pool = [("0", A, B), ("1", A, B), *checked("0", A), *checked("1", B)]
+    assert mutmut.runs == [*pool, *checked("0", B)]  # then the second requirement looks for a catch of its own
     assert log(tmp_path) == [("0", [1], 1), ("1", [2], 1), ("0", [2], 0)]
     assert rows(tmp_path / "caught") == [REQ]
 
@@ -379,6 +386,31 @@ def test_a_test_that_fails_alone_on_the_unchanged_code_is_tried_on_no_mutant(tmp
     mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], unfit=[(B,)]))
     assert [run for run in mutmut.runs if run[1:] == (B,)] == [("", B)]
     assert mutmut.codes == {"0": 1, "1": 1}
+
+
+# [utest->earnest-req-72]
+@pytest.mark.parametrize("at", [2, 3])  # the first and the second run after a single mutant
+def test_a_test_alone_that_fails_after_its_mutant_counts_nothing(tmp_path, at):
+    mutmut = tried(tmp_path, [[B]], tool=prepared([], failing={at: f"plugin {B}\n"}))
+    assert mutmut.runs[-4:] == checked("0", A, B)
+    assert log(tmp_path) == [("0", [1], 1)]  # the group's catch alone
+    assert rows(tmp_path / "caught") == [REQ]
+
+
+# [utest->earnest-req-72]
+def test_a_test_alone_that_fails_after_its_mutants_leaves_all_of_them_to_the_requirements(tmp_path):
+    mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], failing={2: f"plugin {B}\n"}))
+    assert mutmut.runs[-4:] == [("", A, B), ("0", A, B), ("1", A, B), ("", A, B)]
+    assert log(tmp_path) == [("0", [1], 1), ("1", [1], 1)]
+
+
+# [utest->earnest-req-72]
+def test_a_requirements_test_alone_that_fails_after_its_mutant_leaves_the_requirement_to_run_all(tmp_path):
+    lines = {"0": [REQ, SECOND]}
+    tool = prepared([], reaching={"0": [A, B, C]}, failing={5: f"plugin {C}\n"})
+    mutmut = tried(tmp_path, [[A, C]], lines=lines, tests=linked(r1=[A], r2=[B, C]), tool=tool)
+    assert mutmut.runs[-4:] == checked("0", B, C)
+    assert log(tmp_path) == [("0", [1], 1), ("0", [2], 1)]
 
 
 # [utest->earnest-req-127]
@@ -528,8 +560,8 @@ def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at
 def test_the_second_run_after_a_single_mutant_must_pass_too(tmp_path):
     made = []
     with pytest.raises(SystemExit, match="after their last mutant"):
-        tried(tmp_path, [1], tool=prepared(made, failing={3: f"plugin {A}\n"}))
-    assert made[0].runs == [("0", A, B), *checked("0", A)]
+        tried(tmp_path, [1], tests=ONE_TEST, tool=prepared(made, failing={3: f"plugin {A}\n"}))
+    assert made[0].runs == checked("0", A)
 
 
 # [utest->earnest-req-72]

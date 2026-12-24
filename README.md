@@ -182,9 +182,11 @@ the tests of one requirement, can catch a mutant.
 For these runs Earnest tries all mutants with the same tests one after another. Right before the first and right after the
 last of them it runs exactly these tests in this order on the unchanged Python code, and twice after a single mutant, to
 notice a test that fails every second time. If one of them fails, the check stops with exit 2 and names it, because it
-could fail for every mutant, whatever it checks. Only a test that fails there before it runs alone on its first mutant
-does not stop the check: the tests of each requirement run instead. Let each test pass alone and in any order, set up
-what it needs in a fixture, and clean up in the fixture's teardown, so that a failed test leaves nothing behind.
+could fail for every mutant, whatever it checks. A test that runs alone does not stop the check: if it fails there before
+or after its mutants, nothing of it counts and the tests of each requirement run instead. The run of all tests has no run
+on the unchanged code after it, so what it leaves behind can make a later one fail, and the check stops with exit 2. Let
+each test pass alone and in any order, set up what it needs in a fixture, and clean up in the fixture's teardown, so that
+a failed test leaves nothing behind.
 
 A failure that has nothing to do with the mutant can still count as a detection when:
 

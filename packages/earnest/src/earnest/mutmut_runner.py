@@ -28,7 +28,8 @@ class _Checked:
     """Run the tests of the mutants also on the unchanged code: right before and right after those with the same tests.
 
     Else a test that needs another one, or that an earlier run disturbed, would fail for every mutant. Only a `search`
-    goes without, and nothing counts as detected from it.
+    goes without, and nothing counts as detected from it. The tests of a requirement must pass there, or the run ends
+    with an error. One test `alone` that does not only counts for nothing.
     """
 
     def __init__(self, mutmut: Any, runner: Any, folder: Path) -> None:  # noqa: ANN401 - mutmut's own, or a stand-in
@@ -72,16 +73,32 @@ class _Checked:
         failed = next((test for mutant, test in map(json.loads, filter(None, rows)) if mutant == name), "")
         return result.exit_code, result.duration, failed
 
+    def alone(self, names: Sequence[str], test: str) -> dict[str, tuple[int, float, bool]]:
+        """Try mutants with one test, as one unit between runs on the unchanged code.
+
+        Return what `attempt` does for each, or nothing at all if the test does not pass there before or after them.
+        """
+        if self.fault((test,)):
+            return {}
+        found = {name: self.attempt(name, (test,)) for name in names}
+        return {} if self._close() else found
+
     def finish(self) -> None:
+        """Check the current tests after their last mutant, and end the run if they do not pass."""
+        if fault := self._close():
+            sys.exit(fault)
+
+    def _close(self) -> str:
         """Check the current tests after their last mutant, before anything else can clean up behind them.
 
         A test that fails every second time fails for a single mutant and passes the next check, so that takes two.
+        Return why they did not pass, or nothing.
         """
-        if self._tests:
-            for _ in range(2 if self._tried == 1 else 1):
-                if fault := self._unchanged(self._tests, "after their last mutant"):
-                    sys.exit(fault)
-            self._tests = ()
+        tests, self._tests = self._tests, ()
+        for _ in range((2 if self._tried == 1 else 1) if tests else 0):
+            if fault := self._unchanged(tests, "after their last mutant"):
+                return fault
+        return ""
 
     def seconds(self, tests: Sequence[str]) -> float:
         """Return how long these tests took without a mutant. Sorted tests give the same sum each time."""
@@ -170,8 +187,8 @@ class _Campaign:
         for at, (tests, reqs) in enumerate(groups, 1):
             left = []
             for file, name in waiting:
-                # A search gives no result, so the first requirement still tries each mutant that was searched.
-                if (at > 1 or not searched) and self._left_out(name):
+                # A search gives no result, so no mutant that it ran is left out: each still gets one.
+                if not searched and self._left_out(name):
                     continue
                 code, seconds = self._try(name, tests, reqs)
                 if code in self._order["surviving"] and at < len(groups):
@@ -202,11 +219,10 @@ class _Campaign:
                 found.setdefault(test, []).append((file, name))
         left = []
         for test, mutants in found.items():
-            alone = bool(test) and not self._checked.fault((test,))
+            caught = self._confirm([name for _, name in mutants], test)
             for file, name in mutants:
-                caught = self._confirm(name, test) if alone else None
-                if caught:
-                    self._save(file, name, *caught)
+                if name in caught:
+                    self._save(file, name, *caught[name])
                 else:
                     left.append((file, name))
         return left
@@ -221,13 +237,17 @@ class _Campaign:
             self._record(name, reqs, code)
         return code, seconds, test if code in self._order["killed"] and test in tests else ""
 
-    def _confirm(self, name: str, test: str) -> tuple[int, float] | None:
-        """Try a mutant with one test alone, between runs on the unchanged code. Return only a detection."""
-        code, seconds, failed = self._checked.attempt(name, (test,))
-        if code not in self._order["killed"] or not failed:
-            return None
-        self._record(name, self._requirements(test), code)
-        return code, seconds
+    def _confirm(self, names: Sequence[str], test: str) -> dict[str, tuple[int, float]]:
+        """Try mutants with the one test that a search found for them, if any. Note and return only the detections."""
+        tried = self._checked.alone(names, test) if test else {}
+        caught = {
+            name: (code, seconds)
+            for name, (code, seconds, failed) in tried.items()
+            if failed and code in self._order["killed"]
+        }
+        for name, (code, _) in caught.items():
+            self._record(name, self._requirements(test), code)
+        return caught
 
     def _own(self, req: str) -> None:
         """Try caught mutants of a requirement's own lines with its own tests, until they catch one.
@@ -249,8 +269,7 @@ class _Campaign:
                 continue
             if len(tests) > 1:
                 code, _, test = self._find(name, tests, reqs)
-                alone = bool(test) and not self._checked.fault((test,))
-                if code in self._order["surviving"] or (alone and self._confirm(name, test)):
+                if code in self._order["surviving"] or self._confirm([name], test):
                     continue
             self._try(name, tests, reqs)
 
@@ -342,8 +361,8 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     a time do. Only these last two kinds of run count a detection. The mutants with the same tests run one after another.
     Just before the first and just after the last of them, these tests must also pass on the unchanged code, twice after
     a single mutant: in between, no other test can clean up what makes them fail. Otherwise the run ends with an error,
-    since none of their failures proves a detection. One failed test that does not pass alone before its first mutant is
-    the exception: its mutants go to the tests of each requirement.
+    since none of their failures proves a detection. A test that a search found and runs alone is the exception: if it
+    does not pass before or after, nothing of it counts, and its mutants go to the tests of each requirement.
 
     This replaces private functions of mutmut 3.8. One that is missing raises an error before mutmut runs.
     """

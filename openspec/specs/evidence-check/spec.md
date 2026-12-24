@@ -769,19 +769,21 @@ this rule.
 
 `earnest-req-72`
 
-`earnest check` SHALL count a mutation as detected only when a linked test reports a failed setup, call or teardown in
-a run whose tests also pass, in the same order, on the unchanged Python code right before their first mutation and right
-after their last, with no other test between. Such a run with exit 1 and no failed test SHALL exit 2 and name the mutant
-and line. Unchanged code that does not pass SHALL exit 2 and name the test, except before a test that a search found. No
-setting SHALL change it.
+`earnest check` SHALL count a mutation as detected only if a linked test reports a failed setup, call or teardown in a
+run whose tests pass on unchanged Python code, in the same order, right before their first and after their last
+mutation, with nothing between. For a requirement's tests, a failed pass SHALL exit 2 naming the test, and exit 1
+without a failed test SHALL exit 2 naming the mutant and line. A test found by search SHALL count nothing when its pass
+fails. No setting SHALL change it.
 
 **Chosen behaviour**: both are incomplete runs, not survivors, because nothing shows what the tests say about a mutation.
 
 **Reason**: a run that counts starts only one test, or the tests of one requirement that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
 
-**Chosen behaviour**: a search first runs all linked tests that reach a change at once, without passes on the unchanged code, so it counts nothing. The test that failed then runs alone. The tests of one requirement after the other run instead when it does not pass alone on the unchanged code, when it detects nothing alone, or when the search ends without a failed test. So such a test stops the check only if it does not pass there either.
+**Chosen behaviour**: a search first runs all linked tests that reach a change at once, without passes on the unchanged code, so it counts nothing. The test that failed then runs alone. The tests of one requirement after the other run instead when it does not pass alone on the unchanged code before or after its mutations, when it detects nothing alone, or when the search ends without a failed test. So such a test stops the check only if the tests of a requirement do not pass either.
 
 **Chosen behaviour**: after a single mutation the last pass runs twice, because a test that fails every second time would pass once. Each worker counts its own mutations.
+
+**Limit**: a search has no pass after it, so state that it leaves behind can make a later pass fail, and the check exits 2 although the same tests pass without it.
 
 **Limit**: a failure can still count as a detection when it comes from time or chance, or from something that workers share outside their copies. So can that of a test that fails for as many runs in a row as its set has mutations in a worker and then recovers, or that trips over what a real detection left, if this is gone before the last pass.
 
