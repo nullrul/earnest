@@ -188,11 +188,11 @@ class _Lexer:
         self.significant(value, operand=operand)
 
     def jump(self, value: str) -> None:
-        """Read `break`, `continue` or `debugger`, with the label on its line. It ends its statement without a `;`."""
+        """Read `break`, `continue` or `debugger`, with a label on its line. It ends its statement without a `;`."""
         self.emit("word", value)
         gap = _match(_GAP, self.text, self.position)
         label = _LABEL.match(self.text, gap.end())
-        if value != "debugger" and label and not _NEWLINE.search(gap.group()):
+        if label and not _NEWLINE.search(gap.group()):
             self.gap()
             self.emit("word", label.group())
         self.significant(";", operand=False)
@@ -205,9 +205,9 @@ class _Lexer:
             operand, previous = state.before_operand, state.before
         expression = not (operand or previous in _BEFORE_DECLARATION)
         after = self.skip(self.position + len(value))
-        if self.text.startswith((":", ",", "?", "!", "=", ";", "}", ")"), after):
+        if self.text.startswith((":", ",", "?", "!", "="), after):
             return
-        if self.text.startswith("(", after) and (value == "class" or not (expression or previous == "default")):
+        if self.text.startswith("(", after) and not (expression or previous == "default"):
             return  # a method: only an expression or a default export has no name
         if not expression:
             self.forget(len(self.frames))
@@ -270,7 +270,6 @@ class _Lexer:
         header = False
         if top.kind == "paren":
             header = self.frames.pop().flag
-            self.forget(len(self.frames) + 1)
         self.emit("punct", ")")
         # the `{` after the header of a `switch` opens the one place where `case` and `default` await a `:`
         self.significant("switch" if top.kind == "paren" and top.name == "switch" else ")", operand=not header)
@@ -278,11 +277,10 @@ class _Lexer:
     def type_arguments(self, top: _Frame, value: str) -> None:
         if value == "<":
             self.frames[-1] = top._replace(depth=top.depth + 1)
-        elif self.state.previous != "=>":
-            if top.depth > 1:
-                self.frames[-1] = top._replace(depth=top.depth - 1)
-            else:
-                self.frames.pop()
+        elif top.depth > 1:
+            self.frames[-1] = top._replace(depth=top.depth - 1)
+        else:
+            self.frames.pop()
 
     def ends_label(self) -> bool:
         """Return whether the `:` here ends a `case` or a label, so that a block can follow it."""
@@ -309,7 +307,7 @@ class _Lexer:
         self.frames.append(_Frame(kind))
 
     def close_brace(self) -> None:
-        while self.frames and self.frames[-1].kind in {"paren", "targs"}:
+        while self.frames and self.frames[-1].kind == "paren":
             self.frames.pop()
         kind = self.frames.pop().kind if self.frames else "block"
         self.forget(len(self.frames) + 1)
@@ -360,7 +358,7 @@ class _Lexer:
         return _match(_GAP, self.text, position).end()
 
     def opens_element(self) -> bool:
-        """Return whether the `<` here can open a JSX element: a `>` or a name follows, and no generic's `,` or `=`."""
+        """Return whether the `<` here can open a JSX element: a `>` or a name follows, and no generic's `=` or `extends`."""
         if self.position in self.not_jsx:
             return False
         start = self.skip(self.position + 1)
@@ -369,7 +367,7 @@ class _Lexer:
         if not (name := _NAME.match(self.text, start)):
             return False
         after = self.skip(name.end())
-        if self.text.startswith((",", "="), after):
+        if self.text.startswith("=", after):
             return False
         word = _NAME.match(self.text, after)
         if not word or word.group() != "extends" or not _LABEL.fullmatch(name.group()):  # no type is named `a.b`
@@ -499,7 +497,7 @@ def scan(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
     return tuple(comments)
 
 
-def unread(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
+def unread(text: str, *, jsx: bool) -> tuple[Line, ...]:
     """Return each tag that `scan` leaves out and that was probably meant as one, at the line it starts on.
 
     This assumes nothing about why the reader took a comment for something else. A tag is no valid code, and a string
@@ -537,8 +535,8 @@ def unread(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
 def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
     """Return the numbers of the lines that hold code: every line of each token that is no comment or space.
 
-    A string, template literal or JSX text that spans lines holds code on each of them that is not blank inside JSX
-    text, and code after a block comment on the line where it ends counts.
+    A string, template literal or JSX text that spans lines holds code on each of them, and code after a block comment on
+    the line where it ends counts.
     """
     text, tokens = _tokens(text, jsx=jsx)
     found: set[int] = set()
@@ -547,10 +545,7 @@ def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
         if token.kind in {"comment", "space"}:
             continue
         number, counted = number + text.count("\n", counted, token.start), token.start
-        if token.kind == "text":
-            found.update(number + offset for offset, part in enumerate(token.value.split("\n")) if part.strip())
-        else:
-            found.update(range(number, number + token.value.count("\n") + 1))
+        found.update(range(number, number + token.value.count("\n") + 1))
     return frozenset(found)
 
 
@@ -588,7 +583,7 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
 
 
 def owns_fit(text: str) -> bool:
-    """Return whether the file declares the name `fit`, or imports it from anything but `@jest/globals`."""
+    """Return whether the file declares a value `fit`, or imports one from anything but `@jest/globals`."""
     code = [token for token in _tokens(text, jsx=False)[1] if token.kind not in {"comment", "space"}]
     values = [token.value if token.kind in {"word", "punct"} else token.kind for token in code]
     return _declares_fit(code, [*values, "", "", ""])
@@ -598,8 +593,7 @@ def owns_fit(text: str) -> bool:
 # then read as Jest's, and the run stops if it is not.
 def _declares_fit(code: list[_Token], values: list[str]) -> bool:
     for index, value in enumerate(values[: len(code)]):
-        previous = values[index - 1] if index else ""
-        if previous in {".", "declare"}:
+        if values[index - 1] in {".", "declare"}:  # the first word has the padding before it
             continue
         if value == "import" and values[index + 1] not in {"(", "."}:
             if _imports_fit(code, values, index + 1):
@@ -613,12 +607,14 @@ def _declares_fit(code: list[_Token], values: list[str]) -> bool:
 
 def _imports_fit(code: list[_Token], values: list[str], start: int) -> bool:
     """Return whether the import that goes on at start binds the value `fit` from another module than Jest's."""
-    if values[start] == "type" and values[start + 1] not in {"from", ",", "="}:
+    if values[start] == "type" and values[start + 1] != ",":
         return False
     bound = False
     for index in range(start, len(code)):
         if code[index].kind == "literal" and values[index + 1] != "as":
             return bound and code[index].value[1:-1] != "@jest/globals"
+        if values[index] == "=":  # `import a = B.c` or `import a = require("m")`, which binds the whole module
+            return bound
         if values[index] == "fit" and values[index - 1] != "type":
             bound = bound or values[index + 1] in {",", "}", "from", "="}
     return False
@@ -643,9 +639,8 @@ def _binds_fit(values: list[str], opening: int) -> bool:
 
 def _form(code: list[_Token], values: list[str], closes: dict[int, int], index: int) -> str | None:
     """Return the form of the call that the name at index starts, or None when it starts none."""
-    previous = values[index - 1] if index else ""
-    before = values[index - 2] if index > 1 else ""
-    if previous in {".", "?.", "function"} or (previous, before) == ("*", "function"):
+    previous = values[index - 1]  # the padding for the first word
+    if previous in {".", "?.", "function"}:
         return None
     names = [values[index]]
     after = index + 1

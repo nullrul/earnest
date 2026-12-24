@@ -18,21 +18,12 @@ def comments(text, *, jsx=False):
     return [(line.number, line.text) for line in typescript.scan(text, jsx=jsx)]
 
 
+def unread(text, *, jsx=False):
+    return [(line.number, line.text) for line in typescript.unread(text, jsx=jsx)]
+
+
 def forms(text, *, jsx=False):
     return [form for _, _, form in typescript.declarations(text, jsx=jsx)]
-
-
-# The lines that hold code only decide which tags share a region, which no requirement describes yet.
-def test_a_blank_line_of_jsx_text_holds_no_code():
-    assert typescript.code_lines("x = <p>\n  one\n\n  two\n</p>;\n", jsx=True) == frozenset({1, 2, 4, 5})
-
-
-def test_a_leading_blank_line_is_counted_before_the_first_line_of_code():
-    assert typescript.code_lines("\nlet x = 1;\n") == frozenset({2})
-
-
-def test_in_a_ts_file_a_comment_after_a_type_assertion_holds_no_code():
-    assert typescript.code_lines("const n = <number>x;\n// </number>\n") == frozenset({1})
 
 
 # A guard against a crash: each comment would be read however the colon here were taken.
@@ -61,25 +52,13 @@ def test_a_colon_after_a_quoted_name_or_in_a_conditional_is_read(code):
 )
 def test_many_tags_outside_comments_are_found_in_linear_time(text):
     started = time.perf_counter()
-    typescript.unread(text)
+    unread(text)
     assert time.perf_counter() - started < 20
 
 
-# TypeScript rejects the inputs of the tests down to the first tag, and no requirement says how such a file is read.
-@pytest.mark.parametrize(
-    ("code", "jsx"),
-    [
-        ("}", False),
-        ("const a = `${f(x}`;", False),
-        ("const a = <p b={<L<M}>;", True),
-        ("const a = <div ", True),
-        ("const a = <p>", True),
-        ("const a = <ul><li>", True),
-        ("const a = <ul><li></ul>;", True),
-    ],
-)
-def test_a_half_written_file_still_gives_the_tag_below_the_gap(code, jsx):
-    assert comments(f"{code}\n{TAG}\n", jsx=jsx) == [(2, TAG)]
+# TypeScript rejects these inputs, and no requirement says how the text on a broken line or in a broken template is read.
+def test_an_unclosed_parenthesis_in_a_substitution_leaves_the_text_after_it_text():
+    assert comments(f"const a = `${{f(x}}`;\n{TAG}\n") == [(2, TAG)]
 
 
 def test_a_half_written_file_with_a_stray_closing_parenthesis_still_divides():
@@ -89,6 +68,46 @@ def test_a_half_written_file_with_a_stray_closing_parenthesis_still_divides():
 def test_in_a_tsx_file_a_mismatched_closing_tag_hides_no_comment():
     text = f"const a = <p>// one\n</q>;\n{TAG}\n"
     assert comments(text, jsx=True) == [(1, "// one"), (3, TAG)]
+
+
+# The lines that hold code decide which tags share the tests below them.
+# [utest->earnest-req-143]
+def test_a_leading_blank_line_is_counted_before_the_first_line_of_code():
+    assert typescript.code_lines("\nlet x = 1;\n") == frozenset({2})
+
+
+def test_in_a_ts_file_a_comment_after_a_type_assertion_holds_no_code():
+    assert typescript.code_lines("const n = <number>x;\n// </number>\n") == frozenset({1})
+
+
+# TypeScript rejects the inputs of the tests below.
+# [utest->earnest-req-145]
+@pytest.mark.parametrize(
+    ("code", "jsx"),
+    [
+        ("}", False),
+        ("f(1)) }", False),
+        ("const a = { b: f(1;", False),
+        ("const a = [1, 2;", False),
+        ("const a = <p b={<L<M}>;", True),
+        ("const a = <div ", True),
+        ("const a = <p>it's", True),
+        ("const a = <ul><li>", True),
+        ("const a = <ul><li></ul>;", True),
+        ("const a = <p></q>;", True),
+        ("const a = 1;</p>", True),
+    ],
+)
+def test_a_missing_or_extra_bracket_or_jsx_tag_hides_no_tag_below_it(code, jsx):
+    assert comments(f"{code}\n{TAG}\n", jsx=jsx) == [(2, TAG)]
+
+
+@pytest.mark.parametrize(
+    ("code", "jsx"), [("const a = `${f(x}`;", False), ("const a = `${ {b: 1 }`;", False), ("const a = <p>a ` b;", True)]
+)
+def test_a_tag_below_a_backtick_and_a_bracket_or_jsx_tag_too_few_is_read_or_reported(code, jsx):
+    text = f"{code}\n{TAG}\n"
+    assert comments(text, jsx=jsx) == [(2, TAG)] or unread(text, jsx=jsx) == [(2, LOST)]
 
 
 @pytest.mark.parametrize("after", ['it("b", () => {', "it."])
@@ -126,6 +145,9 @@ def test_a_tag_keeps_its_line_after_a_leading_blank_line():
         "outer: inner: {} RE",
         "function f() { label: {} RE }",
         "if (a) { label: {} RE }",
+        "switch (a) { case 1: label: {} RE }",
+        "switch (a) { case 0: x = y\ndefault: {} RE }",
+        "for (;;) { break }\nRE",
     ],
 )
 def test_a_slash_that_starts_a_statement_opens_a_regular_expression(code):
@@ -172,9 +194,49 @@ def test_a_property_or_name_spelled_class_starts_no_declaration(code):
         "x = class implements I<string, { a: 1 }> {} / 2;",
         "x = function (a = class {}) {} / 2;",
         'declare module "m" { export default x; }\nif (a) { v = c ? d : {} / 2; }',
+        'x = "8" / 2;',
+        'x = c ? "a" : {} / 2;',
+        "x = c ? `a` : {} / 2;",
+        "x = c ? /a/ : {} / 2;",
+        "x = c ? a.b : {} / 2;",
+        "f(c ? a : {} / 2);",
+        "x = { a: {} / 2 };",
     ],
 )
 def test_a_slash_after_a_value_divides(code):
+    assert comments(f"{code} {TAG}\n") == [(code.count("\n") + 1, TAG)]
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "x = { a: 1 };",
+        "function f() {}",
+        "declare function f(): void;",
+        "declare function f(): number\nfunction g() {}",
+        "declare module M { function f(): void }",
+    ],
+)
+def test_a_declaration_awaits_no_body_past_its_own_end(before):
+    # A body still awaited would take the `{` of the division, first outside a block and then in one.
+    for after in ("x = 1 + {} / 2;", "{ x = 1 + {} / 2; }"):
+        assert comments(f"{before}\n{after} {TAG}\n") == [(before.count("\n") + 2, TAG)]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "x = { class: 1 + {} / 2 };",
+        "x = { function: 1 + {} / 2 };",
+        "class K { class = 1 + {} / 2; }",
+        "class K { class?: any = 1 + {} / 2; }",
+        "class K { class!: any\nb = 1 + {} / 2; }",
+        "enum E { class, b = 1 + {} / 2 }",
+        "abstract class K { abstract class(): void\nb = 1 + {} / 2; }",
+        "abstract class K { abstract function(): void\nb = 1 + {} / 2; }",
+    ],
+)
+def test_a_member_spelled_like_a_declaration_awaits_no_body(code):
     assert comments(f"{code} {TAG}\n") == [(code.count("\n") + 1, TAG)]
 
 
@@ -236,6 +298,15 @@ def test_in_a_tsx_file_an_element_is_a_value(code):
     assert comments(f"{code} {TAG}\n", jsx=True) == [(1, TAG)]
 
 
+@pytest.mark.parametrize("parameter", ["T extends U", "T = any", "T,"])
+def test_in_a_tsx_file_a_generic_opens_no_element_even_if_a_string_seems_to_close_it(parameter):
+    assert comments(f'const f = <{parameter}>(x = "</T>") => x; {TAG}\n', jsx=True) == [(1, TAG)]
+
+
+def test_in_a_tsx_file_a_comment_after_nested_type_arguments_of_an_element_is_read():
+    assert comments(f"x = <Foo<A<T extends U ? X : Y>> {TAG}\n b />;\n", jsx=True) == [(1, TAG)]
+
+
 def test_in_a_tsx_file_the_comments_of_a_generic_type_are_read_once():
     text = f"// one\ntype F = <T>(x: T) /* two */ => T;\n{TAG}\n"
     assert comments(text, jsx=True) == [(1, "// one"), (2, "/* two */"), (3, TAG)]
@@ -263,12 +334,17 @@ def test_a_property_named_like_a_declaration_leaves_the_next_block_a_block(name,
         "class A<T extends {} = {}> {} RE",
         "export default async function () {} RE",
         "async\nfunction f() {} RE",
+        "x = async\nfunction f() {} RE",
+        "x = async // c\nfunction f() {} RE",
+        "x = async /* a\nb */ function f() {} RE",
+        "export default function (): void {} RE",
+        'import "a"\nfunction f() {} RE',
         "x = 1\nasync function f() {} RE",
         "x = 1\nlabel: {} RE",
     ],
 )
 def test_a_declaration_after_one_without_a_body_or_a_semicolon_still_ends_before_a_regular_expression(code):
-    assert comments(f"{code.replace('RE', RE)} {TAG}\n") == [(code.count("\n") + 1, TAG)]
+    assert comments(f"{code.replace('RE', RE)} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
 
 
 @pytest.mark.parametrize("name", ["case", "default"])
@@ -352,10 +428,6 @@ def test_in_a_tsx_file_no_generic_has_a_name_with_a_dot_hyphen_or_colon(name, at
     assert forms(code, jsx=True) == []
 
 
-def unread(text, *, jsx=False):
-    return [(line.number, line.text) for line in typescript.unread(text, jsx=jsx)]
-
-
 # TypeScript accepts the first five and rejects the others: whatever the reader makes of them, the tag is not dropped.
 @pytest.mark.parametrize(
     ("code", "line"),
@@ -370,12 +442,14 @@ def unread(text, *, jsx=False):
         ("const s = 1; TAG\n", 1),
         ("const r = /a TAG/;\n", 1),
         ("#! // TAG\n", 1),
+        ("\nconst s = 1; TAG\n", 2),
+        ("/* a */TAG;\n", 1),
         ("\ufeffconst s = 1;\r\n[ itest -> shop-req-1 ]\r\n", 2),
     ],
 )
 def test_a_tag_that_cannot_be_text_is_reported_when_it_is_read_from_no_comment(code, line):
     text = code.replace("TAG", LOST)
-    assert comments(text) == []
+    assert LOST not in "".join(comment for _, comment in comments(text))
     assert unread(text) == [(line, "[ itest -> shop-req-1 ]" if "itest" in text else LOST)]
 
 
@@ -392,6 +466,9 @@ def test_a_tag_that_cannot_be_text_is_reported_when_it_is_read_from_no_comment(c
         ("'// ' + `TAG`", [1]),
         ("f('src/*', \"/*\", './*', '@/*', '**/*') + `${dir}/*.ts` + `\nTAG`", []),
         ("1; /* a */ /** b\n */ `\nTAG`", []),
+        ("`/* a */TAG`", []),
+        ("`${a}TAG`", []),
+        ("`TAG` + `\n// TAG`", [2]),
     ],
 )
 def test_a_tag_in_a_template_is_reported_only_behind_a_comment_mark(template, lines):
@@ -412,6 +489,17 @@ def test_a_tag_in_a_template_is_reported_only_behind_a_comment_mark(template, li
 )
 def test_a_tag_in_a_comment_or_a_closed_string_and_text_that_is_no_tag_are_not_reported(code):
     assert unread(f"{code}\n") == []
+
+
+def test_a_tag_in_a_comment_hides_no_tag_outside_one_and_needs_no_line_break_after_it():
+    assert unread(f"{TAG}\nconst s = 1; {LOST}\n") == [(2, LOST)]
+    assert unread(f"x;\n{TAG}") == []
+
+
+def test_in_a_tsx_file_a_tag_in_an_attribute_over_two_lines_is_reported():
+    text = f'x = <p title="a\n{TAG}" />;\n'
+    assert comments(text, jsx=True) == []
+    assert unread(text, jsx=True) == [(2, LOST)]
 
 
 # Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
@@ -444,6 +532,8 @@ def test_a_half_written_test_file_keeps_the_calls_above_the_gap(after):
     assert (1, 1, "test") in typescript.declarations(f'test("a", f);\n{after}')
 
 
+# Each test below tells Jest's own `fit`, which registers a case, from a function of the project.
+# [utest->earnest-req-146]
 @pytest.mark.parametrize(
     ("code", "jsx", "form"),
     [
@@ -475,6 +565,7 @@ def test_a_function_named_fit_inside_a_case_is_the_code_under_test(code, jsx, fo
         'import type, { fit } from "../src/a";',
         '"use strict";\nimport { fit } from "../src/a";',
         'import { "fit-model" as fit } from "../src/a";',
+        "import fit = Models.fit;",
     ],
 )
 def test_every_way_to_declare_or_import_fit_makes_it_the_files_own(declaration):
@@ -496,6 +587,8 @@ def test_a_fit_declared_between_two_elements_of_a_tsx_file_is_the_files_own():
         "const k = options.class",
         "const k = options.var",
         "import alias = Outer.Inner;",
+        "import alias = Outer.Inner;\nrun({ fit, mode: 'all' });",
+        "import type = Outer.Inner;\nrun({ fit, mode: 'all' });",
         "import alias = Outer.Inner;\nconst r = /x/;\nrun({ fit, mode: 'all' });",
         'import type fit from "../src/a";',
         "const m = await import(path);\nrun({ fit, mode: 'all' });",

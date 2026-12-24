@@ -56,6 +56,14 @@ def misread_file(repo):
     write(repo, "web/misread.ts", "type Names = {}\n/`/.test(name); // [utest->shop-req-92]\n")
 
 
+@given("these files, which do not parse, each with a tag:", target_fixture="project_findings")
+def half_written_files(repo, datatable):
+    before = results(run_earnest(repo, "lint"))
+    for row in rows(datatable):
+        write(repo, row["file"], row["text"].replace("\\n", "\n"))
+    return before
+
+
 @when("the coding agent runs earnest check with an offline judge", target_fixture="check_run")
 def agent_runs_check(repo, monkeypatch):
     write(repo, "stub.json", "{}")
@@ -85,6 +93,17 @@ def added_tags(run, check_run, project_findings, datatable):
             (each["ruleId"], each["level"], *located(each), each["properties"]["observations"][0]["subject"])
             for each in added
         ) == sorted(expected)
+
+
+@then("the report adds a link to each of these tags to the findings of the project:")
+def broken_files_are_read(run, project_findings, datatable):
+    # No spec defines the ID, so a tag that is read as a link is an orphaned one.
+    found = results(run)
+    added = [each for each in found if each not in project_findings]
+    assert [each for each in found if each in project_findings] == project_findings
+    assert [(each["ruleId"], *located(each)) for each in added] == [
+        ("earnest/orphaned", row["file"], int(row["line"])) for row in rows(datatable)
+    ]
 
 
 @then("every finding carries the trace observation behind it")

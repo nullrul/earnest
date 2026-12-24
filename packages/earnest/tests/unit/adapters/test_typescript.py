@@ -11,6 +11,33 @@ from earnest.index import Line
 TAG = "// [utest->shop-req-1]"
 
 
+# Guards on speed, which no requirement states.
+def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time():
+    started = time.perf_counter()
+    assert typescript.scan("(/a[" * 200_000 + f"\n{TAG}\n") == (Line(2, TAG),)
+    assert time.perf_counter() - started < 20
+
+
+def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
+    text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
+    assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
+
+
+# TypeScript rejects these inputs, and no requirement says how the broken line itself is read.
+def test_a_closing_tag_in_a_file_read_without_jsx_opens_no_regular_expression():
+    assert typescript.scan(f"return <p>Loading</p>; {TAG}\n") == (Line(1, TAG),)
+
+
+def test_a_file_that_is_not_valid_typescript_is_read_as_far_as_it_goes():
+    assert typescript.scan("const = 1; // x~y\n") == (Line(1, "// x~y"),)
+
+
+def test_an_html_like_comment_reads_as_code():
+    assert typescript.scan(f"let x = a\n--> `\n{TAG}\n`\n// `\n") == (Line(5, "// `"),)
+
+
+# The lines that hold code decide which tags share the tests below them.
+# [utest->earnest-req-143]
 def test_code_lines_skip_comments_and_blank_lines():
     text = "// [utest->shop-req-1]\nlet x = 1; // trailing\n\n/* block\n comment */\nlet y = 2;\n"
     assert typescript.code_lines(text) == frozenset({2, 6})
@@ -22,12 +49,6 @@ def test_code_lines_count_template_literal_lines():
 
 def test_code_lines_after_a_block_comment_on_the_same_line():
     assert typescript.code_lines("/* a\n b */ let x = 1;\n") == frozenset({2})
-
-
-def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time():
-    started = time.perf_counter()
-    assert typescript.scan("(/a[" * 200_000 + f"\n{TAG}\n") == (Line(2, TAG),)
-    assert time.perf_counter() - started < 20
 
 
 def test_code_lines_past_256_keep_their_numbers():
@@ -42,28 +63,6 @@ def test_in_a_tsx_file_the_lines_of_an_element_hold_code():
 def test_code_lines_keep_their_numbers_after_a_bom_crlf_and_a_lone_cr():
     text = "\ufefflet a; // one\r\nlet b; // two\rlet c; // three\n/* four\r\n*/\n"
     assert typescript.code_lines(text) == frozenset({1, 2})
-
-
-def test_a_shebang_line_is_code():
-    assert typescript.code_lines(f"#!/usr/bin/env node // x\n{TAG}\n") == frozenset({1})
-
-
-# TypeScript rejects the inputs of the tests down to the first tag, and no requirement says how such a file is read.
-def test_a_closing_tag_in_a_file_read_without_jsx_opens_no_regular_expression():
-    assert typescript.scan(f"return <p>Loading</p>; {TAG}\n") == (Line(1, TAG),)
-
-
-def test_a_file_that_is_not_valid_typescript_is_read_as_far_as_it_goes():
-    assert typescript.scan("const = 1; // x~y\n") == (Line(1, "// x~y"),)
-
-
-def test_an_html_like_comment_reads_as_code():
-    assert typescript.scan(f"let x = a\n--> `\n{TAG}\n`\n// `\n") == (Line(5, "// `"),)
-
-
-def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
-    text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
-    assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
 
 
 # Each test below reads the comment lines that test tags are read from, at their own lines: a tag that is
@@ -311,7 +310,7 @@ def test_in_a_tsx_file_a_default_member_of_a_type_argument_starts_no_case():
 
 
 def test_a_shebang_line_holds_no_comment():
-    text = f"#!/usr/bin/env node // x\n{TAG}\n"
+    text = f"#!/usr/bin/env node // [utest->shop-req-2] is no comment\n{TAG}\n"
     assert typescript.scan(text) == (Line(2, TAG),)
 
 
@@ -381,6 +380,13 @@ def test_the_other_names_of_a_jest_test_declare_one(name):
     assert typescript.declarations(f'  {name}("a", f);') == ((1, 3, "test"),)
 
 
+def test_jsx_text_and_tag_names_declare_no_case():
+    text = "const a = <test it='it('>test('a')</test>;\nconst b = <p>{it('b', f)}</p>;\n"
+    assert typescript.declarations(text, jsx=True) == ((2, 15, "test"),)
+
+
+# Each test below tells Jest's own `fit`, which registers a case, from a function of the project.
+# [utest->earnest-req-146]
 def test_a_function_named_fit_inside_a_test_is_the_code_under_test():
     text = 'test("a", () => { expect(fit(box)).toBe(1); fit.each(x); });\nfit("b", f);\n'
     assert typescript.declarations(text) == ((1, 1, "test"), (2, 1, "test"))
@@ -436,8 +442,3 @@ def test_jests_own_fit_still_declares_a_case(declaration):
     text = f'{declaration}\nfit("t", f);\n'
     assert not typescript.owns_fit(text)
     assert (2, 1, "test") in typescript.declarations(text)
-
-
-def test_jsx_text_and_tag_names_declare_no_case():
-    text = "const a = <test it='it('>test('a')</test>;\nconst b = <p>{it('b', f)}</p>;\n"
-    assert typescript.declarations(text, jsx=True) == ((2, 15, "test"),)

@@ -300,6 +300,63 @@ def surviving_mutation(checked):
     assert {req: entry["result"] for req, entry in saved.items()} == {FIRST: "failed", SECOND: "passed"}
 
 
+SHARED_TAGS = """\
+from pkg.value import value
+
+
+# [utest->shop-req-1]
+# The same test shows the second requirement.
+
+# [utest->shop-req-2]
+def test_shared():
+    assert value() == {shared}
+
+
+# [utest->shop-req-3]
+def test_third():
+    assert value() == {third}
+"""
+
+
+@given("the maintainer has a test below two tags with a comment between them and another test below a third tag")
+def tags_in_groups(repo):
+    third = block("Third value", "shop-req-3", "shop-scn-3", statement="The third value SHALL be 1.")
+    write(repo, SPEC, spec(ONE, TWO, third))
+    pair(repo, "shop-scn-2", "Default value works", imports=IMPORT, assertion="assert value() == 1")
+    pair(repo, "shop-scn-3", "Third value works", imports=IMPORT, assertion="assert value() == 1")
+    write(repo, OTHER, "")
+
+
+@when(
+    "the agent runs earnest check with the first test failing and then with only the second one failing",
+    target_fixture="checks",
+)
+def one_test_fails(repo, invoke):
+    runs = []
+    for shared, third in ((2, 1), (1, 2)):
+        write(repo, UNIT, SHARED_TAGS.format(shared=shared, third=third))
+        runs.append(invoke())
+    return runs
+
+
+def failures(run):
+    """Return the requirement and place of each finding of a check that stopped at a failed test."""
+    stopped(run)
+    assert run.code == 1
+    rows = run.log["results"]
+    return [(obs["subject"], located(row)) for row in rows for obs in row["properties"]["observations"]]
+
+
+@then("the first run reports the failure at the first two tags only")
+def shared_failure(checks):
+    assert failures(checks[0]) == [(FIRST, (UNIT, 4)), (SECOND, (UNIT, 7))]
+
+
+@then("the second run reports the failure at the third tag only")
+def third_failure(checks):
+    assert failures(checks[1]) == [("shop-req-3", (UNIT, 12))]
+
+
 @given("the maintainer has a version 3 assessment with two compatible entries and an extension")
 def legacy(repo, invoke):
     pair(repo, "shop-scn-2", "Default value works", imports=IMPORT, assertion="assert value() == 1")
