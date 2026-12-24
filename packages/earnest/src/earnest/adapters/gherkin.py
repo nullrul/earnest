@@ -45,8 +45,15 @@ def _scenarios(parent: _Node, steps: tuple[str, ...] = ()) -> Iterator[tuple[_No
             yield node, own
 
 
-def _render(text: str, values: dict[str, str]) -> str:
-    return _PARAMETER.sub(lambda match: values[match[1]], text)
+def _render(title: str, steps: tuple[str, ...], names: list[str], cells: list[str]) -> tuple[str, tuple[str, ...]]:
+    values = dict(zip(names, cells, strict=True))
+    title, *body = (_PARAMETER.sub(lambda match: values[match[1]], text) for text in (title, *steps))
+    return title, tuple(body)
+
+
+def _doubled(cells: list[str]) -> list[str]:
+    """Return the cells as pytest-bdd holds them, those of the heading row too: with each backslash doubled."""
+    return [cell.replace("\\", "\\\\") for cell in cells]
 
 
 def _table(table: _Node, title: str, steps: tuple[str, ...], lines: Sequence[str]) -> list[BddExample]:
@@ -62,12 +69,12 @@ def _table(table: _Node, title: str, steps: tuple[str, ...], lines: Sequence[str
         return []
     examples = []
     for row, texts in zip(rows[1:], cells, strict=True):
-        values = dict(zip(names, texts, strict=True))
         try:
-            body = tuple(_render(step, values) for step in steps)
-            examples.append(BddExample(row["location"]["line"], _render(title, values), body))
+            written = _render(title, steps, names, texts)
+            rendered = _render(title, steps, _doubled(names), _doubled(texts))
         except KeyError:
             return []
+        examples.append(BddExample(row["location"]["line"], *rendered, None if written == rendered else written))
     return examples
 
 
@@ -76,8 +83,9 @@ def _examples(scenario: _Node, steps: tuple[str, ...], lines: Sequence[str]) -> 
     title = scenario["name"]
     tables = [_table(table, title, steps, lines) for table in scenario["examples"]]
     examples = tuple(row for table in tables for row in table)
-    # The runner can identify a row only by its rendered title and steps, never by execution order.
-    if not all(tables) or len({(row.title, row.steps) for row in examples}) != len(examples):
+    # A runner can identify a row only by its rendered title and steps, never by execution order.
+    texts = {(row.title, row.steps) for row in examples}, {row.jest_text for row in examples}
+    if not all(tables) or any(len(distinct) != len(examples) for distinct in texts):
         return ()
     return examples
 

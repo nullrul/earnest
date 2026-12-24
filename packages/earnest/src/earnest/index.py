@@ -60,11 +60,20 @@ def unique(pairs: list[tuple[str, object]], *message: str) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class BddExample:
-    """One expected execution at its scenario or example row, with the rendered title and steps."""
+    """One expected execution at its scenario or example row, with the title and steps that pytest-bdd renders.
+
+    `earnestScenario` expects the cells as the table writes them, which `for_jest` holds where that differs.
+    """
 
     line: int
     title: str
     steps: tuple[str, ...]
+    for_jest: tuple[str, tuple[str, ...]] | None = None
+
+    @property
+    def jest_text(self) -> tuple[str, tuple[str, ...]]:
+        """The title and steps of this case in Jest."""
+        return self.for_jest or (self.title, self.steps)
 
 
 @dataclass(frozen=True)

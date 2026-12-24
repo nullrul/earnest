@@ -1,6 +1,9 @@
 """Tests for earnest.adapters.gherkin: the cases that a feature file holds, and the steps of each."""
 
+import random
+
 import pytest
+from pytest_bdd.parser import FeatureParser
 
 from earnest import structural
 from earnest.adapters import gherkin
@@ -68,15 +71,126 @@ def test_a_scenario_with_a_table_gives_a_case_for_each_row():
     assert cases(text) == [("Read <side>", [("Read left", ("I see left",))])]
 
 
+def both_renderings(tmp_path, text):
+    """Return the title and steps of each row, as Earnest renders them and as pytest-bdd itself does."""
+    (tmp_path / "a.feature").write_text(text, encoding="utf-8")
+    feature = FeatureParser(str(tmp_path), "a.feature").parse()
+    theirs = [
+        (case.name, tuple(step.name for step in case.steps))
+        for template in feature.scenarios.values()
+        for examples in template.examples
+        for case in map(template.render, examples.as_contexts())
+    ]
+    ours = [row for case in gherkin.scan("a.feature", text).scenarios for row in case.examples]
+    return [(row.title, row.steps) for row in ours], theirs
+
+
+# Backslashes of the step text, of a Background and of a rule stay as they are: only those of a cell are doubled.
+AWKWARD = r"""Feature: F
+  Background:
+    Given a \d <side>
+      | <side> |
+
+  Rule: R
+    Background:
+      Given a \\ rule <n>
+
+    Scenario Outline: Read \n <side> <n>
+      Then <side><n> and \<side>\ and <other>
+        ```
+        <side>
+        ```
+
+      Examples:
+        | n | side | other |
+"""
+CELLS = [
+    r"a\\b",
+    r"a\\\\b",
+    r"a\\\\\\b",
+    r"a\b",
+    r"a\nb",
+    r"a\\nb",
+    r"a\tb",
+    r"a\|b",
+    r"a\\\|b",
+    r"a\\",
+    r"a\\\\",
+    r"\\1",
+    r"\1",
+    r"\\g<0>",
+    r"g<name>",
+    r"<side>",
+    r"<a\\b>",
+    "",
+]
+
+
+def awkward(cells):
+    """Return the outline with one row for each pair of a `side` and an `other` cell."""
+    rows = "".join(f"        | {n} | {side} | {other} |\n" for n, (side, other) in enumerate(cells))
+    return AWKWARD + rows
+
+
+# [utest->earnest-req-33]
+def test_each_awkward_cell_renders_as_pytest_bdd_renders_it(tmp_path):
+    ours, theirs = both_renderings(tmp_path, awkward([(cell, cell) for cell in CELLS]))
+    assert len(theirs) == len(CELLS)
+    assert ours == theirs
+
+
+# [utest->earnest-req-33]
+def test_random_cells_render_as_pytest_bdd_renders_them(tmp_path):
+    tokens = [r"\\", r"\|", r"\n", r"\t", r"\1", r"\g", "a", "n", "g<0>", "<", ">", "<side>", "<n>", " ", "#"]
+    pick = random.Random(215)  # noqa: S311 - the cells must be the same in every run
+
+    def cell():
+        return "".join(pick.choices(tokens, k=pick.randrange(8)))
+
+    ours, theirs = both_renderings(tmp_path, awkward([(cell(), cell()) for _ in range(2000)]))
+    assert len(theirs) == 2000
+    assert ours == theirs
+
+
+# [utest->earnest-req-185]
+def test_a_placeholder_and_a_column_that_hold_a_backslash_never_meet_in_pytest_bdd():
+    text = outline("      |side\\\\|\n      |a|\n").replace("<side>", "<side\\>")
+    assert cases(text) == [("Read <side\\>", [])]
+
+
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
     ("cell", "value"),
     [(r"a\|b", "a|b"), (r"a\\b", "a\\b"), (r"a\nb", "a\nb"), (r"a\tb", "a\\tb")],
     ids=["pipe", "backslash", "newline", "unknown"],
 )
-def test_an_escape_in_a_cell_renders_as_the_runner_reads_it(cell, value):
+def test_earnest_scenario_expects_each_cell_as_the_table_writes_it(cell, value):
     text = outline(f"      |side|\n      |{cell}|\n")
-    assert cases(text) == [("Read <side>", [(f"Read {value}", (f"I see {value}",))])]
+    ((row,),) = [case.examples for case in gherkin.scan("a.feature", text).scenarios]
+    assert row.jest_text == (f"Read {value}", (f"I see {value}",))
+
+
+# [utest->earnest-req-185]
+@pytest.mark.parametrize(
+    "steps",
+    # Both rows have the cells `x\` and `\x`. pytest-bdd renders the two as `\\x\\` around two backslashes of the step,
+    # and earnestScenario expects `\x\` of both around one. The other runner would tell them apart.
+    [r"<side>\\<other>", r"<side>\<other>"],
+    ids=["alike-in-pytest-bdd", "alike-in-jest"],
+)
+def test_rows_that_either_runner_renders_alike_are_an_error(steps):
+    table = "      |side|other|\n      ||x\\\\|\n      |\\\\x||\n"
+    text = f"Feature: F\n  Scenario Outline: Read\n    Then {steps}\n    Examples:\n{table}"
+    assert cases(text) == [("Read", [])]
+    assert errors(text) == [(2, "earnest/unread-feature", "error", "Read")]
+
+
+# [utest->earnest-req-185]
+def test_rows_that_differ_only_in_backslashes_stay_distinct(tmp_path):
+    text = outline("      |side|\n      |a\\\\b|\n      |a\\\\\\\\b|\n")
+    ours, theirs = both_renderings(tmp_path, text)
+    assert ours == theirs
+    assert len(set(ours)) == 2
 
 
 # [utest->earnest-req-33]
