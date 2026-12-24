@@ -41,6 +41,16 @@ SECONDS = {A: 0.1, B: 0.2, C: 0.4}
 SECOND, THIRD = "shop-req-2", "shop-req-3"
 
 
+@pytest.fixture(autouse=True)
+def no_exit(monkeypatch):
+    """Fail a test, and do not end pytest, when the runner takes the test's own process for a mutant's fork."""
+
+    def ended(code):
+        pytest.fail(f"the runner would have ended this process with {code}")
+
+    monkeypatch.setattr(mutmut_runner, "os", SimpleNamespace(getpid=os.getpid, _exit=ended))
+
+
 class Mutmut:
     """Run mutants in mutmut's way: one at a time, each with the tests that the runner gives."""
 

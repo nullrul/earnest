@@ -197,8 +197,7 @@ class _Campaign:
         return all(survivors[req] >= limit for req in lines)
 
     def _reaching(self, name: str) -> tuple[str, ...]:
-        # mutmut looks them up by this name
-        return tuple(sorted(self._mutmut.tests_for_mutant_names([name.replace("__init__.", "")])))
+        return tuple(sorted(self._mutmut.tests_for_mutant_names([name])))
 
     def _groups(self, tests: Sequence[str]) -> list[tuple[tuple[str, ...], list[str]]]:
         """Split tests by requirement, the fastest first. Requirements with the same tests share one group."""
