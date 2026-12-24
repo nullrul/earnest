@@ -1004,7 +1004,7 @@ def test_every_code_that_is_no_kill_and_no_survivor_makes_the_run_incomplete():
 def test_an_own_catch_in_either_language_is_enough(files_repo, caught):
     repo = files_repo(EVIDENCE)
     runs = [evidence._Found([], {"shop-req-1": each}) for each in caught]
-    own = evidence._own_catches(scanned(repo), {}, [], runs)
+    own = evidence._own_catches(scanned(repo), [], runs)
     assert own == ({"shop-req-1": any(caught)} if caught else {})
 
 
@@ -1149,8 +1149,8 @@ def test_the_mutation_run_links_each_requirement_to_its_own_tagged_tests_and_exa
 def test_a_function_that_one_requirement_tags_selects_the_examples_of_another_only_once():
     function = evidence.test_name(OUTLINE[0])
     owners = {
-        "shop-req-1": evidence._Owner((), frozenset(), evidence._Selection(OUTLINE, frozenset(OUTLINE))),
-        "shop-req-2": evidence._Owner((), frozenset(), evidence._Selection((function, U_NODE), frozenset({U_NODE}))),
+        "shop-req-1": evidence._Owner((), evidence._Selection(OUTLINE, frozenset(OUTLINE))),
+        "shop-req-2": evidence._Owner((), evidence._Selection((function, U_NODE), frozenset({U_NODE}))),
     }
     selection = evidence._union(owners, (), evidence._Effort())
     assert selection == evidence._Selection((function, U_NODE), frozenset({U_NODE}))

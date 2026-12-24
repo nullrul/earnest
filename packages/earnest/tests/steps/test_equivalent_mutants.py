@@ -177,7 +177,10 @@ def edited(repo):
 def drifted(found, state):
     warning = only(found, "earnest/equivalent-drift")
     assert (warning["level"], located(warning)) == ("warning", (SPEC, MARK_LINE))
-    assert f"no surviving mutant of `{REQ}` has the fingerprint {state['fingerprint']}" in warning["message"]["text"]
+    assert (
+        f"no surviving mutant of any requirement has the fingerprint {state['fingerprint']}"
+        in warning["message"]["text"]
+    )
 
 
 @then("the error at the mutant's line prints a new fingerprint and the check exits 1")

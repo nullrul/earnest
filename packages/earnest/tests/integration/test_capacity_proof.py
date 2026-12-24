@@ -9,12 +9,13 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from earnest import lean, outputs
+from earnest import lean, outputs, supervisor
 from earnest.index import digest
-from tests.capacity_proof_support import CASES, Example
+from tests.capacity_proof_support import CASES, Example, InProcessExample
 
 
 # Pause the copied compiler at a selected protocol operation, after it has produced its
@@ -38,12 +39,15 @@ for flag in ("--stdin", "-o", "--run"):
 """
 
 
-@pytest.fixture
-def example(tmp_path):
-    copy = Example(tmp_path)
+def _pausing(copy):
     with copy.lean.open("a") as script:
         script.write(_PAUSE)
     return copy
+
+
+@pytest.fixture
+def example(tmp_path):
+    return _pausing(Example(tmp_path))
 
 
 @contextmanager
@@ -89,15 +93,18 @@ def _active(example, child, flag):
 def _receipt(child, folder, expected, timeout=15):
     out, err = child.communicate(timeout=timeout)
     assert "Traceback" not in err
-    result = json.loads(out)
+    return _bound(child.returncode, json.loads(out), folder, expected)
+
+
+def _bound(code, result, folder, expected):
     assert result == json.loads((folder / "result.json").read_bytes())
     plan = json.loads((folder / "plan.json").read_bytes())
     for key in ("attempt", "binding"):
         assert result[key] == plan[key]
         assert result[key]
-    assert (child.returncode, result["status"]) == expected, result
+    assert (code, result["status"]) == expected, result
     assert all(result[key]["status"] for key in ("validation", "proof", "behavior"))
-    if child.returncode:
+    if code:
         assert result["reasons"]
     return result
 
@@ -234,7 +241,10 @@ def test_expired_attempt_has_three_sections_and_never_launches_lean(example):
 
 
 def _stopped(child, folder, gate, timeout):
-    result = _receipt(child, folder, (2, "Incomplete"), timeout)
+    return _unfinished(_receipt(child, folder, (2, "Incomplete"), timeout), gate)
+
+
+def _unfinished(result, gate):
     assert result["proof"]["status"] != "checked"
     assert result["behavior"]["status"] == "incomplete"
     assert not result["behavior"].get("calls")
@@ -263,23 +273,57 @@ def test_interrupt_stops_the_active_compiler_and_preserves_partial_evidence(exam
     assert (folder / "out/Proof.lean").exists() == (flag == "-o")
 
 
-def test_validation_and_proof_check_share_one_deadline(example):
+def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
+    """Move the supervisor's clock at each paused compiler, so that the speed of the machine decides nothing.
+
+    The command, its two child processes and their stop are real. A stop may take 2 s after the deadline.
+    """
+    example = _pausing(InProcessExample(tmp_path))
     folder = example.record("shared-budget")
-    budget = 8
-    deadline = time.time() + budget
-    with _command(example, folder, "--deadline", str(deadline), pause=("--stdin", "-o")) as child:
-        validation = _active(example, child, "--stdin")
-        # Consume all but two seconds of the original budget before letting the checker start.
-        time.sleep(max(0, deadline - 2 - time.time()))
-        validation.with_suffix(".resume").touch()
-        build = _active(example, child, "-o")
-        assert time.time() < deadline
-        # A stop may wait 2 s for the group: a container's init can be slow to reap the ended compiler. A checker with a
-        # budget of its own would end later still.
-        latest = 2 + 1.5
-        assert latest < budget - 2
-        result = _stopped(child, folder, build, deadline - time.time() + latest)
-    assert time.time() >= deadline
+    # Validation spends 900 of the 1000 seconds, and the proof check spends the rest.
+    spend = {"--stdin": 900, "-o": 100}
+    gates = {flag: example.lean.with_name(flag) for flag in spend}
+    for gate in gates.values():
+        gate.touch()
+    skipped, budgets, left = [], [], []
+    clock = SimpleNamespace(
+        time=lambda: time.time() + sum(skipped),
+        monotonic=lambda: time.monotonic() + sum(skipped),
+        sleep=time.sleep,
+    )
+
+    class Child(subprocess.Popen):
+        def communicate(self, input=None, timeout=None):  # noqa: A002 - the name in Popen
+            """Wait for as long as the supervisor asks, on its own clock."""
+            budgets.append(timeout)
+            left.append(limit - clock.time())
+            cap = time.monotonic() + 60
+            end = float("inf") if timeout is None else clock.monotonic() + timeout
+            while True:
+                try:
+                    return super().communicate(input, timeout=0.01)
+                except subprocess.TimeoutExpired:
+                    if clock.monotonic() >= end:
+                        raise
+                if time.monotonic() >= cap:
+                    pytest.fail(f"child still running after 60 real seconds, with a timeout of {timeout}")
+                for flag in [flag for flag in spend if gates[flag].with_suffix(".active").exists()]:
+                    skipped.append(spend.pop(flag))
+                    if flag == "--stdin":
+                        gates[flag].with_suffix(".resume").touch()
+
+    monkeypatch.setattr(supervisor, "time", clock)
+    monkeypatch.setattr(subprocess, "Popen", Child)
+    limit = time.time() + 1000
+    code, result = example.run("shared-budget", deadline=limit)
+    assert not spend, "a phase never reached its compiler"
+    assert None not in budgets, "a phase got no timeout"
+    for budget, rest in zip(budgets[:2], left[:2], strict=True):
+        assert budget == pytest.approx(rest, abs=1), "a phase got a budget other than what is left of the deadline"
+    validation, proof_check, *_ = budgets
+    assert 900 < validation <= 1000
+    assert 0 < proof_check <= 100, "the proof check got more than validation left"
+    _unfinished(_bound(code, result, folder, (2, "Incomplete")), gates["-o"])
     assert "deadline" in " ".join(result["reasons"]).lower()
     assert result["validation"]["status"] == "verified"
 

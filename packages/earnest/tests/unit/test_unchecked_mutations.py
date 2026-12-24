@@ -56,6 +56,10 @@ LIMIT = "def limit(n):\n{}\n"
 STRONG = "assert limit(3) == 3\nassert limit(10) == 10\nassert limit(11) == 10"
 
 
+def test_the_no_cover_pattern_is_the_first_default_exclusion_of_coverage():
+    assert DEFAULT_EXCLUDE[0] == r"#\s*(pragma|PRAGMA)[:\s]?\s*(no|NO)\s*(cover|COVER)"
+
+
 # [utest->earnest-req-67]
 @pytest.mark.parametrize(
     ("source", "hidden"),
@@ -364,11 +368,6 @@ def test_code_under_no_cover_fails_supervised_completion_with_its_line(tmp_path,
     (failure,), _ = completion(root)
     assert "src/pkg/code.py:6: a `# pragma: no cover` comment" in failure
     assert REQ in failure
-
-
-# [utest->earnest-req-67]
-def test_the_no_cover_pattern_is_the_first_default_exclusion_of_coverage():
-    assert DEFAULT_EXCLUDE[0] == r"#\s*(pragma|PRAGMA)[:\s]?\s*(no|NO)\s*(cover|COVER)"
 
 
 # [utest->earnest-req-67]
