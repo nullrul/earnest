@@ -354,6 +354,30 @@ def test_a_requirement_without_a_linked_case_leaves_the_others_in_the_mutation_r
     assert runs == [["shop-req-2"]]
 
 
+# [utest->earnest-req-60]
+def test_a_results_folder_in_the_copy_of_the_test_folder_is_gone_before_the_mutation_run(files_repo, monkeypatch):
+    specs_and_tests = {path if path.startswith("openspec/") else f"app/{path}": text for path, text in EVIDENCE.items()}
+    repo = files_repo({**specs_and_tests, "earnest.toml": '[pytest]\nfolder = "app"\n'})
+    index = scanned(repo)
+    copy_project, left = evidence._copy, []
+
+    def keep_results(root, copy, scope):
+        copy_project(root, copy, scope)
+        write(copy, "app/mutants/src/pkg/core.py.meta", "{}")  # as a `Mutants/` does on a disk that ignores case
+        return copy
+
+    def look(tree, owners, selection):
+        left.append((tree / "app" / "mutants").exists())
+        return evidence._Found()
+
+    monkeypatch.setattr(evidence, "_tool", lambda: "mutmut 3.8.0")
+    monkeypatch.setattr(evidence, "_copy", keep_results)
+    monkeypatch.setattr(evidence, "_campaign", look)
+    code = [Region(Id("shop", "req", 1), "app/src/pkg/core.py", 3, 3)]
+    evidence.gather(repo, measured(index, code), {"shop-req-1": "judged"}, failing=())
+    assert left == [False]
+
+
 def recorded_keys(repo, scope="main", parts=()):
     """Ask lint for the key of the first requirement, whose saved entry names these parts as its measured code."""
     index = replace(build_index(specs.read(repo), adapters.scan(repo)), scope=scope)

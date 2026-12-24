@@ -911,6 +911,8 @@ def _python_campaign(
             return _Found()
         paths = tuple(_in_mutants(copy / folder, entry) for entry in python_path(source.root, copy))
         effort = _Effort(folder, 0 if every else SURVIVOR_LIMIT, found.workers, found.time_limit)
+        if (stale := copy / folder / "mutants").exists():  # mutmut would reuse the results of an earlier run
+            shutil.rmtree(stale)
         return _campaign(copy, owners, _union(owners, paths, effort))
 
 
