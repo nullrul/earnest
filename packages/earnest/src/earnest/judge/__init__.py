@@ -392,12 +392,12 @@ def _parts(root: Path, index: Index, item: Item) -> tuple[Part, ...]:
     )
 
 
-def observation(question: Question, author: str, verdict: Verdict) -> dict[str, object]:
+def observation(subject: str, kind: str, author: str, verdict: Verdict) -> dict[str, object]:
     """Return an observation of record: an inspection of one question, by the judge or the maintainer."""
     return {
         "method": "inspection",
-        "subject": question.subject,
-        "question": question.kind,
+        "subject": subject,
+        "question": kind,
         "author": author,
         "result": verdict.result,
         "reasoning": verdict.reasoning,
@@ -473,12 +473,11 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
         pair = []
         for question, now, override in cases:
             if override is not None:
-                observed = observation(
-                    question, "maintainer", Verdict("satisfied", override.reason, override.path, override.line)
-                )
+                stated = Verdict("satisfied", override.reason, override.path, override.line)
+                observed = observation(question.subject, question.kind, "maintainer", stated)
             if override is None or question.kind in verdicts:
                 verdict = located(root, question, verdicts[question.kind])
-                current = observation(question, "judge", verdict)
+                current = observation(question.subject, question.kind, "judge", verdict)
                 if override is not None:
                     found.append(drift(override, now, observed, current))
                 observed = current
