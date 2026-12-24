@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -210,6 +210,7 @@ def _result(finding: Finding) -> dict[str, object]:
 
 
 RECORD = ".earnest/assessment.json"
+REJECTIONS = "rejections"  # the part of a `judge` slot that only grows: rejected marks by judge and question
 VERSION = 4
 _LEGACY_MAIN = 3
 _SCOPED = frozenset({"changeScopes", "mainVersion"})
@@ -343,7 +344,8 @@ def write_record(root: Path, record: Record) -> None:
 
 def _merge_and_replace(root: Path, record: Record) -> None:
     history = _history(root)
-    history[record.scope] = record
+    held = history.get(record.scope, Record())
+    history[record.scope] = replace(record, judge=_with_rejections(record.judge, held.judge))
     main = history.pop("main")
     body = {**_slot(main), "version": VERSION}
     if history:
@@ -360,6 +362,16 @@ def _merge_and_replace(root: Path, record: Record) -> None:
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
+
+
+def _with_rejections(judge: dict[str, object], held: Mapping[str, object]) -> dict[str, object]:
+    """Add the rejections that the file holds, as another check can have saved some since this one read it."""
+    merged: dict[str, dict[str, object]] = {}
+    for table in (held.get(REJECTIONS), judge.get(REJECTIONS)):
+        for model, rows in table.items() if isinstance(table, dict) else ():
+            if isinstance(rows, dict):
+                merged[model] = {**merged.get(model, {}), **rows}
+    return {**judge, REJECTIONS: merged} if merged else judge
 
 
 def _integers_only(obj: object) -> None:
