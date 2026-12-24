@@ -65,7 +65,7 @@ BINDING = "sha256:" + "a" * 64
 
 
 def case(node, lines, **changes):
-    file, _, place = node.partition("::")
+    file, _, place = node.rpartition("::")
     line, column = place.partition("[")[0].split(":")
     return {
         "node": node,

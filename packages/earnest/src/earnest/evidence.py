@@ -524,8 +524,9 @@ def _bdd_cases(index: Index) -> Iterator[RequiredCase]:
 
 def test_name(node: str) -> str:
     """Group ordinary parameters without changing literal brackets in the path."""
-    path, separator, case = node.partition("::")
-    return path + separator + (case.partition("[")[0] if case.endswith("]") else case)
+    path = jest_runner.case_file(node)
+    case = node.removeprefix(path)
+    return path + (case.partition("[")[0] if case.endswith("]") else case)
 
 
 def _unmet(node: str, phases: Sequence[Phase], measured: Measurement) -> str | None:
@@ -1958,7 +1959,8 @@ def _saved_bindings(value: object) -> list[_Binding]:
 
 
 def _binding_source(row: _Binding) -> bool:
-    path, _, case = row.node.partition("::")
+    path = jest_runner.case_file(row.node)
+    case = row.node.removeprefix(path).removeprefix("::")
     suffixes = adapters.TYPESCRIPT if jest_runner.is_node(row.node) else {".py"}
     return (
         bool(case.strip())

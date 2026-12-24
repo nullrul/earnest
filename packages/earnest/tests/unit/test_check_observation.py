@@ -266,6 +266,8 @@ def test_receipt_node_requires_both_file_and_case(project, node):
         ("tests/test_shop.py::TestShop::test_count[east]", True),
         ("tests/test_shop.py::TestShop::[east]", False),
         ("tests/test_shop.py::::test_count", False),
+        ("tests/a::::b.test.ts::2:1[3]", True),
+        ("::a.test.ts::2:1[3]", True),
     ],
 )
 def test_receipt_node_requires_every_class_and_method_name(project, node, matches):
