@@ -1,163 +1,128 @@
-"""Locate English Gherkin scenarios and the individual cases a runner must execute."""
+"""Read a feature file with the parser that pytest-bdd uses, and find the individual cases a runner must execute."""
 
+import io
 import re
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from typing import Any
 
-from earnest.index import BddExample, BddScenario, Line, split_lines
+from gherkin.dialect import Dialect
+from gherkin.errors import CompositeParserException
+from gherkin.parser import Parser
+from gherkin.token_scanner import TokenScanner
+
+from earnest.index import ID_ENTRY, BddExample, BddScenario, Line, Problem, Source, UnreadTag
 
 
-_HEADING = re.compile(
-    r"(Feature|Business Need|Ability|Rule|Background|Scenario|Example|Scenario Outline|Scenario Template|Examples|Scenarios):(.*)"
+type _Node = dict[str, Any]  # one part of the parser's tree
+
+_PARAMETER = re.compile(r"<(.+?)>")  # the pattern of pytest-bdd
+_CLOSED_ROW = re.compile(r"(?:\\.|[^\\])*\|")
+_REJECTED_FIX = (
+    "none of its scenarios is read. Correct this line or what puts it out of place, such as a doc string above it that"
+    " is never closed. The Gherkin parser says"
 )
-_OUTLINES = {"Scenario Outline", "Scenario Template"}
-_CASES = {"Scenario", "Example", *_OUTLINES}
-_STEP_SECTIONS = _CASES | {"Background"}
-_STEP = re.compile(r"(?:Given|When|Then|And|But|\*)\s+(.+)")
-_PARAMETER = re.compile(r"<([^<>]+)>")
-_ESCAPES = {"n": "\n", "|": "|", "\\": "\\"}
+_BINARY_FIX = (
+    "none of its scenarios is read. If it is a feature file, remove the NUL byte in this line, or save the file as UTF-8"
+    " if it is in another encoding, such as UTF-16"
+)
+_EXAMPLES_FIX = (
+    "give it Examples tables with a uniquely named column for each `<name>` in its title and steps, a `|` at the end of"
+    " each row, and rows that differ in their rendered title or steps"
+)
 
 
-@dataclass
-class _Section:
-    """One heading, with the steps and separate Examples tables below it."""
-
-    kind: str
-    line: int
-    title: str
-    tags: tuple[Line, ...]
-    steps: list[str] = field(default_factory=list)
-    tables: list[list[Line]] = field(default_factory=list)
-
-    def add(self, line: Line) -> None:
-        """Ignore step data tables. Once an Examples table starts, retain even malformed rows."""
-        if self.tables:
-            if self.tables[-1] or line.text.startswith("|"):
-                self.tables[-1].append(line)
-        elif step := _STEP.fullmatch(line.text):
-            self.steps.append(step[1])
-
-
-def _lines(text: str) -> Iterator[Line]:
-    """Only a step can introduce a doc string. Quoted descriptions leave following headings visible."""
-    delimiter = ""
-    in_steps = False
-    after_step = False
-    for line in split_lines(text):
-        value = line.text.strip()
-        if delimiter:
-            if value == delimiter:
-                delimiter = ""
-        elif after_step and value.startswith(('"""', "```")):
-            delimiter = value[:3]
-            after_step = False
-        elif value and not value.startswith("#"):
-            if heading := _HEADING.fullmatch(value):
-                in_steps = heading[1] in _STEP_SECTIONS
-            after_step = in_steps and _STEP.fullmatch(value) is not None
-            yield Line(line.number, value)
-
-
-def _sections(text: str) -> Iterator[_Section]:
-    tags: list[Line] = []
-    section = None
-    for line in _lines(text):
-        if line.text.startswith("@"):
-            tokens = re.split(r"(?<!\S)#", line.text, maxsplit=1)[0].split()
-            tags.extend(Line(line.number, token[1:]) for token in tokens if token.startswith("@"))
+def _scenarios(parent: _Node, steps: tuple[str, ...] = ()) -> Iterator[tuple[_Node, tuple[str, ...]]]:
+    """Yield each scenario of a feature or rule, with its steps after those of the backgrounds that apply to it."""
+    for child in parent["children"]:
+        ((kind, node),) = child.items()
+        if kind == "rule":
+            yield from _scenarios(node, steps)
             continue
-        if heading := _HEADING.fullmatch(line.text):
-            if heading[1] in {"Examples", "Scenarios"}:
-                if section is not None and section.kind in _CASES:
-                    section.tables.append([])
-            else:
-                if section is not None:
-                    yield section
-                section = _Section(heading[1], line.number, heading[2].strip(), tuple(tags))
-        elif section is not None:
-            section.add(line)
-        tags.clear()
-    if section is not None:
-        yield section
-
-
-def _cells(text: str) -> list[str]:
-    """Read a whole table row, including escaped pipes, backslashes and newlines."""
-    if not text.startswith("|"):
-        return []
-    cells: list[str] = []
-    cell: list[str] = []
-    characters = iter(text[1:])
-    for char in characters:
-        if char == "|":
-            cells.append("".join(cell).strip())
-            cell.clear()
-        elif char == "\\":
-            escaped = next(characters, "")
-            cell.append(_ESCAPES.get(escaped, "\\" + escaped))
+        own = steps + tuple(step["text"] for step in node["steps"])
+        if kind == "background":
+            steps = own  # the parser puts it before the scenarios
         else:
-            cell.append(char)
-    return [] if cell else cells
+            yield node, own
 
 
 def _render(text: str, values: dict[str, str]) -> str:
     return _PARAMETER.sub(lambda match: values[match[1]], text)
 
 
-def _table(rows: list[Line], title: str, steps: tuple[str, ...]) -> list[BddExample]:
+def _table(table: _Node, title: str, steps: tuple[str, ...], lines: Sequence[str]) -> list[BddExample]:
     """Reject the entire table if a row or placeholder cannot be resolved uniquely."""
-    if not rows:
+    if "tableHeader" not in table:
         return []
-    names = _cells(rows[0].text)
+    rows = [table["tableHeader"], *table["tableBody"]]
+    # The parser drops the text after the last pipe of a row without a word.
+    if not all(_CLOSED_ROW.fullmatch(lines[row["location"]["line"] - 1].strip()) for row in rows):
+        return []
+    names, *cells = [[cell["value"] for cell in row["cells"]] for row in rows]
     if not names or not all(names) or len(set(names)) != len(names):
         return []
     examples = []
-    for row in rows[1:]:
-        cells = _cells(row.text)
-        if len(cells) != len(names):
-            return []
-        values = dict(zip(names, cells, strict=True))
+    for row, texts in zip(rows[1:], cells, strict=True):
+        values = dict(zip(names, texts, strict=True))
         try:
-            rendered = _render(title, values)
             body = tuple(_render(step, values) for step in steps)
+            examples.append(BddExample(row["location"]["line"], _render(title, values), body))
         except KeyError:
             return []
-        examples.append(BddExample(row.number, rendered, body))
     return examples
 
 
-def _examples(section: _Section, steps: tuple[str, ...]) -> tuple[BddExample, ...]:
-    if not section.tables and section.kind not in _OUTLINES:
-        return (BddExample(section.line, section.title, steps),)
-    examples: list[BddExample] = []
-    for table in section.tables:
-        rows = _table(table, section.title, steps)
-        if not rows:
-            return ()
-        examples.extend(rows)
+def _examples(scenario: _Node, steps: tuple[str, ...], lines: Sequence[str]) -> tuple[BddExample, ...]:
+    """Return a case for each row, or none if a table has no usable row or two rows look the same to the runner."""
+    title = scenario["name"]
+    tables = [_table(table, title, steps, lines) for table in scenario["examples"]]
+    examples = tuple(row for table in tables for row in table)
     # The runner can identify a row only by its rendered title and steps, never by execution order.
-    if len({(row.title, row.steps) for row in examples}) != len(examples):
+    if not all(tables) or len({(row.title, row.steps) for row in examples}) != len(examples):
         return ()
-    return tuple(examples)
+    return examples
 
 
-def scan(path: str, text: str) -> tuple[BddScenario, ...]:
-    """Keep every heading and direct tag. An unusable outline has no creditable examples."""
+def _idle(node: _Node, path: str) -> Iterator[UnreadTag]:
+    """Yield each scenario ID that tags a feature, rule or Examples heading, where it links no scenario."""
+    for child in [*node.get("children", ()), *node.get("examples", ())]:
+        yield from _idle(child.get("rule") or child.get("scenario") or child, path)
+    for tag in () if "steps" in node else node.get("tags", ()):
+        name = tag["name"].removeprefix("@")
+        if (match := ID_ENTRY.fullmatch(name)) and match[2] == "scn":
+            yield UnreadTag(path, tag["location"]["line"], name)
+
+
+def binary(path: str, before: bytes) -> Source:
+    """Report a feature file that counts as binary, at the line of the NUL byte that follows the bytes before."""
+    line = len(io.StringIO(before.decode("latin-1") + "\0", newline=None).readlines())
+    return Source(path, (), problems=(Problem("binary-feature", path, line, path, _BINARY_FIX),))
+
+
+def scan(path: str, text: str) -> Source:
+    """Read every scenario with its direct tags. A file that the parser rejects and an outline without cases are problems.
+
+    A line ends as pytest-bdd reads it: at a newline, a carriage return or both.
+    """
+    scanner = TokenScanner("")
+    scanner.io = io.StringIO(text, newline=None)  # given the text itself, it would open a file of that name
+    lines = scanner.io.getvalue().split("\n")
+    try:
+        feature = Parser().parse(scanner).get("feature", {"children": [], "language": "en"})
+    except CompositeParserException as error:
+        line = error.errors[0].location["line"]
+        fix = f"{_REJECTED_FIX} `{error.errors[0]}`"
+        return Source(path, (), problems=(Problem("bad-feature", path, line, path, fix),))
+    outlines = Dialect.for_name(feature["language"]).scenario_outline_keywords
     scenarios = []
-    background: tuple[str, ...] = ()
-    rule: tuple[str, ...] | None = None
-    for section in _sections(text):
-        if section.kind in _CASES:
-            steps = background + (rule or ()) + tuple(section.steps)
-            examples = _examples(section, steps)
-            scenarios.append(BddScenario(path, section.line, section.title, section.tags, examples))
-        elif section.kind == "Rule":
-            rule = ()
-        elif section.kind == "Background":
-            if rule is None:
-                background = tuple(section.steps)
-            else:
-                rule = tuple(section.steps)
+    problems = []
+    for node, steps in _scenarios(feature):
+        line, title = node["location"]["line"], node["name"]
+        if node["examples"] or node["keyword"] in outlines:
+            examples = _examples(node, steps, lines)
         else:
-            background, rule = (), None
-    return tuple(scenarios)
+            examples = (BddExample(line, title, steps),)
+        if not examples:
+            problems.append(Problem("no-examples", path, line, title, _EXAMPLES_FIX))
+        tags = tuple(Line(tag["location"]["line"], tag["name"].removeprefix("@")) for tag in node["tags"])
+        scenarios.append(BddScenario(path, line, title, tags, examples))
+    return Source(path, (), scenarios=tuple(scenarios), unread=tuple(_idle(feature, path)), problems=tuple(problems))

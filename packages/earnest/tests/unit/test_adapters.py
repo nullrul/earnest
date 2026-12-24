@@ -199,7 +199,9 @@ def test_features_follow_the_same_project_boundaries_as_code(tmp_path):
     (tmp_path / "nested/openspec").mkdir()
     (tmp_path / "copy.feature").symlink_to("tests/orders.feature")
     (tmp_path / "binary.feature").write_bytes(feature.encode() + b"\0")
-    assert [s.path for s in adapters.scan(tmp_path)] == ["src/mutants/orders.feature", "tests/orders.feature"]
+    found = adapters.scan(tmp_path)
+    assert [s.path for s in found if s.scenarios] == ["src/mutants/orders.feature", "tests/orders.feature"]
+    assert [s.path for s in found if s.problems] == ["binary.feature"]
 
 
 @pytest.mark.parametrize("tag", ["# [utest->shop-req-1]", "# [utest->shop-scn-1]"])

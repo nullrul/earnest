@@ -93,11 +93,44 @@ class Declaration:
 
 @dataclass(frozen=True)
 class UnreadTag:
-    """A tag of a code file that is in no comment as Earnest reads the file, though it was probably meant as one."""
+    """A tag that links nothing where it is, though it was probably meant to.
+
+    In a code file no comment holds it, as Earnest reads the file. In a feature file it is a scenario ID, without its `@`,
+    on the heading of a feature, a rule or an Examples table.
+    """
 
     path: str
     line: int
     text: str
+
+
+@dataclass(frozen=True)
+class Problem:
+    """A requirement, scenario or file that a reader cannot take whole: its rule, its place, its subject and its fix.
+
+    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
+    subject of a code fence is the line that opens it, or the line that a loosely indented one hides. The subject of a
+    feature file that is not read is its path.
+    """
+
+    rule: Literal[
+        "no-id",
+        "no-statement",
+        "no-scenario",
+        "open-fence",
+        "list-fence",
+        "loose-fence",
+        "hidden-steps",
+        "delta",
+        "bad-feature",
+        "binary-feature",
+        "no-examples",
+    ]
+    path: str
+    line: int
+    subject: str
+    fix: str
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -111,6 +144,7 @@ class Source:
     scenarios: tuple[BddScenario, ...] = ()
     declarations: tuple[Declaration, ...] = ()
     unread: tuple[UnreadTag, ...] = ()
+    problems: tuple[Problem, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -272,24 +306,6 @@ class NearMiss:
     line: int
     text: str
     fix: str
-
-
-@dataclass(frozen=True)
-class Problem:
-    """A requirement, scenario or file that the spec reader cannot take whole: its rule, its place, its subject and its fix.
-
-    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
-    subject of a code fence is the line that opens it, or the line that a loosely indented one hides.
-    """
-
-    rule: Literal[
-        "no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "loose-fence", "hidden-steps", "delta"
-    ]
-    path: str
-    line: int
-    subject: str
-    fix: str
-    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -468,10 +484,12 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
     scenarios: list[BddScenario] = []
     declarations: list[Declaration] = []
     unread: list[UnreadTag] = []
+    problems = list(specs.problems)
     for source in sources:
         scenarios.extend(source.scenarios)
         declarations.extend(source.declarations)
         unread.extend(source.unread)
+        problems.extend(source.problems)
         found_links, found_misses = _tags(source)
         links.extend(found_links)
         misses.extend(found_misses)
@@ -481,7 +499,7 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
         tuple(links),
         tuple(misses),
         tuple(regions),
-        specs.problems,
+        tuple(problems),
         specs.project,
         scope=specs.scope,
         affected=specs.affected,

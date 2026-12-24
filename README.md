@@ -91,14 +91,27 @@ def check_initial():
 ```
 
 Lint checks the one-to-one link using the direct tag and trimmed title. Equal titles alone cannot match.
-Keep the tag on the case, even if the feature has tags too. For a missing tag, lint suggests a specific ID
+Keep the tag on the case, even if the feature has tags too. A tag on a feature, rule or Examples table links nothing, so
+a scenario ID of the project there is an `earnest/unread-tag` warning. For a missing tag, lint suggests a specific ID
 only when the title has one matching spec scenario and no BDD case already claims that ID.
 
 Check needs [pytest-bdd](https://pytest-bdd.readthedocs.io/en/8.1.0/#hooks) in the environment running
 Earnest. This checkout includes it for development. Without the plugin or a working binding, a linked
-case cannot supply evidence. In an English Scenario Outline, make every Examples row distinguishable
+case cannot supply evidence. In a Scenario Outline, make every Examples row distinguishable
 by its rendered title or steps. Each row must pass and execute production code on its own. A missing,
 skipped, failed or empty case blocks the entire check even if every other test passes.
+
+Earnest reads feature files, in every language of Gherkin, with the parser that pytest-bdd uses. An
+`earnest/unread-feature` error, from lint and check alike, means that the parser rejects the file, so none of its
+scenarios count. Correct the line it names or the cause above it, such as a doc string that is never closed. If a test
+binds the file, pytest cannot collect that test, and check stops with exit 2 and the error of pytest-bdd. The same error
+at the heading of an outline means that Earnest cannot credit its cases, even if pytest-bdd runs some: it has no
+Examples table, a table has no row, a `<name>` has no column, a column name is missing or repeated, a row has text after
+its last `|`, or two rows render the same title and steps. A feature file for Jest follows the same rules. Earnest reads
+four kinds of file that pytest-bdd refuses, and reports none of them for that: a file with a byte order mark, a file
+with a byte that is not UTF-8, a file with `And`, `But` or `*` as the first step of a scenario or background, and an
+empty file or one with only comments. A feature file with a NUL byte in its first 8000 bytes counts as binary: Earnest
+reads nothing from it and gives an `earnest/unread-tag` warning at that line.
 
 Keep test helpers separate from production files. Earnest excludes each binding, step and recognized
 decorator source from production hits. Prefer `functools.wraps` for decorators. A plain closure can
@@ -456,11 +469,11 @@ production code counts as a production assertion; wrap it in an arrow function, 
 | Node or a package is missing or has another major version (exit 2) | Install it in the project's root `node_modules`. |
 | A test file did not run (exit 2) | Fix the named error. Tests run serially in Jest's Node environment. |
 
-Tags are read from comments only. An `earnest/unread-tag` warning, from lint and check alike, points at a tag that Earnest
-finds outside every comment it reads, since it reads TypeScript without a full parser and can take a comment for something
-else. If the tag is in a comment, rewrite the code before it, such as a regular expression with a backtick or a statement
-without `;`. A template that holds TypeScript for a test can cause the warning too: split the tag there, as in
-`` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
+Tags are read from comments only. In a code file, an `earnest/unread-tag` warning, from lint and check alike, points at
+a tag that Earnest finds outside every comment it reads, since it reads TypeScript without a full parser and can take a
+comment for something else. If the tag is in a comment, rewrite the code before it, such as a regular expression with a
+backtick or a statement without `;`. A template that holds TypeScript for a test can cause the warning too: split the
+tag there, as in `` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
 
 In Python the same warning means that the file cannot be split into tokens, so every tag below the error is lost. Close
 the string or correct the indentation that breaks it. A file without such an error never causes the warning.

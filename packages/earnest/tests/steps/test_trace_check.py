@@ -9,7 +9,7 @@ from tests.sarif import located, results, rows, run_earnest, run_earnest_apart, 
 
 scenarios("trace_check.feature")
 
-_TAG_RULES = {"earnest/orphaned", "earnest/unread-tag"}
+_TAG_RULES = {"earnest/orphaned", "earnest/unread-feature", "earnest/unread-tag"}
 
 
 @given(
@@ -30,11 +30,12 @@ def code_copied_into(repo, datatable):
             write(repo, f"{row['folder']}/openspec/config.yaml", "schema: spec-driven\n")
 
 
-@given("a copy of a test file and of a feature file, each with a NUL byte", target_fixture="without_copies")
+@given("a copy of a test file and of a feature file, each with a NUL byte", target_fixture="project_findings")
 def binary_copies(repo):
-    before = run_earnest(repo, "lint").stdout
+    before = results(run_earnest(repo, "lint"))
     for name, copy in (("test_auth.py", "test_copy.py"), ("sign_in.feature", "copy.feature")):
-        (repo / "tests" / copy).write_bytes((repo / "tests" / name).read_bytes() + b"\0")
+        first, second, rest = (repo / "tests" / name).read_bytes().split(b"\n", 2)
+        (repo / "tests" / copy).write_bytes(b"\n".join([first, second, b"\0" + rest]))
     return before
 
 
@@ -56,6 +57,7 @@ def misread_file(repo):
     write(repo, "web/misread.ts", "type Names = {}\n/`/.test(name); // [utest->shop-req-92]\n")
 
 
+@given("these feature files:", target_fixture="project_findings")
 @given("these Python files:", target_fixture="project_findings")
 @given("these files, which do not parse, each with a tag:", target_fixture="project_findings")
 def half_written_files(repo, datatable):
@@ -77,11 +79,12 @@ def agent_runs_lint_twice(repo):
     return [run_earnest(repo, "lint"), run_earnest_apart(repo, "lint")]
 
 
-@then("the SARIF log is the same as without the copies")
-def same_log(run, without_copies):
-    assert run.stdout == without_copies
+@then("both runs exit with code 1")
+def both_fail(run, check_run):
+    assert (run.returncode, check_run.returncode) == (1, 1)
 
 
+@then("both SARIF logs add only these errors to those of the project:")
 @then("both SARIF logs add only these broken and unread tags to those of the project:")
 def added_tags(run, check_run, project_findings, datatable):
     expected = [(row["rule"], row["level"], row["file"], int(row["line"]), row["subject"]) for row in rows(datatable)]

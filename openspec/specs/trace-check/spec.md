@@ -71,19 +71,21 @@ subfolder that has its own `openspec/` folder.
 `earnest-req-165`
 
 `earnest lint` and `earnest check` SHALL take no test tag and no BDD scenario from a file that has a NUL byte, the mark
-of a binary file, in its first 8000 bytes.
+of a binary file, in its first 8000 bytes. If it is a `.feature` file, they SHALL report an `earnest/unread-tag` warning
+at the line of the first NUL byte.
 
-**Reason**: a file that holds a NUL byte near its start is treated as binary, so it is an exception to reading every
+**Reason**: a feature file is meant as text, so a stray NUL byte or a UTF-16 encoding would hide its scenarios without a
+trace. A test file with a NUL byte stays silent. A file that holds a NUL byte near its start is treated as binary, so it is an exception to reading every
 file of the folder ([`earnest-req-8`](#requirement-the-check-reads-the-project-folder)).
 
-#### Scenario: Binary copies of tests and features change no finding
+#### Scenario: Of the binary copies of tests and features only a feature is a finding
 
 `earnest-scn-436`
 
 - **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
 - **AND** a copy of a test file and of a feature file of it, each with a NUL byte
 - **WHEN** the coding agent runs `earnest lint`
-- **THEN** the SARIF log is the same as the one of the project without the copies
+- **THEN** the report adds one `earnest/unread-tag` warning, at the line of the NUL byte in the copy of the feature file
 
 ### Requirement: Tags in TypeScript are read from comments
 
@@ -157,6 +159,77 @@ a later one, which hides the tags between them. It is a warning, because a strin
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the tag above the string is a link, and each tag below an error is an `earnest/unread-tag` warning at its line
 - **AND** the tags in the file without an error are neither a link nor a finding
+
+### Requirement: A feature file is read as pytest-bdd reads it
+
+`earnest-req-185`
+
+`earnest lint` and `earnest check` SHALL read `.feature` files in any Gherkin language with the parser of pytest-bdd.
+They SHALL report an `earnest/unread-feature` error at the line the parser names if it rejects a file, and at the
+heading of an outline, or scenario with Examples, that they cannot credit: no table, a table without a row, a `<name>`
+without a column, an unnamed or repeated column, text after a row's last `|`, or two rows with the same rendered title
+and steps.
+
+**Reason**: a second grammar differs from the one that runs the file, and a scenario or tag that is lost that way
+vanishes without a trace. It is an error, because nothing in a rejected file can run under pytest-bdd. If a test binds
+that file, pytest stops, and `earnest check` ends with exit 2 and the error of pytest-bdd instead of a report.
+pytest-bdd can still run an outline that Earnest cannot credit, for example once with `<name>` as plain text. Earnest
+could then not tell which row ran, or would credit a row that lost a cell.
+
+Earnest reads four kinds of file that pytest-bdd refuses, and reports none of them for that: a file with a byte order
+mark, a file with a byte that is not UTF-8, a file with `And`, `But` or `*` as the first step of a scenario or
+background, and an empty file or one with only comments, which holds no scenario to lose. A file with a NUL byte near
+its start is binary, and [`earnest-req-165`](#requirement-a-binary-file-is-not-scanned) covers it.
+
+#### Scenario: A feature file that the parser rejects is an error at its line
+
+`earnest-scn-482`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a feature file with a tagged scenario below a doc string that is never closed
+- **AND** a feature file with a stray line between the tag and the heading of a scenario
+- **WHEN** the coding agent runs `earnest lint` and `earnest check` with an offline judge
+- **THEN** both add one `earnest/unread-feature` error for each file, at the line that the parser names, and exit 1
+
+#### Scenario: A feature file in German is read with its tags
+
+`earnest-scn-483`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a feature file in German with a scenario whose tag names no spec scenario and a scenario without a tag
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the report adds only the broken link at the tag and the missing ID at the heading of the other scenario
+
+#### Scenario: An outline whose Examples have no row is an error at its heading
+
+`earnest-scn-484`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a feature file with a tagged outline whose Examples table has no row
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the report adds an `earnest/unread-feature` error at the heading of the outline
+
+### Requirement: A scenario ID on another heading of a feature file is reported
+
+`earnest-req-186`
+
+`earnest lint` and `earnest check` SHALL report an `earnest/unread-tag` warning at the line of each tag on a feature, a
+rule or an Examples table that has the form of a scenario ID of the project. They SHALL report no such warning for any
+other tag there.
+
+**Reason**: only a tag directly on a scenario links it, so an ID on another heading would be lost without a trace. It is
+a warning, because the scenarios below can still have the right tags of their own.
+
+#### Scenario: A scenario ID on another heading of a feature file is a warning
+
+`earnest-scn-485`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a feature file with a scenario ID on its feature, its rule, its outline and the Examples of the outline
+- **AND** an ordinary tag on the feature and an ID of another project on the rule
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the report adds an `earnest/unread-tag` warning for the project's IDs on the feature, the rule and the Examples
+- **AND** it adds none for the ordinary tag, the other project's ID and the tag on the outline
 
 ### Requirement: Every finding names its fix
 

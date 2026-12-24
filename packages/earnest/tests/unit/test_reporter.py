@@ -40,6 +40,7 @@ def test_each_rule_has_its_sarif_level():
         "earnest/unmeasured": "note",
         "earnest/newly-uncovered": "warning",
         "earnest/unmutated": "warning",
+        "earnest/unread-feature": "error",
         "earnest/unread-tag": "warning",
         "earnest/unwanted": "error",
         "earnest/judge-not-satisfied": "warning",

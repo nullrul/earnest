@@ -7,6 +7,7 @@ name = "earnest"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "gherkin-official>=29,<30",  # the range of pytest-bdd 8.1.0, so that both read a feature file with one parser
     "pytest>=9,<9.2",  # pytest-bdd 8.1.0 reads a FixtureManager attribute that 9.2.0 removed
     "pytest-cov>=7,<8",
     "mutmut>=3.8,<3.9",
@@ -67,6 +68,10 @@ lines-after-imports = 2
 
 [tool.mypy]
 strict = true
+
+[[tool.mypy.overrides]]
+module = "gherkin.*"
+ignore_missing_imports = true  # the package has no types
 
 [tool.vulture]
 min_confidence = 80
