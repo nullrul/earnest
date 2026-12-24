@@ -1,0 +1,3 @@
+# The requirements whose offline test evidence a pull request must not break. See "Guard a passing requirement" in
+# README.md. One ID on each line, such as `earnest-req-1`. An entry never just goes: replace it with
+# `retired earnest-req-1: <reason>`, which stays here and shows in the check as a warning.
