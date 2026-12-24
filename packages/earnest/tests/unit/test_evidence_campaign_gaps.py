@@ -91,13 +91,14 @@ def test_each_obligation_reports_the_node_status_and_hits_that_were_measured(tmp
     others = tuple(phase for phase in measured.phases if phase.node not in (SECOND, INTEGRATION))
     failed = (evidence.Phase(SECOND, "setup", "passed"), evidence.Phase(SECOND, "call", "failed"))
     skipped = (evidence.Phase(INTEGRATION, "setup", "skipped"),)
-    measured = replace(measured, phases=others + failed + skipped)
+    hits = {**measured.hits, UNIT: measured.hits[UNIT] | {("total.py", 1)}}
+    measured = replace(measured, phases=others + failed + skipped, hits=hits)
     result = evidence.validate(tmp_path, evidence.input_version(tmp_path), (untagged, *required), measured)
     by_node = {row["node"]: row for row in result.outcomes}
     assert result.outcomes[0] == {"case": 0, "node": "", "status": "incomplete", "hits": 0}
     assert [row["case"] for row in result.outcomes] == list(range(len(required) + 1))
     assert {name: (row["status"], row["hits"]) for name, row in by_node.items() if name} == {
-        UNIT: ("passed", 1),
+        UNIT: ("passed", 2),
         SECOND: ("failed", 1),
         INTEGRATION: ("incomplete", 1),
         BOUND.node: ("passed", 1),
@@ -245,6 +246,22 @@ def test_a_campaign_that_leaves_out_changes_after_a_detection_saves_nothing(jest
 
 
 # [utest->earnest-req-5]
+def test_a_search_for_an_own_catch_that_ends_early_without_one_saves_nothing(jest_project, node, capsys, monkeypatch):
+    three_changes(jest_project, node, lambda name, *_: name in SECOND_OWNER)
+    campaign = jest_runner.campaign
+
+    def short(*args, **options):
+        found = campaign(*args, **options)
+        return found[:-1] if options["first"] else found  # only the search stops at a first catch
+
+    monkeypatch.setattr(jest_runner, "campaign", short)
+    run = invoke(jest_project, capsys, "check")
+    assert run.code == 2, run.err
+    assert f"jest: the changes for {JEST_REST} do not match" in run.err
+    assert run.after is None
+
+
+# [utest->earnest-req-5]
 def test_a_typescript_campaign_covers_only_the_requirements_of_the_run(jest_project, node):
     measured, _ = gate(jest_project)
     selected = evidence._mutated(measured.index, [JEST_SIGN])
@@ -273,8 +290,10 @@ def test_a_detection_with_a_non_ascii_name_is_proven_under_an_ascii_locale(tmp_p
     )
     env = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
     env["PYTHONPATH"] = os.pathsep.join(sys.path)
+    # In this process too: `earnest check` counts no line that only a child process runs.
+    assert evidence._proven([evidence.Mutant("a.py", 1, name, 1, "shop-req-1")], observer)[0].code == 1
     done = subprocess.run(
-        [sys.executable, "-c", script, str(observer)], env=env, capture_output=True, text=True, check=True
+        [sys.executable, "-c", script, str(observer)], env=env, capture_output=True, text=True, check=True, timeout=60
     )
     assert done.stdout == "1\n"
 
