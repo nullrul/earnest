@@ -68,6 +68,7 @@ class Mutmut:
         self.first = {}  # the exit code of the first run of a mutant, in which no test fails
         self.together = {}  # tests that catch a mutant also when none does alone, if they all run
         self.unfit = []  # sets of tests that do not pass on the unchanged code
+        self.limits = []  # the CPU limit and the estimate of each run
 
     def made(self, names):
         return SimpleNamespace(exit_code_by_key=dict.fromkeys(names))
@@ -86,7 +87,9 @@ class Mutmut:
         return self.runner
 
     def submit(self, name, tests, cpu_limit, seconds):
-        assert (cpu_limit, seconds) == (math.ceil((seconds + 1) * 20), sum(SECONDS[test] for test in tests))
+        total = sum(SECONDS[test] for test in tests)
+        assert (cpu_limit, seconds) == (math.ceil((seconds + 1) * 20), min(total, seconds))
+        self.limits.append((cpu_limit, seconds))
         first = all(run[0] != name for run in self.runs)
         self.runs.append((name, *tests))
         code = 0
@@ -352,6 +355,23 @@ def test_a_search_without_a_confirmed_catch_runs_the_tests_of_each_requirement(t
     assert mutmut.runs[-4:] == checked("0", A, B)
     assert mutmut.codes == {"0": 1}
     assert log(tmp_path) == [("0", [1], 1)]
+
+
+# [utest->earnest-req-106]
+def test_only_a_search_is_stopped_early_and_then_each_requirement_runs_its_tests(tmp_path, monkeypatch):
+    monkeypatch.setitem(SECONDS, A, 100.0)
+    mutmut = tried(tmp_path, [[A]], tool=prepared([], first={"0": -24}))  # mutmut's code of a timeout
+    assert mutmut.runs == [("0", A, B), *checked("0", A, B)]
+    # the stand-in's limits are (estimate + 1) * 10 of wall time and twice that of CPU
+    total = SECONDS[A] + SECONDS[B]
+    assert mutmut.limits == [(1200, 59.0), *[(math.ceil((total + 1) * 20), total)] * 4]
+    assert mutmut.codes == {"0": 1}
+
+
+# [utest->earnest-req-106]
+def test_a_search_that_ends_is_progress_though_no_test_finished(tmp_path):
+    tried(tmp_path, [[]])
+    assert (tmp_path / "plugin/finished").exists()
 
 
 # [utest->earnest-req-72]

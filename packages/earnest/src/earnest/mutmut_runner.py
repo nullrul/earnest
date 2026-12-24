@@ -10,7 +10,7 @@ import json
 import os
 import sys
 from collections import Counter
-from math import ceil
+from math import ceil, inf
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 _NO_TESTS = 33  # mutmut's own code of a mutant that no test reaches
+# A search runs many tests, so its own limit could outlast `evidence.RUN_TIMEOUT`, which stops the whole check.
+_SEARCH_WALL = 600
 
 
 class _Checked:
@@ -65,7 +67,8 @@ class _Checked:
         Return the exit code, the seconds and the test that failed, if the plugin saw one in this very run.
         """
         self.finish()  # no other run comes between the last mutant of the earlier tests and their check
-        result, rows = self._watch(name, tests, "failed_tests")
+        result, rows = self._watch(name, tests, "failed_tests", _SEARCH_WALL)
+        (self._folder / "finished").touch()  # progress for `evidence`, also when the limit stopped it inside a test
         failed = next((test for mutant, test in map(json.loads, filter(None, rows)) if mutant == name), "")
         return result.exit_code, result.duration, failed
 
@@ -85,20 +88,22 @@ class _Checked:
         durations: Mapping[str, float] = self._mutmut.state().duration_by_test
         return sum(durations[test] for test in tests)
 
-    def _watch(self, name: str, tests: tuple[str, ...], log: str) -> tuple[Any, list[str]]:
+    def _watch(self, name: str, tests: tuple[str, ...], log: str, wall: float = inf) -> tuple[Any, list[str]]:
         """Run tests, and return mutmut's result with the rows that the plugin added to a file in this very run."""
         file = self._folder / log
         before = file.stat().st_size if file.exists() else 0
-        result = self._run(name, tests)
+        result = self._run(name, tests, wall)
         if not file.exists():
             return result, []
         with file.open("rb") as rows:
             rows.seek(before)
             return result, rows.read().decode(errors="replace").split("\n")
 
-    def _run(self, name: str, tests: tuple[str, ...]) -> Any:  # noqa: ANN401 - mutmut's result
-        """Run tests with mutmut's own limits, and wait: no two runs of one worker overlap."""
-        seconds, limits = self.seconds(tests), self._mutmut.config()
+    def _run(self, name: str, tests: tuple[str, ...], wall: float) -> Any:  # noqa: ANN401 - mutmut's result
+        """Run tests with mutmut's own limits, at most wall seconds, and wait: no two runs of one worker overlap."""
+        limits = self._mutmut.config()
+        # mutmut allows (estimate + constant) * multiplier seconds of wall time, and here twice that of CPU time
+        seconds = min(self.seconds(tests), wall / limits.timeout_multiplier - limits.timeout_constant)
         cpu = ceil((seconds + limits.timeout_constant) * limits.timeout_multiplier * 2)
         # mutmut sorts by time, and leaves equally fast tests in the order that it gets
         self._runner.submit(name, list(tests), cpu, seconds)
