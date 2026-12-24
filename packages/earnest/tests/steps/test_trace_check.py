@@ -56,6 +56,7 @@ def misread_file(repo):
     write(repo, "web/misread.ts", "type Names = {}\n/`/.test(name); // [utest->shop-req-92]\n")
 
 
+@given("these Python files:", target_fixture="project_findings")
 @given("these files, which do not parse, each with a tag:", target_fixture="project_findings")
 def half_written_files(repo, datatable):
     before = results(run_earnest(repo, "lint"))
@@ -93,6 +94,15 @@ def added_tags(run, check_run, project_findings, datatable):
             (each["ruleId"], each["level"], *located(each), each["properties"]["observations"][0]["subject"])
             for each in added
         ) == sorted(expected)
+
+
+@then("the report adds only these findings to those of the project:")
+def added_findings(run, project_findings, datatable):
+    added = [each for each in results(run) if each not in project_findings]
+    assert sorted(
+        (each["ruleId"], each["level"], *located(each), each["properties"]["observations"][0]["subject"])
+        for each in added
+    ) == [(row["rule"], row["level"], row["file"], int(row["line"]), row["subject"]) for row in rows(datatable)]
 
 
 @then("the report adds a link to each of these tags to the findings of the project:")

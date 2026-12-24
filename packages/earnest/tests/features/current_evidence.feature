@@ -39,6 +39,13 @@ Feature: Check the current evidence before judging or reusing verdicts
     Then the first run reports the failure at the first two tags only
     And the second run reports the failure at the third tag only
 
+  @earnest-scn-480
+  Scenario: A skipped TestCase below a tag stops the check
+    Given the maintainer has a passing test and a skipped method of a TestCase named CartCase
+    When the agent runs earnest check with that class below the tag and then above it
+    Then the first run names the method and its line in an error at the tag, asks no judge and exits 1
+    And the second run judges the requirement and exits 0
+
   @earnest-scn-59
   Scenario: Migration keeps compatible entries and refreshes a missing key
     Given the maintainer has a version 3 assessment with two compatible entries and an extension

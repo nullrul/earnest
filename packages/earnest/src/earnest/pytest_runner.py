@@ -12,13 +12,14 @@ import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
 from _pytest.junitxml import bin_xml_escape, mangle_test_address
 
 from earnest import evidence
+from earnest.collection import Collected
 
 
 if TYPE_CHECKING:
@@ -69,6 +70,7 @@ class RunnerResult:
     failing: tuple[str, ...]
     tests: set[str]
     bdd: tuple[BddExecution, ...] = ()
+    collected: tuple[Collected, ...] = ()
 
 
 def _at(folder: str, name: str) -> str:
@@ -228,6 +230,32 @@ def read_outcomes(path: Path, binding: str) -> tuple[evidence.Phase, ...]:
     except (OSError, ValueError, KeyError, TypeError) as error:
         msg = f"coverage: cannot read pytest outcomes: {error}"
         raise evidence.EvidenceError(msg) from error
+
+
+def _collected(row: dict[str, Any], folder: str) -> Collected:
+    return Collected(
+        _at(folder, _text(row["node"])),
+        tuple(map(_text, row["names"])),
+        tuple((_text(file), _line(line)) for file, line in row["places"]),
+        row["inherited"] is True,
+    )
+
+
+def read_collected(path: Path, binding: str, folder: str = ".") -> tuple[Collected, ...]:
+    """Read every case that pytest collected in this attempt. A place already starts at the root of the copy."""
+    try:
+        with path.open(encoding="utf-8") as stream:
+            return tuple(_collected(_bound_event(line, binding), folder) for line in stream)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        msg = f"coverage: cannot read which tests pytest collected: {error}"
+        raise evidence.EvidenceError(msg) from error
+
+
+def _require_collected(collected: tuple[Collected, ...], phases: tuple[evidence.Phase, ...]) -> None:
+    """Refuse a run whose collection report lacks a case that ran, since it could lack one that did not run too."""
+    if missing := {phase.node for phase in phases} - {case.node for case in collected}:
+        msg = f"coverage: pytest ran {min(missing)}, but did not report that it collected this case"
+        raise evidence.EvidenceError(msg)
 
 
 def _line_numbers(value: object) -> set[int]:
@@ -414,6 +442,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         bdd.touch()  # A project without pytest-bdd has no callbacks.
         hooks = directory / "hooks.jsonl"
         hooks.touch()
+        collected = directory / "collected.jsonl"
         report = directory / "coverage.json"
         config = directory / "coverage.ini"
         # Nothing is excluded here, so all code that the tests run is mutated. coverage's default patterns also match
@@ -430,6 +459,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             "PYTEST_EARNEST_OUTCOMES": str(outcomes),
             "PYTEST_EARNEST_BDD": str(bdd),
             "PYTEST_EARNEST_HOOKS": str(hooks),
+            "PYTEST_EARNEST_COLLECTED": str(collected),
             "PYTEST_EARNEST_ROOT": str(copy),
         }
         command = [
@@ -472,6 +502,8 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             replace(phase, node=_at(folder, phase.node), location=phase.location and _at(folder, phase.location))
             for phase in phases
         )
+        cases = read_collected(collected, binding, folder)
+        _require_collected(cases, phases)
         failing = tuple(sorted({evidence.test_name(phase.node) for phase in phases if phase.outcome == "failed"}))
         if bool(failing) != (done.returncode == pytest.ExitCode.TESTS_FAILED):
             msg = f"coverage: pytest exited {done.returncode} inconsistently with the reported failures"
@@ -483,4 +515,4 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         executions = read_bdd(bdd, binding, folder)
         tests.update(path for execution in executions for path in execution.paths)
         files = _from_root(folder, read_contexts(report, binding))
-        return RunnerResult(phases, files, failing, tests, executions)
+        return RunnerResult(phases, files, failing, tests, executions, cases)

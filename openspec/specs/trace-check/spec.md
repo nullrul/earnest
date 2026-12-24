@@ -121,7 +121,8 @@ backtick stands above that tag, they SHALL read it or report it as `earnest/unre
 
 **Reason**: a coding agent runs lint while it edits. A link that vanishes for the time of an edit would be reported as a
 missing test. A bracket within a template can turn the text after it into code and the code into text, so there a tag can
-only be reported ([`earnest-req-144`](#requirement-tags-in-typescript-are-read-from-comments)).
+only be reported ([`earnest-req-144`](#requirement-tags-in-typescript-are-read-from-comments)). In a Python file a tag
+below the error is reported too ([`earnest-req-184`](#requirement-a-python-tag-lost-below-an-error-is-reported)).
 
 #### Scenario: Half-written files keep the tags below the gap
 
@@ -132,6 +133,30 @@ only be reported ([`earnest-req-144`](#requirement-tags-in-typescript-are-read-f
 - **AND** a Python file with a tag above a string that is never closed
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** each of these tags is a link, and the report still holds every other finding
+
+### Requirement: A Python tag lost below an error is reported
+
+`earnest-req-184`
+
+In a Python file that cannot be split into tokens, `earnest lint` and `earnest check` SHALL report an
+`earnest/unread-tag` warning at the line of each test tag after a `#` that they read in no comment, unless a string that
+closes on its line holds it. In any other Python file they SHALL report no such warning.
+
+**Reason**: Python reads nothing after a string that is never closed or a line that is indented wrongly, so the tags
+below it link nothing, and lint would show a missing test without a hint why. Such a string can also end at the quotes of
+a later one, which hides the tags between them. It is a warning, because a string of that file can hold a tag as text.
+
+#### Scenario: A tag below a string that is never closed is a warning
+
+`earnest-scn-481`
+
+- **GIVEN** the repo maintainer's "broken-links" repository, with a broken link of every kind
+- **AND** a Python file with a tag above and a tag below a string that is never closed
+- **AND** a Python file with a tag below a line that is indented wrongly
+- **AND** a Python file without an error that holds a tag in a string and in a docstring
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** the tag above the string is a link, and each tag below an error is an `earnest/unread-tag` warning at its line
+- **AND** the tags in the file without an error are neither a link nor a finding
 
 ### Requirement: Every finding names its fix
 

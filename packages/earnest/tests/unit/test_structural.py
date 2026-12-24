@@ -273,6 +273,19 @@ def test_a_tag_outside_every_comment_is_a_warning_that_says_how_to_clear_it():
     )
 
 
+# [utest->earnest-req-184]
+def test_an_unread_tag_of_a_python_file_names_the_error_above_it():
+    tag = UnreadTag("tests/test_a.py", 7, "[utest->shop-req-2]")
+    (finding,) = structural.check(Index((ITEM,), (UTEST,), (), project="shop", unread=(tag,)))
+    assert (finding.path, finding.line, finding.rule, finding.level) == (tag.path, 7, "earnest/unread-tag", "warning")
+    assert finding.message == (
+        "`[utest->shop-req-2]` links nothing, because Python cannot split this file into tokens. Correct the error above"
+        " it, such as a string that is never closed or a line that is indented wrongly. If the tag is text in a string,"
+        " nothing is lost"
+    )
+
+
+# [utest->earnest-req-144]
 def test_each_scanned_typescript_file_hands_its_unread_tags_to_the_index(tmp_path):
     hidden = "const s = `\n// [utest->shop-req-1]\n`;\n"
     for name in ("a.ts", "b.tsx", "c.mts", "d.cts"):

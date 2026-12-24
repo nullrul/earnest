@@ -357,6 +357,44 @@ def third_failure(checks):
     assert failures(checks[1]) == [("shop-req-3", (UNIT, 12))]
 
 
+TEST_CASE = """\
+class CartCase(unittest.TestCase):
+    @unittest.skip("broken")
+    def test_cart(self):
+        assert value() == 2
+
+
+"""
+
+
+@given("the maintainer has a passing test and a skipped method of a TestCase named CartCase", target_fixture="tagged")
+def skipped_test_case(repo):
+    write(repo, OTHER, "")
+    return f"# [utest->{FIRST}]\ndef test_first():\n    assert value() == 1\n\n\n"
+
+
+@when("the agent runs earnest check with that class below the tag and then above it", target_fixture="checks")
+def class_below_and_above(repo, invoke, tagged):
+    runs = []
+    for tests in (tagged + TEST_CASE, TEST_CASE + tagged):
+        write(repo, UNIT, f"import unittest\n\n{IMPORT}\n\n\n{tests}")
+        runs.append(invoke())
+    return runs
+
+
+@then("the first run names the method and its line in an error at the tag, asks no judge and exits 1")
+def left_out_test(checks):
+    assert failures(checks[0]) == [(FIRST, (UNIT, 6))]
+    (row,) = checks[0].log["results"]
+    assert f"pytest collects {UNIT}::CartCase::test_cart, which starts at {UNIT}:13, below" in row["message"]["text"]
+
+
+@then("the second run judges the requirement and exits 0")
+def judged_again(checks):
+    assert checks[1].code == 0, checks[1].err
+    assert checks[1].log["properties"]["traceLevels"] == {FIRST: "evidenced"}
+
+
 @given("the maintainer has a version 3 assessment with two compatible entries and an extension")
 def legacy(repo, invoke):
     pair(repo, "shop-scn-2", "Default value works", imports=IMPORT, assertion="assert value() == 1")

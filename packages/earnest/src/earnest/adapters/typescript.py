@@ -8,7 +8,7 @@ anything else as far as it goes.
 import re
 from typing import NamedTuple
 
-from earnest.index import TYPES, Line, has_marks
+from earnest.index import TAG_TEXT, Line, has_marks
 
 
 # ponytail: what a `{`, `)` or `<` means is judged from the two tokens before it, not from a grammar. So a regular
@@ -24,7 +24,6 @@ _TOKEN = re.compile(
 )
 _TEMPLATE = re.compile(r"(?:\\[\s\S]|\$(?!\{)|[^`\\$])*+(?:`|\$\{|\\?\Z)")
 _NEWLINE = re.compile(r"[\n\r\u2028\u2029]")
-_TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")
 _QUOTED = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"")  # closed on its line
 # What looks like a comment in plain text, but not the `//` of a URL or the `/*` of a path such as `src/*` or `"/*"`.
 _COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|(?<![\w.*@'\"\\/}])/\*[\s\S]*?(?:\*/|\Z)")
@@ -505,7 +504,7 @@ def unread(text: str, *, jsx: bool) -> tuple[Line, ...]:
     no use for a tag. A template can hold a test's own text, so there a tag counts only in what looks like a comment when
     the whole file is read as plain text. A tag in a string that is closed counts as text.
     """
-    if not _TAG_TEXT.search(text):
+    if not TAG_TEXT.search(text):
         return ()
     text, tokens = _tokens(text, jsx=jsx)
     comments = [match.span() for match in _COMMENT_TEXT.finditer(text)]
@@ -513,7 +512,7 @@ def unread(text: str, *, jsx: bool) -> tuple[Line, ...]:
     number, counted = 1, 0
     index, comment = -1, 0  # the token that holds the tag, and the first comment that ends after it starts
     quoted = False
-    for tag in _TAG_TEXT.finditer(text):
+    for tag in TAG_TEXT.finditer(text):
         at, held = tag.start(), index
         while index + 1 < len(tokens) and tokens[index + 1].start <= at:
             index += 1

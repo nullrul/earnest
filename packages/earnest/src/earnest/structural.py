@@ -115,11 +115,18 @@ def _near_misses(index: Index) -> Iterator[Finding]:
 def _unread(index: Index) -> Iterator[Finding]:
     """A tag that links nothing because no comment holds it could be a lost link or a test's own text, so it warns."""
     for tag in index.unread:
-        message = (
-            f"`{tag.text}` links nothing, because Earnest reads no comment there. If a comment holds it, rewrite the code"
-            " before it that Earnest misreads, such as a regular expression with a quote or a backtick, or a statement"
-            " without `;`. If it is text, split it, such as `[utest` and `->shop-req-1]`"
-        )
+        if tag.path.endswith(".py"):
+            repair = (
+                "Python cannot split this file into tokens. Correct the error above it, such as a string that is never"
+                " closed or a line that is indented wrongly. If the tag is text in a string, nothing is lost"
+            )
+        else:
+            repair = (
+                "Earnest reads no comment there. If a comment holds it, rewrite the code"
+                " before it that Earnest misreads, such as a regular expression with a quote or a backtick, or a statement"
+                " without `;`. If it is text, split it, such as `[utest` and `->shop-req-1]`"
+            )
+        message = f"`{tag.text}` links nothing, because {repair}"
         yield Finding(tag.path, tag.line, "earnest/unread-tag", tag.text, message)
 
 

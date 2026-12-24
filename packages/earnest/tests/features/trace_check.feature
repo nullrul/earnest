@@ -137,3 +137,17 @@ Feature: Trace check
       | web/element.tsx  | 2    |
       | web/extra.ts     | 2    |
       | web/open.ts      | 2    |
+
+  @earnest-scn-481
+  Scenario: A tag below a string that is never closed is a warning
+    Given these Python files:
+      | file          | text                                                                                                  |
+      | web/quote.py  | # [utest->shop-req-93]\nNAME = 'shop\n# [utest->shop-req-94]\n                                       |
+      | web/indent.py | if 1:\n        a = 1\n    b = 2\n# [utest->shop-req-94]\n                                           |
+      | web/sound.py  | """Show a tag.\n\n# [utest->shop-req-95]\n"""\nTEXT = "# [utest->shop-req-95]"\n                     |
+    When the coding agent runs earnest lint
+    Then the report adds only these findings to those of the project:
+      | rule               | level   | file          | line | subject              |
+      | earnest/orphaned   | error   | web/quote.py  | 1    | shop-req-93          |
+      | earnest/unread-tag | warning | web/indent.py | 4    | [utest->shop-req-94] |
+      | earnest/unread-tag | warning | web/quote.py  | 3    | [utest->shop-req-94] |

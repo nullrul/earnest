@@ -128,8 +128,7 @@ def _declarations(path: str, text: str) -> tuple[Declaration, ...]:
 
 
 def _unread(path: str, text: str) -> tuple[UnreadTag, ...]:
-    """Locate the tags that a TypeScript file holds outside every comment read there."""
+    """Locate the tags that a code file holds outside every comment read there."""
     suffix = PurePosixPath(path).suffix
-    if suffix not in TYPESCRIPT:
-        return ()
-    return tuple(UnreadTag(path, line.number, line.text) for line in typescript.unread(text, jsx=suffix == ".tsx"))
+    lines = typescript.unread(text, jsx=suffix == ".tsx") if suffix in TYPESCRIPT else python.unread(text)
+    return tuple(UnreadTag(path, line.number, line.text) for line in lines)

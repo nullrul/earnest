@@ -1,5 +1,7 @@
 """Tests for the Python host adapter."""
 
+import pytest
+
 from earnest.adapters import python
 from earnest.index import Line
 
@@ -28,6 +30,48 @@ def test_a_bad_dedent_keeps_the_comments_before_the_error():
 
 def test_a_nul_after_an_indented_bracket_stops_no_scan():
     assert python.scan("# [utest->shop-req-1]\n ]\n \0\n") == (Line(1, "# [utest->shop-req-1]"),)
+
+
+TAG = "# [utest->shop-req-1]\n"
+LOST = "[utest->shop-req-1]"
+
+
+# [utest->earnest-req-184]
+@pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        pytest.param(f"x = 'abc\n{TAG}y = 1\n{TAG}", [2, 4], id="quote"),
+        pytest.param(f"x = 'abc  {TAG}", [1], id="the line of the error"),
+        pytest.param(
+            f'x = """abc\n{TAG}def f():\n    """Doc."""\n{TAG}', [2, 5], id="quotes that pair with later ones"
+        ),
+        pytest.param(f'x = f"""abc\n{TAG}', [2], id="f-string"),
+        pytest.param(f"if 1:\n        x = 1\n    y = 2\n{TAG}", [4], id="indentation"),
+        pytest.param(f"'\n{TAG}", [2], id="no token at all"),
+        pytest.param(
+            f"y = '{TAG[:-1]}'\n{TAG}x = 'abc\nz = '[utest->shop-req-1]'\n{TAG}", [5], id="read or no comment"
+        ),
+        pytest.param("x = 'abc\n# [utest->shop] [utest->shop-req-1]\n", [2], id="no mark of an ID"),
+    ],
+)
+def test_each_tag_that_an_error_hides_is_unread_at_its_line(text, lines):
+    assert python.unread(text) == tuple(Line(number, LOST) for number in lines)
+
+
+# [utest->earnest-req-184]
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        TAG,
+        f'"""Doc.\n{TAG}"""\nx = "{TAG[:-1]}"\n',
+        f'x = (\n{TAG}y = """\n{TAG}"""\n',
+        f"def f(:\n    x = )\n{TAG}",
+    ],
+    ids=["empty", "comment", "strings", "open bracket", "no valid code"],
+)
+def test_a_file_whose_comments_are_all_read_has_no_unread_tag(text):
+    assert python.unread(text) == ()
 
 
 # [utest->earnest-req-143]
