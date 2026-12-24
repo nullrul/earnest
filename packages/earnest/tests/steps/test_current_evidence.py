@@ -77,7 +77,7 @@ def invoke(repo, monkeypatch, capsys):
                 if during_pytest:
                     during_pytest()
             done = launch(args, root, env, *over)
-            if report and "coverage" in args and "json" in args:
+            if report and args[3:4] == ["json"]:
                 assert done.returncode == 0
                 report(Path(args[args.index("-o") + 1]))
             return done

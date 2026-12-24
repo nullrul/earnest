@@ -26,6 +26,15 @@ if TYPE_CHECKING:
 
 
 _OBSERVER = Path(__file__).with_name("pytest_observer.py")
+# `coverage json`, without the sections of the functions and classes, which Earnest does not read. coverage.py repeats all
+# the contexts of a file in each of them, so the report of a large suite would not fit in memory.
+_REPORT = """\
+import sys
+from coverage.cmdline import main
+from coverage.python import PythonFileReporter
+PythonFileReporter.code_region_kinds = lambda _: []
+sys.exit(main(sys.argv[1:]))
+"""
 
 
 @dataclass(frozen=True)
@@ -467,7 +476,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         if bool(failing) != (done.returncode == pytest.ExitCode.TESTS_FAILED):
             msg = f"coverage: pytest exited {done.returncode} inconsistently with the reported failures"
             raise evidence.EvidenceError(msg)
-        command = [sys.executable, "-m", "coverage", "json", "--show-contexts", f"--rcfile={config}", "-o", str(report)]
+        command = [sys.executable, "-c", _REPORT, "json", "--show-contexts", f"--rcfile={config}", "-o", str(report)]
         if evidence._run(command, copy, env) != 0:
             msg = "coverage: could not read test contexts for the coverage report"
             raise evidence.EvidenceError(msg)

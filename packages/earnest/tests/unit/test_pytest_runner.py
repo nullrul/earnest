@@ -127,7 +127,7 @@ def _run_root_test(tmp_path, monkeypatch, junit, status=0, *, call="passed", cal
             )
             Path(env["PYTEST_EARNEST_OUTCOMES"]).write_text(phases, encoding="utf-8")
             return CompletedProcess(command, status, b"", b"")
-        assert command[1:4] == ["-m", "coverage", "json"]
+        assert command[2:4] == [pytest_runner._REPORT, "json"]
         lines = {"executed_lines": [2], "missing_lines": [], "contexts": {"2": [f"{_CURRENT}|{_ROOT_NODE}|run"]}}
         output = Path(command[command.index("-o") + 1])
         output.write_text(json.dumps({"files": {"test_slots.py": lines}}), encoding="utf-8")
@@ -251,3 +251,21 @@ def test_generated_bdd_case_excludes_its_wrapper_and_step_file(tmp_path):
     regions, hits = coverage._read_regions(tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
     assert regions == []
     assert hits == {_ROOT_NODE: frozenset()}
+
+
+def test_the_coverage_report_does_not_repeat_the_contexts_for_each_function_and_class(tmp_path, monkeypatch):
+    (tmp_path / "slots.py").write_text("class Slots:\n    def free(self):\n        return 1\n", encoding="utf-8")
+    (tmp_path / "test_slots.py").write_text(
+        "from slots import Slots\n\n\ndef test_free():\n    assert Slots().free() == 1\n", encoding="utf-8"
+    )
+    reports, read = [], pytest_runner.read_contexts
+
+    def keep(path, binding):
+        reports.append(json.loads(path.read_text(encoding="utf-8"))["files"]["slots.py"])
+        return read(path, binding)
+
+    monkeypatch.setattr(pytest_runner, "read_contexts", keep)
+    found = pytest_runner.run(tmp_path, [], _CURRENT)
+    (report,) = reports
+    assert not {"functions", "classes"} & report.keys()
+    assert found.files["slots.py"].contexts["3"] == ["test_slots.py::test_free|run"]
