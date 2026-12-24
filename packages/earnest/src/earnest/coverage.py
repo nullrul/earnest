@@ -77,9 +77,9 @@ def _enabled_plugins(options: list[str]) -> list[str]:
     args = iter(options)
     kept: list[str] = []
     for word in args:
-        option = word + next(args, "") if word == "-p" else word  # pytest reads `-pNAME` as `-p NAME`
-        if option not in {"-pno:cov", "-pno:pytest_cov", "-pno:pytest_cov.plugin"}:
-            kept.append(option)
+        pair = [word, next(args, "")] if word == "-p" else [word]
+        if "".join(pair) not in {"-pno:cov", "-pno:pytest_cov", "-pno:pytest_cov.plugin"}:  # also `-p NAME`
+            kept.extend(pair)
     return kept
 
 
@@ -118,7 +118,7 @@ def discover(
     result = pytest_runner.RunnerResult((), {}, (), set())
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
         copy = Path(temporary) / "tree"
-        if jest is None or _has_python(root):
+        if jest is None or _has_python(root, index.scope):
             evidence._copy(root, copy, index.scope)
             evidence.verify_inputs(copy, version, index.scope)
             folder = evidence.test_folder(copy)
@@ -151,8 +151,8 @@ def _with_regions(index: Index, regions: list[Region], bdd_nodes: tuple[BddNode,
     return replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes)
 
 
-def _has_python(root: Path) -> bool:
-    return any(path.endswith(".py") for path in evidence._project_paths(root, inputs_only=True))
+def _has_python(root: Path, scope: str) -> bool:
+    return any(path.endswith(".py") for path in evidence._project_paths(root, inputs_only=True, scope=scope))
 
 
 def _run_jest(root: Path, inputs: jest_runner.Inputs, binding: str) -> jest_runner.Result:

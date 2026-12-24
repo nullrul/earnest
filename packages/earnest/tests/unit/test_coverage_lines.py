@@ -117,7 +117,7 @@ def test_each_case_keeps_its_own_lines_under_its_whole_id():
     assert coverage._hits(contexts) == {node: {3}}
 
 
-# [utest->earnest-req-51]
+# [utest->earnest-req-4]
 def test_only_statements_common_to_every_load_are_shared():
     source = b"a = 1\ndef f():\n    return a\nb = 2\n"
     executed = {1: 1, 2: 2, 3: 3, 4: 4}

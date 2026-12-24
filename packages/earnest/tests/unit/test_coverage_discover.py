@@ -125,6 +125,19 @@ def test_each_runner_gets_this_attempt_and_a_private_copy_of_the_selected_scope(
 
 
 # [utest->earnest-req-33]
+def test_a_link_to_a_spec_of_the_selected_change_is_a_bound_input(tmp_path, pytest_runs, jest_runs):
+    # Nothing below a `reports` folder is an input of the main scope, so a link into the change is sound only while the
+    # change is selected.
+    spec = "openspec/changes/reports/specs/cap/spec.md"
+    root = project(tmp_path, {"web/sign.ts": "export const one = 1;\n", spec: "## ADDED Requirements\n"})
+    (root / "docs").mkdir()
+    (root / "docs/spec.md").symlink_to(f"../{spec}")
+    coverage.discover(root, replace(index_of(root), scope="change:reports"))
+    assert len(jest_runs) == 1
+    assert not pytest_runs
+
+
+# [utest->earnest-req-33]
 def test_an_attempt_is_bound_to_its_project(tmp_path, monkeypatch):
     monkeypatch.setattr(coverage, "uuid4", lambda: UUID(int=1))
     first = coverage.attempt_binding(tmp_path / "one", "v1")
@@ -284,9 +297,11 @@ def test_the_projects_pytest_options_stay_except_its_coverage_settings(tmp_path)
 def test_a_project_cannot_switch_off_the_coverage_plugin(tmp_path):
     off = [f"no:{name}" for name in ("cov", "pytest_cov", "pytest_cov.plugin")]
     addopts = [*(word for name in off for word in ("-p", name)), *(f"-p{name}" for name in off)]
-    addopts += ["-p", "no:randomly", "-pno:doctest", "-q", "-p"]
+    # An empty plugin name stays a word of its own, also for a `-p` at the end. Without it `-p` would take the next word.
+    addopts += ["-p", "no:randomly", "-pno:doctest", "-p", "", "-q", "-p"]
     text = f"[tool.pytest.ini_options]\naddopts = {addopts!r}\n"
-    assert options(tmp_path, "pyproject.toml", text) == ["-pno:randomly", "-pno:doctest", "-q", "-p"]
+    kept = ["-p", "no:randomly", "-pno:doctest", "-p", "", "-q", "-p", ""]
+    assert options(tmp_path, "pyproject.toml", text) == kept
 
 
 # [utest->earnest-req-33]
