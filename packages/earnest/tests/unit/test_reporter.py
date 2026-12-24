@@ -2,6 +2,7 @@
 
 import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -250,33 +251,6 @@ def test_missing_record_is_empty_with_the_slot_defaults(tmp_path):
     assert not (tmp_path / ".earnest").exists()  # reading writes nothing
 
 
-def test_a_symlinked_earnest_directory_is_neither_read_nor_written(tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / ".earnest").symlink_to(outside)
-    with pytest.raises(OSError, match=r"\.earnest"):
-        reporter.read_record(repo)
-    with pytest.raises(OSError, match=r"\.earnest"):
-        reporter.write_record(repo, Record())
-    assert list(outside.iterdir()) == []
-
-
-def test_a_symlinked_record_is_neither_read_nor_written_and_its_target_stays_unread(tmp_path):
-    target = tmp_path / "outside.bin"
-    target.write_bytes(b"\xff\xfe secret bytes")
-    repo = tmp_path / "repo"
-    (repo / ".earnest").mkdir(parents=True)
-    (repo / ".earnest" / "assessment.json").symlink_to(target)
-    for action in (lambda: reporter.read_record(repo), lambda: reporter.write_record(repo, Record())):
-        with pytest.raises(OSError, match=r"\.earnest/assessment\.json is a symlink") as error:
-            action()
-        assert "secret" not in str(error.value)
-    assert target.read_bytes() == b"\xff\xfe secret bytes"
-    assert (repo / ".earnest" / "assessment.json").is_symlink()
-
-
 def test_a_record_that_is_not_utf8_keeps_its_bytes_out_of_the_error(tmp_path):
     (tmp_path / ".earnest").mkdir()
     (tmp_path / ".earnest" / "assessment.json").write_bytes(b"\xff\xfe secret bytes")
@@ -387,7 +361,7 @@ def test_reporter_imports_no_earnest_module():
     assert not {name for name in names if name.startswith("earnest")}
 
 
-def test_invocation_names_the_evidence_layer_when_it_ran():
+def test_a_judged_run_names_all_three_layers():
     run = Run(model="stub:x", prompt="sha256:p", observations=())
     properties = sarif_run(reporter.sarif([], {}, run))["invocations"][0]["properties"]
     assert properties["layers"] == ["trace", "judge", "evidence"]
@@ -543,9 +517,10 @@ def test_assessment_rejects_arrays_in_object_slots_without_rewriting(tmp_path, v
     before = json.dumps(data).encode()
     path.write_bytes(before)
 
-    with pytest.raises(RecordError, match=r"\.earnest/assessment\.json.*object") as error:
+    with pytest.raises(RecordError) as error:
         reporter.read_record(tmp_path)
-    assert slot in str(error.value)
+    reason = f"TypeError: {slot} must be a JSON object"
+    assert str(error.value) == f".earnest/assessment.json is not an assessment record: {reason}"
     assert path.read_bytes() == before
 
 
@@ -589,6 +564,7 @@ def test_failed_version_3_migration_leaves_the_original_bytes_and_no_temporary_f
     def refuse(staged, target):
         assert target == path
         assert staged.parent == path.parent
+        assert re.fullmatch(r"assessment\.\w+\.tmp", staged.name)
         assert json.loads(staged.read_bytes())["version"] == 4
         assert path.read_bytes() == original
         raise PermissionError(target)

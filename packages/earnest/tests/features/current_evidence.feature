@@ -82,5 +82,13 @@ Feature: Check the current evidence before judging or reusing verdicts
   @earnest-scn-410
   Scenario: A record folder linked out of the project stops lint
     Given the repo maintainer has a project whose record folder links to a folder outside it
-    When the coding agent runs earnest lint on the linked project
+    When the coding agent runs earnest lint
     Then lint exits 2, names the symlink and leaves the outside folder unchanged
+    When the coding agent runs earnest check
+    Then check exits 2 with the same message and leaves the outside folder unchanged
+
+  @earnest-scn-411
+  Scenario: A record that repeats a key stops lint
+    Given the repo maintainer has a record that writes one key twice
+    When the coding agent runs earnest lint
+    Then lint exits 2, names the reason and leaves the record unchanged

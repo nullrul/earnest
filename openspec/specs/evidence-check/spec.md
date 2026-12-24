@@ -963,7 +963,7 @@ locks SHALL lock nothing in its place and write nothing.
 **Reason**: otherwise a link in the project would let a command change a file outside it, or trust a history from there.
 
 **Limit**: the last look for a link comes before the file is read or written. A link that another process puts there
-after that look is followed.
+after that look can be followed.
 
 #### Scenario: A record folder linked out of the project stops lint
 
@@ -973,3 +973,24 @@ after that look is followed.
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** lint exits 2 and names the symlink
 - **AND** the outside folder stays unchanged
+- **WHEN** the coding agent runs `earnest check` with an offline stub judge
+- **THEN** check exits 2 with the same message
+- **AND** the outside folder stays unchanged
+
+### Requirement: An assessment that cannot be read is refused
+
+`earnest-req-156`
+
+`earnest lint` and `earnest check` SHALL stop with exit 2 and the reason where the assessment does not parse, repeats a
+key or holds another value where a JSON object belongs, and SHALL leave it unchanged.
+
+**Reason**: a record read in part, or as empty, could credit what no check saved, or lose its history at the next write.
+
+#### Scenario: A record that repeats a key stops lint
+
+`earnest-scn-411`
+
+- **GIVEN** the repo maintainer has a record that writes one key twice
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** lint exits 2 and names the reason
+- **AND** the record stays unchanged

@@ -3,17 +3,15 @@
 import fcntl
 import json
 import os
-import re
 from pathlib import Path
 
 import pytest
 
 from earnest import reporter
 from earnest.reporter import Finding, Record, RecordError, Run
-from tests.sarif import sarif_run
+from tests.sarif import record, sarif_run, write
 
 
-RECORD = ".earnest/assessment.json"
 EMPTY = {"judge": {"requirements": {}}, "evidence": {}}
 CHANGE = "change:first"
 OVERRIDE = "change:first cannot override the assessment version or scopes"
@@ -23,15 +21,25 @@ NOT_A_RECORD = "the file is not a JSON object with a version"
 
 def seed(root, data):
     """Write data, as JSON unless it is text already, to the record under root, and return the file and its bytes."""
-    path = root / RECORD
-    path.parent.mkdir(parents=True)
-    path.write_bytes((data if isinstance(data, str) else json.dumps(data)).encode())
+    write(root, reporter.RECORD, data if isinstance(data, str) else json.dumps(data))
+    path = root / reporter.RECORD
     return path, path.read_bytes()
 
 
 def scoped(**view):
     """Return a version 4 record whose one change holds view over the empty slots."""
     return {"version": 4, **EMPTY, "changeScopes": {CHANGE: {**EMPTY, **view}}}
+
+
+def test_a_scope_that_is_no_change_scope_is_refused_by_read_and_write_and_creates_nothing(tmp_path):
+    for action in (
+        lambda: reporter.read_record(tmp_path, "first"),
+        lambda: reporter.write_record(tmp_path, Record(scope="first")),
+    ):
+        with pytest.raises(RecordError) as error:
+            action()
+        assert str(error.value) == ".earnest/assessment.json has an invalid change scope: 'first'"
+    assert list(tmp_path.iterdir()) == []
 
 
 # [utest->earnest-req-141]
@@ -61,7 +69,7 @@ def test_each_kind_of_note_is_counted_in_the_log_and_at_the_end_of_the_summary()
     assert summary.splitlines()[-1] == "findings: 5, errors: 1, pending: 1, equivalent: 2, unmutable: 1"
 
 
-# [utest->earnest-req-34]
+# [utest->earnest-req-156]
 @pytest.mark.parametrize("key", ["first", "change:"])
 def test_a_record_with_a_key_that_is_no_change_scope_is_refused_by_read_and_write(tmp_path, key):
     path, before = seed(tmp_path, {"version": 4, **EMPTY, "changeScopes": {key: EMPTY}})
@@ -84,7 +92,7 @@ def test_reading_without_a_selection_gives_main_and_nothing_of_a_change(tmp_path
     )
 
 
-# [utest->earnest-req-34]
+# [utest->earnest-req-156]
 @pytest.mark.parametrize(
     ("data", "reason"),
     [
@@ -115,15 +123,6 @@ def test_reading_without_a_selection_gives_main_and_nothing_of_a_change(tmp_path
         ),
         pytest.param(scoped(version=4), f"TypeError: {OVERRIDE}", id="a change with a version"),
         pytest.param(scoped(mainVersion=3), f"TypeError: {OVERRIDE}", id="a change with a main version"),
-        pytest.param({"version": 4, **EMPTY, "judge": []}, "TypeError: judge must be a JSON object", id="judge"),
-        pytest.param(
-            {"version": 4, **EMPTY, "judge": {"requirements": []}},
-            "TypeError: judge.requirements must be a JSON object",
-            id="requirements",
-        ),
-        pytest.param(
-            {"version": 4, **EMPTY, "evidence": []}, "TypeError: evidence must be a JSON object", id="evidence"
-        ),
     ],
 )
 def test_an_unusable_record_is_refused_with_its_reason_and_left_as_it_is(tmp_path, data, reason):
@@ -146,34 +145,17 @@ def test_a_judge_without_any_cached_requirement_is_read_as_a_miss(tmp_path):
 # [utest->earnest-req-34]
 def test_a_version_4_record_keeps_extensions_named_like_the_parts_that_version_1_had(tmp_path):
     extensions = {"runs": [1], "bodies": [2], "coverage": [3], "calibration": [4]}
-    path, _ = seed(tmp_path, {"version": 4, **EMPTY, **extensions})
-    record = reporter.read_record(tmp_path)
-    assert record.extra == extensions
-    reporter.write_record(tmp_path, record)
-    assert json.loads(path.read_bytes()) == {"version": 4, **EMPTY, **extensions}
+    seed(tmp_path, {"version": 4, **EMPTY, **extensions})
+    loaded = reporter.read_record(tmp_path)
+    assert loaded.extra == extensions
+    reporter.write_record(tmp_path, loaded)
+    assert record(tmp_path) == {"version": 4, **EMPTY, **extensions}
 
 
 # [utest->earnest-req-34]
-def test_a_write_stages_the_whole_record_in_a_temporary_file_beside_the_old_one(tmp_path, monkeypatch):
-    path, before = seed(tmp_path, {"version": 3, **EMPTY})
-    replace = Path.replace
-    staged = []
-
-    def watch(source, target):
-        staged.append((source, json.loads(source.read_bytes()), path.read_bytes()))
-        return replace(source, target)
-
-    monkeypatch.setattr(Path, "replace", watch)
-    reporter.write_record(tmp_path, Record())
-    ((source, content, old),) = staged
-    assert source.parent == path.parent
-    assert re.fullmatch(r"assessment\.\w+\.tmp", source.name)
-    assert content == {"version": 4, **EMPTY}
-    assert old == before
-
-
-# [utest->earnest-req-34]
-def test_an_interrupt_right_after_the_replacement_stays_an_interrupt(tmp_path, monkeypatch):
+def test_an_interrupt_after_the_replacement_leaves_the_migrated_record_whole_and_no_temporary_file(
+    tmp_path, monkeypatch
+):
     path, _ = seed(tmp_path, {"version": 3, **EMPTY})
     replace = Path.replace
 
@@ -184,7 +166,7 @@ def test_an_interrupt_right_after_the_replacement_stays_an_interrupt(tmp_path, m
     monkeypatch.setattr(Path, "replace", interrupt)
     with pytest.raises(KeyboardInterrupt):
         reporter.write_record(tmp_path, Record())
-    assert json.loads(path.read_bytes()) == {"version": 4, **EMPTY}
+    assert record(tmp_path) == {"version": 4, **EMPTY}
     assert list(path.parent.iterdir()) == [path]
 
 
@@ -226,7 +208,7 @@ def test_a_write_locks_only_the_record_folder_itself_even_if_it_is_swapped(tmp_p
 
 
 # [utest->earnest-req-155]
-@pytest.mark.parametrize("linked", [".earnest", RECORD])
+@pytest.mark.parametrize("linked", [".earnest", reporter.RECORD])
 def test_a_symlinked_record_folder_or_record_is_refused_by_read_and_write(tmp_path, linked):
     path, before = seed(tmp_path / "outside", {"version": 4, **EMPTY})
     repo = tmp_path / "repo"
@@ -236,5 +218,6 @@ def test_a_symlinked_record_folder_or_record_is_refused_by_read_and_write(tmp_pa
         with pytest.raises(OSError, match="is a symlink") as error:
             action()
         assert str(error.value) == f"{linked} is a symlink; the record must lie in the repository"
+    assert (repo / linked).is_symlink()
     assert path.read_bytes() == before
     assert list(path.parent.iterdir()) == [path]
