@@ -477,7 +477,7 @@ def _blobs(root: Path, names: Sequence[str]) -> list[bytes | None]:
         line = answers.readline()
         if not line.endswith(b"\n"):
             return nothing
-        answer = line.split()
+        answer = line.removesuffix(b"\n").split(b" ")
         if len(answer) == 3 and answer[2].isdigit():  # noqa: PLR2004 # an object: its id, its type and its size
             data = answers.read(int(answer[2]))
             if answers.read(1) != b"\n":

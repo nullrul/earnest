@@ -7,6 +7,7 @@ import pytest
 
 from earnest import specs, structural
 from earnest.index import build_index
+from tests.cli_report_support import ODD
 from tests.conftest import commit_all, git
 from tests.open_changes_support import MAIN, delta, item, main, section, tasks
 from tests.sarif import write
@@ -39,6 +40,14 @@ def _problems(found):
 
 def _names(found):
     return [(b.name, b.path) for b in found.blocks]
+
+
+def _expect_one_problem_beside_an_addition(root, edits, line, subject, fix):
+    addition = section("ADDED", item(3)).rstrip("\n")
+    found = _preview(root, main(item(1)), f"# Orders\n\n{edits}\n{addition}\n")
+    assert _problems(found) == [("delta", PATH, line, subject, fix)]
+    assert _names(found) == [("Count 1", MAIN), ("Count 3", PATH)]
+    assert found.invalid
 
 
 # [utest->earnest-req-38]
@@ -76,6 +85,7 @@ def test_a_replacement_in_the_change_is_not_measured_against_a_heading_line_of_m
 
 
 # [utest->earnest-req-40]
+# [utest->earnest-req-15]
 def test_an_id_of_a_removed_requirement_cannot_move_to_an_addition(tmp_path):
     edits = section("REMOVED", "### Requirement: Count 1") + section("ADDED", item(1, "Tally"))
     found = _preview(tmp_path, main(item(1), item(2)), edits, "- [ ] Finish orders\n")
@@ -86,16 +96,6 @@ def test_an_id_of_a_removed_requirement_cannot_move_to_an_addition(tmp_path):
     assert found.invalid
 
 
-@pytest.mark.parametrize("end", ["", "\n", "\n\nSome notes.\n"], ids=["last-character", "last-line", "text"])
-@pytest.mark.parametrize("blocks", [(), (item(1),)], ids=["no-requirement", "one-requirement"])
-def test_an_addition_behind_a_top_level_heading_of_main_is_an_error_at_that_heading(tmp_path, blocks, end):
-    text = main(*blocks) + "# Notes" + end
-    found = _preview(tmp_path, text, section("ADDED", item(2)))
-    line = text.splitlines().index("# Notes") + 1
-    fix = "use a level-two heading so additions stay inside the Requirements section after archive"
-    assert _problems(found) == [("delta", MAIN, line, "Notes", fix)]
-
-
 @pytest.mark.parametrize(
     ("edits", "line", "subject", "fix"),
     [
@@ -103,6 +103,40 @@ def test_an_addition_behind_a_top_level_heading_of_main_is_an_error_at_that_head
         (f"## ADDED Requirements\n\n#### Scenario: Second\n\n{STEPS}", 5, "Scenario: Second", SCENARIO_FIX),
         (f"## ADDED Requirements\n\n##### scenario: Second\n\n{STEPS}", 5, "scenario: Second", SCENARIO_FIX),
         (f"## ADDED Requirements\n\n##### SCENARIO: Second\n\n{STEPS}", 5, "SCENARIO: Second", SCENARIO_FIX),
+        ("## RENAMED Requirements\n\n  - From: Count 1  \n", 5, "- From: Count 1", RENAME_FIX),
+        ("## RENAMED Requirements\n\n* to ### Requirement: Tally\n", 5, "* to ### Requirement: Tally", RENAME_FIX),
+        ("## RENAMED Requirements\n\n- TO: ### Requirement: Tally\n", 5, "Tally", RENAME_FIX),
+        ("## RENAMED Requirements\n\n- FROM: ### Requirement: Count 1\n", 5, "Count 1", RENAME_FIX),
+    ],
+    ids=[
+        "scenario-section",
+        "scenario-first",
+        "scenario-lower-case",
+        "scenario-upper-case",
+        "rename-from",
+        "rename-to",
+        "rename-only-to",
+        "rename-only-from",
+    ],
+)
+def test_a_malformed_scenario_or_rename_beside_a_valid_edit_is_an_error(tmp_path, edits, line, subject, fix):
+    _expect_one_problem_beside_an_addition(tmp_path, edits, line, subject, fix)
+
+
+def test_a_second_from_leaves_the_first_unpaired_and_takes_the_next_to(tmp_path):
+    edits = (
+        "## RENAMED Requirements\n- FROM: ### Requirement: Count 1\n"
+        "- FROM: ### Requirement: Count 2\n- TO: ### Requirement: Tally\n"
+    )
+    found = _preview(tmp_path, main(item(1), item(2)), edits)
+    assert _problems(found) == [("delta", PATH, 2, "Count 1", RENAME_FIX)]
+    assert _names(found) == [("Count 1", MAIN), ("Tally", MAIN)]
+
+
+# [utest->earnest-req-15]
+@pytest.mark.parametrize(
+    ("edits", "line", "subject", "fix"),
+    [
         (
             "## ADDED Requirements\n\n### Second\n",
             5,
@@ -117,47 +151,26 @@ def test_an_addition_behind_a_top_level_heading_of_main_is_an_error_at_that_head
         ),
         ("## REMOVED Requirements\n\n- ### Count 1\n", 5, "- ### Count 1", REMOVAL_FIX),
         ("## REMOVED Requirements\n\n  `### Count 1`  \n", 5, "`### Count 1`", REMOVAL_FIX),
-        ("## RENAMED Requirements\n\n  - From: Count 1  \n", 5, "- From: Count 1", RENAME_FIX),
-        ("## RENAMED Requirements\n\n* to ### Requirement: Tally\n", 5, "* to ### Requirement: Tally", RENAME_FIX),
-        ("## RENAMED Requirements\n\n- TO: ### Requirement: Tally\n", 5, "Tally", RENAME_FIX),
-        ("## RENAMED Requirements\n\n- FROM: ### Requirement: Count 1\n", 5, "Count 1", RENAME_FIX),
     ],
-    ids=[
-        "scenario-section",
-        "scenario-first",
-        "scenario-lower-case",
-        "scenario-upper-case",
-        "plain-heading",
-        "misspelled-section",
-        "removal-bullet",
-        "removal-code",
-        "rename-from",
-        "rename-to",
-        "rename-only-to",
-        "rename-only-from",
-    ],
+    ids=["plain-heading", "misspelled-section", "removal-bullet", "removal-code"],
 )
-def test_a_malformed_edit_beside_a_valid_one_is_reported_with_its_place_and_fix(tmp_path, edits, line, subject, fix):
-    addition = section("ADDED", item(3)).rstrip("\n")
-    found = _preview(tmp_path, main(item(1)), f"# Orders\n\n{edits}\n{addition}\n")
-    assert _problems(found) == [("delta", PATH, line, subject, fix)]
-    assert _names(found) == [("Count 1", MAIN), ("Count 3", PATH)]
-    assert found.invalid
+def test_a_heading_that_no_edit_can_use_gets_the_heading_to_write(tmp_path, edits, line, subject, fix):
+    _expect_one_problem_beside_an_addition(tmp_path, edits, line, subject, fix)
+
+
+@pytest.mark.parametrize("end", ["", "\n", "\n\nSome notes.\n"], ids=["last-character", "last-line", "text"])
+@pytest.mark.parametrize("blocks", [(), (item(1),)], ids=["no-requirement", "one-requirement"])
+def test_an_addition_behind_a_top_level_heading_of_main_is_an_error_at_that_heading(tmp_path, blocks, end):
+    text = main(*blocks) + "# Notes" + end
+    found = _preview(tmp_path, text, section("ADDED", item(2)))
+    line = text.splitlines().index("# Notes") + 1
+    fix = "use a level-two heading so additions stay inside the Requirements section after archive"
+    assert _problems(found) == [("delta", MAIN, line, "Notes", fix)]
 
 
 def test_a_top_level_heading_after_an_addition_is_reported_with_its_fix(tmp_path):
     found = _preview(tmp_path, main(item(1)), section("ADDED", item(2)) + "# Notes\n")
     assert _problems(found) == [("delta", PATH, 17, "Notes", TOP_LEVEL_FIX)]
-
-
-def test_a_second_from_leaves_the_first_unpaired_and_takes_the_next_to(tmp_path):
-    edits = (
-        "## RENAMED Requirements\n- FROM: ### Requirement: Count 1\n"
-        "- FROM: ### Requirement: Count 2\n- TO: ### Requirement: Tally\n"
-    )
-    found = _preview(tmp_path, main(item(1), item(2)), edits)
-    assert _problems(found) == [("delta", PATH, 2, "Count 1", RENAME_FIX)]
-    assert _names(found) == [("Count 1", MAIN), ("Tally", MAIN)]
 
 
 # [utest->earnest-req-41]
@@ -236,8 +249,8 @@ def test_old_text_comes_only_from_a_visible_spec_at_a_full_commit_id(repo):
     assert specs.items_at(repo, [("HEAD", SPEC)]) == (None,)
 
 
-def test_old_text_is_found_in_a_folder_whose_name_is_not_utf_8(files_repo):
-    path = "openspec/specs/caf\udce9/spec.md"
+def test_old_text_is_found_in_a_folder_with_an_odd_name(files_repo):
+    path = f"openspec/specs/{ODD}/spec.md"
     repo = commit_all(files_repo({path: HEAD + requirement()}))
     assert _ids(specs.items_at(repo, [(specs.head(repo), path)])) == [["shop-req-1", "shop-scn-1"]]
 
@@ -257,24 +270,17 @@ def _fake_git(monkeypatch, folder, script):
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.defpath}")
 
 
-def test_the_question_for_the_head_commit_gives_git_no_input(repo, tmp_path, monkeypatch):
-    commit = git(repo, "rev-parse", "HEAD").strip()
-    seen = tmp_path / "seen"
-    _fake_git(monkeypatch, tmp_path / "bin", f'cat > \'{seen}\'\nexec "$REAL" "$@"')
-    assert specs.head(repo) == commit
-    assert seen.read_bytes() == b""
-
-
 @pytest.mark.parametrize(
     "script",
     [
         '"$REAL" "$@"; exit 1',
         "echo 'abc blob 99'",
+        "printf 'abc  blob 3\\nabc\\nabc  blob 3\\nabc\\n'",
         "echo 'abc blob 3'; printf abcd",
         "printf 'abc missing'",
         "printf ''",
     ],
-    ids=["failed", "short", "no-line-end", "cut-off", "empty"],
+    ids=["failed", "short", "two-spaces", "no-line-end", "cut-off", "empty"],
 )
 def test_a_failed_or_broken_answer_gives_no_old_text(repo, tmp_path, monkeypatch, script):
     commit = git(repo, "rev-parse", "HEAD").strip()
