@@ -24,6 +24,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from importlib.metadata import PackageNotFoundError, version
+from itertools import takewhile
+from operator import eq
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
@@ -1841,7 +1843,7 @@ def _line(change: Change) -> int:
     The offset is that of the first line where both versions differ, so comments above a `def` never shift it.
     """
     unchanged, changed = change.original.split("\n"), change.mutated.split("\n")
-    return change.first + len(os.path.commonprefix([changed, unchanged]))  # the lines that both start with
+    return change.first + len(list(takewhile(bool, map(eq, changed, unchanged))))  # the lines that both start with
 
 
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
