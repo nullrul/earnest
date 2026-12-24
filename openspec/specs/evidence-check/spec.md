@@ -338,9 +338,11 @@ Changed inputs SHALL block assessment replacement.
 
 `earnest-req-143`
 
-`earnest check` SHALL bind a tag in a Python or TypeScript file to the tests that start on the lines from the tag to the
-next group of tags, or to the end of the file. Two tags with no tag between them SHALL be in one group unless a line from
-the first one's to the one above the second holds code. Everything but a comment and white space SHALL be code.
+`earnest check` SHALL bind a tag in a Python or TypeScript file to the tests that start from its line to the next tag
+group or file end: top-level `def test…` functions, direct methods of top-level `class Test…`, and `test`, `it`,
+`xtest`, `xit` and `fit` calls, also `.only`, `.skip` and `.todo` of `test` and `it`. Tags with none between SHALL share
+a group unless a line from the first's to the one above the second holds code. All but comments and white space SHALL be
+code.
 
 #### Scenario: Only a comment separates two tags
 
@@ -358,7 +360,7 @@ the first one's to the one above the second holds code. Everything but a comment
 
 Below a tag, `earnest check` SHALL require a Jest case for each direct `fit` call, except inside the call of another case
 or of `earnestScenario`. It SHALL require none for `fit` in a file that imports a value of that name from anything but
-`@jest/globals`, or declares one with `function`, `class` or first in a `const`, `let` or `var`.
+`@jest/globals`, or declares one without `declare`, with `function`, `class` or first in a `const`, `let` or `var`.
 
 **Reason**: `fit` is Jest's name for a focused test and also a common name for a function, such as one that fits a model.
 A parameter named `fit`, or one declared later in `const a = 1, fit = 2`, is not recognised: the call then counts as

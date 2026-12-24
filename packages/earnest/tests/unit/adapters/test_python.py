@@ -13,6 +13,10 @@ def test_a_comment_after_a_lone_carriage_return_is_read_on_the_line_git_counts()
     assert python.scan("x = 1\r# [utest->shop-req-5]\n") == (Line(1, "# [utest->shop-req-5]"),)
 
 
+def test_code_lines_keep_what_came_before_a_tokenize_error():
+    assert python.code_lines("y = 1\nif 1:\n        x=1\n    y=2\n") == frozenset({1, 2, 3})
+
+
 # [utest->earnest-req-145]
 def test_a_file_that_stops_tokenizing_keeps_the_comments_before_the_error():
     assert python.scan("# [utest->shop-req-1]\ndef f(:\n    x = (\n") == (Line(1, "# [utest->shop-req-1]"),)
@@ -24,10 +28,6 @@ def test_a_bad_dedent_keeps_the_comments_before_the_error():
 
 def test_a_nul_after_an_indented_bracket_stops_no_scan():
     assert python.scan("# [utest->shop-req-1]\n ]\n \0\n") == (Line(1, "# [utest->shop-req-1]"),)
-
-
-def test_code_lines_keep_what_came_before_a_tokenize_error():
-    assert python.code_lines("y = 1\nif 1:\n        x=1\n    y=2\n") == frozenset({1, 2, 3})
 
 
 # [utest->earnest-req-143]
