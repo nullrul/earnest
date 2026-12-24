@@ -265,15 +265,20 @@ def test_interrupt_stops_the_active_compiler_and_preserves_partial_evidence(exam
 
 def test_validation_and_proof_check_share_one_deadline(example):
     folder = example.record("shared-budget")
-    deadline = time.time() + 5
+    budget = 8
+    deadline = time.time() + budget
     with _command(example, folder, "--deadline", str(deadline), pause=("--stdin", "-o")) as child:
         validation = _active(example, child, "--stdin")
-        # Consume three seconds of the original budget before letting the checker start.
+        # Consume all but two seconds of the original budget before letting the checker start.
         time.sleep(max(0, deadline - 2 - time.time()))
         validation.with_suffix(".resume").touch()
         build = _active(example, child, "-o")
         assert time.time() < deadline
-        result = _stopped(child, folder, build, deadline - time.time() + 1.5)
+        # A stop may wait 2 s for the group: a container's init can be slow to reap the ended compiler. A checker with a
+        # budget of its own would end later still.
+        latest = 2 + 1.5
+        assert latest < budget - 2
+        result = _stopped(child, folder, build, deadline - time.time() + latest)
     assert time.time() >= deadline
     assert "deadline" in " ".join(result["reasons"]).lower()
     assert result["validation"]["status"] == "verified"
