@@ -217,10 +217,8 @@ def _report(
     *,
     blocked: bool = False,
 ) -> _Result:
-    """Keep the same scope on every report, including stops before judgement."""
-    run = run or Run()
-    if index.scope != "main":
-        run = replace(run, scope=index.scope, requirements=_requirements(index))
+    """Keep the same scope on every report, including stops before judgement. The SARIF log leaves main's list out."""
+    run = replace(run or Run(), scope=index.scope, requirements=_requirements(index))
     summary = reporter.summary(findings, levels, run.comparison)
     code = int(index.invalid or any(f.level == "error" for f in findings))
     if blocked and not code:

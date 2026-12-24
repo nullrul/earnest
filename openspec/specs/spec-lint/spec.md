@@ -300,3 +300,60 @@ in a fence from the first loose indentation on. `earnest check` SHALL then exit 
 - **WHEN** the coding agent runs both commands with the change selected and a recording offline judge
 - **THEN** both commands report exactly one error, at the delta file and the line of the removal's section heading
 - **AND** both exit 1 with no test run and no judgement
+
+### Requirement: A command that cannot finish exits 2
+
+`earnest-req-157`
+
+`earnest lint` and `earnest check` SHALL exit 2 when stdout or stderr is closed, Ctrl-C, SIGTERM or SIGHUP interrupts
+them, a reader goes away or the result cannot be written. An interrupt SHALL unwind the run and say `interrupted`,
+and a failed write SHALL give its reason. A stream lost after the result SHALL keep the exit code. Only a default
+signal handler SHALL be replaced, and only for the run.
+
+**Reason**: otherwise a run that reported nothing could read as a pass, or leave its processes and copies behind.
+
+#### Scenario: A termination signal ends a run with exit 2
+
+`earnest-scn-412`
+
+- **GIVEN** the coding agent has a project with the signal handlers of a fresh process
+- **WHEN** `earnest lint` receives SIGTERM in one run and SIGHUP in another
+- **THEN** each run exits 2, says that it was interrupted and writes no log
+- **AND** the signal handlers are as they were before the run
+
+#### Scenario: A result that cannot be written ends with exit 2
+
+`earnest-scn-413`
+
+- **GIVEN** the CI pipeline has a project whose lint would exit 1
+- **WHEN** it runs `earnest lint` and the disk under its output is full
+- **THEN** lint exits 2 and stderr names the reason
+- **WHEN** it runs `earnest lint` and the reader of the log has gone away
+- **THEN** lint exits 2 without a message
+
+### Requirement: The commands explain themselves
+
+`earnest-req-158`
+
+`earnest --help`, `earnest lint --help` and `earnest check --help` SHALL say what each command and option does, and
+exit 0. `earnest` without a command SHALL run none: it SHALL print its usage and what is missing on stderr, and exit 2.
+
+**Reason**: the help is where the repo maintainer and the coding agent learn what a command runs and changes.
+
+#### Scenario: Help says what each command and option does
+
+`earnest-scn-414`
+
+- **GIVEN** the repo maintainer has a terminal
+- **WHEN** they ask `earnest`, `earnest lint` and `earnest check` for help
+- **THEN** the help names each command and each option and says what it does
+- **AND** each exits with code 0
+
+#### Scenario: A bare earnest is refused with its usage
+
+`earnest-scn-415`
+
+- **GIVEN** the coding agent has a project with specs
+- **WHEN** it runs `earnest` without a command
+- **THEN** stderr gives the usage and says that a command is required
+- **AND** it exits 2 and writes nothing on stdout
