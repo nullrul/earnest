@@ -9,10 +9,12 @@ import inspect
 import json
 import os
 import re
+import signal
 import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -114,6 +116,17 @@ class _Clock:
         monkeypatch.setattr(supervisor, "time", fake)
         return self
 
+    def expire_at(self, monkeypatch, marker):
+        """Set the clock to the deadline once the marker exists, and only once, so that later sleeps still pass."""
+        reached = []
+
+        def reach():
+            if marker.exists() and not reached:
+                reached.append(True)
+                self.leave(0)
+
+        return self.install(monkeypatch, reach)
+
 
 @pytest.fixture
 def local(files_repo, tmp_path, monkeypatch):
@@ -196,6 +209,12 @@ def _stray(check, *, first=False):
 def _extra_verdict(check, *, first=False, **change):
     row = {**check["verdicts"][0], **change}
     check["verdicts"].insert(0 if first else len(check["verdicts"]), row)
+
+
+def _timed(folder, seconds):
+    """Return what `_run` reads from a plan: the time left and the folder of the attempt."""
+    (folder / "out").mkdir()
+    return SimpleNamespace(remaining=lambda: seconds, folder=folder)
 
 
 def _behaving(tmp_path, monkeypatch, alter):
@@ -302,7 +321,7 @@ def test_the_records_of_an_attempt_stay_outside_the_project(local, tmp_path, whe
 # [utest->earnest-req-44]
 def test_a_stalled_worker_is_stopped_at_the_deadline(local, tmp_path):
     finished = tmp_path / "finished"
-    done = local.run(deadline=time.time() + 3, command=_sh('sleep 8; : > "$1"', "sh", str(finished)))
+    done = local.run(deadline=time.time() + 5, command=_sh('sleep 10; : > "$1"', "sh", str(finished)))
     assert (done.status, done.reasons) == ("Incomplete", (EXPIRED, NO_RESULT))
     assert not finished.exists()
 
@@ -311,7 +330,7 @@ def test_a_stalled_worker_is_stopped_at_the_deadline(local, tmp_path):
 def test_a_worker_is_stopped_when_less_than_a_second_is_left(local, tmp_path, monkeypatch):
     clock = _Clock().install(monkeypatch)
     clock.leave(0.1)
-    done = local.run(deadline=clock.deadline, command=_sh("sleep 0.6; echo 1 > count.txt"))
+    done = local.run(deadline=clock.deadline, command=_sh("sleep 5; echo 1 > count.txt"))
     assert done.status == "Incomplete"
     assert NO_RESULT in done.reasons
     assert _receipt(done)["worker_exit"] is None
@@ -372,13 +391,7 @@ def test_a_wall_clock_that_jumps_past_the_deadline_ends_the_attempt(local, tmp_p
 # [utest->earnest-req-44]
 def test_a_worker_that_ends_exactly_at_the_deadline_has_no_result(local, tmp_path, monkeypatch):
     ran = tmp_path / "ran"
-    clock = _Clock()
-
-    def reach():
-        if ran.exists():
-            clock.leave(0)
-
-    clock.install(monkeypatch, reach)
+    clock = _Clock().expire_at(monkeypatch, ran)
     done = local.run(deadline=clock.deadline, command=_sh('echo 1 > count.txt; : > "$1"', "sh", str(ran)))
     assert (done.status, done.reasons) == ("Incomplete", (EXPIRED, NO_RESULT))
     assert _receipt(done)["worker_exit"] is None
@@ -389,13 +402,7 @@ def test_no_validator_starts_once_the_deadline_is_reached(local, tmp_path, monke
     validated = tmp_path / "validated"
     first = _sh(': > "$1"; echo accepted', "sh", str(validated))
     second = _sh("echo accepted", "second-validator")
-    clock = _Clock()
-
-    def reach():
-        if validated.exists():
-            clock.leave(0)
-
-    clock.install(monkeypatch, reach)
+    clock = _Clock().expire_at(monkeypatch, validated)
     launched = []
     popen = subprocess.Popen
 
@@ -496,7 +503,7 @@ def test_an_input_changed_during_validation_stops_the_attempt_before_the_check(l
 
 # [utest->earnest-req-44]
 @pytest.mark.parametrize(("lock", "mode"), [(None, 0o755), ("050", 0o750)], ids=["left-open", "locked"])
-def test_restoring_the_assessment_keeps_the_folder_mode_and_only_unlocks_the_owner(local, lock, mode):
+def test_a_restore_adds_only_the_owners_permission_to_the_assessment_folder(local, lock, mode):
     write(local.project, RECORD, HONEST)
     folder = local.project / ".earnest"
     folder.chmod(0o755)
@@ -546,6 +553,96 @@ def test_an_assessment_lost_between_planning_and_launch_stops_the_attempt(local,
     done = local.run(command=_sh(': > "$1"', "sh", str(tmp_path / "ran")))
     assert (done.status, done.reasons) == ("Incomplete", (CHANGED,))
     assert not (tmp_path / "ran").exists()
+
+
+# [utest->earnest-req-44]
+@pytest.mark.parametrize(
+    ("argv", "seconds"),
+    [(("/earnest-absent/worker",), 5), (_sh("echo partial; exec sleep 5"), 0.2)],
+    ids=["cannot-start", "stalled"],
+)
+def test_a_process_without_a_terminal_result_hands_on_no_output(tmp_path, argv, seconds):
+    assert supervisor._run(argv, _timed(tmp_path, seconds)) == (None, b"")
+
+
+# [utest->earnest-req-44]
+def test_no_validator_runs_or_answers_after_a_declared_input_changed(local, tmp_path, monkeypatch):
+    verify = supervisor.outputs.verify
+    replies = []
+
+    def recorded(folder, expected, launch):
+        def answer(argv):
+            replies.append(launch(argv))
+            return replies[-1]
+
+        return verify(folder, expected, answer)
+
+    monkeypatch.setattr(supervisor.outputs, "verify", recorded)
+    first = _sh('echo more >> "$1"; echo accepted', "sh", str(local.reference))
+    second = _sh(': > "$1"; echo accepted', "sh", str(tmp_path / "second"))
+    done = local.run(
+        command=_sh("echo 1 > count.txt; echo 2 > other.txt"),
+        outputs=(local.output(ARTIFACT, first), local.output("other.txt", second)),
+    )
+    assert replies == [(0, b"accepted\n"), (None, b"")]
+    assert not (tmp_path / "second").exists()
+    assert (done.status, done.reasons) == ("Incomplete", ("Declared validator inputs changed",))
+
+
+# [utest->earnest-req-44]
+def test_a_deadline_read_as_reached_before_the_check_starts_no_check(local, monkeypatch):
+    """The wall clock is set back right after. The check must not start on the strength of a later reading."""
+    clock = _Clock()
+    turns = []  # the wall times that the next readings set
+
+    def turn():
+        if turns:
+            clock.wall = turns.pop(0)
+
+    clock.install(monkeypatch, turn)
+    changed = supervisor._changed
+    scans = []
+
+    def scan(plan, observed):
+        result = changed(plan, observed)
+        if not scans:  # the scan before the check: the next reading is at the deadline, the one after it is not
+            turns.extend([60.0, 0.0])
+        scans.append(result)
+        return result
+
+    monkeypatch.setattr(supervisor, "_changed", scan)
+    done = local.run(deadline=clock.deadline)
+    assert (done.status, done.reasons) == ("Incomplete", (NO_CHECK,))
+    assert not local.seen.exists()
+
+
+# [utest->earnest-req-44]
+def test_a_group_still_there_when_the_grace_ends_is_killed_without_one_more_wait(monkeypatch):
+    """A coarse clock can read exactly the end of the two seconds, and the grace is then over."""
+    now = [100.0]
+    signals = []
+
+    def signal_group(_group, sig):
+        if sig:
+            signals.append((sig, now[0]))
+
+    def tick(_seconds):
+        now[0] += 1.0
+
+    monkeypatch.setattr(supervisor, "os", SimpleNamespace(killpg=signal_group))
+    monkeypatch.setattr(supervisor, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=tick))
+    supervisor._stop(Mock(spec=subprocess.Popen, pid=12345))
+    assert signals == [(signal.SIGTERM, 100.0), (signal.SIGKILL, 102.0)]
+
+
+# [utest->earnest-req-44]
+def test_a_changed_assessment_is_reported_after_what_had_already_stopped_the_attempt(tmp_path):
+    write(tmp_path, RECORD, HONEST + " ")
+    plan = SimpleNamespace(project=tmp_path, assessment=_sha(HONEST.encode()), saved=HONEST.encode())
+    observed = supervisor._Observed(stops=["Attempt interrupted"])
+    supervisor._protect_assessment(plan, observed)
+    assert observed.stops == ["Attempt interrupted", CHANGED]
+    assert (tmp_path / RECORD).read_text() == HONEST
 
 
 # [utest->earnest-req-44]
