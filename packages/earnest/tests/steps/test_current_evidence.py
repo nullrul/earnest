@@ -12,7 +12,7 @@ from earnest import cli, evidence, judge, reporter
 from tests.bdd_support import pair
 from tests.conftest import commit_all, git
 from tests.judge_support import answer
-from tests.sarif import located, read, record, sarif_run, write
+from tests.sarif import located, read, record, run_earnest, sarif_run, write
 from tests.spec_text import SPEC, block, spec
 
 
@@ -467,3 +467,23 @@ def different_judge(checks):
     assert first.observations != second.observations
     assert all(row["reasoning"] == "second" for row in second.observations)
     assert all(not q.diffs and not q.gone and all(q.tagged.values()) for q in second.questions)
+
+
+@given("the repo maintainer has a project whose record folder links to a folder outside it", target_fixture="outside")
+def linked_record_folder(repo, tmp_path):
+    outside = tmp_path / "outside"
+    write(outside, "assessment.json", "not a record\n")
+    (repo / ".earnest").symlink_to(outside)
+    return outside
+
+
+@when("the coding agent runs earnest lint on the linked project", target_fixture="linked_lint")
+def lint_the_linked_project(repo):
+    return run_earnest(repo, "lint")
+
+
+@then("lint exits 2, names the symlink and leaves the outside folder unchanged")
+def linked_folder_is_refused(linked_lint, outside):
+    message = "earnest: .earnest is a symlink; the record must lie in the repository\n"
+    assert (linked_lint.returncode, linked_lint.stdout, linked_lint.stderr) == (2, "", message)
+    assert [(path.name, path.read_bytes()) for path in outside.iterdir()] == [("assessment.json", b"not a record\n")]

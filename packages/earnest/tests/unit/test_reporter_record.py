@@ -61,17 +61,16 @@ def test_each_kind_of_note_is_counted_in_the_log_and_at_the_end_of_the_summary()
     assert summary.splitlines()[-1] == "findings: 5, errors: 1, pending: 1, equivalent: 2, unmutable: 1"
 
 
-# [utest->earnest-req-38]
-def test_a_selection_that_names_no_change_is_refused_by_read_and_write(tmp_path):
-    message = ".earnest/assessment.json has an invalid change scope: 'first'"
-    for action in (
-        lambda: reporter.read_record(tmp_path, "first"),
-        lambda: reporter.write_record(tmp_path, Record(scope="first")),
-    ):
+# [utest->earnest-req-34]
+@pytest.mark.parametrize("key", ["first", "change:"])
+def test_a_record_with_a_key_that_is_no_change_scope_is_refused_by_read_and_write(tmp_path, key):
+    path, before = seed(tmp_path, {"version": 4, **EMPTY, "changeScopes": {key: EMPTY}})
+    for action in (lambda: reporter.read_record(tmp_path), lambda: reporter.write_record(tmp_path, Record())):
         with pytest.raises(RecordError) as error:
             action()
-        assert str(error.value) == message
-    assert list(tmp_path.iterdir()) == []
+        assert str(error.value) == f".earnest/assessment.json has an invalid change scope: {key!r}"
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
 
 
 # [utest->earnest-req-42]
@@ -189,7 +188,7 @@ def test_an_interrupt_right_after_the_replacement_stays_an_interrupt(tmp_path, m
     assert list(path.parent.iterdir()) == [path]
 
 
-# [utest->earnest-req-34]
+# [utest->earnest-req-155]
 @pytest.mark.parametrize("swapped_in", ["a link to a folder", "a file"])
 def test_a_write_locks_only_the_record_folder_itself_even_if_it_is_swapped(tmp_path, monkeypatch, swapped_in):
     repo = tmp_path / "repo"
@@ -224,3 +223,18 @@ def test_a_write_locks_only_the_record_folder_itself_even_if_it_is_swapped(tmp_p
         assert folder.read_bytes() == b"not a folder"
     else:
         assert list(outside.iterdir()) == []
+
+
+# [utest->earnest-req-155]
+@pytest.mark.parametrize("linked", [".earnest", RECORD])
+def test_a_symlinked_record_folder_or_record_is_refused_by_read_and_write(tmp_path, linked):
+    path, before = seed(tmp_path / "outside", {"version": 4, **EMPTY})
+    repo = tmp_path / "repo"
+    (repo / linked).parent.mkdir(parents=True)
+    (repo / linked).symlink_to(tmp_path / "outside" / linked)
+    for action in (lambda: reporter.read_record(repo), lambda: reporter.write_record(repo, Record(extra={"n": 1}))):
+        with pytest.raises(OSError, match="is a symlink") as error:
+            action()
+        assert str(error.value) == f"{linked} is a symlink; the record must lie in the repository"
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
