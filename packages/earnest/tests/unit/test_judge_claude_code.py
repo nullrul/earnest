@@ -493,6 +493,7 @@ INVALID = "malformed|invalid|missing|incomplete|json"
         (cli_result([]), INVALID),
         (cli_result(PAIR, stop_reason="max_tokens"), "truncat|incomplete|invalid|limit|stopped"),
         (cli_result(PAIR, stop_reason="refusal", result=RAW), "refus"),
+        (json.dumps(cli_result(PAIR))[:-1] + ', "cost": NaN}', INVALID),
         *[
             (duplicate(cli_result(PAIR), key), INVALID)
             for key in ("structured_output", "implemented", "result", "line")
@@ -518,6 +519,7 @@ def test_only_a_complete_unambiguous_success_envelope_counts(project, offline, r
         {**VERDICT, "result": "maybe"},
         {**VERDICT, "reasoning": " \t\n"},
         {**VERDICT, "reasoning": 1},
+        {**VERDICT, "reasoning": "\ud800"},
         {**VERDICT, "location": {"file": "src/a.py"}},
         {**VERDICT, "location": {"line": 3}},
         {**VERDICT, "location": {**VERDICT["location"], "column": 1}},
@@ -743,3 +745,90 @@ def test_a_failed_or_refused_comparison_cannot_supply_an_answer(project, offline
     offline.configure(response, code=code, stderr=RAW)
     with rejected(offline, diagnostic):
         model.change(judge.change_text(GREET_ITEM, NEW_TEXT))
+
+
+# [utest->earnest-req-37]
+def test_a_verdict_may_cite_the_first_line_of_a_region(project, offline):
+    first = {"implemented": answer(line=1), "tested": answer(file="tests/a.py", line=1)}
+    offline.configure(cli_result(first))
+    result = judge.load_model(MODEL, project).verdicts(rendered(project))
+    assert [fields[2:] for fields in result.values()] == [("src/a.py", 1), ("tests/a.py", 1)]
+
+
+# [utest->earnest-req-37]
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ("auth", cli_result(PAIR), 0, "Claude Code login check timed out"),
+        ("--print", cli_result(PAIR), 0, "Claude Code request timed out"),
+        (None, cli_result(PAIR), 7, "Claude Code request failed"),
+        (None, cli_result(PAIR, stop_reason="refusal"), 0, "Claude Code refused the request"),
+    ],
+)
+def test_each_failure_of_a_request_says_in_one_line_which_it_was(project, offline, monkeypatch, failure):
+    timed_out, reply, code, diagnostic = failure
+    run = subprocess.run
+
+    def maybe_time_out(args, **options):
+        if timed_out in args:
+            raise subprocess.TimeoutExpired(args, options["timeout"], stderr=RAW)
+        return run(args, **options)
+
+    monkeypatch.setattr(subprocess, "run", maybe_time_out)
+    offline.configure(reply, code=code, stderr=RAW)
+    model = judge.load_model(MODEL, project)
+    with pytest.raises(judge.claude_code.CLIError) as error:
+        model.verdicts(rendered(project))
+    assert str(error.value) == diagnostic
+
+
+INVALID_ANSWER = "Claude Code returned an invalid structured answer"
+
+
+# [utest->earnest-req-61]
+def test_the_equivalence_question_goes_to_the_selected_model_with_its_own_answer_format(project, offline):
+    offline.configure(
+        cli_result({"result": "equivalent", "reasoning": "the same behaviour"}), cli_result({"result": "equivalent"})
+    )
+    model = judge.load_model(MODEL, project)
+    assert model.equivalent("Is the mutant equivalent?") == ("equivalent", "the same behaviour")
+    _, request = calls(offline, "status", "print")
+    assert request["stdin"] == "Is the mutant equivalent?"
+    assert_request(
+        request,
+        object_schema(
+            result={"type": "string", "enum": ["equivalent", "not-equivalent"]}, reasoning={"type": "string"}
+        ),
+    )
+    with pytest.raises(judge.claude_code.CLIError) as error:
+        model.equivalent("Is the mutant equivalent?")
+    assert str(error.value) == INVALID_ANSWER
+
+
+# [utest->earnest-req-123]
+def test_the_question_about_code_with_nothing_to_mutate_is_answered_with_a_cited_test(project, offline):
+    tests = (Part("utest", "tests/a.py", 1, 4, "line 1"),)
+    offline.configure(cli_result(PAIR["tested"]), cli_result(PAIR["implemented"]))
+    model = judge.load_model(MODEL, project)
+    assert model.unmutable("shop-req-1", "Would the tests fail?", tests) == ("satisfied", "it does", "tests/a.py", 3)
+    _, request = calls(offline, "status", "print")
+    assert request["stdin"] == "Would the tests fail?"
+    assert_request(request, VERDICT_SCHEMA)
+    with pytest.raises(judge.claude_code.CLIError) as error:
+        model.unmutable("shop-req-1", "Would the tests fail?", tests)
+    assert str(error.value) == INVALID_ANSWER
+
+
+# [utest->earnest-req-26]
+def test_the_schema_fingerprint_covers_everything_that_frames_a_question_and_its_answer():
+    change = object_schema(answer={"type": "string", "enum": ["yes", "no"]}, reasoning={"type": "string"})
+    assert judge.claude_code.protocol(("implemented", "tested"), "sha256:of-the-change-prompt") == {
+        "batch": EXPECTED_BATCH,
+        "change_prompt": "sha256:of-the-change-prompt",
+        "change": change,
+        "verdicts": [
+            object_schema(implemented=VERDICT_SCHEMA, tested=VERDICT_SCHEMA),
+            object_schema(implemented=VERDICT_SCHEMA),
+            object_schema(tested=VERDICT_SCHEMA),
+        ],
+    }
