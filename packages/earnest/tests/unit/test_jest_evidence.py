@@ -106,10 +106,10 @@ def node(monkeypatch):
     fake.edit = measured_lines
     fake.programs = []
 
-    def process(command, root, env):
+    def process(command, root, env, *over):
         fake.programs.append(command)
         bridge = len(command) == 3 and command[1].endswith("jest_bridge.cjs")
-        return fake(command, root, env) if bridge else real(command, root, env)
+        return fake(command, root, env) if bridge else real(command, root, env, *over)
 
     monkeypatch.setattr(jest_runner.shutil, "which", lambda name: f"/tools/{name}")
     monkeypatch.setattr(evidence, "_process", process)
