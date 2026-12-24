@@ -32,6 +32,13 @@ Feature: Check the current evidence before judging or reusing verdicts
     Then both requirements cover the shared line and each covers only its own branch
     And the completed check reports and saves the mutation missed by the weaker test
 
+  @earnest-scn-380
+  Scenario: Only a comment separates two tags
+    Given the maintainer has a test below two tags with a comment between them and another test below a third tag
+    When the agent runs earnest check with the first test failing and then with only the second one failing
+    Then the first run reports the failure at the first two tags only
+    And the second run reports the failure at the third tag only
+
   @earnest-scn-59
   Scenario: Migration keeps compatible entries and refreshes a missing key
     Given the maintainer has a version 3 assessment with two compatible entries and an extension

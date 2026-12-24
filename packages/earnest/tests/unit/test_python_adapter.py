@@ -24,7 +24,7 @@ def test_third():
 '''
 
 
-# [utest->earnest-req-33]
+# [utest->earnest-req-143]
 def test_tags_with_no_code_between_them_cover_the_same_test_and_code_ends_a_tag(tmp_path):
     write(tmp_path, "tests/test_shop.py", TESTS)
     index = build_index(Specs(), adapters.scan(tmp_path))

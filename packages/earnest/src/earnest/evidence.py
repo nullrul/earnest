@@ -365,7 +365,7 @@ def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tu
             continue
         for region in index.regions_at(link.path, link.line):
             if region.target == link.target:
-                yield link, region.last  # tests count from the tag itself: regions of one id merge
+                yield link, region.last
 
 
 def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
@@ -500,7 +500,7 @@ def required_cases(root: Path, index: Index) -> tuple[RequiredCase, ...]:
     tagged = dict(_test_tags(root, index, _req_keys(index)))
     unbound = []
     named: dict[tuple[Id, str, str], RequiredCase] = {}
-    # Regions of adjacent tags for one requirement can overlap. Report each case at its nearest tag.
+    # Two tags of one group can name one requirement. Report each case at the nearest one.
     for link in sorted(index.links, key=lambda tag: tag.line):
         key = link.target, link.type
         if key not in needs:

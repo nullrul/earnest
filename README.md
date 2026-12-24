@@ -58,6 +58,11 @@ def test_initial():
     assert initial() == 1
 ```
 
+A tag covers each test below it, down to the next tag or the end of the file. A test is a `def test…` function at the top
+level of a Python file or directly in a top-level `class Test…`, and in TypeScript a `test`, `it`, `xtest`, `xit` or
+`fit` call, or `.only`, `.skip` or `.todo` of `test` or `it`. Tags with nothing but comments and blank lines between
+them cover the same tests. Put a test that needs no tag above the first one.
+
 Bind the feature to an executable test in `tests/test_counter_bdd.py`.
 
 ```python
@@ -447,6 +452,10 @@ else. If the tag is in a comment, rewrite the code before it, such as a regular 
 without `;`. A template that holds TypeScript for a test can cause the warning too: split the tag there, as in
 `` `[utest${""}->shop-req-12]` ``. A tag in an ordinary string that closes on its line never warns.
 
+Earnest takes a direct `fit` call for Jest's focused test, except inside another test or in a file that imports a `fit` of
+its own or declares one without `declare`. It does not see a parameter named `fit`, or one after the first in `const a = 1, fit = 2`: rename
+it.
+
 Earnest ignores the project's Jest and Babel settings, so JSX, decorators, path aliases, a DOM environment and setup files
 are unsupported. Babel removes types without checking them. Keep running `tsc` yourself.
 
@@ -751,6 +760,8 @@ unchanged and grants no project completion credit. Proving arbitrary application
 - Delete a `.earnest/.gitignore` that an earlier release wrote, and commit the record (see [Usage](#usage)).
 - Replace the retired `anthropic:<model>` selector with `claude-code:<full-id>` or select `stub:<path>` explicitly.
   Neither SDK nor stub verdicts satisfy a Claude Code request. Changing the requested model also requires fresh verdicts.
+- A tag no longer covers the tests below the next tag of the same ID. Each tag needs a test of its own, and a `tested`
+  override of a requirement with two such tags in a row needs the fingerprint that the next check prints.
 - Keep the existing record. Version 3 history belongs to main. Checking a change first preserves that history
   with `mainVersion: 3` until a completed main check migrates it. Lint leaves the record untouched.
 

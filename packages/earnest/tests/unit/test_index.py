@@ -148,6 +148,12 @@ def test_each_written_id_resolves_once_by_kind_and_number():
     }
 
 
+def test_the_index_carries_the_near_misses_and_problems_and_project_of_the_specs():
+    specs = Specs(project="shop")
+    index = build_index(specs, [])
+    assert (index.project, index.problems, index.near_misses) == ("shop", (), ())
+
+
 def source(tags, code, count, path="src/a.py"):
     """Return a source with a tag comment at each (line, id), code on the given lines, and count lines in all."""
     lines = tuple(Line(number, f"# [itest->{target}]") for number, target in tags)
@@ -161,6 +167,8 @@ def regions(*sources):
     return build_index(Specs(), list(sources)).regions
 
 
+# Each region holds the lines whose tests its tag covers.
+# [utest->earnest-req-143]
 def test_region_runs_from_a_tag_to_the_next_tag():
     found = regions(source([(1, "shop-req-1"), (5, "shop-req-2")], {2, 3, 4, 6, 7}, 8))
     assert found == (Region(A, "src/a.py", 1, 4), Region(B, "src/a.py", 5, 8))
@@ -178,21 +186,19 @@ def test_stacked_tags_share_the_region_that_follows():
     assert regions(on_code) == (Region(A, "src/a.py", 1, 1), Region(B, "src/a.py", 2, 5))
 
 
-def test_repeated_tags_for_one_id_union_their_regions():
-    joined = source([(1, "shop-req-1"), (4, "shop-req-1"), (7, "shop-req-2")], {2, 3, 5, 6, 8, 9}, 9)
-    assert regions(joined) == (Region(A, "src/a.py", 1, 6), Region(B, "src/a.py", 7, 9))
-    apart = source([(1, "shop-req-1"), (4, "shop-req-2"), (7, "shop-req-1")], {2, 3, 5, 6, 8, 9}, 9)
-    assert regions(apart) == (
-        Region(A, "src/a.py", 1, 3),
-        Region(B, "src/a.py", 4, 6),
-        Region(A, "src/a.py", 7, 9),
-    )
+def test_a_tag_of_the_same_id_ends_the_region_like_any_other():
+    found = regions(source([(1, "shop-req-1"), (4, "shop-req-1"), (7, "shop-req-2")], {2, 3, 5, 6, 8, 9}, 9))
+    assert found == (Region(A, "src/a.py", 1, 3), Region(A, "src/a.py", 4, 6), Region(B, "src/a.py", 7, 9))
+
+
+def test_an_id_named_twice_in_one_group_has_one_region():
+    assert regions(source([(1, "shop-req-1"), (2, "shop-req-1")], {3}, 3)) == (Region(A, "src/a.py", 1, 3),)
 
 
 def test_tags_in_different_files_never_share_a_region():
     one = source([(1, "shop-req-1")], {2}, 3, path="src/a.py")
     two = source([(1, "shop-req-1")], {2, 3}, 4, path="src/b.py")
-    assert regions(two, one) == (Region(A, "src/a.py", 1, 3), Region(A, "src/b.py", 1, 4))
+    assert regions(one, two) == (Region(A, "src/a.py", 1, 3), Region(A, "src/b.py", 1, 4))
 
 
 def test_regions_at_finds_the_regions_of_a_file_that_hold_a_line():
@@ -201,9 +207,3 @@ def test_regions_at_finds_the_regions_of_a_file_that_hold_a_line():
     assert index.regions_at("src/a.py", 7) == (Region(Id("shop", "req", 3), "src/a.py", 6, 8),)
     assert index.regions_at("src/b.py", 3) == ()
     assert build_index(Specs(), [source([(3, "shop-req-1")], {4}, 4)]).regions_at("src/a.py", 2) == ()
-
-
-def test_the_index_carries_the_near_misses_and_problems_and_project_of_the_specs():
-    specs = Specs(project="shop")
-    index = build_index(specs, [])
-    assert (index.project, index.problems, index.near_misses) == ("shop", (), ())

@@ -479,7 +479,7 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
         specs.items,
         tuple(links),
         tuple(misses),
-        tuple(sorted(regions, key=_region_order)),
+        tuple(regions),
         specs.problems,
         specs.project,
         scope=specs.scope,
@@ -493,16 +493,13 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
     )
 
 
-def _region_order(region: Region) -> tuple[str, int, str]:
-    return region.path, region.first, str(region.target)
-
-
 def _regions(source: Source, tags: Sequence[Link]) -> list[Region]:
     """Derive the regions of a file's tags by the Region rule.
 
     A tag governs the lines from itself to the next group of tags, or to the end of the file. Tags with no code line
     from one to the next are one group, and share the region that follows them, which starts at the group's first tag.
-    A code line on a tag's own line counts as code. The regions of one ID that overlap or touch merge into one.
+    A code line on a tag's own line counts as code. Regions of one ID that touch stay apart, since their tags can differ
+    in type.
     """
     groups: list[list[Link]] = []
     for tag in sorted(tags, key=lambda link: link.line):
@@ -510,24 +507,12 @@ def _regions(source: Source, tags: Sequence[Link]) -> list[Region]:
             groups[-1].append(tag)
         else:
             groups.append([tag])
-    spans: dict[Id, list[tuple[int, int]]] = {}
+    regions: list[Region] = []
     for group, after in pairwise([*groups, []]):
         last = after[0].line - 1 if after else max(source.line_count, group[-1].line)
-        for tag in group:
-            spans.setdefault(tag.target, []).append((group[0].line, last))
-    return [
-        Region(target, source.path, first, last) for target, found in spans.items() for first, last in _merge(found)
-    ]
-
-
-def _merge(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    merged: list[tuple[int, int]] = []
-    for first, last in sorted(spans):
-        if merged and first <= merged[-1][1] + 1:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
-        else:
-            merged.append((first, last))
-    return merged
+        targets = dict.fromkeys(tag.target for tag in group)
+        regions.extend(Region(target, source.path, group[0].line, last) for target in targets)
+    return regions
 
 
 def has_marks(text: str) -> bool:

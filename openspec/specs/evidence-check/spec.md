@@ -334,6 +334,47 @@ Changed inputs SHALL block assessment replacement.
 - **THEN** the command explains the ambiguous case or source, exits 2 and preserves the assessment
 - **AND** neither attempt judges, reuses verdicts or runs mutations
 
+### Requirement: A tag covers the tests down to the next tags
+
+`earnest-req-143`
+
+`earnest check` SHALL bind a tag in a Python or TypeScript file to the tests that start from its line to the next tag
+group or file end: top-level `def test…` functions, direct methods of top-level `class Test…`, and `test`, `it`,
+`xtest`, `xit` and `fit` calls, also `.only`, `.skip` and `.todo` of `test` and `it`. Tags with none between SHALL share
+a group unless a line from the first's to the one above the second holds code. All but comments and white space SHALL be
+code.
+
+#### Scenario: Only a comment separates two tags
+
+`earnest-scn-380`
+
+- **GIVEN** the repo maintainer has one test below the tags of two requirements, which only a comment and a blank line
+  separate, and below it a test with the tag of a third requirement
+- **WHEN** the coding agent runs `earnest check` with the first test failing, and again with only the second one failing
+- **THEN** the first run reports the failed test at the tags of the first two requirements only
+- **AND** the second run reports the failed test at the tag of the third requirement only
+
+### Requirement: A project's own fit is no Jest case
+
+`earnest-req-146`
+
+Below a tag, `earnest check` SHALL require a Jest case for each direct `fit` call, except inside the call of another case
+or of `earnestScenario`. It SHALL require none for `fit` in a file that imports a value of that name from anything but
+`@jest/globals`, or declares one without `declare`, with `function`, `class` or first in a `const`, `let` or `var`.
+
+**Reason**: `fit` is Jest's name for a focused test and also a common name for a function, such as one that fits a model.
+A parameter named `fit`, or one declared later in `const a = 1, fit = 2`, is not recognised: the call then counts as
+Jest's.
+
+#### Scenario: An imported fit adds no required case
+
+`earnest-scn-383`
+
+- **GIVEN** the coding agent has a passing Jest case below a tag, in a file that also calls an imported function `fit`
+- **WHEN** the coding agent runs `earnest check` with an offline judge, and again without the import
+- **THEN** the first run requires no case for the `fit` call and exits 0
+- **AND** the second run names the `fit` call as a required case without a result and exits 1
+
 ### Requirement: A completed check preserves compatible assessment history
 
 `earnest-req-34`

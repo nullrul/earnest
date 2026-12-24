@@ -42,6 +42,7 @@ from tests.jest_support import (
     SIGN_TEST,
     SUM,
     THRESHOLD,
+    UNIT,
     Case,
     Check,
     Fault,
@@ -53,6 +54,8 @@ from tests.jest_support import (
     heading,
     jest_case,
     jest_test,
+    one_cases,
+    one_project,
     python_test,
     requirement,
     short_timeout,
@@ -60,7 +63,7 @@ from tests.jest_support import (
     stopped,
     unsaved,
 )
-from tests.sarif import located, read
+from tests.sarif import located, read, write
 from tests.spec_text import SPEC, spec
 
 
@@ -877,3 +880,45 @@ def location_stops(project, attempts):
     for check in attempts.values():
         assert len(check.originals) == 1
         stopped(check, 2, project[1])
+
+
+# earnest-scn-383
+
+FIT_SOURCE = "export function fit(value: number): number {\n  return value + 1;\n}\n"
+FIT_IMPORT = 'import { fit } from "../src/unit";\n'
+FIT_SITE = Site("src/unit.ts", 2, "+")
+FIT_HELPER = "\nfunction two() {\n  return fit(1);\n}\n"
+
+
+@given(
+    "the coding agent has a passing Jest case below a tag, in a file that also calls an imported function fit",
+    target_fixture="project",
+)
+def own_fit(tmp_path):
+    project = one_project(tmp_path, FIT_SOURCE, FIT_IMPORT, "expect(two()).toBe(2);", "expect(fit(1)).toBe(2);")
+    write(project.root, UNIT, read(project.root, UNIT) + FIT_HELPER)
+    project.answers({FIRST: ("src/unit.ts", 2, UNIT)})
+    return project
+
+
+@when("the coding agent runs earnest check, and again without the import", target_fixture="checks")
+def with_and_without_the_import(project, capsys):
+    cases = one_cases((1, 2), (1, 2), sites=(FIT_SITE,), kills=(FIT_SITE,))
+    project.script(*cases)
+    first = project.check(capsys)
+    project.edit(UNIT, FIT_IMPORT, "")
+    project.script(*cases, fake=True)  # Jest itself would fail at the `fit` in the test
+    return first, project.check(capsys)
+
+
+@then("the first check requires no case for the fit call and exits 0")
+def own_fit_is_no_case(checks):
+    passed(checks[0], {FIRST: "evidenced"})
+
+
+@then("the second check names the fit call as a required case without a result and exits 1")
+def jests_fit_is_a_case(checks):
+    ((rule, place, message),) = errors(checks[1])
+    assert checks[1].result.code == 1
+    assert (rule, place) == ("earnest/evidence-failed", (UNIT, 2))
+    assert f"required test {UNIT}::8:10: missing result" in message

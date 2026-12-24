@@ -96,3 +96,10 @@ Feature: Measure and challenge TypeScript with each Jest case
     When the CI pipeline checks conflicting registrations or a transform that cannot identify original source
     Then each check explains the ambiguous case or source, exits 2 and preserves the assessment
     And neither attempt judges, reuses verdicts or runs mutations
+
+  @earnest-scn-383
+  Scenario: An imported fit adds no required case
+    Given the coding agent has a passing Jest case below a tag, in a file that also calls an imported function fit
+    When the coding agent runs earnest check, and again without the import
+    Then the first check requires no case for the fit call and exits 0
+    And the second check names the fit call as a required case without a result and exits 1

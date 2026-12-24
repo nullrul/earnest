@@ -121,3 +121,19 @@ Feature: Trace check
       | earnest/orphaned   | error   | web/read.ts     | 2    | shop-req-91          |
       | earnest/orphaned   | error   | web/read.tsx    | 2    | shop-req-91          |
       | earnest/unread-tag | warning | web/misread.ts  | 2    | [utest->shop-req-92] |
+
+  @earnest-scn-382
+  Scenario: Half-written files keep the tags below the gap
+    Given these files, which do not parse, each with a tag:
+      | file             | text                                                       |
+      | web/open.ts      | const a = { b: f(1;\n// [utest->shop-req-93]\n              |
+      | web/extra.ts     | f(1)) }\n// [utest->shop-req-93]\n                         |
+      | web/element.tsx  | const a = <p>it's<b>\n// [utest->shop-req-93]\n            |
+      | web/broken.py    | # [utest->shop-req-93]\nNAME = 'shop\n                     |
+    When the coding agent runs earnest lint
+    Then the report adds a link to each of these tags to the findings of the project:
+      | file             | line |
+      | web/broken.py    | 1    |
+      | web/element.tsx  | 2    |
+      | web/extra.ts     | 2    |
+      | web/open.ts      | 2    |
