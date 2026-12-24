@@ -144,7 +144,7 @@ def settle(
     Raises:
         OSError: a marked file cannot be read.
     """
-    marks, findings = _marks(index)
+    marks, findings = _marks(index, unmutable=False)
     accepted: set[_Key] = set()
     doubts: dict[_Key, str] = {}
     answers = rejections(index, slot)
@@ -251,7 +251,7 @@ def recorded(index: Index, levels: Mapping[str, str], slot: Mapping[str, object]
     """Return a note for each confirmed mark of a requirement that lint finds evidenced from the record."""
     return [
         _note(mark, row)
-        for (req, fingerprint), mark in _marks(index)[0].items()
+        for (req, fingerprint), mark in _marks(index, unmutable=False)[0].items()
         if levels.get(req) == "evidenced" and (row := confirmed(slot, req, fingerprint)) is not None
     ]
 
@@ -295,7 +295,7 @@ def _cites(row: Mapping[str, object], tests: Sequence[Region]) -> bool:
     return claude_code.validated_verdict(answer, tests) is not None
 
 
-def _marks(index: Index, *, unmutable: bool = False) -> tuple[dict[_Key, Mark], list[Finding]]:
+def _marks(index: Index, *, unmutable: bool) -> tuple[dict[_Key, Mark], list[Finding]]:
     """Return each mark of one sort by its requirement and fingerprint, and a `duplicate` for each repeat."""
     marks: dict[_Key, Mark] = {}
     found = []
