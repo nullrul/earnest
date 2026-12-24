@@ -19,6 +19,9 @@ _PROBLEMS: dict[str, tuple[RuleId, str]] = {
     "open-fence": ("earnest/open-fence", "is never closed"),
     "list-fence": ("earnest/open-fence", "opens a code fence on a list marker"),
     "loose-fence": ("earnest/open-fence", "is in a code fence that Markdown could end before it"),
+    "bad-feature": ("earnest/unread-feature", "is not valid Gherkin"),
+    "binary-feature": ("earnest/unread-tag", "holds a NUL byte, so it counts as binary"),
+    "no-examples": ("earnest/unread-feature", "has no usable examples"),
 }
 _BDD_TAG_ERRORS: dict[str, tuple[RuleId, str]] = {
     "no-id": ("earnest/no-id", "has no scenario ID"),
@@ -37,8 +40,9 @@ def needs(item: Item) -> tuple[str, ...]:
 def check(index: Index) -> list[Finding]:
     """Return the ID findings, in the order of the index; the reporter sorts them.
 
-    The spec reader's problems and near-misses, tags outside the comments read, repeated numbers, project names, links that resolve to no item, covers
-    that count toward nothing, missing covers and mismatched BDD scenarios.
+    What the spec and feature readers cannot take whole, near-misses, tags outside the comments read, repeated numbers,
+    project names, links that resolve to no item, covers that count toward nothing, missing covers and mismatched BDD
+    scenarios.
     """
     return [
         *_problems(index),
@@ -113,9 +117,16 @@ def _near_misses(index: Index) -> Iterator[Finding]:
 
 
 def _unread(index: Index) -> Iterator[Finding]:
-    """A tag that links nothing because no comment holds it could be a lost link or a test's own text, so it warns."""
+    """A tag that links nothing where it is could be a lost link, a test's own text or a group's name, so it warns."""
     for tag in index.unread:
-        if tag.path.endswith(".py"):
+        if tag.path.endswith(".feature"):
+            if index.project not in (None, tag.text.partition("-scn-")[0]):
+                continue
+            repair = (
+                "it is on the heading of a feature, a rule or an Examples table. Put it directly above the heading of the"
+                " scenario that it names, or remove it"
+            )
+        elif tag.path.endswith(".py"):
             repair = (
                 "Python cannot split this file into tokens. Correct the error above it, such as a string that is never"
                 " closed or a line that is indented wrongly. If the tag is text in a string, nothing is lost"

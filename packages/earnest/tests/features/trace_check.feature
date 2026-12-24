@@ -103,10 +103,12 @@ Feature: Trace check
       | earnest/unwanted      | tests/test_auth.py                | 13   |
 
   @earnest-scn-436
-  Scenario: Binary copies of tests and features change no finding
+  Scenario: Of the binary copies of tests and features only a feature is a finding
     Given a copy of a test file and of a feature file, each with a NUL byte
     When the coding agent runs earnest lint
-    Then the SARIF log is the same as without the copies
+    Then the report adds only these findings to those of the project:
+      | rule               | level   | file               | line | subject            |
+      | earnest/unread-tag | warning | tests/copy.feature | 3    | tests/copy.feature |
 
   @earnest-scn-381
   Scenario: A tag in a comment is read and one that no comment seems to hold is reported
@@ -151,3 +153,52 @@ Feature: Trace check
       | earnest/orphaned   | error   | web/quote.py  | 1    | shop-req-93          |
       | earnest/unread-tag | warning | web/indent.py | 4    | [utest->shop-req-94] |
       | earnest/unread-tag | warning | web/quote.py  | 3    | [utest->shop-req-94] |
+
+  @earnest-scn-482
+  Scenario: A feature file that the parser rejects is an error at its line
+    Given these feature files:
+      | file             | text                                                                                                       |
+      | web/open.feature | Feature: F\n  Scenario: A\n    Then a\n      """\n      text\n\n  @shop-scn-91\n  Scenario: B\n    Then b\n |
+      | web/line.feature | Feature: F\n  @shop-scn-92\n  a stray line\n  Scenario: A\n    Then a\n                                    |
+    When the coding agent runs earnest lint
+    And the coding agent runs earnest check with an offline judge
+    Then both runs exit with code 1
+    And both SARIF logs add only these errors to those of the project:
+      | rule                   | level | file             | line | subject          |
+      | earnest/unread-feature | error | web/line.feature | 3    | web/line.feature |
+      | earnest/unread-feature | error | web/open.feature | 10   | web/open.feature |
+
+  @earnest-scn-483
+  Scenario: A feature file in German is read with its tags
+    Given these feature files:
+      | file               | text                                                                                                                                        |
+      | web/german.feature | # language: de\nFunktionalität: F\n  @shop-scn-91\n  Szenario: Zahlen\n    Dann ist bezahlt\n\n  Szenario: Senden\n    Dann ist gesendet\n |
+    When the coding agent runs earnest lint
+    Then the report adds only these findings to those of the project:
+      | rule             | level | file               | line | subject     |
+      | earnest/no-id    | error | web/german.feature | 7    | Senden      |
+      | earnest/orphaned | error | web/german.feature | 3    | shop-scn-91 |
+
+  @earnest-scn-484
+  Scenario: An outline without a case to run is an error at its heading
+    Given these feature files:
+      | file                | text                                                                                                                  |
+      | web/outline.feature | Feature: F\n  @shop-scn-91\n  Scenario Outline: Read <a>\n    Then I see <a>\n    Examples:\n      \| a \|\n               |
+    When the coding agent runs earnest lint
+    Then the report adds only these findings to those of the project:
+      | rule                   | level | file                | line | subject     |
+      | earnest/orphaned       | error | web/outline.feature | 2    | shop-scn-91 |
+      | earnest/unread-feature | error | web/outline.feature | 3    | Read <a>    |
+
+  @earnest-scn-485
+  Scenario: A scenario ID on another heading of a feature file is a warning
+    Given these feature files:
+      | file               | text                                                                                                                                                                                                                                                                |
+      | web/groups.feature | @shop-scn-92 @slow\nFeature: F\n  @shop-scn-93 @other-scn-1\n  Rule: R\n    @shop-scn-91\n    Scenario Outline: Read <a>\n      Then I see <a>\n      @shop-scn-94\n      Examples:\n        \| a \|\n        \| 1 \|\n |
+    When the coding agent runs earnest lint
+    Then the report adds only these findings to those of the project:
+      | rule               | level   | file               | line | subject     |
+      | earnest/orphaned   | error   | web/groups.feature | 5    | shop-scn-91 |
+      | earnest/unread-tag | warning | web/groups.feature | 1    | shop-scn-92 |
+      | earnest/unread-tag | warning | web/groups.feature | 3    | shop-scn-93 |
+      | earnest/unread-tag | warning | web/groups.feature | 8    | shop-scn-94 |

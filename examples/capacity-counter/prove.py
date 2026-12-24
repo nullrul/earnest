@@ -17,7 +17,7 @@ import pytest
 import validate
 from earnest import lean, outputs, specs, supervisor
 from earnest.adapters import gherkin
-from earnest.index import Source, build_index, digest
+from earnest.index import build_index, digest
 
 ROOT = Path(__file__).resolve().parent
 _MISSING = ROOT / ".no-lean"
@@ -169,8 +169,7 @@ class _Observer:
         self.identity = {"binding": plan["binding"], "build": proof["build"]}
         self.planned = {case["node"]: case["id"] for case in plan["cases"]}
         # Pair the verified copy before pytest-bdd turns repeated tags into a set.
-        claims = gherkin.scan(_FEATURE, Path(_FEATURE).read_text(encoding="utf-8"))
-        feature = Source(_FEATURE, (), scenarios=claims)
+        feature = gherkin.scan(_FEATURE, Path(_FEATURE).read_text(encoding="utf-8"))
         links = build_index(specs.read(ROOT), [feature]).pairing
         self.scenarios = {
             (pair.case.line, pair.case.title): str(pair.scenario.id)

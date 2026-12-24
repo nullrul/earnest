@@ -57,7 +57,7 @@ def test_a_subfolder_that_cannot_be_listed_stops_the_scan_instead_of_being_left_
 # [utest->earnest-req-8]
 def test_a_byte_order_mark_or_a_byte_that_is_not_utf_8_hides_no_link(tmp_path):
     (tmp_path / "a.py").write_bytes(b"\xef\xbb\xbf# [utest->shop-req-1]\n# caf\xe9 [utest->shop-req-2]\n")
-    (tmp_path / "b.feature").write_bytes(b"\xef\xbb\xbf@shop-scn-1\nScenario: Caf\xe9\n")
+    (tmp_path / "b.feature").write_bytes(b"\xef\xbb\xbfFeature: F\n@shop-scn-1\nScenario: Caf\xe9\n")
     assert links(tmp_path) == [("a.py", 1, "shop-req-1"), ("a.py", 2, "shop-req-2")]
     (scenario,) = [case for source in adapters.scan(tmp_path) for case in source.scenarios]
     assert [tag.text for tag in scenario.tags] == ["shop-scn-1"]
@@ -108,7 +108,7 @@ Feature: Orders
 
 # [utest->earnest-req-1]
 def test_each_scenario_and_tag_of_a_feature_file_is_read_at_its_own_line():
-    found = gherkin.scan("tests/orders.feature", FEATURE_TEXT)
+    found = gherkin.scan("tests/orders.feature", FEATURE_TEXT).scenarios
     assert [(case.path, case.line, case.title, [(tag.number, tag.text) for tag in case.tags]) for case in found] == [
         ("tests/orders.feature", 8, "Pay", [(6, "shop-scn-1")]),
         ("tests/orders.feature", 20, "Cancel", [(19, "shop-scn-2")]),

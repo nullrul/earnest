@@ -84,7 +84,8 @@ def scan(root: Path) -> list[Source]:
     """Scan Python, TypeScript and Gherkin files in project path order.
 
     Hidden and generated folders, mutmut's own `mutants`, virtual environments and nested projects are left out, and so
-    are symlinks and binary files with a NUL byte in the first 8000 bytes. Code files need an ID mark.
+    are symlinks and binary files with a NUL byte in the first 8000 bytes. Only a feature file among those is a problem
+    to report. Code files need an ID mark.
     Read feature files even without marks to find untagged scenarios. Decode UTF-8, dropping a byte order mark
     and replacing invalid bytes.
 
@@ -101,11 +102,11 @@ def scan(root: Path) -> list[Source]:
 
 def _source(path: str, data: bytes, adapter: _Adapter | None) -> Source | None:
     """Decode a supported file once. Only code adapters use the ID mark filter."""
-    if b"\0" in data[:8000]:
-        return None
+    if (nul := data.find(b"\0", 0, 8000)) >= 0:
+        return gherkin.binary(path, data[:nul]) if adapter is None else None
     text = data.decode("utf-8-sig", errors="replace")
     if adapter is None:
-        return Source(path, (), scenarios=gherkin.scan(path, text))
+        return gherkin.scan(path, text)
     if not has_marks(text):
         return None
     scan_lines, code_lines = adapter
