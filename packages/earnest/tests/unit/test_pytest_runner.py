@@ -46,6 +46,24 @@ def test_outcomes_keep_full_node_ids_and_individual_phase_results(tmp_path):
     )
 
 
+def test_the_coverage_report_does_not_repeat_the_contexts_for_each_function_and_class(tmp_path, monkeypatch):
+    (tmp_path / "slots.py").write_text("class Slots:\n    def free(self):\n        return 1\n", encoding="utf-8")
+    (tmp_path / "test_slots.py").write_text(
+        "from slots import Slots\n\n\ndef test_free():\n    assert Slots().free() == 1\n", encoding="utf-8"
+    )
+    reports, read = [], pytest_runner.read_contexts
+
+    def keep(path, binding):
+        reports.append(json.loads(path.read_text(encoding="utf-8"))["files"]["slots.py"])
+        return read(path, binding)
+
+    monkeypatch.setattr(pytest_runner, "read_contexts", keep)
+    found = pytest_runner.run(tmp_path, [], _CURRENT)
+    (report,) = reports
+    assert not {"functions", "classes"} & report.keys()
+    assert found.files["slots.py"].contexts["3"] == ["test_slots.py::test_free|run"]
+
+
 # [utest->earnest-req-33]
 def test_a_passing_call_from_an_earlier_attempt_cannot_complete_the_same_case(tmp_path):
     report = tmp_path / "outcomes.jsonl"
@@ -251,21 +269,3 @@ def test_generated_bdd_case_excludes_its_wrapper_and_step_file(tmp_path):
     regions, hits = coverage._read_regions(tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
     assert regions == []
     assert hits == {_ROOT_NODE: frozenset()}
-
-
-def test_the_coverage_report_does_not_repeat_the_contexts_for_each_function_and_class(tmp_path, monkeypatch):
-    (tmp_path / "slots.py").write_text("class Slots:\n    def free(self):\n        return 1\n", encoding="utf-8")
-    (tmp_path / "test_slots.py").write_text(
-        "from slots import Slots\n\n\ndef test_free():\n    assert Slots().free() == 1\n", encoding="utf-8"
-    )
-    reports, read = [], pytest_runner.read_contexts
-
-    def keep(path, binding):
-        reports.append(json.loads(path.read_text(encoding="utf-8"))["files"]["slots.py"])
-        return read(path, binding)
-
-    monkeypatch.setattr(pytest_runner, "read_contexts", keep)
-    found = pytest_runner.run(tmp_path, [], _CURRENT)
-    (report,) = reports
-    assert not {"functions", "classes"} & report.keys()
-    assert found.files["slots.py"].contexts["3"] == ["test_slots.py::test_free|run"]
