@@ -180,7 +180,7 @@ Feature: Trace check
       | earnest/orphaned | error | web/german.feature | 3    | shop-scn-91 |
 
   @earnest-scn-484
-  Scenario: An outline without a case to run is an error at its heading
+  Scenario: An outline whose Examples have no row is an error at its heading
     Given these feature files:
       | file                | text                                                                                                                  |
       | web/outline.feature | Feature: F\n  @shop-scn-91\n  Scenario Outline: Read <a>\n    Then I see <a>\n    Examples:\n      \| a \|\n               |

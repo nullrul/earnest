@@ -164,16 +164,22 @@ a later one, which hides the tags between them. It is a warning, because a strin
 
 `earnest-req-185`
 
-`earnest lint` and `earnest check` SHALL read the scenarios of a `.feature` file, in any language of Gherkin, and the
-tags on them with the parser of pytest-bdd. If the parser rejects the file, they SHALL report an
-`earnest/unread-feature` error at the line it names. They SHALL report the same error at the heading of each outline or
-scenario with Examples that gives no case to run.
+`earnest lint` and `earnest check` SHALL read `.feature` files in any Gherkin language with the parser of pytest-bdd.
+They SHALL report an `earnest/unread-feature` error at the line the parser names if it rejects a file, and at the
+heading of an outline, or scenario with Examples, that they cannot credit: no table, a table without a row, a `<name>`
+without a column, an unnamed or repeated column, text after a row's last `|`, or two rows with the same rendered title
+and steps.
 
 **Reason**: a second grammar differs from the one that runs the file, and a scenario or tag that is lost that way
-vanishes without a trace. It is an error, because nothing in a rejected file can run under pytest-bdd. If a
-test binds that file, pytest stops, and `earnest check` ends with exit 2 and the error of pytest-bdd instead of a report.
-Earnest is more lenient in one place: it drops a byte order mark. A file with a NUL byte near its start is binary, and
-[`earnest-req-165`](#requirement-a-binary-file-is-not-scanned) covers it.
+vanishes without a trace. It is an error, because nothing in a rejected file can run under pytest-bdd. If a test binds
+that file, pytest stops, and `earnest check` ends with exit 2 and the error of pytest-bdd instead of a report.
+pytest-bdd can still run an outline that Earnest cannot credit, for example once with `<name>` as plain text. Earnest
+could then not tell which row ran, or would credit a row that lost a cell.
+
+Earnest reads four kinds of file that pytest-bdd refuses, and reports none of them for that: a file with a byte order
+mark, a file with a byte that is not UTF-8, a file with `And`, `But` or `*` as the first step of a scenario or
+background, and an empty file or one with only comments, which holds no scenario to lose. A file with a NUL byte near
+its start is binary, and [`earnest-req-165`](#requirement-a-binary-file-is-not-scanned) covers it.
 
 #### Scenario: A feature file that the parser rejects is an error at its line
 
@@ -194,7 +200,7 @@ Earnest is more lenient in one place: it drops a byte order mark. A file with a 
 - **WHEN** the coding agent runs `earnest lint`
 - **THEN** the report adds only the broken link at the tag and the missing ID at the heading of the other scenario
 
-#### Scenario: An outline without a case to run is an error at its heading
+#### Scenario: An outline whose Examples have no row is an error at its heading
 
 `earnest-scn-484`
 

@@ -105,12 +105,13 @@ Earnest reads feature files, in every language of Gherkin, with the parser that 
 `earnest/unread-feature` error, from lint and check alike, means that the parser rejects the file, so none of its
 scenarios count. Correct the line it names or the cause above it, such as a doc string that is never closed. If a test
 binds the file, pytest cannot collect that test, and check stops with exit 2 and the error of pytest-bdd. The same error
-at the heading of an outline means that its Examples give no case: a table has no row, a `<name>` has no column, a
-column name is missing or repeated, a row lacks its last `|`, or two rows render the same title and steps. A feature
-file for Jest follows the same rules. Earnest reads three kinds of file that pytest-bdd refuses, without a finding: with
-a byte order mark, with a byte that is not UTF-8, and with `And`, `But` or `*` as the first step of a scenario or
-background. A feature file with a NUL byte in its first 8000 bytes counts as binary: Earnest reads nothing from it and
-gives an `earnest/unread-tag` warning at that line.
+at the heading of an outline means that Earnest cannot credit its cases, even if pytest-bdd runs some: it has no
+Examples table, a table has no row, a `<name>` has no column, a column name is missing or repeated, a row has text after
+its last `|`, or two rows render the same title and steps. A feature file for Jest follows the same rules. Earnest reads
+four kinds of file that pytest-bdd refuses, and reports none of them for that: a file with a byte order mark, a file
+with a byte that is not UTF-8, a file with `And`, `But` or `*` as the first step of a scenario or background, and an
+empty file or one with only comments. A feature file with a NUL byte in its first 8000 bytes counts as binary: Earnest
+reads nothing from it and gives an `earnest/unread-tag` warning at that line.
 
 Keep test helpers separate from production files. Earnest excludes each binding, step and recognized
 decorator source from production hits. Prefer `functools.wraps` for decorators. A plain closure can
