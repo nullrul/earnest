@@ -402,7 +402,6 @@ def _check(
         model=model.id,
         prompt=judge.PROMPT_HASH,
         observations=tuple(judged.observations),
-        evidence=True,
         comparison=comparison,
     )
     return _report(index, levels, findings, run)

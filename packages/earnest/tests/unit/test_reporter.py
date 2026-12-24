@@ -388,7 +388,7 @@ def test_reporter_imports_no_earnest_module():
 
 
 def test_invocation_names_the_evidence_layer_when_it_ran():
-    run = Run(model="stub:x", prompt="sha256:p", observations=(), evidence=True)
+    run = Run(model="stub:x", prompt="sha256:p", observations=())
     properties = sarif_run(reporter.sarif([], {}, run))["invocations"][0]["properties"]
     assert properties["layers"] == ["trace", "judge", "evidence"]
     assert (properties["model"], properties["prompt"]) == ("stub:x", "sha256:p")
