@@ -780,6 +780,9 @@ and the output of the jobs say so too.
 with an unmet test out, and names it. The tests of that requirement then catch nothing, so this can only fail a listed
 requirement, never pass one.
 
+Only a requirement that the check can call evidenced can be guarded. One whose tests run a decorated function that
+[mutmut leaves out](#know-the-limit-of-mutation-checks) stays judged, so the guard fails it and names the function.
+
 To guard a requirement, add its ID on a line of its own. To stop, replace that line with a reason. The line stays, and
 the check shows a warning in the pull request that adds it:
 

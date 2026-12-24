@@ -177,6 +177,23 @@ def test_a_code_change_that_the_tests_miss_fails(guard, project):
     assert f"{SOURCE}:2" in err
 
 
+def test_a_requirement_that_the_check_leaves_judged_fails_and_names_the_decorated_function(guard, project):
+    helper = "import functools\n\n\n@functools.cache\ndef step():\n    return 1 + 0\n\n\n"
+    root = project(EXACT, listed=[FIRST], code=helper + CODE.replace("return n + 1", "return n + step()", 1))
+    code, _, err = all_steps(guard, root)
+    assert code == 1
+    assert f"{FIRST} has no complete test evidence: it is judged, not evidenced" in err
+    assert f"`step` at {SOURCE}:6 is decorated" in err
+
+
+def test_the_results_of_a_hand_run_of_mutmut_are_no_tests_to_run(guard, project):
+    root = project()
+    write(root, "mutants/tests/test_b.py", "from pytest_bdd import scenarios\n")
+    write(root, "mutants/mutmut-stats.json", "{}")
+    code, _, err = guard(root, "plan", guard.work / "plan.pkl")
+    assert (code, err) == (0, "")
+
+
 def test_a_mark_counts_and_is_reported_as_unjudged(guard, project):
     root = project(second=HALF)
     _, _, err = all_steps(guard, root)

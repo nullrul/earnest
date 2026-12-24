@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import inf
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from unittest import mock
 
@@ -271,10 +271,14 @@ def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
     """
     folder = evidence.test_folder(root)
     files = [
-        path.relative_to(root).as_posix()
-        for path in sorted((root / folder).rglob("test_*.py"))
-        if _BINDINGS.search(path.read_text(encoding="utf-8"))
-        and not {"fixtures", ".venv"} & set(path.relative_to(root).parts)
+        name
+        for name in evidence._project_paths(
+            root
+        )  # the files of the copy that pytest runs in
+        if (path := PurePosixPath(name)).match("test_*.py")
+        and path.is_relative_to(folder)
+        and "fixtures" not in path.parts
+        and _BINDINGS.search((root / name).read_text(encoding="utf-8"))
     ]
     nodes = sorted({case.node for case in required if case.node is not None})
     left = [node for node in nodes if node.partition("::")[0] not in files]
@@ -448,8 +452,10 @@ def judged(root: Path, plan: Plan, found: evidence._Found) -> list[str]:
             and final.get(req) != "evidenced"
             and req not in marks.cleared
         ):
+            why = [each.message for each in proof.unchecked if each.subject == req]
+            state = f"it is {final.get(req, 'untraced')}, not evidenced"
             rows.append(
-                f"{req} has no complete test evidence: it is {final.get(req, 'untraced')}"
+                "; ".join([f"{req} has no complete test evidence: {state}", *why])
             )
     return rows
 
