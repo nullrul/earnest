@@ -1,5 +1,6 @@
-# A temporary measurement: does `earnest check` finish on this repository? It is not for merging.
+# A temporary measurement: what does `earnest check` find on this repository? It is not for merging.
 # The judge is a stub, so no model is called and no verdict or mark is confirmed for real.
+# One whole check does not finish within a job's 6 hours, so 8 jobs each run the real check on an eighth of the mutants.
 name: Full check measurement
 
 on:
@@ -19,21 +20,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - variant: as-committed
-            mutation: ''
-            arguments: ''
-          - variant: four-workers
-            mutation: 'workers = 4'
-            arguments: ''
-          - variant: four-workers-all-mutants
-            mutation: 'workers = 4\ntime_limit = 18000'
-            arguments: '--all-mutants'
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
-      # The commit of main that is measured, not this branch
+      # The commit of main that is measured, not this branch. Nothing is left out of it.
       - uses: actions/checkout@v4
         with:
-          ref: d5004b8a062610cc55182f851b7e8456fc5808c3
+          ref: 5e5657af985d64d0b502083b8d4dfb3eaab7b07d
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-node@v4
@@ -42,24 +34,60 @@ jobs:
       # The same setup as the test-python job of ci.yml
       - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install
-      # This untagged test fails when the suite runs from a copy, as it does under mutmut (issue #142, whose fix is not
-      # merged). An untagged test catches no mutant for any requirement. main stays as it is.
-      - name: Take out the one test that stops the check
+      - name: Write the launcher that takes one share of the mutants, and the script that keeps its progress
         run: |
-          python3 - <<'EOF'
-          import ast, pathlib
-          path = pathlib.Path("packages/earnest/tests/integration/test_capacity_proof.py")
-          name = "test_receipt_binds_the_input_bytes_review_and_checked_artifact"
-          lines = path.read_text().split("\n")
-          (found,) = [n for n in ast.parse(path.read_text()).body if getattr(n, "name", "") == name]
-          first = min([found.lineno, *(d.lineno for d in found.decorator_list)]) - 1
-          del lines[first : found.end_lineno]
-          path.write_text("\n".join(lines).rstrip("\n") + "\n")
-          print("removed", name)
+          cat > "$RUNNER_TEMP/launch.py" <<'EOF'
+          # Measurement only: run `earnest check` on one share of the mutants, so that several jobs can cover all of them.
+          import os
+          import re
+          import subprocess
+          import sys
+
+          from earnest import cli, evidence
+
+          SHARD, SHARDS = int(os.environ["SHARD"]), int(os.environ["SHARDS"])
+          make_parts, mutate = evidence._parts, evidence._mutate
+
+
+          def parts(tree, plugin, wanted, holders, selection):
+              # Whole functions go to one share, the largest first, so every job computes the same split
+              groups = {}
+              for mutant in wanted:
+                  groups.setdefault(re.sub(r"__mutmut_\d+$", "", mutant.key), []).append(mutant)
+              loads, mine = [0] * SHARDS, set()
+              for name, found in sorted(groups.items(), key=lambda group: (-len(group[1]), group[0])):
+                  at = loads.index(min(loads))
+                  loads[at] += len(found)
+                  if at == SHARD:
+                      mine.add(name)
+              share = [mutant for mutant in wanted if re.sub(r"__mutmut_\d+$", "", mutant.key) in mine]
+              print(f"share {SHARD} of {SHARDS}: {len(share)} of {len(wanted)} mutants", file=sys.stderr, flush=True)
+              return make_parts(tree, plugin, share, holders, selection)
+
+
+          def mutate_and_keep(*args):
+              try:
+                  mutate(*args)
+              finally:
+                  if script := os.environ.get("SNAPSHOT"):
+                      subprocess.run(["bash", script], check=False)
+
+
+          evidence._parts, evidence._mutate = parts, mutate_and_keep
+          sys.exit(cli.main(["check", *sys.argv[1:]]))
+          EOF
+          cat > "$RUNNER_TEMP/snapshot.sh" <<'EOF'
+          # Keep what the mutation run has written so far: each mutant's result and which requirements hold its line
+          cd /tmp && find earnest-evidence-* -type f \
+            \( -name '*.py.meta' -o -name order.json -o -name mutmut-stats.json -o -name caught -o -name survivors -o -name stopped -o -name tries \) \
+            -print0 2>/dev/null > "$OUT/progress.list"
+          if [ -s "$OUT/progress.list" ]; then
+            tar --null -T "$OUT/progress.list" -czf "$OUT/progress.tmp" 2>/dev/null
+            [ -s "$OUT/progress.tmp" ] && mv "$OUT/progress.tmp" "$OUT/progress.tgz"
+          fi
+          rm -f "$OUT/progress.list"
           EOF
       - name: Write the stub judge and the settings of this variant
-        env:
-          MUTATION: ${{ matrix.mutation }}
         run: |
           python3 - <<'EOF'
           import json, os, pathlib, re
@@ -79,26 +107,28 @@ jobs:
           pathlib.Path(os.environ["RUNNER_TEMP"], "stub.json").write_text(json.dumps(answers))
           print(len(requirements), "requirement IDs;", {req: len(found) for req, found in marks.items()}, "marks")
           EOF
-          if [ -n "$MUTATION" ]; then
-            printf "\n[mutation]\n$MUTATION\n" >> earnest.toml
-          fi
+          printf "\n[mutation]\nworkers = 4\n" >> earnest.toml
           cat earnest.toml
       - name: Run earnest check
         env:
-          ARGUMENTS: ${{ matrix.arguments }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: '8'
         run: |
           out="$RUNNER_TEMP/out"
           mkdir -p "$out"
           df -m --output=used,avail / | tail -1 > "$out/disk-before.txt"
-          (while true; do
+          export OUT="$out" SNAPSHOT="$RUNNER_TEMP/snapshot.sh"
+          (n=0; while true; do
             echo "$(date -u +%T) $(free -m | awk '/^Mem:/{print $3}') $(df -m --output=used / | tail -1)"
+            n=$((n + 1))
+            if [ $((n % 8)) = 0 ]; then bash "$SNAPSHOT" >&2; fi
             sleep 15
           done) > "$out/samples.txt" &
           sampler=$!
           code=0
-          # Unquoted on purpose: an empty ARGUMENTS gives no argument
+          # Stop before the job's own limit, so that the step below still prints what there is
           EARNEST_JUDGE="stub:$RUNNER_TEMP/stub.json" /usr/bin/time -v -o "$out/time.txt" \
-            uv run --project packages/earnest earnest check $ARGUMENTS \
+            timeout -k 60 345m uv run --project packages/earnest python "$RUNNER_TEMP/launch.py" \
             > "$out/check.sarif" 2> "$out/stderr.txt" || code=$?
           kill "$sampler"
           echo "$code" > "$out/exit.txt"
