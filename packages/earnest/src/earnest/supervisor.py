@@ -398,7 +398,7 @@ def _evaluate(expected: cli.CheckPlan, observed: _Observed) -> None:
         observed.gaps.append("Missing or unrelated mutation evidence")
     for subject in requirements:
         if mutations.get(subject) == "failed":
-            observed.failures.append(f"Mutation survived for {subject}")
+            observed.failures.append(f"Mutation check failed for {subject}")
 
 
 def _changed(plan: _Plan, observed: _Observed) -> bool:

@@ -333,12 +333,12 @@ def invoke_counter(
     result = _isolated(executable, folder, ("--run", "Main.lean", str(capacity), str(occupied)))
     _require_current(executable, folder, proof)
     if result.returncode > 0:
-        return result.returncode, result.stdout.decode("utf-8", errors="backslashreplace")
+        return result.returncode, result.stdout.decode(errors="backslashreplace")
     if result.returncode < 0 or result.stderr:
         message = "The counter driver was interrupted or wrote unexpected diagnostics"
         raise CheckerUnavailableError(message)
     try:
-        return result.returncode, result.stdout.decode("utf-8")
+        return result.returncode, result.stdout.decode()
     except UnicodeError as error:
         message = "The counter driver returned unreadable output"
         raise CheckerUnavailableError(message) from error

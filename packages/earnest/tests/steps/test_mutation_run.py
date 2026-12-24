@@ -2,7 +2,19 @@
 
 from pytest_bdd import given, scenarios, then, when
 
-from tests.mutation_run_support import LINES, REQ, TOTAL, WEAK, failures, mark_last, survivors, untried, weak_project
+from tests.counts_support import counts
+from tests.mutation_run_support import (
+    LINES,
+    REQ,
+    SOURCE,
+    TOTAL,
+    WEAK,
+    failures,
+    mark_last,
+    survivors,
+    untried,
+    weak_project,
+)
 from tests.own_package_support import FOLDER, small_package
 from tests.sarif import read, record, results, run_earnest, sarif_run, write
 
@@ -37,6 +49,24 @@ def marked(tmp_path, monkeypatch):
 def exiting(tmp_path):
     # Only the change of `+ 1` into `- 1` gives this value.
     return weak_project(tmp_path / "project", f"import os\n    if value() == {TOTAL - 2}:\n        os._exit(1)")
+
+
+@given(
+    "the maintainer has a weak requirement that also runs a function which another requirement tests exactly",
+    target_fixture="repo",
+)
+def weak_and_exact(files_repo):
+    weak = f"{WEAK} and count(1)"
+    return counts(
+        files_repo,
+        f"{SOURCE}\n\ndef count(n):\n    return n + 1\n",
+        [
+            ("Large value", "The value SHALL be small.", weak, weak),
+            ("Next count", "The next count SHALL be one more.", "assert count(1) == 2", "assert count(1) == 2"),
+        ],
+        names="count, value",
+        lines=(2, LINES + 6),
+    )
 
 
 @given("each test needs a file that it creates and removes in its folder and in the temporary folder")
@@ -127,6 +157,25 @@ def incomplete(run, repo):
     assert run.returncode == 2, run.stderr
     assert "so its run is incomplete" in run.stderr
     assert not (repo / ".earnest").exists()
+
+
+@then("only mutants of the first function were not tried and those of the second were all detected")
+def other_tried(run):
+    (missing,) = untried(run)
+    assert missing > 0
+    assert "x_count__mutmut" not in run.stdout  # the exact tests of the other requirement detected each of them
+    assert {line for line, _ in failures(run)} <= set(range(2, LINES + 3))
+
+
+@then("only the other requirement is evidenced and the check exits 1")
+def other_evidenced(run, repo):
+    assert run.returncode == 1, run.stderr
+    levels = sarif_run(run.stdout)["properties"]["traceLevels"]
+    assert levels == {"shop-req-1": "judged", "shop-req-2": "evidenced"}
+    assert {req: entry["result"] for req, entry in record(repo)["evidence"].items()} == {
+        "shop-req-1": "failed",
+        "shop-req-2": "passed",
+    }
 
 
 @then("the report names every survivor and counts no mutant as not tried")

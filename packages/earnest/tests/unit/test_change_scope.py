@@ -188,7 +188,7 @@ def test_lint_requires_the_active_scope_on_both_history_slots(previews):
     (case,) = baseline.index.bdd_nodes
     assert (case.owner, str(case.scenario), case.example) == (current.id, "shop-scn-1", 4)
     main_key = evidence._KeyInputs(previews, baseline.index, TOOL).key(current, code_regions)
-    assert main_key.keys() == {"regions", "tests", "tool", "detection", "bdd"}
+    assert main_key.keys() == {"regions", "tests", "tool", "detection", "pool", "bdd"}
     (claim,) = main_key["bdd"]
     assert claim["feature"] == "tests/shop_scn_1.feature"
     assert claim["node"] == "tests/test_shop_scn_1.py::test_shop_scn_1"
@@ -206,7 +206,7 @@ def test_lint_requires_the_active_scope_on_both_history_slots(previews):
             assert levels[REQ] == ("evidenced" if scope == FIRST and key == fresh[REQ]["key"] else "traced")
     legacy = {key: value for key, value in entry.items() if key not in {"scope", "schema", "scenario_ids"}}
     for version in (None, 3):
-        assert judge.compatible(legacy, version, current)
+        assert judge.compatible(legacy, version, current, "main")
         assert not judge.compatible(legacy, version, current, FIRST)
         assert evidence.keys(previews, found, held, recorded={"requirements": {REQ: legacy}}, version=version) == {}
 

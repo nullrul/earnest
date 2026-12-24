@@ -349,14 +349,14 @@ def recording(monkeypatch):
     calls = []
     process = evidence._process
 
-    def record(command, root, env):
+    def record(command, root, env, *over):
         if command[1:3] == ["-m", "pytest"]:
             calls.append(command)
-        return process(command, root, env)
+        return process(command, root, env, *over)
 
-    def mutate(parts, req, files, time_limit):
+    def mutate(parts, label, files, time_limit):
         ((root, _, _, command, _),) = parts
-        calls.append([*command[:3], "mutmut", req])
+        calls.append([*command[:3], "mutmut", label])
         cfg = configparser.ConfigParser()
         cfg.read(root / "setup.cfg")
         targets = cfg["mutmut"]["pytest_add_cli_args_test_selection"].splitlines()
@@ -372,11 +372,16 @@ def recording(monkeypatch):
             replace(mutant, code=1) for _, found in targets.values() for mutant in found if mutant.key in part.names
         ]
 
+    def tries(part):
+        reqs = frozenset(json.loads((part.observer / "order.json").read_text())["tests"])
+        return [evidence._Try(name, reqs, 1) for name in part.names]
+
     monkeypatch.setattr(evidence, "_process", record)
     monkeypatch.setattr(evidence, "_mutate", mutate)
     # This fake tool generates a mutant on every line and reports them all killed.
     monkeypatch.setattr(evidence, "_targets", lambda copy, req, files: {f: ("", mutants(copy, f, req)) for f in files})
     monkeypatch.setattr(evidence, "_tried", killed)
+    monkeypatch.setattr(evidence, "_tries", tries)
     monkeypatch.setattr(evidence, "_proven", lambda found, _: found)
     return calls
 
@@ -389,7 +394,7 @@ def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture
     assert code == 0, err
     suite, *campaigns = calls
     assert any(part.startswith("--junitxml=") for part in suite)
-    assert [cmd[1:] for cmd in campaigns] == [["-P", "-s", "mutmut", req] for req in CANNED]
+    assert [cmd[1:] for cmd in campaigns] == [["-P", "-s", "mutmut", ", ".join(CANNED)]]
     calls.clear()
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
@@ -400,7 +405,7 @@ def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture
     assert calls == []
 
 
-def test_an_incomplete_mutation_stops_before_the_next_requirement(fixture_repo, monkeypatch, capsys, tmp_path):
+def test_an_incomplete_mutation_saves_nothing(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
     calls = recording(monkeypatch)
@@ -467,7 +472,7 @@ STALE = {
 }
 
 
-def test_an_edit_during_a_later_mutation_campaign_preserves_the_assessment(fixture_repo, monkeypatch, capsys, tmp_path):
+def test_an_edit_during_the_mutation_run_preserves_the_assessment(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
     seed_evidence(repo, {"checkout-req-2": STALE})
@@ -478,16 +483,12 @@ def test_an_edit_during_a_later_mutation_campaign_preserves_the_assessment(fixtu
     original = source.read_text(encoding="utf-8")
     edited = original.replace('return "Try again later."', 'return "Try again later."  # edited')
     assert edited != original
-    completed = set()
 
-    def edit_during_audit(parts, subject, *args):
-        if subject == "checkout-req-3":
-            assert "checkout-req-2" in completed
-            source.write_text(edited, encoding="utf-8")
-        mutate(parts, subject, *args)
-        completed.add(subject)
+    def edit_during_run(*args):
+        source.write_text(edited, encoding="utf-8")
+        mutate(*args)
 
-    monkeypatch.setattr(evidence, "_mutate", edit_during_audit)
+    monkeypatch.setattr(evidence, "_mutate", edit_during_run)
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert source.read_text(encoding="utf-8") == edited
     assert (code, out) == (2, "")
@@ -517,7 +518,7 @@ def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
     ("failure", "reason"),
     [
         ("generator", "targets for checkout-req-1"),
-        ("job", "exited with 1 for checkout-req-2"),
+        ("job", "exited with 1 for checkout-req-1, checkout-req-2, checkout-req-3"),
         ("partial", "auth.py"),
         ("wrong module", "auth.py"),
     ],
@@ -531,10 +532,10 @@ def test_incomplete_mutation_work_preserves_the_assessment(
     before = (repo / ASSESSMENT).read_bytes()
     process, mutate = evidence._process, evidence._mutate
 
-    def generate(command, root, env):
+    def generate(command, root, env, *over):
         if evidence._TARGETS in command:
             return subprocess.CompletedProcess(command, 1, b"{}\n", b"")
-        return process(command, root, env)
+        return process(command, root, env, *over)
 
     def incomplete(parts, *args):
         if failure == "job":
@@ -575,14 +576,14 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
     assert sorted(slot) == sorted(CANNED)
     for subject, entry in slot.items():
         assert entry["result"] == "passed"
-        assert sorted(entry["key"]) == ["bdd", "detection", "regions", "tests", "tool"]
+        assert sorted(entry["key"]) == ["bdd", "detection", "pool", "regions", "tests", "tool"]
         (claim,) = entry["key"]["bdd"]
         assert claim["scenario"] == subject.replace("-req-", "-scn-")
         assert claim["feature"] == "tests/lockout.feature"
         assert claim["paths"] == ["tests/test_lockout_bdd.py"]
         assert claim["node"].startswith("tests/test_lockout_bdd.py::test_")
         assert claim["digest"].startswith("sha256:")
-        assert entry["key"]["detection"] == "linked-test-failure-v7"
+        assert entry["key"]["detection"] == "linked-test-failure-v8"
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check")
     assert (repo / ASSESSMENT).read_bytes() == first

@@ -43,7 +43,7 @@ def _project_options(copy: Path, folder: str) -> list[str]:
     base = copy / folder
     try:
         # Use pytest's own discovery order for pytest.ini, pyproject.toml, setup.cfg, and native TOML.
-        _, file, config, *_ = locate_config(base, [base])
+        _, file, config, *_ = locate_config(base, [])
         options = _arguments(config["addopts"].value) if "addopts" in config else []
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
         parser.add_argument("--cov", nargs="?")
@@ -76,20 +76,17 @@ def _enabled_plugins(options: list[str]) -> list[str]:
     """Allow pytest-cov to load even if the project's normal run disables it."""
     args = iter(options)
     kept: list[str] = []
-    for option in args:
-        if option == "-p":
-            plugin = next(args, "")
-            if plugin not in {"no:cov", "no:pytest_cov", "no:pytest_cov.plugin"}:
-                kept.extend([option, plugin])
-        elif option not in {"-pno:cov", "-pno:pytest_cov", "-pno:pytest_cov.plugin"}:
-            kept.append(option)
+    for word in args:
+        pair = [word, next(args, "")] if word == "-p" else [word]
+        if "".join(pair) not in {"-pno:cov", "-pno:pytest_cov", "-pno:pytest_cov.plugin"}:  # also `-p NAME`
+            kept.extend(pair)
     return kept
 
 
 def attempt_binding(root: Path, version: str, scope: str = "main") -> str:
     """Bind this measurement to a fresh attempt, the project, active scope and current inputs."""
     key = (uuid4().hex, str(root.resolve()), scope, version)
-    return digest(canonical(key).encode("ascii"))
+    return digest(canonical(key).encode())
 
 
 def discover(
@@ -247,7 +244,7 @@ def _bdd_nodes(
     unfinished = set()
     for case in required:
         pair, row = case.pair, case.example
-        if case.kind != "bdd" or pair is None or row is None or pair.parent != case.item:
+        if pair is None or row is None:  # only a matched BDD case has both, and its pair is its own item's
             continue
         candidates = observed.get((pair.case.path, pair.case.line, row.title, row.steps))
         if not candidates or len(candidates) != 1:
@@ -302,7 +299,7 @@ def _read_regions(
                     continue
                 observed[node].update((relative, line) for line in valid)
                 # Ordinary tags cover a parametrized function. A BDD match owns only the exact example node.
-                targets = nodes.get(node, set()) | nodes.get(evidence.test_name(node), set())
+                targets = nodes.get(evidence.test_name(node), set())
                 for target in targets | bdd_owners.get(node, set()):
                     grouped[target].update(executed[line] for line in valid)
             if grouped:
@@ -421,7 +418,7 @@ def compare(
     unmeasured = {path: source.reason for path, source in measured.sources.items() if source.reason}
     unmeasured.update(dict.fromkeys(present, _LEFT_OUT))
     findings = [
-        Finding(path, 1, "earnest/unmeasured", path, _unmeasured(reason, owners.get(path, ())))
+        Finding(path, 1, "earnest/unmeasured", path, _unmeasured(reason, owners.get(path)))
         for path, reason in unmeasured.items()
     ]
     uncovered = gaps(measured)
@@ -562,7 +559,7 @@ def _names(owners: Iterable[str]) -> str:
     return ", ".join(f"`{owner}`" for owner in sorted(owners))
 
 
-def _unmeasured(reason: str, owners: Collection[str]) -> str:
+def _unmeasured(reason: str, owners: Collection[str] | None) -> str:
     message = f"this file has no coverage measurement: {reason}"
     if owners:
         message += f"; tests of {_names(owners)} ran it in the main assessment, and nobody can tell what was lost"
@@ -615,7 +612,7 @@ def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]],
 def _compiled(source: bytes, path: str) -> CodeType:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
-        return compile(source, path, "exec", dont_inherit=True)
+        return compile(source, path, "exec")
 
 
 def _regions(
@@ -629,7 +626,7 @@ def _regions(
             if executed:
                 run = list(group)
                 index, last = run[-1]
-                end = ends.get(last, last)
+                end = ends[last]
                 if index + 1 < len(statements):
                     end = min(end, statements[index + 1] - 1)
                 regions.append(Region(target, path, run[0][1], end))
@@ -654,7 +651,7 @@ def _statement_line(physical: int, statements: tuple[int, ...], ends: dict[int, 
     position = bisect_right(statements, physical) - 1
     if position >= 0:
         start = statements[position]
-        if physical <= ends.get(start, start):
+        if physical <= ends[start]:
             return start
     return physical
 

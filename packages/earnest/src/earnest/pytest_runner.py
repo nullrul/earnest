@@ -8,6 +8,7 @@ import posixpath
 import shlex
 import shutil
 import sys
+import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -25,6 +26,15 @@ if TYPE_CHECKING:
 
 
 _OBSERVER = Path(__file__).with_name("pytest_observer.py")
+# `coverage json`, without the sections of the functions and classes, which Earnest does not read. coverage.py repeats all
+# the contexts of a file in each of them, so the report of a large suite would not fit in memory.
+_REPORT = """\
+import sys
+from coverage.cmdline import main
+from coverage.python import PythonFileReporter
+PythonFileReporter.code_region_kinds = lambda _: []
+sys.exit(main(sys.argv[1:]))
+"""
 
 
 @dataclass(frozen=True)
@@ -95,22 +105,21 @@ def _path(value: object, suffix: str) -> str:
     return name
 
 
-def _identity(row: dict[str, object]) -> BddExecution:
+def _identity(row: dict[str, object]) -> tuple[str, str, int, tuple[str, ...], str, tuple[str, ...]]:
+    """Return the node, feature, line, tags, title and sources that every row of one scenario must repeat."""
     tags = row["tags"]
     node = _text(row["node"])
     source = _path(row["source"], ".py")
     if not isinstance(tags, list) or not node.startswith(source + "::"):
         msg = "invalid BDD tags or binding"
         raise ValueError(msg)
-    return BddExecution(
+    return (
         node,
         _path(row["path"], ".feature"),
         _line(row["line"]),
         tuple(map(_text, tags)),
         _text(row["title"]),
-        (),
         tuple(sorted({source, *_sources(row["callbacks"], allow_generated=True)})),
-        False,
     )
 
 
@@ -151,7 +160,8 @@ def _execution(rows: list[dict[str, object]]) -> BddExecution:
     if _expected(last) != expected or any(_identity(row) != case for row in rows[1:]):
         msg = "inconsistent BDD scenario identity"
         raise ValueError(msg)
-    paths = set(case.paths)
+    node, path, line, tags, title, sources = case
+    paths = set(sources)
     events = []
     for row in rows[1:-1]:
         event = _text(row["event"])
@@ -161,11 +171,11 @@ def _execution(rows: list[dict[str, object]]) -> BddExecution:
         helpers = _sources(row["helpers"])
         paths.update(helpers)
         events.append((event, _step(row["step"]), helpers))
-    passed = [(step, sources) for event, step, sources in events if event == "passed"]
-    complete = bool(expected) and [step for step, _ in passed] == expected
-    paired = [(kind, step, sources) for step, sources in passed for kind in ("attempt", "passed")]
-    complete = complete and events == paired
-    return replace(case, steps=tuple(name for _, name in expected), paths=tuple(sorted(paths)), complete=complete)
+    results = events[1::2]  # each step is one attempt and then its success, by the same functions
+    paired = [(kind, step, helpers) for _, step, helpers in results for kind in ("attempt", "passed")]
+    complete = bool(expected) and events == paired and [step for _, step, _ in results] == expected
+    steps = tuple(name for _, name in expected)
+    return BddExecution(node, path, line, tags, title, steps, tuple(sorted(paths)), complete)
 
 
 def _bound_event(line: str, binding: str) -> dict[str, object]:
@@ -312,9 +322,9 @@ def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = No
         raise evidence.EvidenceError(msg)
     reported = Counter(
         (
-            case.get("file", ""),
-            case.get("classname", ""),
-            case.get("name", ""),
+            case.get("file"),
+            case.get("classname"),
+            case.get("name"),
             tuple(child.tag for child in case if child.tag not in {"properties", "system-out", "system-err"}),
         )
         for case in cases
@@ -364,6 +374,29 @@ def _install_observer(directory: Path) -> str:
     name = f"earnest_observer_{uuid4().hex}"
     shutil.copyfile(_OBSERVER, directory / f"{name}.py")
     return name
+
+
+class _Limits:
+    """The two limits of the original run, which makes progress while the observer's outcomes grow."""
+
+    def __init__(self, outcomes: Path) -> None:
+        """Start both clocks."""
+        self._outcomes = outcomes
+        self._started = self._grown = time.monotonic()
+        self._size = 0
+        self.passed = ""  # the limit that the run went over
+
+    def over(self) -> bool:
+        """Look at the outcomes and say whether the run is over a limit."""
+        now = time.monotonic()
+        size = self._outcomes.stat().st_size if self._outcomes.exists() else 0
+        if size != self._size:
+            self._size, self._grown = size, now
+        if now - self._grown > evidence.RUN_TIMEOUT:
+            self.passed = f"it finished no test phase for {evidence.RUN_TIMEOUT} s"
+        elif now - self._started > evidence.ORIGINAL_TIMEOUT:
+            self.passed = f"it took more than {evidence.ORIGINAL_TIMEOUT} s in total"
+        return bool(self.passed)
 
 
 def run(copy: Path, options: list[str], binding: str, folder: str = ".", project: Path | None = None) -> RunnerResult:
@@ -422,9 +455,10 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             "--junit-prefix=",  # Keep private class names independent of project report prefixes.
             "-q",
         ]
-        done = evidence._process(command, copy / folder, env)
+        limits = _Limits(outcomes)
+        done = evidence._process(command, copy / folder, env, limits.over)
         if done is None:
-            msg = f"coverage: pytest timed out after {evidence.RUN_TIMEOUT} s"
+            msg = f"coverage: pytest timed out: {limits.passed}"
             raise evidence.EvidenceError(msg)
         _refuse_hooks(hooks)  # before the exit code, which such a hook can change
         if done.returncode == pytest.ExitCode.NO_TESTS_COLLECTED:
@@ -442,7 +476,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         if bool(failing) != (done.returncode == pytest.ExitCode.TESTS_FAILED):
             msg = f"coverage: pytest exited {done.returncode} inconsistently with the reported failures"
             raise evidence.EvidenceError(msg)
-        command = [sys.executable, "-m", "coverage", "json", "--show-contexts", f"--rcfile={config}", "-o", str(report)]
+        command = [sys.executable, "-c", _REPORT, "json", "--show-contexts", f"--rcfile={config}", "-o", str(report)]
         if evidence._run(command, copy, env) != 0:
             msg = "coverage: could not read test contexts for the coverage report"
             raise evidence.EvidenceError(msg)

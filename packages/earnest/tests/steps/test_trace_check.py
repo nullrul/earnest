@@ -28,9 +28,22 @@ def code_copied_into(repo, datatable):
             write(repo, f"{row['folder']}/openspec/config.yaml", "schema: spec-driven\n")
 
 
+@given("a copy of a test file and of a feature file, each with a NUL byte", target_fixture="without_copies")
+def binary_copies(repo):
+    before = run_earnest(repo, "lint").stdout
+    for name, copy in (("test_auth.py", "test_copy.py"), ("sign_in.feature", "copy.feature")):
+        (repo / "tests" / copy).write_bytes((repo / "tests" / name).read_bytes() + b"\0")
+    return before
+
+
 @when("the coding agent runs earnest lint twice", target_fixture="runs")
 def agent_runs_lint_twice(repo):
     return [run_earnest(repo, "lint"), run_earnest_apart(repo, "lint")]
+
+
+@then("the SARIF log is the same as without the copies")
+def same_log(run, without_copies):
+    assert run.stdout == without_copies
 
 
 @then("every finding carries the trace observation behind it")

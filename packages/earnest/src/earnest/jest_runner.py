@@ -167,9 +167,21 @@ def _node() -> str:
     return found
 
 
+def case_file(name: str) -> str:
+    """Return the file in the case name of either runner, whose path can hold "::" for Jest.
+
+    A Jest name is cut at its last "::", as its place holds none. A pytest parameter can hold any text, also a whole
+    Jest name, so a name with a bracket after ".py::" is cut at its first "::".
+    """
+    path = name.rpartition("::")[0]
+    if PurePosixPath(path).suffix in adapters.TYPESCRIPT and "[" not in path.partition(".py::")[2]:
+        return path
+    return name.partition("::")[0]
+
+
 def is_node(name: str) -> bool:
     """Return whether a node name is that of a Jest case, by its file."""
-    return PurePosixPath(name.partition("::")[0]).suffix in adapters.TYPESCRIPT
+    return PurePosixPath(case_file(name)).suffix in adapters.TYPESCRIPT
 
 
 def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase], version: str) -> Inputs | None:
@@ -186,7 +198,7 @@ def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase],
     declared: dict[str, set[tuple[int, int]]] = {}
     for call in index.declarations:
         declared.setdefault(call.path, set()).add((call.line, call.column))
-    bound = {node.partition("::")[0] for node in nodes}
+    bound = {case_file(node) for node in nodes}
     bound.update(call.path for call in index.declarations if call.form == "scenario")
     tests, production = _files(root, bound)
     tagged: dict[str, list[tuple[int, int]]] = {}
@@ -257,7 +269,7 @@ def run(
         EvidenceError: a tool is missing, the run gives no complete result, or the result does not fit the request.
     """
     program, versions = _node(), identity(inputs.project)
-    tests = inputs.tests if selected is None else sorted({node.partition("::")[0] for node in selected})
+    tests = inputs.tests if selected is None else sorted({case_file(node) for node in selected})
     request: dict[str, object] = {
         "binding": binding,
         "root": str(copy.resolve()),
@@ -272,7 +284,7 @@ def run(
         "mutation": None if mutation is None else asdict(mutation),
     }
     reader = _Reader(copy, inputs, request, versions)  # before the run, which could write to the copy
-    with tempfile.TemporaryDirectory(prefix="earnest-jest-") as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         scratch = Path(temporary).resolve()
         output = scratch / "result.json"
         file = scratch / "request.json"
@@ -353,7 +365,7 @@ def _choice(value: object, choices: frozenset[str], what: str) -> str:
 def _source_lines(file: Path) -> tuple[bytes, ...]:
     """Split as the locations count: no byte order mark, one newline per CRLF, and two bytes per column."""
     text = file.read_bytes().decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
-    return tuple(line.encode("utf-16-le", "surrogatepass") for line in text.removesuffix("\n").split("\n"))
+    return tuple(line.encode("utf-16-le") for line in text.removesuffix("\n").split("\n"))
 
 
 class _Reader:
@@ -362,7 +374,7 @@ class _Reader:
     def __init__(self, copy: Path, inputs: Inputs, request: Mapping[str, object], versions: dict[str, str]) -> None:
         self.copy, self.inputs, self.request, self.versions = copy.resolve(), inputs, request, versions
         self.lines = {path: _source_lines(copy / path) for path in (*inputs.tests, *inputs.production)}
-        self.inventory: dict[str, frozenset[int]] = {}
+        self.inventory: dict[str, frozenset[int]]  # result() sets it before it reads a case or a source
         self.sources: dict[str, evidence.Source] = {}
 
     def read(self, output: Path) -> tuple[Case, ...]:
@@ -416,7 +428,7 @@ class _Reader:
         """A loop may repeat an optional test, but one tagged location or one example names one execution."""
         names = Counter(case.node for case in cases)
         for name, count in names.items():
-            base = name.partition("[#")[0] if name.endswith("]") else name
+            base = re.sub(r"\[#\d+\]\Z", "", name)  # only the last suffix, for a path can hold "[#" too
             if count > 1 or (base != name and base in self.inputs.required):
                 _stop(f"{base} is registered more than once, so its evidence is ambiguous")
         selected = self.request["selected"]
@@ -668,10 +680,13 @@ def sites(result: Result, nodes: Collection[str]) -> tuple[Site, ...]:
     return tuple(sorted({site for case in result.cases if case.node in nodes for site in case.sites}))
 
 
-def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidence.Mutant]:
+def campaign(
+    original: Result, owner: str, nodes: Sequence[str], changes: Sequence[Site] | None = None, *, first: bool = False
+) -> list[evidence.Mutant]:
     """Change each operator that the owner's cases executed, in a fresh copy, and run those cases alone.
 
-    They first run alone without a change. A case that then fails would fail under any change too.
+    They first run alone without a change. A case that then fails would fail under any change too. changes names some
+    of these operators, or all without it. With first, the campaign ends at the first detection.
 
     Raises:
         EvidenceError: the cases do not all pass alone, or a change gives no complete result. No other detection
@@ -679,7 +694,7 @@ def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidenc
     """
     selected = sorted(set(nodes))
     found: list[evidence.Mutant] = []
-    changes = sites(original, selected)
+    changes = sites(original, selected) if changes is None else changes
     if not changes:
         return found
     try:
@@ -701,6 +716,8 @@ def campaign(original: Result, owner: str, nodes: Sequence[str]) -> list[evidenc
             _stop(f"the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}")
         change = _change(original.inputs.project, site)
         found.append(evidence.Mutant(site.path, site.line, site.key, int(detected), owner, change=change))
+        if first and detected:
+            break
     return found
 
 
@@ -720,7 +737,7 @@ def _change(project: Path, site: Site) -> evidence.Change:
 def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:
     """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
     inputs = original.inputs
-    with tempfile.TemporaryDirectory(prefix="earnest-jest-") as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         copy = evidence._copy(inputs.project, Path(temporary) / "tree", inputs.scope)
         evidence.verify_inputs(copy, inputs.version, inputs.scope)
         result = run(copy, inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)

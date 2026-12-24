@@ -18,6 +18,7 @@ _PROBLEMS: dict[str, tuple[RuleId, str]] = {
     "hidden-steps": ("earnest/no-scenario", "has no step outside an HTML comment"),
     "open-fence": ("earnest/open-fence", "is never closed"),
     "list-fence": ("earnest/open-fence", "opens a code fence on a list marker"),
+    "loose-fence": ("earnest/open-fence", "is in a code fence that Markdown could end before it"),
 }
 _BDD_TAG_ERRORS: dict[str, tuple[RuleId, str]] = {
     "no-id": ("earnest/no-id", "has no scenario ID"),
@@ -71,7 +72,7 @@ def traced(index: Index) -> dict[str, str]:
 
 def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str, ...]] | None = None) -> list[Finding]:
     """Locate measured zeroes at the requirement, even when another test reached its code."""
-    covered = resolved_covers(index) if empty is None else set()
+    covered = resolved_covers(index)  # read only while no measured nodes are given
     findings = []
     for item in index.defined.values():
         subject = str(item.id)
@@ -222,8 +223,8 @@ def _bdd_repair(issue: BddIssue, project: str | None, *, removed: bool) -> tuple
             "has conflicting claims: give each scenario a unique ID and tag exactly one BDD case",
         )
     if issue.reason == "unwanted":
-        title = f"`{issue.scenario.name}`" if issue.scenario else "the exact spec title"
-        return "earnest/unwanted", f"has the wrong title: change the BDD heading to {title}"
+        name = issue.scenario.name  # type: ignore[union-attr]  # the index reports a wrong title only against a scenario
+        return "earnest/unwanted", f"has the wrong title: change the BDD heading to `{name}`"
     rule, problem = _BDD_TAG_ERRORS[issue.reason]
     target = str(issue.scenario.id) if issue.scenario else f"{project or '<project>'}-scn-<number>"
     return rule, f"{problem}: write `@{target}` directly above the BDD heading"

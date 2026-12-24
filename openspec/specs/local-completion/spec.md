@@ -68,7 +68,7 @@ attempt Incomplete.
 
 For a timely terminal result the supervisor SHALL report Failed for a failed worker,
 an independently rejected artifact, a failed mandatory test, an unsatisfied required verdict
-or a surviving mutation, even when another output is missing. Otherwise it SHALL report
+or a failed mutation check, even when another output is missing. Otherwise it SHALL report
 Incomplete for missing fresh output, validation or required evidence. It SHALL report Complete
 only for timely success with fresh validated outputs and all required checks satisfied.
 

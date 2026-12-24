@@ -1,12 +1,14 @@
 """Grammar and index: IDs, tags and near-misses, joined with the requirements and scenarios that the spec reader found."""
 
 import hashlib
+import io
 import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
+from itertools import pairwise
 from typing import TYPE_CHECKING, Literal
 
 
@@ -265,10 +267,12 @@ class Problem:
     """A requirement, scenario or file that the spec reader cannot take whole: its rule, its place, its subject and its fix.
 
     The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
-    subject of a code fence is the line that opens it.
+    subject of a code fence is the line that opens it, or the line that a loosely indented one hides.
     """
 
-    rule: Literal["no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "hidden-steps", "delta"]
+    rule: Literal[
+        "no-id", "no-statement", "no-scenario", "open-fence", "list-fence", "loose-fence", "hidden-steps", "delta"
+    ]
     path: str
     line: int
     subject: str
@@ -435,12 +439,12 @@ def _bdd_tag_problem(tag: Line, project: str | None, *, repeated: bool) -> _BddR
 
 def split_lines(text: str) -> tuple[Line, ...]:
     """Number text's lines from 1, split at each newline alone, as Git counts them; a final newline adds no line."""
-    return tuple(Line(number, raw) for number, raw in enumerate(text.removesuffix("\n").split("\n"), 1)) if text else ()
+    return tuple(Line(number, raw.removesuffix("\n")) for number, raw in enumerate(io.StringIO(text), 1))
 
 
 def line_count(data: bytes) -> int:
     """Return the lines in data as `split_lines` numbers them: one per newline, and one for a last line without one."""
-    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    return len(io.BytesIO(data).readlines())
 
 
 def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
@@ -492,7 +496,7 @@ def _regions(source: Source, tags: Sequence[Link]) -> list[Region]:
         else:
             groups.append([tag])
     spans: dict[Id, list[tuple[int, int]]] = {}
-    for group, after in zip(groups, [*groups[1:], None], strict=False):
+    for group, after in pairwise([*groups, []]):
         last = after[0].line - 1 if after else max(source.line_count, group[-1].line)
         for tag in group:
             spans.setdefault(tag.target, []).append((group[0].line, last))

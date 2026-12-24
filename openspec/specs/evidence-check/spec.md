@@ -10,11 +10,11 @@ Show the repo maintainer and the coding agent which requirements have tests that
 
 `earnest-req-4`
 
-`earnest check` SHALL judge production lines measured per tagged test and linked BDD case. It SHALL
-report an error for each miss it finds at its original file and line even if others detect it. Jest detection needs a passing original
-and an executed mutation that fails an owner assertion. An incomplete campaign, compilation failure, type-check
-rejection, timeout or runner error SHALL take precedence. Explain the failure, exit 2 and preserve the
-prior assessment.
+`earnest check` SHALL judge production lines measured per tagged test and linked BDD case. It SHALL report an
+error at its original file and line for each mutant there that every requirement's linked tests miss. Jest
+detection needs a passing original and a mutation that fails a linked assertion. An incomplete
+campaign, compilation failure, type-check rejection, timeout or runner error SHALL take precedence. Explain the failure,
+exit 2 and preserve the prior assessment.
 
 #### Scenario: Against the stub model the evidence check reports a surviving mutant in code its tagged test executes
 
@@ -48,14 +48,14 @@ prior assessment.
 - **THEN** the command explains the incomplete mutation result and exits 2
 - **AND** the previous assessment is unchanged
 
-#### Scenario: One requirement cannot borrow another test's mutation detection
+#### Scenario: A requirement whose own tests detect nothing fails
 
 `earnest-scn-48`
 
 - **GIVEN** the repo maintainer has two requirements for the exact result 1 on the same source line
 - **AND** the first test checks for a positive number and the second checks for 1
 - **WHEN** the coding agent runs `earnest check` with an offline judge that satisfies both and a mutation to 2
-- **THEN** only the first requirement gets a surviving mutation error at that line
+- **THEN** only the first requirement gets an error at that line, which says that its own linked tests detect nothing
 - **AND** only the second is evidenced and the check exits 1
 
 #### Scenario: A linked BDD case detects a mutation on its own branch
@@ -69,24 +69,24 @@ prior assessment.
 - **AND** the BDD case passes on the original code and fails on the mutant
 - **AND** the requirement reaches evidenced and the check exits 0
 
-#### Scenario: An unrelated BDD case cannot supply mutation detection
+#### Scenario: Another requirement's BDD case detects a mutation in shared code
 
 `earnest-scn-98`
 
-- **GIVEN** the repo maintainer has two requirements whose linked tests execute the same line
-- **AND** only the second requirement's BDD case checks the exact result
-- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge and a mutation only that case detects
-- **THEN** the report identifies the surviving mutation at its file and line for the first requirement only
-- **AND** only the second requirement reaches evidenced and the check exits 1
+- **GIVEN** the repo maintainer has two requirements whose linked tests execute the same line with two mutants
+- **AND** the first requirement's tests detect one of them, and only the second requirement's BDD case detects both
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** both mutants count as detected for both requirements
+- **AND** both requirements reach evidenced and the check exits 0
 
-#### Scenario: Only the owning Jest cases can detect a TypeScript mutation
+#### Scenario: A requirement needs a detection by its own Jest cases
 
 `earnest-scn-132`
 
 - **GIVEN** the repo maintainer tests the total and shipping and another requirement tests exactly 50
 - **WHEN** the CI pipeline runs `earnest check` with `+` changed to `-` at line 9 and `>=` to `>` at line 14 of `src/cart.ts` in separate mutation runs
 - **THEN** the total test detects the first mutation and only the other requirement detects the threshold change
-- **AND** check exits 1 with a single surviving mutant for shipping at `src/cart.ts` line 14
+- **AND** check exits 1 with a single error at `src/cart.ts` line 14, which says that shipping's own tests detect nothing
 - **AND** only shipping stays judged and the other two requirements reach evidenced
 - **AND** adding 50 to the shipping test makes the repeat exit 0 with all three evidenced
 
@@ -104,8 +104,8 @@ prior assessment.
 `earnest-req-5`
 
 Lint SHALL credit compatible evidence only for matching code, tests, bindings and tool versions from files. Check
-SHALL require current mandatory passes and complete campaigns across measured languages. The requirement's
-own tests must detect at least one mutant and miss none in the measured code. Unlinked or inconclusive
+SHALL require current mandatory passes and complete campaigns across measured languages. Linked tests must
+miss no mutant in the measured code, and the requirement's own must detect one. Unlinked or inconclusive
 results cannot count. Mandatory stops preclude judged or evidenced credit. Reports SHALL show one level
 per requirement and cumulative percentages.
 
@@ -152,7 +152,7 @@ per requirement and cumulative percentages.
 
 - **GIVEN** the coding agent has completed a TypeScript check with detection evidence for two requirements
 - **WHEN** the coding agent edits only the first feature binding and runs `earnest lint`
-- **THEN** the first requirement loses its detection credit and the second keeps it
+- **THEN** both requirements lose their detection credit, since each can rest on the other's cases
 - **AND** lint runs neither tests nor a judge and leaves the assessment unchanged
 
 #### Scenario: File-only lint recognizes an incompatible Jest toolchain
@@ -697,11 +697,11 @@ after their last, with no other test between. Else the check SHALL exit 2 and na
 
 **Chosen behaviour**: both are incomplete runs, not survivors, because nothing shows what the tests say about a mutation.
 
-**Reason**: mutmut runs only the tests that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
+**Reason**: a mutation run starts only the tests of one requirement that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
 
 **Chosen behaviour**: after a single mutation the last pass runs twice, because a test that fails every second time would pass once. Each worker counts its own mutations.
 
-**Limit**: a run that stops after 20 survivors skips the last pass, because its requirement fails anyway. A failure can still count as a detection when it comes from time or chance, or from something that workers share outside their copies. So can that of a test that fails for as many runs in a row as its set has mutations in a worker and then recovers, or that trips over what a real detection left, if this is gone before the last pass.
+**Limit**: a failure can still count as a detection when it comes from time or chance, or from something that workers share outside their copies. So can that of a test that fails for as many runs in a row as its set has mutations in a worker and then recovers, or that trips over what a real detection left, if this is gone before the last pass.
 
 #### Scenario: A hook that ends the mutation run detects nothing
 
@@ -741,16 +741,16 @@ after their last, with no other test between. Else the check SHALL exit 2 and na
 - **THEN** the message names the unit test and says that it does not pass on the unchanged code in a mutation run's order
 - **AND** no assessment is saved and the check exits 2
 
-### Requirement: A mutation run tries only measured mutants and ends once it has failed
+### Requirement: A mutation run tries only measured mutants that can still change a result
 
 `earnest-req-103`
 
-`earnest check` SHALL try only the Python mutants on a requirement's measured lines. After 20 survivors without an
-`**Equivalent**` mark it SHALL stop that requirement's run, but not before every marked mutant was tried. A requirement
-whose run stopped SHALL fail, whatever the judge says about its survivors. The error SHALL count the measured mutants
-not tried and name `--all-mutants`. A missing result without this stop, or an inconclusive one, SHALL still exit 2.
+`earnest check` SHALL try only the Python mutants on measured lines. It SHALL skip one only when every requirement that
+measures it already has 20 survivors without an `**Equivalent**` mark, and none of them marks it. A requirement with a
+skipped mutant SHALL fail, whatever the judge says about its survivors. The error SHALL count the measured mutants not
+tried and name `--all-mutants`. A missing result without this rule, or an inconclusive one, SHALL still exit 2.
 
-**Decision**: 20 survivors already fail the requirement, and each one reruns all its tests.
+**Decision**: 20 survivors already fail the requirement, and each one reruns all linked tests that reach it.
 
 #### Scenario: Enough survivors end a requirement's mutation run
 
@@ -778,11 +778,21 @@ not tried and name `--all-mutants`. A missing result without this stop, or an in
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** the message calls the mutation run incomplete, no assessment is saved and the check exits 2
 
+#### Scenario: A failed requirement does not end the tries for another
+
+`earnest-scn-345`
+
+- **GIVEN** the repo maintainer has a requirement whose weak tests let 31 mutants survive and also run a second function
+- **AND** another requirement tests that second function exactly
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** every mutant of the second function was tried and detected, and only mutants of the first function were not tried
+- **AND** only the other requirement reaches evidenced and the check exits 1
+
 ### Requirement: An option tries every measured mutant
 
 `earnest-req-104`
 
-`earnest check --all-mutants` SHALL try every measured mutant of each requirement and never stop a run for its
+`earnest check --all-mutants` SHALL try every measured mutant and never skip one for the number of
 survivors. Every other rule SHALL stay the same, so the option SHALL NOT turn a failure into a pass.
 
 #### Scenario: The option for all mutants gives the full list of survivors
@@ -798,11 +808,11 @@ survivors. Every other rule SHALL stay the same, so the option SHALL NOT turn a 
 
 `earnest-req-105`
 
-`earnest check` SHALL split each requirement's Python mutants over as many workers as `workers` under `[mutation]` in
-`earnest.toml` says, by default one. Each of several workers SHALL have its own copy of the project and its own temporary
-folder. The survivors of all workers count together. If the tests share nothing outside those two, the number of workers
-SHALL NOT change which mutants count or what detects them. A setting that is not a whole number of 1 or more SHALL exit
-2 before any test runs.
+`earnest check` SHALL split the measured Python mutants over as many workers as `workers` under `[mutation]` in
+`earnest.toml` says, by default one. Each of several workers SHALL have its own copy of the project and temporary folder.
+The survivors of all workers count together. If tests share nothing else, the number of workers SHALL NOT change which
+mutants count or what detects them. A setting that is not a whole number of 1 or more SHALL exit 2 before any test
+runs.
 
 #### Scenario: Several workers give the result of one
 
@@ -822,14 +832,14 @@ SHALL NOT change which mutants count or what detects them. A setting that is not
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** each check names `earnest.toml` and the setting, runs no test and exits 2
 
-### Requirement: A mutation run has a limit for each mutant and one in total
+### Requirement: A mutation run has a limit for a silent worker and one in total
 
 `earnest-req-106`
 
-`earnest check` SHALL stop a requirement's Python mutation run when one of its workers finishes neither a mutant
-nor a run on the unchanged code for 900 seconds, or when the run takes longer in total than `time_limit` under `[mutation]` in `earnest.toml`, by default 14400
-seconds. It SHALL then end every process of the run, save nothing and exit 2 with the limit that was passed. Every other
-run of a tool SHALL keep its total of 900 seconds.
+`earnest check` SHALL stop the Python mutation run when one of its workers finishes neither a test nor a mutant for 900
+seconds, or when the run takes longer in total than `time_limit` under `[mutation]` in `earnest.toml`, by default 14400
+seconds, times the number of requirements in it. It SHALL then end every process of the run, save nothing and exit 2 with the limit that was passed. Every other
+run of a tool but the original pytest run SHALL keep its total of 900 seconds.
 
 #### Scenario: A mutation run over its total time ends without a result
 
@@ -837,13 +847,41 @@ run of a tool SHALL keep its total of 900 seconds.
 
 - **GIVEN** the repo maintainer has set `time_limit` to 1, and each linked case takes longer than that
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
-- **THEN** the message names the requirement, the limit and the setting, no assessment is saved and the check exits 2
+- **THEN** the message names the requirements, the limit and the setting, no assessment is saved and the check exits 2
+
+### Requirement: The first test run has a limit without progress and one in total
+
+`earnest-req-167`
+
+`earnest check` SHALL stop its original pytest run when no test phase, the setup, call or teardown of a case, finishes
+for 900 seconds, or when the run takes more than 14400 seconds in total. It SHALL then end every process of the run, save
+nothing and exit 2 with the limit that was passed.
+
+**Reason**: a suite that keeps finishing tests is slow, not stuck, and one total of 900 seconds stopped a check of such a
+suite before it could judge anything.
+
+#### Scenario: Tests that together take longer than the idle limit complete
+
+`earnest-scn-440`
+
+- **GIVEN** the repo maintainer has tests that each finish within the limit without progress and together take longer
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the check completes and exits 0
+
+#### Scenario: A test that never finishes ends the run without a result
+
+`earnest-scn-441`
+
+- **GIVEN** the repo maintainer has a linked test that never finishes
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** the message starts with `coverage: pytest timed out` and names the limit that was passed
+- **AND** no assessment is saved and the check exits 2
 
 ### Requirement: Other test runs do not change a result
 
 `earnest-req-73`
 
-`earnest check` SHALL give the original pytest run and each requirement's mutation runs a private folder for pytest's
+`earnest check` SHALL give the original pytest run and each worker of the mutation run a private folder for pytest's
 temporary files. What another pytest run does or leaves in the shared folder SHALL neither end one of these runs nor
 count as a detected mutation.
 
@@ -861,3 +899,127 @@ raise a warning, and under `filterwarnings = error` the run then ends with exit 
 - **AND** under a mutation, pytest's shared temporary folder holds a leftover that pytest cannot delete
 - **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
 - **THEN** the mutation is reported as surviving and the check exits 1
+
+### Requirement: A linked test of any requirement counts for shared code
+
+`earnest-req-127`
+
+`earnest check` SHALL count a mutant in a requirement's measured code as detected when a linked test of any requirement
+detects it. A linked test is a tagged test or a matched BDD case. No other test SHALL count. A mutant that every linked
+test misses SHALL be an error for each requirement that measures it. Earnest SHALL try a mutant with the linked tests of
+one requirement at a time.
+
+**Decision**: the repo maintainer chose this rule, so that code which many requirements run needs one exact test, not one for each requirement.
+
+#### Scenario: A mutant that no linked test detects fails each requirement that measures it
+
+`earnest-scn-340`
+
+- **GIVEN** the repo maintainer has two requirements for one line with two mutants, and the tests of both miss the same one
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** each requirement gets a surviving mutant error at that line
+- **AND** both requirements stay judged and the check exits 1
+
+#### Scenario: A test without a link detects nothing
+
+`earnest-scn-341`
+
+- **GIVEN** the repo maintainer has the same project and a test without a tag that checks the exact result
+- **WHEN** the coding agent runs `earnest check` with a satisfying offline judge
+- **THEN** each requirement gets a surviving mutant error at that line
+- **AND** both requirements stay judged and the check exits 1
+
+### Requirement: A requirement's own tests detect at least one mutant
+
+`earnest-req-128`
+
+`earnest check` SHALL NOT call a requirement evidenced unless its own linked tests detect at least one mutant in its
+measured code, in Python or in TypeScript. Where only tests of other requirements detect mutants there and none survives,
+it SHALL report an `earnest/evidence-failed` error that says so. No option, number of workers or `**Equivalent**` mark
+SHALL replace that detection.
+
+**Reason**: otherwise a requirement whose tests check nothing would pass on the tests of its neighbours.
+
+#### Scenario: No option and no number of workers replaces an own detection
+
+`earnest-scn-342`
+
+- **GIVEN** the repo maintainer has two requirements for a shared line, and only the tests of the second one detect mutants
+- **WHEN** the coding agent runs `earnest check` as it is, with `--all-mutants` and with three workers
+- **THEN** each check reports only that the first requirement's own linked tests detect nothing, and exits 1
+- **AND** only the second requirement reaches evidenced each time
+
+### Requirement: A change to any linked test ends saved evidence
+
+`earnest-req-129`
+
+`earnest lint` SHALL drop the saved detection evidence of every requirement when a tagged test, matched BDD case or its
+feature file, of any requirement, was changed, added or removed. So SHALL a changed or missing binding or step file that
+the saved entry of any present requirement names. An entry whose own list lacks such a file, or is missing or malformed,
+SHALL count for nothing. `earnest check` SHALL measure detection again each time and never reuse a saved one.
+
+**Reason**: any linked test can be the one that detected a mutant.
+
+**Limit**: lint runs no test, so it knows binding and step files only from the saved entries. It cannot see a change to a file that every entry leaves out. The next check does.
+
+#### Scenario: An edit to another requirement's test ends the evidence
+
+`earnest-scn-343`
+
+- **GIVEN** the coding agent has completed a check in which two requirements share a line and both reached evidenced
+- **WHEN** the coding agent edits only the second requirement's tagged test and runs `earnest lint`
+- **THEN** both requirements are traced and the assessment is unchanged
+
+#### Scenario: A saved entry without the matching list of linked tests counts for nothing
+
+`earnest-scn-344`
+
+- **GIVEN** the coding agent has completed a check in which two requirements share a line and both reached evidenced
+- **WHEN** the first requirement's saved list of linked tests is removed, emptied or changed and `earnest lint` runs
+- **THEN** the first requirement is traced each time and the second stays evidenced
+- **WHEN** a step file of the second is weakened, its row is removed from the first's list and `earnest lint` runs
+- **THEN** both requirements are traced and the assessment is unchanged
+
+### Requirement: The assessment stays inside the project
+
+`earnest-req-155`
+
+`earnest lint` and `earnest check` SHALL stop with exit 2 where `.earnest` or `.earnest/assessment.json` is a symlink,
+and leave every file outside the project unchanged. A write that finds `.earnest` swapped for a link or a file when it
+locks SHALL lock nothing in its place and write nothing.
+
+**Reason**: otherwise a link in the project would let a command change a file outside it, or trust a history from there.
+
+**Limit**: the last look for a link comes before the file is read or written. A link that another process puts there
+after that look can be followed.
+
+#### Scenario: A record folder linked out of the project stops lint
+
+`earnest-scn-410`
+
+- **GIVEN** the repo maintainer has a project whose record folder links to a folder outside it
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** lint exits 2 and names the symlink
+- **AND** the outside folder stays unchanged
+- **WHEN** the coding agent runs `earnest check` with an offline stub judge
+- **THEN** check exits 2 with the same message
+- **AND** the outside folder stays unchanged
+
+### Requirement: An assessment that cannot be read is refused
+
+`earnest-req-156`
+
+`earnest lint` and `earnest check` SHALL stop with exit 2 and the reason, and leave the assessment unchanged, where it
+does not parse, repeats a key, names an invalid change scope, holds version or scope fields that do not fit each other,
+or holds another value where a JSON object is read.
+
+**Reason**: a record read in part, or as empty, could credit what no check saved, or lose its history at the next write.
+
+#### Scenario: A record that repeats a key stops lint
+
+`earnest-scn-411`
+
+- **GIVEN** the repo maintainer has a record that writes one key twice
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** lint exits 2 and names the reason
+- **AND** the record stays unchanged

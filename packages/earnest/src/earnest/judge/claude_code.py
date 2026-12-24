@@ -92,8 +92,6 @@ class CLIError(Exception):
 
 def _verdict_schema(kinds: Iterable[str]) -> dict[str, object]:
     properties = dict.fromkeys(kinds, _SCHEMA)
-    if not properties.keys() <= {"implemented", "tested"}:
-        raise CLIError(_INVALID)
     return {
         "type": "object",
         "properties": properties,

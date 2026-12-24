@@ -105,7 +105,7 @@ def _source(path: str, data: bytes, adapter: _Adapter | None) -> Source | None:
         return None
     text = data.decode("utf-8-sig", errors="replace")
     if adapter is None:
-        return Source(path, (), line_count=len(split_lines(text)), scenarios=gherkin.scan(path, text))
+        return Source(path, (), scenarios=gherkin.scan(path, text))
     if not has_marks(text):
         return None
     scan_lines, code_lines = adapter
