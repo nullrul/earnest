@@ -27,13 +27,12 @@ Only when a person asks for it.
 bash .claude/skills/ponytail-poteto/fetch.sh cursor-plugins
 ```
 
-In the printed folder, read `harness/pstack/claude-code/skills/poteto-mode/SKILL.md` and follow it, with its
-Claude Code adapter `docs/harness/claude-code.md`. There are no `pstack:` subagent types here, so for one
-spawn `general-purpose` and give it the path of its file in `agents/`.
+The paths below are under `harness/pstack/claude-code/` in the printed folder. Read
+`skills/poteto-mode/SKILL.md` and follow it, with the Claude Code adapter `docs/harness/claude-code.md`. There are
+no `pstack:` subagent types here, so for one spawn `general-purpose` and give it the path of its file in `agents/`.
 
 ## Limits
 
 - Only the skill text is loaded. Ponytail's hooks do not run, so nothing turns it on by itself.
-- Do not run `setup-pstack`: it writes to `~/.claude/rules/`.
 - Skip a step that installs packages or needs a plugin that is missing, and say so.
 - This repository's rules win: see "Ponytail and Poteto Mode" in [CLAUDE.md](../../../CLAUDE.md).
