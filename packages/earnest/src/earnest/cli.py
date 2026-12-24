@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
-from earnest import adapters, coverage, evidence, judge, reporter, specs, structural
+from earnest import adapters, coverage, evidence, jest_runner, judge, reporter, specs, structural
 from earnest.index import TYPES, Id, Index, build_index
 from earnest.judge import equivalent
 from earnest.reporter import Finding, Record, Run
@@ -259,8 +259,8 @@ def _case_plan(case: evidence.RequiredCase) -> CasePlan:
 def matches_case_node(case: CasePlan, node: str) -> bool:
     """Check a reported node against a static test or a dynamically bound BDD example."""
     base = evidence.test_name(node)
-    path, *names = base.split("::")
-    if not path or not names or not all(names):
+    path = jest_runner.case_file(base)
+    if not path or not all(base.removeprefix(path).removeprefix("::").split("::")):
         return False
     if case["kind"] == "bdd":
         # The observed child binds the executable to a specific feature, scenario and example.

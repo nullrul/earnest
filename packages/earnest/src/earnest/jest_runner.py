@@ -167,9 +167,21 @@ def _node() -> str:
     return found
 
 
+def case_file(name: str) -> str:
+    """Return the file in the case name of either runner, whose path can hold "::" for Jest.
+
+    A Jest name is cut at its last "::", as its place holds none. A pytest parameter can hold any text, also a whole
+    Jest name, so a name with a bracket after ".py::" is cut at its first "::".
+    """
+    path = name.rpartition("::")[0]
+    if PurePosixPath(path).suffix in adapters.TYPESCRIPT and "[" not in path.partition(".py::")[2]:
+        return path
+    return name.partition("::")[0]
+
+
 def is_node(name: str) -> bool:
     """Return whether a node name is that of a Jest case, by its file."""
-    return PurePosixPath(name.partition("::")[0]).suffix in adapters.TYPESCRIPT
+    return PurePosixPath(case_file(name)).suffix in adapters.TYPESCRIPT
 
 
 def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase], version: str) -> Inputs | None:
@@ -186,7 +198,7 @@ def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase],
     declared: dict[str, set[tuple[int, int]]] = {}
     for call in index.declarations:
         declared.setdefault(call.path, set()).add((call.line, call.column))
-    bound = {node.partition("::")[0] for node in nodes}
+    bound = {case_file(node) for node in nodes}
     bound.update(call.path for call in index.declarations if call.form == "scenario")
     tests, production = _files(root, bound)
     tagged: dict[str, list[tuple[int, int]]] = {}
@@ -257,7 +269,7 @@ def run(
         EvidenceError: a tool is missing, the run gives no complete result, or the result does not fit the request.
     """
     program, versions = _node(), identity(inputs.project)
-    tests = inputs.tests if selected is None else sorted({node.partition("::")[0] for node in selected})
+    tests = inputs.tests if selected is None else sorted({case_file(node) for node in selected})
     request: dict[str, object] = {
         "binding": binding,
         "root": str(copy.resolve()),

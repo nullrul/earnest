@@ -342,6 +342,25 @@ def test_a_check_changes_each_owners_operators_and_lint_reuses_the_result_from_f
     assert not repeat.questions
 
 
+# [utest->earnest-req-4]
+# [utest->earnest-req-5]
+def test_a_test_path_with_the_separator_of_a_case_name_is_checked_and_reused_like_any_other(project, node, capsys):
+    renamed = {UNIT: "tests/a::b[id].test.ts", STEPS: "tests/a::::b[id].steps.test.ts"}
+    for old, new in renamed.items():
+        (project / old).rename(project / new)
+    text = (project / "stub.json").read_text() + "\n" + json.dumps(node.original)
+    for old, new in renamed.items():
+        text = text.replace(old, new)
+    stub, rows = text.split("\n")
+    write(project, "stub.json", stub)
+    node.original = json.loads(rows)
+    run = invoke(project, capsys, "check")
+    assert run.code == 0, run.err
+    unit, step = f"{renamed[UNIT]}::3:1", f"{renamed[STEPS]}::2:1[3]"
+    assert saved(project)[REQ]["key"]["jest"]["tests"] == [step, unit]
+    assert invoke(project, capsys, "lint").levels == {REQ: "evidenced", REST: "evidenced"}
+
+
 def undetected(each, _):
     return each
 
