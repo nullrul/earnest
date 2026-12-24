@@ -101,3 +101,9 @@ Feature: Trace check
       | earnest/orphaned      | tests/test_auth.py                | 19   |
       | earnest/near-miss     | tests/test_auth.py                | 20   |
       | earnest/unwanted      | tests/test_auth.py                | 13   |
+
+  @earnest-scn-436
+  Scenario: Binary copies of tests and features change no finding
+    Given a copy of a test file and of a feature file, each with a NUL byte
+    When the coding agent runs earnest lint
+    Then the SARIF log is the same as without the copies
