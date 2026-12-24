@@ -34,6 +34,10 @@ def judge(monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
 
 
+def test_the_campaign_s_folder_name_leaves_room_for_more_digits_of_pytest_s_folders():
+    assert len(evidence.ORIGINAL_PREFIX) - len(evidence.CAMPAIGN_PREFIX) >= 3
+
+
 # [utest->earnest-req-72]
 @pytest.mark.parametrize("conftest", NO_FAILURE.values(), ids=NO_FAILURE)
 def test_a_mutation_run_that_ends_without_a_failed_test_is_incomplete(tmp_path, conftest):
@@ -234,8 +238,3 @@ def test_a_private_folder_hides_no_other_error_of_its_cleanup(tmp_path, monkeypa
     monkeypatch.setattr(tempfile.TemporaryDirectory, "_rmtree", fail)
     with pytest.raises(ValueError, match="cleanup"), evidence.PrivateFolder("x-"):
         pass
-
-
-# [utest->earnest-req-73]
-def test_the_campaign_s_folder_name_leaves_room_for_more_digits_of_pytest_s_folders():
-    assert len(evidence.ORIGINAL_PREFIX) - len(evidence.CAMPAIGN_PREFIX) >= 3

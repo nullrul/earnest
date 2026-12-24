@@ -46,6 +46,10 @@ def clock(monkeypatch):
     return now
 
 
+def test_the_original_run_may_take_four_hours():
+    assert evidence.ORIGINAL_TIMEOUT == 14400
+
+
 # [utest->earnest-req-106]
 def test_a_call_without_a_limit_of_its_own_waits_once_for_the_whole_total(tmp_path, monkeypatch):
     waits, communicate = [], subprocess.Popen.communicate
@@ -62,10 +66,6 @@ def test_a_call_without_a_limit_of_its_own_waits_once_for_the_whole_total(tmp_pa
 
 
 # [utest->earnest-req-167]
-def test_the_original_run_may_take_four_hours():
-    assert evidence.ORIGINAL_TIMEOUT == 14400
-
-
 def test_a_run_within_its_limits_keeps_all_output_across_the_looks(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "_POLL", 0.02)
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.01)  # the total of the other runs does not apply
