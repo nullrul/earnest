@@ -257,17 +257,18 @@ def test_lint_credits_nothing_that_the_record_does_not_vouch_for(slot):
 
 
 # [utest->earnest-req-61]
-def test_a_rejection_is_kept_also_without_its_requirement_and_a_confirmation_is_not(tmp_path):
-    found = marked(tmp_path)
+def test_a_rejection_is_kept_also_without_its_requirement_and_a_confirmation_is_not():
     rejected = answered("not-equivalent")
     slot = {
         "equivalents": {
             REQ: {"a" * 32: answered(), "b" * 32: rejected, "c" * 32: {**rejected, "result": "maybe"}},
-            "shop-req-9": {"b" * 32: rejected},
+            "shop-req-9": {"b" * 32: {**rejected, "question": "sha256:other"}},
         }
     }
-    assert equivalent.rejections(found, slot) == {REQ: {"b" * 32: rejected}, "shop-req-9": {"b" * 32: rejected}}
-    assert equivalent.rejections(found, {"equivalents": [REQ]}) == {}
+    assert equivalent.rejections(slot) == {
+        MODEL: {"sha256:q": rejected, "sha256:other": {**rejected, "question": "sha256:other"}}
+    }
+    assert equivalent.rejections({"equivalents": [REQ], "unmutable": {REQ: [MODEL]}}) == {}
 
 
 # [utest->earnest-req-123]
@@ -278,7 +279,7 @@ def test_a_rejected_unmutable_mark_is_kept_while_nothing_asks_about_it(tmp_path)
 
     settled = equivalent.settle_unmutable(tmp_path, found, [], Model({}), slot, failure="")
 
-    assert settled.slot == {"unmutable": {REQ: {"b" * 12: rejected}}}
+    assert settled.slot == {"rejections": {MODEL: {"sha256:q": rejected}}}
     assert (settled.findings, settled.errors, settled.cleared) == ((), (), frozenset())
 
 
@@ -356,7 +357,8 @@ def test_a_saved_answer_to_a_mark_is_reused_only_while_it_still_holds(tmp_path, 
     found = marked(tmp_path, mark)
     model = Model({REQ: given})
     first = equivalent.settle_unmutable(tmp_path, found, [nothing_to_mutate()], model, {}, failure="")
-    first.slot["unmutable"][REQ][mark.fingerprint]["line"] = cited_line
+    ((row,),) = [rows.values() for part in first.slot.values() for rows in part.values()]
+    row["line"] = cited_line
     changed = index(items=(replace(GREET_ITEM, marks=(mark,), **edit), PROSE_ITEM))
 
     second = equivalent.settle_unmutable(tmp_path, changed, [nothing_to_mutate()], model, first.slot, failure="")

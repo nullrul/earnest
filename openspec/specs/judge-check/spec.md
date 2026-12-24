@@ -609,6 +609,52 @@ SHALL count for none. Check SHALL warn about a mark only when no requirement has
 - **THEN** the judge is asked once, both requirements reach evidenced and the check exits 0
 - **AND** one note gives both reasons and the summary counts one equivalent mutant
 
+### Requirement: A rejected question wins no second answer
+
+`earnest-req-179`
+
+Once a completed `earnest check` holds a judge's rejection of an `**Equivalent**` or `**Unmutable**` mark, no later check
+SHALL ask that judge the same question again, and neither check nor lint SHALL count a confirmation of it. This SHALL
+hold after any other answers, and after the mark, its requirement or the file changed and came back. A changed question
+or another judge MAY be asked. A failed or malformed answer SHALL NOT be a rejection.
+
+**Reason**: a judge can answer the same question differently. Asking until it confirms would make every mark count in the end.
+
+**Limit**: a check that ends early, with exit 2 or an interrupt, leaves the assessment as it was, so a rejection it got is lost. So is one that a supervised worker's own check got, because the supervisor puts the assessment back.
+
+**Limit**: main and each open change have their own history, so a rejection in one does not stop the question in another.
+
+#### Scenario: Going back to the rejected file wins no second answer
+
+`earnest-scn-470`
+
+- **GIVEN** the repo maintainer has a mark that the offline judge rejected, and has moved it where the judge would confirm it
+- **WHEN** the coding agent adds a comment to the marked file and runs `earnest check`
+- **THEN** the judge is asked once and confirms the mark
+- **WHEN** the coding agent takes the comment out again and runs `earnest check`
+- **THEN** the judge is not asked, the check exits 1 and the errors give the first answer
+- **AND** `earnest lint` credits neither requirement with evidence
+
+#### Scenario: Going back to the judge that rejected a mark wins no second answer
+
+`earnest-scn-471`
+
+- **GIVEN** the repo maintainer has a mark that the offline judge rejected, and has moved it where the judge would confirm it
+- **WHEN** the coding agent runs `earnest check` with another offline judge
+- **THEN** that judge is asked once and confirms the mark
+- **WHEN** the coding agent runs `earnest check` with the first judge again
+- **THEN** the judge is not asked, the check exits 1 and the errors give the first answer
+
+#### Scenario: Going back to the rejected tests of unmutable code wins no second answer
+
+`earnest-scn-472`
+
+- **GIVEN** the repo maintainer has an `**Unmutable**` mark that the offline judge rejected
+- **WHEN** the coding agent adds a comment to the test and runs `earnest check`, and the judge now confirms the mark
+- **THEN** the judge has answered twice and the check exits 0
+- **WHEN** the coding agent takes the comment out of the test and runs `earnest check`
+- **THEN** the judge has still answered twice, the check exits 1 and the error gives the first answer
+
 ### Requirement: Personal Claude Code customizations do not reach the judge
 
 `earnest-req-63`

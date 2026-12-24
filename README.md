@@ -313,12 +313,9 @@ text of any requirement, although the error of each requirement prints one.
   Any edit to the function voids the mark. Moving the function within its file does not. In TypeScript the whole file
   takes the function's place, so any edit to the file voids the mark.
 - The answer is saved in the assessment for the same judge and the same file text. An edit elsewhere in the file, or
-  another `EARNEST_JUDGE`, asks again. A rejection stays saved when you remove the mark, so writing it again does not ask
-  again, neither there nor in the text of another requirement. If saved answers to one question differ, the rejection
-  wins. The assessment holds one answer for each requirement and fingerprint, so after an edit elsewhere in the file or a
-  change of judge, a confirmation can replace an older rejection, and going back asks again. `earnest lint` asks nobody.
-  It shows the note and keeps the evidenced level only while a mark, the saved answer, the file and Earnest's own question
-  are unchanged and the same judge gave the requirement's verdicts.
+  another `EARNEST_JUDGE`, asks again. [A rejection is final](#a-rejection-is-final) for its judge and question.
+- `earnest lint` asks nobody. It shows the note and keeps the evidenced level only while a mark, the saved answer, the
+  file and Earnest's own question are unchanged and the same judge gave the requirement's verdicts.
 - A default value in a `def` line counts for every requirement whose tests load the module, even if they never call the
   function. Test the default, move the function to a module that those tests do not load, or mark the mutant.
 - A requirement still needs one mutation that its own tests detect to be evidenced. Marks alone leave it judged.
@@ -357,11 +354,35 @@ measured code and the tagged tests, but not your reason. Only `satisfied` with a
   reads, and editing it asks the question again.
 - The answer is saved in the assessment for the same judge and the same statement, scenario steps, code and tests. Code or
   tests that only move to other lines ask nothing again, except that a confirmation is asked again once its cited line is no
-  longer in a tagged test. Rewording the reason asks nothing again, and a rejection stays saved when you remove the mark.
+  longer in a tagged test. Rewording the reason asks nothing again. [A rejection is final](#a-rejection-is-final) for its
+  judge and question.
 
 The judge can be wrong, and it sees only the tagged tests, not their helpers. So editing a test helper does not void a mark:
 a confirmation stays even when the helper no longer checks anything. Review each `**Unmutable**:` line like any other change
 to the specs.
+
+### A rejection is final
+
+Once a check has saved a judge's rejection of an `**Equivalent**:` or `**Unmutable**:` mark, Earnest never asks that judge
+the same question again, and no confirmation of it counts. You can remove the mark or its requirement and restore it, move
+the mark, edit the file and go back, or use another judge in between. The assessment keeps every rejection, by judge and
+question, under `rejections` in its `judge` part, and nothing removes one. An edit that changes the question, or another
+`EARNEST_JUDGE`, can still win a confirmation. A failed or malformed answer is no rejection.
+
+A rejection can still be lost or have no effect in these cases:
+
+- The check ends with exit 2 or is interrupted after the judge answered. It leaves the assessment as it was, so the next
+  check asks again.
+- A supervised worker runs its own `earnest check`. The supervisor puts the assessment back and stops the attempt, so the
+  next check asks again.
+- Main and each open change have separate histories. A rejection in a preview does not stop the question in main, nor the
+  other way round.
+- Two checks of one scope overlap. One can still pass on a confirmation while the other saves a rejection of the same
+  question. Every later check and lint refuse that confirmation.
+- The assessment is a file in Git. A rejection saved on one branch is unknown on another. If you resolve a merge conflict
+  by taking one side, the rejections that only the other side holds are lost.
+- A release of Earnest changes the question's prompt or answer schema. Every question is then new and can be asked.
+- Someone edits, deletes or restores an older `.earnest/assessment.json`. Review changes to it like changes to the specs.
 
 ### Check TypeScript with Jest
 

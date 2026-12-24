@@ -100,11 +100,12 @@ def test_a_rejection_is_not_asked_again_in_the_text_of_another_requirement(tmp_p
 
 
 def disagreeing(tmp_path, first, second):
-    """Return a record in which each requirement got an answer of its own, as Earnest once asked for."""
+    """Return an old record in which each requirement got an answer of its own, whatever it said."""
     rows = {}
     for req, given in ((REQ, first), (PROSE, second)):
         slot = equivalent.settle(tmp_path, marked(tmp_path, IN_FIRST), [MUTANT], Model({REQ: given}), {}).slot
-        rows[req] = slot["equivalents"][REQ]
+        kept = slot.get("equivalents", {}).get(REQ) or next(iter(slot["rejections"].values()))
+        rows[req] = dict(zip([NAME], kept.values(), strict=True))
     return {"equivalents": rows, "requirements": {req: {"model": MODEL} for req in rows}}
 
 
@@ -116,7 +117,7 @@ def test_a_saved_rejection_outweighs_a_saved_confirmation(tmp_path, given):
     settled = equivalent.settle(tmp_path, marked(tmp_path, IN_FIRST, IN_SECOND), BOTH, model, slot)
     assert model.asked == []
     assert not settled.confirmed
-    assert {row[NAME]["result"] for row in settled.slot["equivalents"].values()} == {"not-equivalent"}
+    assert settled.slot.keys() == {"rejections"}
     assert [equivalent.confirmed(slot, req, NAME) for req in (REQ, PROSE)] == [None, None]
 
 
