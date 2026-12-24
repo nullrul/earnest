@@ -498,6 +498,7 @@ def version_3(tmp_path):
     return path, original
 
 
+# [utest->earnest-req-156]
 @pytest.mark.parametrize("version", [3, 4])
 @pytest.mark.parametrize(
     "slot", ["judge", "judge.requirements", "judge.requirements.checkout-req-2", "evidence", "evidence.checkout-req-2"]
@@ -524,6 +525,7 @@ def test_assessment_rejects_arrays_in_object_slots_without_rewriting(tmp_path, v
     assert path.read_bytes() == before
 
 
+# [utest->earnest-req-34]
 @pytest.mark.parametrize("version", [3, 4])
 def test_assessment_reads_objects_with_missing_cache_keys_without_rewriting(tmp_path, version):
     path = tmp_path / ".earnest" / "assessment.json"

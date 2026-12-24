@@ -981,8 +981,9 @@ after that look can be followed.
 
 `earnest-req-156`
 
-`earnest lint` and `earnest check` SHALL stop with exit 2 and the reason where the assessment does not parse, repeats a
-key or holds another value where a JSON object belongs, and SHALL leave it unchanged.
+`earnest lint` and `earnest check` SHALL stop with exit 2 and the reason, and leave the assessment unchanged, where it
+does not parse, repeats a key, names an invalid change scope, holds version or scope fields that do not fit each other,
+or holds another value where a JSON object is read.
 
 **Reason**: a record read in part, or as empty, could credit what no check saved, or lose its history at the next write.
 
