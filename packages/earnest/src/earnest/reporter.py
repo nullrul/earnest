@@ -108,17 +108,14 @@ class Run:
     model: str | None = None  # the judge's model id and prompt hash, when the judge layer ran
     prompt: str | None = None
     observations: tuple[Mapping[str, object], ...] | None = None  # the observations of record, when the judge ran
-    evidence: bool = False  # whether the evidence layer ran
     scope: str = "main"
     requirements: tuple[Mapping[str, object], ...] = ()
     comparison: Comparison | None = None  # only with uncovered code
 
 
 def layers(run: Run) -> list[str]:
-    """Return the layers a run ran: the judge's only with a model, and the evidence layer only after the judge."""
-    if run.model is None:
-        return ["trace"]
-    return ["trace", "judge", *(["evidence"] if run.evidence else [])]
+    """Return the layers a run completed: a run with a model got past the judge and the evidence, others only traced."""
+    return ["trace"] if run.model is None else ["trace", "judge", "evidence"]
 
 
 def percentages(levels: Mapping[str, str]) -> dict[str, int]:
@@ -267,7 +264,7 @@ def canonical(obj: object) -> str:
         TypeError: obj holds a float.
     """
     _integers_only(obj)
-    return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
+    return json.dumps(obj, sort_keys=True, indent=2) + "\n"
 
 
 def _refuse_symlink(root: Path) -> None:
@@ -303,7 +300,7 @@ def read_record(root: Path, scope: str = "main") -> Record:
 def _history(root: Path) -> dict[str, Record]:
     _refuse_symlink(root)
     try:
-        return _records(json.loads((root / RECORD).read_text(encoding="utf-8"), object_pairs_hook=_unique_object))
+        return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=_unique_object))
     except FileNotFoundError:
         return {"main": Record()}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
@@ -357,8 +354,8 @@ def _merge_and_replace(root: Path, record: Record) -> None:
     descriptor, name = tempfile.mkstemp(dir=root / ".earnest", prefix="assessment.", suffix=".tmp")
     temp = Path(name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(canonical(body))
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(canonical(body).encode())
         temp.replace(root / RECORD)
     except BaseException:
         temp.unlink(missing_ok=True)

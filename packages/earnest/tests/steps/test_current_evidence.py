@@ -467,3 +467,35 @@ def different_judge(checks):
     assert first.observations != second.observations
     assert all(row["reasoning"] == "second" for row in second.observations)
     assert all(not q.diffs and not q.gone and all(q.tagged.values()) for q in second.questions)
+
+
+def refused(run, message):
+    assert (run.returncode, run.stdout, run.stderr) == (2, "", f"earnest: {message}\n")
+
+
+# `repo` also selects an offline stub judge, so check gets as far as the record.
+@given("the repo maintainer has a project whose record folder links to a folder outside it", target_fixture="outside")
+def linked_record_folder(repo, tmp_path):
+    outside = tmp_path / "outside"
+    write(outside, "assessment.json", "not a record\n")
+    (repo / ".earnest").symlink_to(outside)
+    return outside
+
+
+@then("lint exits 2, names the symlink and leaves the outside folder unchanged")
+@then("check exits 2 with the same message and leaves the outside folder unchanged")
+def linked_folder_is_refused(run, outside):
+    refused(run, ".earnest is a symlink; the record must lie in the repository")
+    assert [(path.name, path.read_bytes()) for path in outside.iterdir()] == [("assessment.json", b"not a record\n")]
+
+
+@given("the repo maintainer has a record that writes one key twice", target_fixture="written")
+def repeated_key(repo):
+    write(repo, reporter.RECORD, '{"version": 4, "judge": {}, "evidence": {}, "evidence": {}}\n')
+    return (repo / reporter.RECORD).read_bytes()
+
+
+@then("lint exits 2, names the reason and leaves the record unchanged")
+def unreadable_record_is_refused(run, repo, written):
+    refused(run, f"{reporter.RECORD} is not an assessment record: ValueError: duplicate JSON key")
+    assert (repo / reporter.RECORD).read_bytes() == written

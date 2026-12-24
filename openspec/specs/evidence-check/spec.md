@@ -951,3 +951,47 @@ SHALL count for nothing. `earnest check` SHALL measure detection again each time
 - **THEN** the first requirement is traced each time and the second stays evidenced
 - **WHEN** a step file of the second is weakened, its row is removed from the first's list and `earnest lint` runs
 - **THEN** both requirements are traced and the assessment is unchanged
+
+### Requirement: The assessment stays inside the project
+
+`earnest-req-155`
+
+`earnest lint` and `earnest check` SHALL stop with exit 2 where `.earnest` or `.earnest/assessment.json` is a symlink,
+and leave every file outside the project unchanged. A write that finds `.earnest` swapped for a link or a file when it
+locks SHALL lock nothing in its place and write nothing.
+
+**Reason**: otherwise a link in the project would let a command change a file outside it, or trust a history from there.
+
+**Limit**: the last look for a link comes before the file is read or written. A link that another process puts there
+after that look can be followed.
+
+#### Scenario: A record folder linked out of the project stops lint
+
+`earnest-scn-410`
+
+- **GIVEN** the repo maintainer has a project whose record folder links to a folder outside it
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** lint exits 2 and names the symlink
+- **AND** the outside folder stays unchanged
+- **WHEN** the coding agent runs `earnest check` with an offline stub judge
+- **THEN** check exits 2 with the same message
+- **AND** the outside folder stays unchanged
+
+### Requirement: An assessment that cannot be read is refused
+
+`earnest-req-156`
+
+`earnest lint` and `earnest check` SHALL stop with exit 2 and the reason, and leave the assessment unchanged, where it
+does not parse, repeats a key, names an invalid change scope, holds version or scope fields that do not fit each other,
+or holds another value where a JSON object is read.
+
+**Reason**: a record read in part, or as empty, could credit what no check saved, or lose its history at the next write.
+
+#### Scenario: A record that repeats a key stops lint
+
+`earnest-scn-411`
+
+- **GIVEN** the repo maintainer has a record that writes one key twice
+- **WHEN** the coding agent runs `earnest lint`
+- **THEN** lint exits 2 and names the reason
+- **AND** the record stays unchanged
