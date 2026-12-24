@@ -113,7 +113,8 @@ Feature: Trace check
     Given a file of each TypeScript suffix with a tag in a string on line 1 and a tag in a comment on line 2
     And a TypeScript file with a tag on line 2 in a comment that Earnest misreads as template text
     When the coding agent runs earnest lint
-    Then the SARIF log adds only these findings to those of the project:
+    And the coding agent runs earnest check with an offline judge
+    Then both SARIF logs add only these broken and unread tags to those of the project:
       | rule               | level   | file            | line | subject              |
       | earnest/orphaned   | error   | web/read.cts    | 2    | shop-req-91          |
       | earnest/orphaned   | error   | web/read.mts    | 2    | shop-req-91          |

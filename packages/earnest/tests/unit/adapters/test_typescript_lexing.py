@@ -1,5 +1,7 @@
 """Tests for how the TypeScript adapter tells comments and test calls from the rest of a file."""
 
+import time
+
 import pytest
 
 from earnest.adapters import typescript
@@ -238,8 +240,8 @@ def test_a_property_named_like_a_declaration_leaves_the_next_block_a_block(name,
         "type T = { a: 1, class(): void };\nfunction g() { if (a) {} RE }",
         "class A { function!: T }\nfunction g() { if (a) {} RE }",
         "function f(): void;\nfunction f() {} RE",
-        "function f(): void\nasync function f() {} RE",
-        "function f(): void\nclass A extends B<{}> {} RE",
+        "function f(): T\nasync function f() {} RE",
+        "function f(): T\nclass A extends B<{}> {} RE",
         "class A<T extends {} = {}> {} RE",
         "export default async function () {} RE",
         "async\nfunction f() {} RE",
@@ -315,10 +317,12 @@ def test_a_statement_that_a_line_break_ends_is_followed_by_a_regular_expression(
         "f(async function () {} / 1);",
         "x = c ? a : async function () {} / 1;",
         "x = function <T extends {} = {}>() {} / 1;",
+        "function f(): void\nvoid function () {} / 1;",
+        "x = { y: [a, function () {} / 1] };",
     ],
 )
 def test_a_function_expression_is_a_value_that_a_slash_divides(code):
-    assert comments(f"{code} {TAG}\n")[-1] == (1, TAG)
+    assert comments(f"{code} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
 
 
 @pytest.mark.parametrize("name", ["a.b", "a-b", "a:b"])
@@ -337,12 +341,15 @@ def unread(text, *, jsx=False):
 LOST = "[utest->shop-req-1]"
 
 
-# TypeScript accepts the first two and rejects the others: whatever the reader makes of them, the tag is not dropped.
+# TypeScript accepts the first five and rejects the others: whatever the reader makes of them, the tag is not dropped.
 @pytest.mark.parametrize(
     ("code", "line"),
     [
         ("type A = {}\n/`/.test(s); // TAG\n", 2),
         ("type A = {}\n/`/.test(s); // a `b` TAG\n", 2),
+        ("type A = {}\n/`/.test(s)\n/**\n * Calls `f` twice.\n * TAG\n */\nf();\n", 5),
+        ("type A = {}\n/`/.test(s)\n/*\n  Calls `f` twice.\n  TAG\n*/\nf();\n", 5),
+        ("type A = {}\n/`/.test(s)\n/* Calls `f`\n  TAG and `g` */\nf();\n", 4),
         ("const s = 'a; // TAG\n", 1),
         ("const s = 'a; // TAG\\'\n", 1),
         ("const s = 1; TAG\n", 1),
@@ -367,6 +374,9 @@ def test_a_tag_that_cannot_be_text_is_reported_when_it_is_read_from_no_comment(c
         ("`TAG`", []),
         ("`// a\nTAG`", []),
         ("`https://example.com/TAG`", []),
+        ("'// ' + `TAG`", [1]),
+        ("f('src/*', \"/*\", './*', '@/*', '**/*') + `\nTAG`", []),
+        ("1; /* a */ /** b\n */ `\nTAG`", []),
     ],
 )
 def test_a_tag_in_a_template_is_reported_only_behind_a_comment_mark(template, lines):
@@ -387,6 +397,22 @@ def test_a_tag_in_a_template_is_reported_only_behind_a_comment_mark(template, li
 )
 def test_a_tag_in_a_comment_or_a_closed_string_and_text_that_is_no_tag_are_not_reported(code):
     assert unread(f"{code}\n") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"`{LOST}`;" * 40_000,
+        "`" + f"// {LOST}\n" * 40_000 + "`",
+        f"'{LOST * 40_000}'",
+        "`" + "/* " * 200_000 + LOST + "`",
+    ],
+    ids=["templates", "lines", "string", "openers"],
+)
+def test_many_tags_outside_comments_are_found_in_linear_time(text):
+    started = time.perf_counter()
+    typescript.unread(text)
+    assert time.perf_counter() - started < 20
 
 
 # Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.

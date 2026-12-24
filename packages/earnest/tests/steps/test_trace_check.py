@@ -9,6 +9,8 @@ from tests.sarif import located, results, rows, run_earnest, run_earnest_apart, 
 
 scenarios("trace_check.feature")
 
+_TAG_RULES = {"earnest/orphaned", "earnest/unread-tag"}
+
 
 @given(
     parsers.parse('the repo maintainer\'s "{name}" repository, with a broken link of every kind'),
@@ -54,6 +56,13 @@ def misread_file(repo):
     write(repo, "web/misread.ts", "type Names = {}\n/`/.test(name); // [utest->shop-req-92]\n")
 
 
+@when("the coding agent runs earnest check with an offline judge", target_fixture="check_run")
+def agent_runs_check(repo, monkeypatch):
+    write(repo, "stub.json", "{}")
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    return run_earnest(repo, "check")
+
+
 @when("the coding agent runs earnest lint twice", target_fixture="runs")
 def agent_runs_lint_twice(repo):
     return [run_earnest(repo, "lint"), run_earnest_apart(repo, "lint")]
@@ -64,13 +73,18 @@ def same_log(run, without_copies):
     assert run.stdout == without_copies
 
 
-@then("the SARIF log adds only these findings to those of the project:")
-def added_findings(run, project_findings, datatable):
-    added = [result for result in results(run) if result not in project_findings]
-    assert len(added) + len(project_findings) == len(results(run))
-    assert sorted(
-        (r["ruleId"], r["level"], *located(r), r["properties"]["observations"][0]["subject"]) for r in added
-    ) == sorted((row["rule"], row["level"], row["file"], int(row["line"]), row["subject"]) for row in rows(datatable))
+@then("both SARIF logs add only these broken and unread tags to those of the project:")
+def added_tags(run, check_run, project_findings, datatable):
+    expected = [(row["rule"], row["level"], row["file"], int(row["line"]), row["subject"]) for row in rows(datatable)]
+    assert [each for each in results(run) if each not in project_findings] == [
+        each for each in results(run) if each["ruleId"] in _TAG_RULES and each not in project_findings
+    ]
+    for done in (run, check_run):
+        added = [each for each in results(done) if each["ruleId"] in _TAG_RULES and each not in project_findings]
+        assert sorted(
+            (each["ruleId"], each["level"], *located(each), each["properties"]["observations"][0]["subject"])
+            for each in added
+        ) == sorted(expected)
 
 
 @then("every finding carries the trace observation behind it")

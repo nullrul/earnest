@@ -26,7 +26,8 @@ _TEMPLATE = re.compile(r"(?:\\[\s\S]|\$(?!\{)|[^`\\$])*+(?:`|\$\{|\\?\Z)")
 _NEWLINE = re.compile(r"[\n\r\u2028\u2029]")
 _TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")
 _QUOTED = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"")  # closed on its line
-_COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)")  # no `//` of a URL
+# What looks like a comment in plain text, but not the `//` of a URL or the `/*` of a path such as `src/*` or `"/*"`.
+_COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|(?<![\w.*@'\"\\/])/\*[\s\S]*?(?:\*/|\Z)")
 _WORD_FLAGS = re.compile(r"[\w$]*")
 _GAP = re.compile(r"(?:\s|//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/)*+")
 _NAME = re.compile(r"(?![0-9])[\w$][\w$.:\-]*")
@@ -202,12 +203,9 @@ class _Lexer:
         operand, previous = state.operand, state.previous
         if previous == "async" and not self.on_new_line():
             operand, previous = state.before_operand, state.before
-        overload = previous == "void" and any(depth == len(self.frames) for depth, _ in state.pending)
-        expression = not (operand or overload or previous in _BEFORE_DECLARATION)
+        expression = not (operand or previous in _BEFORE_DECLARATION)
         after = self.skip(self.position + len(value))
         if self.text.startswith((":", ",", "?", "!", "=", ";", "}", ")"), after):
-            return
-        if previous == "," and self.frames and self.frames[-1].kind == "object":
             return
         if self.text.startswith("(", after) and (value == "class" or not (expression or previous == "default")):
             return  # a method: only an expression or a default export has no name
@@ -506,30 +504,32 @@ def unread(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
 
     This assumes nothing about why the reader took a comment for something else. A tag is no valid code, and a string
     that its line does not close is no valid string, so either shows that the text was misread. A regular expression has
-    no use for a tag. A template can hold a test's own text, so there only a tag that follows `//` or `/*` counts, in the
-    template or before it on its first line. A tag in a string that is closed counts as text.
+    no use for a tag. A template can hold a test's own text, so there a tag counts only in what looks like a comment when
+    the whole file is read as plain text. A tag in a string that is closed counts as text.
     """
     if not _TAG_TEXT.search(text):
         return ()
     text, tokens = _tokens(text, jsx=jsx)
+    comments = [match.span() for match in _COMMENT_TEXT.finditer(text)]
     found: list[Line] = []
     number, counted = 1, 0
-    index = -1  # the token that holds the tag
-    commented: list[tuple[int, int]] | None = None  # what reads as a comment in it, once a tag asks
+    index, comment = -1, 0  # the token that holds the tag, and the first comment that ends after it starts
+    quoted = False
     for tag in _TAG_TEXT.finditer(text):
-        while index + 1 < len(tokens) and tokens[index + 1].start <= tag.start():
+        at, held = tag.start(), index
+        while index + 1 < len(tokens) and tokens[index + 1].start <= at:
             index += 1
-            commented = None
+        while comment < len(comments) and comments[comment][1] <= at:
+            comment += 1
         token = tokens[index]
-        if token.kind == "comment" or not has_marks(tag.group()) or _QUOTED.fullmatch(token.value):
+        if index != held:
+            quoted = _QUOTED.fullmatch(token.value) is not None
+        if token.kind == "comment" or quoted or not has_marks(tag.group()):
             continue
-        if token.value.startswith(("`", "}")) and token.kind == "literal":
-            if commented is None:
-                line, end = text.rfind("\n", 0, token.start) + 1, token.start + len(token.value)
-                commented = [match.span() for match in _COMMENT_TEXT.finditer(text, line, end)]
-            if not any(first < tag.start() < last for first, last in commented):
-                continue
-        number, counted = number + text.count("\n", counted, tag.start()), tag.start()
+        template = token.kind == "literal" and token.value.startswith(("`", "}"))
+        if template and (comment == len(comments) or comments[comment][0] > at):
+            continue
+        number, counted = number + text.count("\n", counted, at), at
         found.append(Line(number, tag.group()))
     return tuple(found)
 
