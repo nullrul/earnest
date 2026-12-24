@@ -23,6 +23,10 @@ TEST_FILE = "tests/test_shop.py"
 NODE = f"{TEST_FILE}::test_total"
 CALC = "src/pkg/calc.py"
 ADD = "def add(a):\n    return a + 1\n"
+CODE = [Region(OWNER, "p.py", 5, 8)]
+ADVICE = "then add tests or mark a truly equivalent mutant with an `**Equivalent**` line"
+NOTHING = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check"
+NEEDS = "The requirement needs a test that runs code mutation testing can change"
 
 
 def scanned(root):
@@ -67,6 +71,26 @@ def in_c_locale(code, *args):
     return done.stdout.strip()
 
 
+def mutant(subject=REQ):
+    return evidence.Mutant("p.py", 6, "p.x_a__mutmut_1", None, subject)
+
+
+def unmutated(name, line):
+    message = (
+        f"`{REQ}` stays judged: `{name}` at p.py:{line} is decorated, and mutmut changes no decorated function,"
+        " so no test has to catch a change there"
+    )
+    return Finding("p.py", line, "earnest/unmutated", REQ, message)
+
+
+def refuse_targets(copy, monkeypatch, stdout, *, code=0, files=("a.py",)):
+    """Ask for the targets while mutmut answers stdout, and require the refusal that ends the check with exit 2."""
+    done = None if stdout is None else subprocess.CompletedProcess([], code, stdout, b"")
+    monkeypatch.setattr(evidence, "_process", lambda *_: done)
+    with pytest.raises(evidence.EvidenceError, match=f"could not confirm mutation targets for {REQ}"):
+        evidence._targets(copy, REQ, list(files))
+
+
 # Settings.
 
 
@@ -93,11 +117,11 @@ def test_an_unknown_key_before_a_valid_table_is_still_refused(tmp_path):
 
 # [utest->earnest-req-60]
 def test_the_refusal_says_what_can_be_set_and_lists_every_unknown_key(tmp_path):
-    write(tmp_path, "earnest.toml", "other = 1\nmore = 2\n")
+    write(tmp_path, "earnest.toml", "[other]\n[more]\n")
     with pytest.raises(evidence.EvidenceError) as refused:
         evidence.settings(tmp_path)
     allowed = "only `folder` under `[pytest]`, and `workers` and `time_limit` under `[mutation]`, can be set"
-    assert f"earnest.toml: {allowed}, not more, other" in str(refused.value)
+    assert str(refused.value) == f"evidence: earnest.toml: {allowed}, not more, other"
 
 
 # [utest->earnest-req-105]
@@ -283,23 +307,6 @@ def test_an_absent_report_is_refused_with_the_reason(tmp_path):
 
 # What a run may hide.
 
-CODE = [Region(OWNER, "p.py", 5, 8)]
-ADVICE = "then add tests or mark a truly equivalent mutant with an `**Equivalent**` line"
-NOTHING = "mutation testing can check nothing in the requirement's measured code, so nothing shows its tests check"
-NEEDS = "The requirement needs a test that runs code mutation testing can change"
-
-
-def mutant(subject=REQ):
-    return evidence.Mutant("p.py", 6, "p.x_a__mutmut_1", None, subject)
-
-
-def unmutated(name, line):
-    message = (
-        f"`{REQ}` stays judged: `{name}` at p.py:{line} is decorated, and mutmut changes no decorated function,"
-        " so no test has to catch a change there"
-    )
-    return Finding("p.py", line, "earnest/unmutated", REQ, message)
-
 
 # [utest->earnest-req-67]
 def test_a_pragma_is_an_error_only_on_a_measured_line(tmp_path):
@@ -342,14 +349,6 @@ def test_the_error_of_nothing_to_mutate_names_each_decorated_function():
 
 
 # Preparing a mutation run.
-
-
-def refuse_targets(copy, monkeypatch, stdout, *, code=0, files=("a.py",)):
-    """Ask for the targets while mutmut answers stdout, and require the refusal that ends the check with exit 2."""
-    done = None if stdout is None else subprocess.CompletedProcess([], code, stdout, b"")
-    monkeypatch.setattr(evidence, "_process", lambda *_: done)
-    with pytest.raises(evidence.EvidenceError, match=f"could not confirm mutation targets for {REQ}"):
-        evidence._targets(copy, REQ, list(files))
 
 
 # [utest->earnest-req-4]
