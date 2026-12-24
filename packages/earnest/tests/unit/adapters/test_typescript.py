@@ -30,6 +30,42 @@ def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time():
     assert time.perf_counter() - started < 20
 
 
+def test_code_lines_past_256_keep_their_numbers():
+    assert typescript.code_lines("let x = 1;\n" * 299 + f"{TAG}\n") == frozenset(range(1, 300))
+
+
+def test_in_a_tsx_file_the_lines_of_an_element_hold_code():
+    text = "const a = <p /* one */\n  x={1 /* two */}>\n  {/* three */}\n  // text\n</p>;\n"
+    assert typescript.code_lines(text, jsx=True) == frozenset({1, 2, 3, 4, 5})
+
+
+def test_code_lines_keep_their_numbers_after_a_bom_crlf_and_a_lone_cr():
+    text = "\ufefflet a; // one\r\nlet b; // two\rlet c; // three\n/* four\r\n*/\n"
+    assert typescript.code_lines(text) == frozenset({1, 2})
+
+
+def test_a_shebang_line_is_code():
+    assert typescript.code_lines(f"#!/usr/bin/env node // x\n{TAG}\n") == frozenset({1})
+
+
+# TypeScript rejects the inputs of the tests down to the first tag, and no requirement says how such a file is read.
+def test_a_closing_tag_in_a_file_read_without_jsx_opens_no_regular_expression():
+    assert typescript.scan(f"return <p>Loading</p>; {TAG}\n") == (Line(1, TAG),)
+
+
+def test_a_file_that_is_not_valid_typescript_is_read_as_far_as_it_goes():
+    assert typescript.scan("const = 1; // x~y\n") == (Line(1, "// x~y"),)
+
+
+def test_an_html_like_comment_reads_as_code():
+    assert typescript.scan(f"let x = a\n--> `\n{TAG}\n`\n// `\n") == (Line(5, "// `"),)
+
+
+def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
+    text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
+    assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
+
+
 # Each test below reads the comment lines that test tags are read from, at their own lines: a tag that is
 # missed, or read from a literal, is a broken link reported wrongly or not at all.
 # [utest->earnest-req-1]
@@ -70,7 +106,6 @@ def test_a_regular_expression_literal_opens_no_template_or_comment(code):
         "i++ / 2;",
         "x! / 2;",
         "obj.return / 2;",
-        "return <p>Loading</p>;",
     ],
 )
 def test_a_slash_that_divides_or_closes_a_jsx_tag_opens_no_regular_expression(code):
@@ -88,7 +123,6 @@ def test_a_string_continued_by_a_backslash_under_crlf_ends_on_its_next_line(quot
 def test_a_line_past_256_keeps_its_number():
     text = "let x = 1;\n" * 299 + f"{TAG}\n"
     assert typescript.scan(text) == (Line(300, TAG),)
-    assert typescript.code_lines(text) == frozenset(range(1, 300))
 
 
 def test_text_inside_a_template_nested_in_a_substitution_is_text():
@@ -177,14 +211,6 @@ def test_a_comparison_before_a_line_break_reads_on():
     assert typescript.scan(f"if (i < n) x = a >\n  b; {TAG}\n") == (Line(2, TAG),)
 
 
-def test_a_file_that_is_not_valid_typescript_is_read_as_far_as_it_goes():
-    assert typescript.scan("const = 1; // x~y\n") == (Line(1, "// x~y"),)
-
-
-def test_an_html_like_comment_reads_as_code():
-    assert typescript.scan(f"let x = a\n--> `\n{TAG}\n`\n// `\n") == (Line(5, "// `"),)
-
-
 @pytest.mark.parametrize(
     "code",
     [
@@ -228,7 +254,6 @@ def test_in_a_tsx_file_jsx_text_is_no_comment(code):
 def test_in_a_tsx_file_comments_in_tags_and_containers_are_read():
     text = "const a = <p /* one */\n  x={1 /* two */}>\n  {/* three */}\n  // text\n</p>;\n"
     assert typescript.scan(text, jsx=True) == (Line(1, "/* one */"), Line(2, "/* two */"), Line(3, "/* three */"))
-    assert typescript.code_lines(text, jsx=True) == frozenset({1, 2, 3, 4, 5})
 
 
 @pytest.mark.parametrize(
@@ -260,7 +285,6 @@ def test_bom_crlf_and_lone_cr_keep_line_numbers():
         Line(3, "/* four"),
         Line(4, "*/"),
     )
-    assert typescript.code_lines(text) == frozenset({1, 2})
 
 
 @pytest.mark.parametrize(
@@ -280,15 +304,15 @@ def test_in_a_tsx_file_type_arguments_right_after_a_name_keep_the_element_open()
     assert typescript.scan(text, jsx=True) == (Line(1, "/* c */"), Line(2, TAG))
 
 
-def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
-    text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
+def test_in_a_tsx_file_a_default_member_of_a_type_argument_starts_no_case():
+    # The division stands as deep as the type literal, where a `case` left waiting would be taken up.
+    text = "const a = <Foo<{ default; }>/>;\n{ { { x = c ? d : {} / 2; " + TAG + "\n} } }\n"
     assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
 
 
-def test_a_shebang_line_is_code_and_holds_no_comment():
+def test_a_shebang_line_holds_no_comment():
     text = f"#!/usr/bin/env node // x\n{TAG}\n"
     assert typescript.scan(text) == (Line(2, TAG),)
-    assert typescript.code_lines(text) == frozenset({1})
 
 
 # Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.

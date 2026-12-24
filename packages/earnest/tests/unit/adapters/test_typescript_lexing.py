@@ -32,6 +32,50 @@ def test_in_a_ts_file_a_comment_after_a_type_assertion_holds_no_code():
     assert typescript.code_lines("const n = <number>x;\n// </number>\n") == frozenset({1})
 
 
+# A guard against a crash: each comment would be read however the colon here were taken.
+@pytest.mark.parametrize(
+    "code",
+    [
+        'interface Props { "aria-label": string }',
+        "const v = c ? f(x)! : y;",
+        "const v = c ? f()`t` : d;",
+    ],
+)
+def test_a_colon_after_a_quoted_name_or_in_a_conditional_is_read(code):
+    assert comments(f"{code}\n{TAG}\n") == [(2, TAG)]
+
+
+# TypeScript rejects the inputs of the tests down to the first tag, and no requirement says how such a file is read.
+@pytest.mark.parametrize(
+    ("code", "jsx"),
+    [
+        ("}", False),
+        ("const a = `${f(x}`;", False),
+        ("const a = <p b={<L<M}>;", True),
+        ("const a = <div ", True),
+        ("const a = <p>", True),
+        ("const a = <ul><li>", True),
+        ("const a = <ul><li></ul>;", True),
+    ],
+)
+def test_a_half_written_file_still_gives_the_tag_below_the_gap(code, jsx):
+    assert comments(f"{code}\n{TAG}\n", jsx=jsx) == [(2, TAG)]
+
+
+def test_a_half_written_file_with_a_stray_closing_parenthesis_still_divides():
+    assert comments(f"x = a) / 2; {TAG}\n") == [(1, TAG)]
+
+
+def test_in_a_tsx_file_a_mismatched_closing_tag_hides_no_comment():
+    text = f"const a = <p>// one\n</q>;\n{TAG}\n"
+    assert comments(text, jsx=True) == [(1, "// one"), (3, TAG)]
+
+
+@pytest.mark.parametrize("after", ['it("b", () => {', "it."])
+def test_a_test_file_cut_off_inside_a_call_keeps_the_calls_above(after):
+    assert (1, 1, "test") in typescript.declarations(f'test("a", f);\n{after}')
+
+
 # Each test below reads the comment lines that test tags are read from. A comment that is missed, or read where there is
 # none, is a broken link reported wrongly or not at all.
 # [utest->earnest-req-1]
@@ -94,6 +138,9 @@ def test_a_property_or_name_spelled_class_starts_no_declaration(code):
         "const n = a[0] / 2;",
         "i-- / 2;",
         "const n = !{} / 2;",
+        "f();\n!{} / 2;",
+        "f();\n!function () {} / 2;",
+        "f();\n!class {} / 2;",
         "const s = `${{ a: 1 } / 2}`;",
         "const v = c ? a : {} / 2;",
         "switch (a) { case 1: v = c ? d : {} / 2; }",
@@ -109,18 +156,6 @@ def test_a_property_or_name_spelled_class_starts_no_declaration(code):
 )
 def test_a_slash_after_a_value_divides(code):
     assert comments(f"{code} {TAG}\n") == [(code.count("\n") + 1, TAG)]
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        'interface Props { "aria-label": string }',
-        "const v = c ? f(x)! : y;",
-        "const v = c ? f()`t` : d;",
-    ],
-)
-def test_a_colon_after_a_quoted_name_or_in_a_conditional_is_read(code):
-    assert comments(f"{code}\n{TAG}\n") == [(2, TAG)]
 
 
 @pytest.mark.parametrize(
@@ -186,31 +221,6 @@ def test_in_a_tsx_file_the_comments_of_a_generic_type_are_read_once():
     assert comments(text, jsx=True) == [(1, "// one"), (2, "/* two */"), (3, TAG)]
 
 
-@pytest.mark.parametrize(
-    ("code", "jsx"),
-    [
-        ("}", False),
-        ("const a = `${f(x}`;", False),
-        ("const a = <p b={<L<M}>;", True),
-        ("const a = <div ", True),
-        ("const a = <p>", True),
-        ("const a = <ul><li>", True),
-        ("const a = <ul><li></ul>;", True),
-    ],
-)
-def test_a_half_written_file_still_gives_the_tag_below_the_gap(code, jsx):
-    assert comments(f"{code}\n{TAG}\n", jsx=jsx) == [(2, TAG)]
-
-
-def test_a_half_written_file_with_a_stray_closing_parenthesis_still_divides():
-    assert comments(f"x = a) / 2; {TAG}\n") == [(1, TAG)]
-
-
-def test_in_a_tsx_file_a_mismatched_closing_tag_hides_no_comment():
-    text = f"const a = <p>// one\n</q>;\n{TAG}\n"
-    assert comments(text, jsx=True) == [(1, "// one"), (3, TAG)]
-
-
 # Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
@@ -233,8 +243,6 @@ def test_a_tagged_template_on_a_bare_name_declares_no_case():
 @pytest.mark.parametrize(
     "after",
     [
-        'it("b", () => {',
-        "it.",
         "it.only",
         "test.each<Row",
     ],
@@ -280,6 +288,13 @@ def test_every_way_to_declare_or_import_fit_makes_it_the_files_own(declaration):
     text = f"{declaration}\nfit(box);\n"
     assert typescript.owns_fit(text)
     assert typescript.declarations(text) == ()
+
+
+def test_a_fit_declared_between_two_elements_of_a_tsx_file_is_the_files_own():
+    # `owns_fit` reads every file without JSX, so the `/` of a closing tag must open no regular expression there.
+    text = "const a = <p>one</p>; const fit = make(); const b = <p>two</p>;\nfit(box);\n"
+    assert typescript.owns_fit(text)
+    assert typescript.declarations(text, jsx=True) == ()
 
 
 @pytest.mark.parametrize(
