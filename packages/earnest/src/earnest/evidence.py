@@ -1101,7 +1101,9 @@ def _excluded(source: str) -> list[int]:
         if token.type == tokenize.COMMENT and re.search(_NO_COVER, token.string):
             lines[token.start[0] - 1] += mark  # still within the comment
     parser = PythonParser(text="\n".join(lines), exclude=mark)
-    parser.parse_source()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        parser.parse_source()
     return [line for line, _ in enumerate(lines, 1) if parser.first_line(line) in parser.excluded]
 
 

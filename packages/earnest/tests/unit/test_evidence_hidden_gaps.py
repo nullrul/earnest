@@ -133,6 +133,13 @@ def test_no_cover_is_found_on_the_lines_that_it_excludes(tmp_path, source, lines
     assert all(does.endswith("move the pragma to lines that no test runs, or remove it") for _, _, does in pragmas)
 
 
+# A warning would fail the test, as any warning here does.
+# [utest->earnest-req-67]
+def test_no_cover_is_found_in_a_file_with_an_unknown_escape_without_a_warning(tmp_path):
+    source = 'def f():\n    return "\\d"  # pragma: no cover\n'
+    assert places(hidden(tmp_path, {CODE: source})) == [(CODE, 2)]
+
+
 # [utest->earnest-req-67]
 def test_a_pythonpath_of_the_caller_does_not_change_the_search(tmp_path, monkeypatch):
     write(tmp_path, "other/mutmut/__init__.py", "raise ImportError('not the installed mutmut')\n")
