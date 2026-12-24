@@ -396,3 +396,28 @@ Feature: Judge check
     And the CI pipeline has proxy, certificate authority and API key variables in its environment
     When the CI pipeline runs earnest check with the requested Claude Code model
     Then both processes receive the proxy and certificate variables and no key or token
+
+  @earnest-scn-370
+  Scenario: A file that holds no answer to a question stops the check
+    Given the repo maintainer's "seeded-change" repository, with overrides
+    And the judge is the stub model with a file of canned verdicts that holds no answer
+    When the coding agent runs earnest check
+    Then the check writes no SARIF log
+    And stderr says that "checkout-req-1" has no answer to its tested question
+    And the check exits with code 2
+
+  @earnest-scn-371
+  Scenario: A repeated override is reported at its line
+    Given the repo maintainer's "seeded-change" repository, with overrides
+    And the repo maintainer has written a second implementation override of "checkout-req-1"
+    And the judge is the stub model with the canned verdicts of "seeded-change"
+    When the coding agent runs earnest check
+    Then the earnest/duplicate error at "openspec/specs/lockout/spec.md" line 17 names "checkout-req-1"
+    And the check exits with code 1
+
+  @earnest-scn-372
+  Scenario: A verdict that cites a missing file is listed at the heading
+    Given the repo maintainer's "seeded-change" repository
+    And the judge is the stub model whose verdicts all cite a file that is not there
+    When the coding agent runs earnest check
+    Then each observation of record is at the line of its requirement's heading
