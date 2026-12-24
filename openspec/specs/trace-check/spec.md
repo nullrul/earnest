@@ -97,7 +97,7 @@ template and, with the file read as plain text, in nothing that looks like a `//
 **Reason**: no reader of TypeScript without a full parser reads every file right, and a tag that it loses would vanish
 without a trace. The rule therefore does not depend on what made the reader lose it. It is a warning, because a template can hold
 the TypeScript of a test's own fixture. A `//` after a colon, as in a URL, and a `/*` right after a letter, a digit, a
-quote or one of `_.*@/\`, as in `src/*`, look like no comment.
+quote or one of `_.*@}/\`, as in `src/*`, look like no comment.
 
 #### Scenario: A tag in a comment is read and one that no comment seems to hold is reported
 

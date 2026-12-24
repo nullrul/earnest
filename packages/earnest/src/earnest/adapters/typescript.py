@@ -27,7 +27,7 @@ _NEWLINE = re.compile(r"[\n\r\u2028\u2029]")
 _TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")
 _QUOTED = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"")  # closed on its line
 # What looks like a comment in plain text, but not the `//` of a URL or the `/*` of a path such as `src/*` or `"/*"`.
-_COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|(?<![\w.*@'\"\\/])/\*[\s\S]*?(?:\*/|\Z)")
+_COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|(?<![\w.*@'\"\\/}])/\*[\s\S]*?(?:\*/|\Z)")
 _WORD_FLAGS = re.compile(r"[\w$]*")
 _GAP = re.compile(r"(?:\s|//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/)*+")
 _NAME = re.compile(r"(?![0-9])[\w$][\w$.:\-]*")

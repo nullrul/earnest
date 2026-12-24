@@ -11,6 +11,7 @@ from earnest.index import Line
 TAG = "// [utest->shop-req-1]"
 # A regular expression that holds a backtick. Read as a division, the backtick opens a template that hides what follows.
 RE = "/`/.test(s);"
+LOST = "[utest->shop-req-1]"
 
 
 def comments(text, *, jsx=False):
@@ -45,6 +46,23 @@ def test_in_a_ts_file_a_comment_after_a_type_assertion_holds_no_code():
 )
 def test_a_colon_after_a_quoted_name_or_in_a_conditional_is_read(code):
     assert comments(f"{code}\n{TAG}\n") == [(2, TAG)]
+
+
+# A guard on speed, which no requirement states.
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"`{LOST}`;" * 40_000,
+        "`" + f"// {LOST}\n" * 40_000 + "`",
+        f"'{LOST * 40_000}'",
+        "`" + "/* " * 200_000 + LOST + "`",
+    ],
+    ids=["templates", "lines", "string", "openers"],
+)
+def test_many_tags_outside_comments_are_found_in_linear_time(text):
+    started = time.perf_counter()
+    typescript.unread(text)
+    assert time.perf_counter() - started < 20
 
 
 # TypeScript rejects the inputs of the tests down to the first tag, and no requirement says how such a file is read.
@@ -338,9 +356,6 @@ def unread(text, *, jsx=False):
     return [(line.number, line.text) for line in typescript.unread(text, jsx=jsx)]
 
 
-LOST = "[utest->shop-req-1]"
-
-
 # TypeScript accepts the first five and rejects the others: whatever the reader makes of them, the tag is not dropped.
 @pytest.mark.parametrize(
     ("code", "line"),
@@ -375,7 +390,7 @@ def test_a_tag_that_cannot_be_text_is_reported_when_it_is_read_from_no_comment(c
         ("`// a\nTAG`", []),
         ("`https://example.com/TAG`", []),
         ("'// ' + `TAG`", [1]),
-        ("f('src/*', \"/*\", './*', '@/*', '**/*') + `\nTAG`", []),
+        ("f('src/*', \"/*\", './*', '@/*', '**/*') + `${dir}/*.ts` + `\nTAG`", []),
         ("1; /* a */ /** b\n */ `\nTAG`", []),
     ],
 )
@@ -397,22 +412,6 @@ def test_a_tag_in_a_template_is_reported_only_behind_a_comment_mark(template, li
 )
 def test_a_tag_in_a_comment_or_a_closed_string_and_text_that_is_no_tag_are_not_reported(code):
     assert unread(f"{code}\n") == []
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        f"`{LOST}`;" * 40_000,
-        "`" + f"// {LOST}\n" * 40_000 + "`",
-        f"'{LOST * 40_000}'",
-        "`" + "/* " * 200_000 + LOST + "`",
-    ],
-    ids=["templates", "lines", "string", "openers"],
-)
-def test_many_tags_outside_comments_are_found_in_linear_time(text):
-    started = time.perf_counter()
-    typescript.unread(text)
-    assert time.perf_counter() - started < 20
 
 
 # Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
