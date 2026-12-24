@@ -148,7 +148,7 @@ def _target_problem(active: Sequence[Bundle], edit: Edit, matches: Sequence[int]
                     f"OpenSpec cannot address `{block.name}` as a separate requirement. "
                     f"Write `### Requirement: {block.name}` at {block.path}:{block.line}"
                 )
-    if edit.kind == "rename" and edit.to:
+    if edit.to:  # only a rename has one
         other = _collision(active, edit.to, matches[0])
         if other or edit.to == edit.name:
             return edit.problem(f"`{other or edit.name}` already exists, choose a distinct name", destination=True)
@@ -168,16 +168,15 @@ def resolve(main: Sequence[Bundle], edits: Sequence[Edit]) -> Resolved:
         if issue := _target_problem(active, edit, matches):
             problems.append(issue)
             continue
-        if edit.kind == "rename" and edit.to:
+        if edit.to:
             active[matches[0]] = _rename(active[matches[0]], edit.to)
         elif edit.kind == "remove":
             removed.update(item.id for item in active.pop(matches[0]).items)
-        elif edit.bundle is None:
-            problems.append(edit.problem("supply the complete requirement and its scenarios"))
-        elif not matches:
-            active.append(edit.bundle)
-            affected.update(item.id for item in edit.bundle.items)
-        else:
+        elif edit.bundle:  # an addition or a modification always has one
+            if not matches:
+                active.append(edit.bundle)
+                affected.update(item.id for item in edit.bundle.items)
+                continue
             old = active[matches[0]]
             if old.raw.strip() == edit.bundle.raw.strip():
                 continue
