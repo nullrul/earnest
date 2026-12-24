@@ -87,6 +87,21 @@ def test_another_judge_in_between_asks_a_rejected_question_no_second_time(files_
 
 
 # [utest->earnest-req-179]
+def test_a_new_rejection_is_saved_beside_an_older_one(files_repo):
+    root = shared_limit(files_repo)
+    mark(root, FIRST)
+    answers(root, first=NO)
+    assert len(run(root).asked) == 1
+    ((model, older),) = record(root)["judge"]["rejections"].items()
+    write(root, CODE, read(root, CODE) + "# more\n")
+    assert len(run(root).asked) == 1
+    both = record(root)["judge"]["rejections"][model]
+    assert len(both) == 2
+    assert older.items() < both.items()
+    refuses(root)
+
+
+# [utest->earnest-req-179]
 def test_the_next_check_keeps_the_rejections_of_an_older_record(files_repo):
     """Older records hold a rejection where the confirmations are, under its requirement and fingerprint."""
     root = rejected(files_repo)

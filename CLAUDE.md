@@ -102,7 +102,7 @@ Non-obvious rules:
   `judge/equivalent.py` asks one question for each marked survivor, and only a confirmed answer takes that mutant out of
   the evidence. A failed or malformed answer leaves it counting and never stops the check. Different
   changes with one fingerprint all count. Each rejection, also of an `**Unmutable**` mark, goes into the `rejections` part of
-  the scope's `judge` slot, by judge and question. That part only grows: never drop or replace a row, never ask its question
+  the scope's `judge` slot, by judge and question. That part only grows: never drop a judge and question, never ask that judge the question
   again and never count a confirmation of it. `equivalents` and `unmutable` hold confirmations, and in older records
   rejections too, so read rejections with `equivalent.rejections(slot)`. `write_record` adds the ones that another check
   saved meanwhile. Each saved answer holds a hash of the prompt and schema, which lint requires. Its sibling `**Unmutable**: <req-id> at

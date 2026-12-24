@@ -377,6 +377,11 @@ A rejection can still be lost or have no effect in these cases:
   next check asks again.
 - Main and each open change have separate histories. A rejection in a preview does not stop the question in main, nor the
   other way round.
+- Two checks of one scope overlap. One can still pass on a confirmation while the other saves a rejection of the same
+  question. Every later check and lint refuse that confirmation.
+- The assessment is a file in Git. A rejection saved on one branch is unknown on another. If you resolve a merge conflict
+  by taking one side, the rejections that only the other side holds are lost.
+- A release of Earnest changes the question's prompt or answer schema. Every question is then new and can be asked.
 - Someone edits, deletes or restores an older `.earnest/assessment.json`. Review changes to it like changes to the specs.
 
 ### Check TypeScript with Jest
