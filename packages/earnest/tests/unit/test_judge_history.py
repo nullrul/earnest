@@ -260,7 +260,7 @@ def test_an_entry_with_other_scenario_ids_leaves_every_current_region_new():
         "regions": [asdict(part)],
         "scenario_ids": ["shop-scn-3", "shop-scn-9"],
     }
-    assert compare(entry, TWO, SELECTOR, judge.PROMPT_HASH, [part]) == Comparison("unusable", (Pair(None, part),))
+    assert compare(entry, TWO, SELECTOR, [part]) == Comparison("unusable", (Pair(None, part),))
 
 
 def from_version_three(tmp_path, history, item):

@@ -543,7 +543,7 @@ def _plan(root: Path, index: Index, model: _Judge, record: Record, group: Sequen
     entry = raw if isinstance(raw, dict) else {}
     parts = _parts(root, index, item)
     usable = entry if compatible(entry, record.version, item, index.scope) else None
-    compared = compare(usable, item, model.id, PROMPT_HASH, parts)
+    compared = compare(usable, item, model.id, parts)
     paths = specs.history_paths(item.path, index.scope)
     return _Plan(tuple(group), parts, entry, compared, record.version == _LEGACY_VERSION, paths)
 
