@@ -56,7 +56,7 @@ class Recorded(claude_code.ClaudeCode):
             kind: claude_code.validated_verdict(self.answers[kind], regions) for kind, (_, regions) in rendered.items()
         }
 
-    def change(self, text):
+    def change(self, _subject, text):
         self.compared.append(text)
         return False
 
@@ -260,7 +260,7 @@ def test_an_entry_with_other_scenario_ids_leaves_every_current_region_new():
         "regions": [asdict(part)],
         "scenario_ids": ["shop-scn-3", "shop-scn-9"],
     }
-    assert compare(entry, TWO, SELECTOR, judge.PROMPT_HASH, [part]) == Comparison("unusable", (Pair(None, part),))
+    assert compare(entry, TWO, SELECTOR, [part]) == Comparison("unusable", (Pair(None, part),))
 
 
 def from_version_three(tmp_path, history, item):

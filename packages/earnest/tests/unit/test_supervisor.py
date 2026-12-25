@@ -121,9 +121,14 @@ def local(files_repo, tmp_path, monkeypatch):
 
 # [utest->earnest-req-44]
 def test_expired_attempt_is_reserved_once_without_launch_even_after_worker_replacement(local):
-    expired = local.run(deadline=time.time() - 1)
+    previous = os.umask(0)
+    try:
+        expired = local.run(deadline=time.time() - 1)
+    finally:
+        os.umask(previous)
     assert expired.status == "Incomplete"
     assert expired.receipt == local.folder / "result.json"
+    assert expired.receipt.stat().st_mode & 0o777 == 0o666  # an ordinary file: the umask alone narrows it
     assert json.loads(expired.receipt.read_bytes())["worker_exit"] is None
     before = snapshot_files(local.records, "review")
     with pytest.raises(FileExistsError):
@@ -319,7 +324,7 @@ def test_a_forged_assessment_is_undone_when_the_validation_is_interrupted(local,
 
 # [utest->earnest-req-44]
 @pytest.mark.parametrize("during", ["worker_ends", "before_check"])
-@pytest.mark.parametrize("step", ["_replace", "_assessment"])
+@pytest.mark.parametrize("step", ["replace_file", "_assessment"])
 def test_a_second_interrupt_during_the_restore_leaves_a_warning(local, monkeypatch, during, step):
     write(local.project, ".earnest/assessment.json", HONEST)
 
@@ -328,20 +333,22 @@ def test_a_second_interrupt_during_the_restore_leaves_a_warning(local, monkeypat
 
     def forge():
         write(local.project, ".earnest/assessment.json", HONEST + " ")
-        replace = local.supervisor._replace
-        broken = (
-            interrupted
-            if step == "_assessment"
-            else lambda path, data: interrupted() if path.name == "assessment.json" else replace(path, data)
-        )
-        monkeypatch.setattr(local.supervisor, step, broken)
+        replace = local.supervisor.reporter.replace_file
+        if step == "_assessment":
+            monkeypatch.setattr(local.supervisor, step, interrupted)
+        else:
+            monkeypatch.setattr(
+                local.supervisor.reporter,
+                step,
+                lambda path, data: interrupted() if path.name == "assessment.json" else replace(path, data),
+            )
         raise KeyboardInterrupt
 
     done = local.run(**{during: forge})
     assert done.status == "Incomplete"
     assert "Saved assessment not restored, restore it before another attempt" in done.reasons
     assert "Attempt interrupted" in done.reasons
-    assert (CHANGED in done.reasons) == (step == "_replace")
+    assert (CHANGED in done.reasons) == (step == "replace_file")
 
 
 # [utest->earnest-req-44]

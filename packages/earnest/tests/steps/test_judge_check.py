@@ -211,8 +211,8 @@ class RecordingModel:
         self.requests.append(asked)
         return self.verdict(asked)
 
-    def change(self, old, new):
-        asked = classified(judge.change_text(old, new), comparison=True)
+    def change(self, _subject, text):
+        asked = classified(text, comparison=True)
         self.requests.append(asked)
         response = self.changes.get(asked.subject or "")
         assert response in {"yes", "no"}, f"the scenario sets no answer to the change question about {asked.subject}"
@@ -223,7 +223,7 @@ class RecordingModel:
 def model(monkeypatch):
     """Return a recording model, and make `earnest check` in this process ask it."""
     recording = RecordingModel()
-    monkeypatch.setattr(judge, "load_model", lambda _selector, _root: recording)
+    monkeypatch.setattr(judge, "load_model", lambda _selector: recording)
     monkeypatch.setenv("EARNEST_JUDGE", recording.id)
     return recording
 

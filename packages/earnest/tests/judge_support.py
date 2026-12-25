@@ -108,7 +108,7 @@ def ask(found, model, root, slot=None):
 def stub(tmp_path, data):
     path = tmp_path / "verdicts.json"
     path.write_text(json.dumps(data))
-    return judge.load_model(f"stub:{path}", tmp_path)
+    return judge.load_model(f"stub:{path}")
 
 
 def files_index(root, files, covered=None):
@@ -156,9 +156,14 @@ class Counting:
         self.questions.append(question)
         return self.model.ask(question)
 
-    def change(self, old, new):
-        self.changes.append((old, new))
+    def change(self, subject, text):
+        self.changes.append((subject, text))
         return self.says
+
+
+def compared(old, new):
+    """Return what `Counting.changes` holds after the change question about old and new."""
+    return str(new.id), judge.change_text(old, new)
 
 
 def first_model_id(tmp_path):

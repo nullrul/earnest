@@ -1498,9 +1498,9 @@ def test_a_verdict_does_not_carry_over_to_a_file_that_replaced_the_checked_one(t
         ({"relative": "contract"}, "Expected absolute declared input paths"),
         ({"candidate": Path("Submitted.lean")}, "Expected absolute declared input paths"),
         ({"command": ()}, "Expected the counter inputs and trusted command"),
-        ({"command": ("python",)}, "Expected an absolute worker executable"),
-        ({"command": (sys.executable, 5)}, "Expected worker arguments"),
-        ({"command": (sys.executable, "prove.py\0")}, "Expected worker arguments"),
+        ({"command": ("python",)}, "Expected worker arguments with an absolute executable"),
+        ({"command": (sys.executable, 5)}, "Expected worker arguments with an absolute executable"),
+        ({"command": (sys.executable, "prove.py\0")}, "Expected worker arguments with an absolute executable"),
         ({"deadline": float("inf")}, "Expected a finite absolute deadline"),
     ],
     ids=[

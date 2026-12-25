@@ -100,8 +100,8 @@ class Model(Protocol):
     def ask(self, question: Question) -> Verdict:
         """Return the verdict of a question."""
 
-    def change(self, old: Item, new: Item, /) -> bool:
-        """Return whether the new text of a requirement demands something that its old text did not."""
+    def change(self, subject: str, text: str, /) -> bool:
+        """Return whether a requirement's new text demands something that its old text did not; text shows both."""
 
     def equivalent(self, subject: str, fingerprint: str, text: str, /) -> tuple[str, str]:
         """Return the result and reasoning about one marked mutant of a requirement."""
@@ -139,15 +139,15 @@ class Stub:
             raise JudgeError(msg)
         return verdict
 
-    def change(self, _old: Item, new: Item, /) -> bool:
+    def change(self, subject: str, _text: str, /) -> bool:
         """Return the canned answer to the change question of a requirement: true for yes.
 
         Raises:
             JudgeError: the file holds no `change` answer to it.
         """
-        answer = self.changes.get(str(new.id))
+        answer = self.changes.get(subject)
         if answer is None:
-            msg = f"the stub model's file holds no answer to `{new.id}` change"
+            msg = f"the stub model's file holds no answer to `{subject}` change"
             raise JudgeError(msg)
         return answer
 
@@ -210,7 +210,7 @@ def region_bytes(root: Path, region: Region) -> bytes:
     return b"\n".join((root / region.path).read_bytes().split(b"\n")[region.first - 1 : region.last])
 
 
-def load_model(value: str | None, root: Path) -> _Judge:  # noqa: ARG001 - preserve the public call signature
+def load_model(value: str | None) -> _Judge:
     """Select the configured judge without launching a process. Stub paths are relative to the working directory.
 
     Raises:
@@ -392,12 +392,12 @@ def _parts(root: Path, index: Index, item: Item) -> tuple[Part, ...]:
     )
 
 
-def observation(question: Question, author: str, verdict: Verdict) -> dict[str, object]:
+def observation(subject: str, kind: str, author: str, verdict: Verdict) -> dict[str, object]:
     """Return an observation of record: an inspection of one question, by the judge or the maintainer."""
     return {
         "method": "inspection",
-        "subject": question.subject,
-        "question": question.kind,
+        "subject": subject,
+        "question": kind,
         "author": author,
         "result": verdict.result,
         "reasoning": verdict.reasoning,
@@ -457,10 +457,10 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     standing, found = overrides(index)
     completed = completed_pairs.get()
     observations: list[dict[str, object]] = []
-    satisfied: dict[str, int] = {}
+    judged: set[str] = set()
     requirements: dict[str, object] = {}
     for plan in plans:
-        before = _item_at(old, plan.commit, plan, plan.entry) if plan.needs_history else None
+        before = _item_at(old, plan.commit, plan, plan.entry)
         try:
             full = _in_full(plan, before, model)
             cases = [(q, fingerprint(root, q.regions), standing.get((q.subject, q.kind))) for q in plan.questions]
@@ -473,21 +473,21 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
         pair = []
         for question, now, override in cases:
             if override is not None:
-                observed = observation(
-                    question, "maintainer", Verdict("satisfied", override.reason, override.path, override.line)
-                )
+                stated = Verdict("satisfied", override.reason, override.path, override.line)
+                observed = observation(question.subject, question.kind, "maintainer", stated)
             if override is None or question.kind in verdicts:
                 verdict = located(root, question, verdicts[question.kind])
-                current = observation(question, "judge", verdict)
+                current = observation(question.subject, question.kind, "judge", verdict)
                 if override is not None:
                     found.append(drift(override, now, observed, current))
                 observed = current
                 if verdict.result != "satisfied":
                     found.append(not_satisfied(question, verdict, now, observed))
             pair.append(observed)
-            satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
         observations.extend(pair)
-        if completed is not None and len(pair) == len(QUESTIONS):
+        if all(observed["result"] == "satisfied" for observed in pair):
+            judged.add(str(plan.item.id))
+        if completed is not None:
             completed.extend([{key: row[key] for key in ("subject", "question", "result", "author")} for row in pair])
         current_text = {"text": text_digest(plan.item), "scenario_ids": list(plan.item.scenario_ids)}
         requirements[str(plan.item.id)] = {
@@ -501,7 +501,7 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
             "regions": [asdict(part) for part in plan.parts],
             "verdicts": {kind: _saved(verdict) for kind, verdict in verdicts.items()},
         }
-    levels = {req: "judged" if satisfied.get(req) == len(QUESTIONS) else level for req, level in levels.items()}
+    levels = {req: "judged" if req in judged else level for req, level in levels.items()}
     observations.sort(key=lambda each: str(each["subject"]))  # stable, so `implemented` stays before `tested`
     return Judgement(found, observations, levels, {"requirements": requirements})
 
@@ -543,7 +543,7 @@ def _plan(root: Path, index: Index, model: _Judge, record: Record, group: Sequen
     entry = raw if isinstance(raw, dict) else {}
     parts = _parts(root, index, item)
     usable = entry if compatible(entry, record.version, item, index.scope) else None
-    compared = compare(usable, item, model.id, PROMPT_HASH, parts)
+    compared = compare(usable, item, model.id, parts)
     paths = specs.history_paths(item.path, index.scope)
     return _Plan(tuple(group), parts, entry, compared, record.version == _LEGACY_VERSION, paths)
 
@@ -598,11 +598,7 @@ def _in_full(plan: _Plan, before: Item | None, model: _Judge) -> bool:
         return True
     if scenarios_removed(before, plan.item):
         return False
-    return (
-        model.change(change_text(before, plan.item))
-        if isinstance(model, claude_code.ClaudeCode)
-        else model.change(before, plan.item)
-    )
+    return model.change(str(plan.item.id), change_text(before, plan.item))
 
 
 def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequence[Question]) -> dict[str, Verdict]:

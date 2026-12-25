@@ -3,7 +3,6 @@
 import hashlib
 import re
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -53,12 +52,12 @@ def test_the_prompt_hash_is_the_prompts_sha256():
 @pytest.mark.parametrize("value", [None, "", "foo:x", "stub:", "stub"])
 def test_an_unset_or_unknown_model_cannot_run(value):
     with pytest.raises(judge.JudgeError):
-        judge.load_model(value, Path())
+        judge.load_model(value)
 
 
 def test_a_missing_file_cannot_run(tmp_path):
     with pytest.raises(judge.JudgeError, match="cannot be read"):
-        judge.load_model(f"stub:{tmp_path / 'none.json'}", tmp_path)
+        judge.load_model(f"stub:{tmp_path / 'none.json'}")
 
 
 @pytest.mark.parametrize(
@@ -79,7 +78,7 @@ def test_a_file_that_is_not_the_object_of_canned_verdicts_cannot_run(tmp_path, d
     path = tmp_path / "verdicts.json"
     path.write_text(data)
     with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):
-        judge.load_model(f"stub:{path}", tmp_path)
+        judge.load_model(f"stub:{path}")
 
 
 def test_a_question_the_file_does_not_answer_cannot_run(tmp_path):
@@ -203,7 +202,7 @@ def test_an_override_whose_region_held_still_does_not_drift(tmp_path):
 def test_a_relative_stub_path_reads_against_the_working_directory(tmp_path, monkeypatch):
     stub(tmp_path, {"shop-req-1": GREET})
     monkeypatch.chdir(tmp_path)
-    model = judge.load_model("stub:verdicts.json", tmp_path / "elsewhere")
+    model = judge.load_model("stub:verdicts.json")
     assert isinstance(model, judge.Stub)
     assert model.id == first_model_id(tmp_path)
     assert model.answers["shop-req-1"]["tested"].path == "tests/a.py"
@@ -213,7 +212,7 @@ def test_a_file_nested_past_the_parser_s_depth_cannot_run(tmp_path):
     path = tmp_path / "deep.json"
     path.write_text("[" * 100_000 + "]" * 100_000)
     with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):
-        judge.load_model(f"stub:{path}", tmp_path)
+        judge.load_model(f"stub:{path}")
 
 
 def under_tested_override(tmp_path, path, text):
@@ -394,14 +393,14 @@ def test_a_requirement_named_twice_in_a_verdicts_file_cannot_run(tmp_path):
     path = tmp_path / "verdicts.json"
     path.write_text(f'{{"shop-req-3": {entry}, "shop-req-3": {entry}}}', encoding="utf-8")
     with pytest.raises(judge.JudgeError, match=r"shop-req-3"):
-        judge.load_model(f"stub:{path}", tmp_path)
+        judge.load_model(f"stub:{path}")
 
 
 def test_a_key_named_twice_reaches_the_message_escaped(tmp_path):
     path = tmp_path / "verdicts.json"
     path.write_text('{"\\u001b[31mX": {}, "\\u001b[31mX": {}}', encoding="utf-8")
     with pytest.raises(judge.JudgeError) as caught:
-        judge.load_model(f"stub:{path}", tmp_path)
+        judge.load_model(f"stub:{path}")
     assert "\x1b" not in str(caught.value)
     assert "\\x1b[31mX more than once" in str(caught.value)
 

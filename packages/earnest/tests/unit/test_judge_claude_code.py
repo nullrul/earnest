@@ -253,7 +253,7 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
         patch.object(subprocess, "run", wraps=subprocess.run) as runs,
         patch.object(subprocess, "Popen", wraps=subprocess.Popen) as starts,
     ):
-        model = judge.load_model(MODEL, project)
+        model = judge.load_model(MODEL)
         lookup.assert_not_called()
         result = model.verdicts(pending)
     assert model.id == MODEL
@@ -292,12 +292,12 @@ def test_one_isolated_request_answers_both_questions_with_or_without_model_metad
 
 # [utest->earnest-req-63]
 def test_the_login_check_and_every_kind_of_request_start_without_personal_customizations(project, offline):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     equivalence = {"result": "equivalent", "reasoning": "the same behaviour"}
     offline.configure(cli_result(PAIR), cli_result(CHANGE), cli_result(equivalence))
     model.verdicts(rendered(project))
-    model.change(judge.change_text(GREET_ITEM, NEW_TEXT))
-    model.equivalent("Is the mutant equivalent?")
+    model.change("shop-req-1", judge.change_text(GREET_ITEM, NEW_TEXT))
+    model.equivalent("shop-req-1", "abc", "Is the mutant equivalent?")
     made = calls(offline, *("status", "print") * 3)
     for status, request in zip(made[::2], made[1::2], strict=True):
         assert status["argv"] == [*ISOLATION, "auth", "status"]
@@ -313,7 +313,7 @@ def test_both_processes_get_every_network_variable_unchanged_and_no_credential(p
         monkeypatch.setenv(name, RAW)
     base = {name: os.environ[name] for name in ("HOME", "PATH", "TMPDIR", "LANG")}
     offline.configure(cli_result(PAIR))
-    judge.load_model(MODEL, project).verdicts(rendered(project))
+    judge.load_model(MODEL).verdicts(rendered(project))
     for call in calls(offline, "status", "print"):
         assert call["env"] == {**base, **NETWORK}
 
@@ -323,7 +323,7 @@ def test_a_certificate_folder_list_is_passed_when_every_folder_is_absolute(proje
     folders = os.pathsep.join(("/certs/one", "", "/certs/two"))
     monkeypatch.setenv("SSL_CERT_DIR", folders)
     offline.configure(cli_result(PAIR))
-    judge.load_model(MODEL, project).verdicts(rendered(project))
+    judge.load_model(MODEL).verdicts(rendered(project))
     for call in calls(offline, "status", "print"):
         assert call["env"]["SSL_CERT_DIR"] == folders
 
@@ -333,7 +333,7 @@ def test_an_empty_network_variable_is_not_passed(project, offline, monkeypatch):
     for name in NETWORK:
         monkeypatch.setenv(name, "")
     offline.configure(cli_result(PAIR))
-    judge.load_model(MODEL, project).verdicts(rendered(project))
+    judge.load_model(MODEL).verdicts(rendered(project))
     for call in calls(offline, "status", "print"):
         assert set(call["env"]) == {"HOME", "PATH", "TMPDIR", "LANG"}
 
@@ -353,7 +353,7 @@ def test_an_empty_network_variable_is_not_passed(project, offline, monkeypatch):
 def test_a_relative_certificate_path_fails_privately_before_login(project, offline, monkeypatch, variable, value):
     monkeypatch.setenv(variable, value)
     offline.configure(cli_result(PAIR))
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     with rejected(offline, f"requires an absolute {variable}$", ()) as error:
         model.verdicts(rendered(project))
     assert "relative-private" not in str(error.value)
@@ -379,7 +379,7 @@ def test_invalid_or_retired_selection_never_looks_up_a_judge(project, offline, s
         patch.object(shutil, "which", wraps=shutil.which) as lookup,
         pytest.raises(judge.JudgeError, match="EARNEST_JUDGE") as error,
     ):
-        judge.load_model(selector, project)
+        judge.load_model(selector)
     assert "stub:" in str(error.value)
     assert "claude-code:" in str(error.value)
     lookup.assert_not_called()
@@ -392,7 +392,7 @@ def test_invalid_or_retired_selection_never_looks_up_a_judge(project, offline, s
 def test_a_nonabsolute_config_fails_privately_before_login(project, offline, monkeypatch, variable, config):
     monkeypatch.setenv(variable, config)
     offline.configure(cli_result(PAIR))
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     with rejected(offline, "config", ()) as error:
         model.verdicts(rendered(project))
     assert "relative-private-profile" not in str(error.value)
@@ -400,7 +400,7 @@ def test_a_nonabsolute_config_fails_privately_before_login(project, offline, mon
 
 def test_an_unavailable_cli_is_reported_only_when_a_question_is_needed(project, offline):
     with patch.object(shutil, "which", return_value=None) as lookup:
-        model = judge.load_model(MODEL, project)
+        model = judge.load_model(MODEL)
         lookup.assert_not_called()
         with rejected(offline, "unavailable|not found|not installed|cannot find", ()):
             model.verdicts(rendered(project))
@@ -411,7 +411,7 @@ def test_a_local_rendering_error_propagates_before_any_cli_process(project, offl
     def broken(*_):
         raise TypeError
 
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     monkeypatch.setattr(judge, "question_text", broken)
     with pytest.raises(TypeError):
         ask(index(), model, project)
@@ -439,7 +439,7 @@ def test_a_local_rendering_error_propagates_before_any_cli_process(project, offl
 )
 def test_only_confirmed_subscription_status_permits_print(project, offline, status, code):
     offline.configure(cli_result(PAIR), status=status, status_code=code, stderr=RAW)
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     with rejected(offline, "login|authentication|auth status|subscription", ("status",)):
         model.verdicts(rendered(project))
 
@@ -452,7 +452,7 @@ def test_only_confirmed_subscription_status_permits_print(project, offline, stat
     ],
 )
 def test_status_startup_or_timeout_never_reaches_print(project, offline, failure, category):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     with patch.object(subprocess, "run", side_effect=failure) as attempted, rejected(offline, category, ()):
         model.verdicts(rendered(project))
     attempted.assert_called_once()
@@ -461,7 +461,7 @@ def test_status_startup_or_timeout_never_reaches_print(project, offline, failure
 
 # [utest->earnest-req-37]
 def test_process_failure_has_one_fixed_diagnostic_across_different_raw_errors(project, offline):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     messages = []
     for text, code in ((RAW, 1), ("reworded refusal", 7)):
         offline.configure(cli_result(PAIR, result=text), code=code, stderr=text)
@@ -507,7 +507,7 @@ INVALID = "malformed|invalid|missing|incomplete|json"
     ],
 )
 def test_only_a_complete_unambiguous_success_envelope_counts(project, offline, response, diagnostic):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(response, stderr=RAW)
     with rejected(offline, diagnostic):
         model.verdicts(rendered(project))
@@ -540,14 +540,14 @@ def test_only_a_complete_unambiguous_success_envelope_counts(project, offline, r
     ],
 )
 def test_a_bad_implementation_verdict_invalidates_even_a_valid_test_answer(project, offline, bad):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(cli_result({**PAIR, "implemented": bad}, result=RAW))
     with rejected(offline, INVALID):
         model.verdicts(rendered(project))
 
 
 def test_a_removed_line_shown_in_the_prompt_cannot_be_cited(project, offline):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     gone = Part("utest", "tests/a.py", 5, 5, "@@ -5 +0,0 @@\n-deleted")
     asked = replace(question(project, "tested"), gone=(gone,))
     offline.configure(cli_result({"tested": answer(file="tests/a.py", line=5)}))
@@ -566,7 +566,7 @@ def test_a_removed_line_shown_in_the_prompt_cannot_be_cited(project, offline):
     ],
 )
 def test_verdict_keys_must_match_exactly_the_pending_kinds(project, offline, kinds, provided):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(cli_result(provided))
     with rejected(offline, INVALID):
         model.verdicts(rendered(project, *(question(project, kind) for kind in kinds)))
@@ -604,7 +604,7 @@ def test_each_verdict_request_sends_one_untrusted_requirement_with_all_steps_in_
     if changed:
         asked = replace(asked, diffs=(Part("impl", "src/a.py", 1, 5, DIFF),))
         regions = REGIONS.replace(FULL_CODE, f"BEGIN {tag(DIFF)} src/a.py:1-5 diff\n{DIFF}\nEND {tag(DIFF)}\n")
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(cli_result({kind: PAIR[kind]}))
     result = model.verdicts(rendered(project, replace(asked, item=item)))
     assert set(result) == {kind}
@@ -700,9 +700,9 @@ CHANGE = {"answer": "no", "reasoning": "the same demand"}
 def test_the_comparison_sends_only_both_texts_and_accepts_a_valid_answer_without_identity_proof(
     project, offline, reply, expected
 ):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(reply)
-    assert model.change(judge.change_text(GREET_ITEM, NEW_TEXT)) is expected
+    assert model.change("shop-req-1", judge.change_text(GREET_ITEM, NEW_TEXT)) is expected
     _, request = calls(offline, "status", "print")
     assert request["stdin"] == prompt_of("change.txt") + "\n" + OLD_BLOCK + NEW_BLOCK
     assert_request(
@@ -727,10 +727,10 @@ def test_the_comparison_sends_only_both_texts_and_accepts_a_valid_answer_without
     ],
 )
 def test_a_malformed_reply_to_the_change_question_cannot_run(project, offline, response):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(response)
     with rejected(offline, INVALID):
-        model.change(judge.change_text(GREET_ITEM, NEW_TEXT))
+        model.change("shop-req-1", judge.change_text(GREET_ITEM, NEW_TEXT))
 
 
 @pytest.mark.parametrize(
@@ -741,17 +741,17 @@ def test_a_malformed_reply_to_the_change_question_cannot_run(project, offline, r
     ],
 )
 def test_a_failed_or_refused_comparison_cannot_supply_an_answer(project, offline, response, code, diagnostic):
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     offline.configure(response, code=code, stderr=RAW)
     with rejected(offline, diagnostic):
-        model.change(judge.change_text(GREET_ITEM, NEW_TEXT))
+        model.change("shop-req-1", judge.change_text(GREET_ITEM, NEW_TEXT))
 
 
 # [utest->earnest-req-37]
 def test_a_verdict_may_cite_the_first_line_of_a_region(project, offline):
     first = {"implemented": answer(line=1), "tested": answer(file="tests/a.py", line=1)}
     offline.configure(cli_result(first))
-    result = judge.load_model(MODEL, project).verdicts(rendered(project))
+    result = judge.load_model(MODEL).verdicts(rendered(project))
     assert [fields[2:] for fields in result.values()] == [("src/a.py", 1), ("tests/a.py", 1)]
 
 
@@ -776,7 +776,7 @@ def test_each_failure_of_a_request_says_in_one_line_which_it_was(project, offlin
 
     monkeypatch.setattr(subprocess, "run", maybe_time_out)
     offline.configure(reply, code=code, stderr=RAW)
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     with pytest.raises(judge.claude_code.CLIError) as error:
         model.verdicts(rendered(project))
     assert str(error.value) == diagnostic
@@ -790,8 +790,8 @@ def test_the_equivalence_question_goes_to_the_selected_model_with_its_own_answer
     offline.configure(
         cli_result({"result": "equivalent", "reasoning": "the same behaviour"}), cli_result({"result": "equivalent"})
     )
-    model = judge.load_model(MODEL, project)
-    assert model.equivalent("Is the mutant equivalent?") == ("equivalent", "the same behaviour")
+    model = judge.load_model(MODEL)
+    assert model.equivalent("shop-req-1", "abc", "Is the mutant equivalent?") == ("equivalent", "the same behaviour")
     _, request = calls(offline, "status", "print")
     assert request["stdin"] == "Is the mutant equivalent?"
     assert_request(
@@ -801,7 +801,7 @@ def test_the_equivalence_question_goes_to_the_selected_model_with_its_own_answer
         ),
     )
     with pytest.raises(judge.claude_code.CLIError) as error:
-        model.equivalent("Is the mutant equivalent?")
+        model.equivalent("shop-req-1", "abc", "Is the mutant equivalent?")
     assert str(error.value) == INVALID_ANSWER
 
 
@@ -809,7 +809,7 @@ def test_the_equivalence_question_goes_to_the_selected_model_with_its_own_answer
 def test_the_question_about_code_with_nothing_to_mutate_is_answered_with_a_cited_test(project, offline):
     tests = (Part("utest", "tests/a.py", 1, 4, "line 1"),)
     offline.configure(cli_result(PAIR["tested"]), cli_result(PAIR["implemented"]))
-    model = judge.load_model(MODEL, project)
+    model = judge.load_model(MODEL)
     assert model.unmutable("shop-req-1", "Would the tests fail?", tests) == ("satisfied", "it does", "tests/a.py", 3)
     _, request = calls(offline, "status", "print")
     assert request["stdin"] == "Would the tests fail?"

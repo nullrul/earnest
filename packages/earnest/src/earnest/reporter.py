@@ -3,10 +3,10 @@
 import fcntl
 import json
 import os
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 from urllib.parse import quote
 
@@ -117,11 +117,6 @@ class Run:
     comparison: Comparison | None = None  # only with uncovered code
 
 
-def layers(run: Run) -> list[str]:
-    """Return the layers a run completed: a run with a model got past the judge and the evidence, others only traced."""
-    return ["trace"] if run.model is None else ["trace", "judge", "evidence"]
-
-
 def percentages(levels: Mapping[str, str]) -> dict[str, int]:
     """Return the share of requirements at each level or above, in whole percent rounded down, so 100 means all."""
     ranks = [LEVELS.index(level) for level in levels.values()]
@@ -129,11 +124,6 @@ def percentages(levels: Mapping[str, str]) -> dict[str, int]:
         name: 100 * sum(rank >= floor for rank in ranks) // len(ranks) if ranks else 0
         for floor, name in enumerate(LEVELS[1:], start=1)
     }
-
-
-def uri(path: str) -> str:
-    """Return a path as a SARIF artifact uri: percent-encoded, with names that are not UTF-8 kept apart."""
-    return quote(path, errors="surrogateescape")  # the file system hands over names that are not UTF-8 as surrogates
 
 
 def _counts(findings: Sequence[Finding]) -> dict[str, int]:
@@ -150,7 +140,8 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
     properties |= _counts(findings)
     if run.comparison:
         properties["coverageComparison"] = asdict(run.comparison)
-    invocation: dict[str, object] = {"layers": layers(run)}
+    # a run with a model got past the judge and the evidence, others only traced
+    invocation: dict[str, object] = {"layers": ["trace"] if run.model is None else ["trace", "judge", "evidence"]}
     if run.observations is not None:
         properties["observations"] = list(run.observations)
         invocation |= {"model": run.model, "prompt": run.prompt}
@@ -191,7 +182,9 @@ def summary(findings: Sequence[Finding], levels: Mapping[str, str], comparison: 
 
 def location(path: str, line: int) -> dict[str, object]:
     """Return a SARIF physical location: the file as its artifact uri, and the line."""
-    return {"artifactLocation": {"uri": uri(path)}, "region": {"startLine": line}}
+    # percent-encoded, with names that are not UTF-8 kept apart: the file system hands them over as surrogates
+    uri = quote(path, errors="surrogateescape")
+    return {"artifactLocation": {"uri": uri}, "region": {"startLine": line}}
 
 
 def _result(finding: Finding) -> dict[str, object]:
@@ -280,14 +273,16 @@ def _refuse_symlink(root: Path) -> None:
             raise OSError(msg)
 
 
-def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            msg = "duplicate JSON key"
-            raise ValueError(msg)
-        result[key] = value
-    return result
+def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Return a JSON object of pairs. A repeated key, of which json.loads keeps the last, raises ValueError.
+
+    The message names no key, because the keys of a saved record can be private.
+    """
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        message = "an object names a key more than once"
+        raise ValueError(message)
+    return found
 
 
 def read_record(root: Path, scope: str = "main") -> Record:
@@ -305,7 +300,7 @@ def read_record(root: Path, scope: str = "main") -> Record:
 def _history(root: Path) -> dict[str, Record]:
     _refuse_symlink(root)
     try:
-        return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=_unique_object))
+        return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=unique))
     except FileNotFoundError:
         return {"main": Record()}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
@@ -356,16 +351,16 @@ def _merge_and_replace(root: Path, record: Record) -> None:
         body["changeScopes"] = {name: _slot(view) for name, view in history.items()}
         if record.scope != "main" and main.version == _LEGACY_MAIN:
             body["mainVersion"] = _LEGACY_MAIN
-    # ponytail: mkstemp makes the file mode 0600 (Git tracks 100644 either way); chmod if that ever matters
-    descriptor, name = tempfile.mkstemp(dir=root / ".earnest", prefix="assessment.", suffix=".tmp")
-    temp = Path(name)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(canonical(body).encode())
-        temp.replace(root / RECORD)
-    except BaseException:
-        temp.unlink(missing_ok=True)
-        raise
+    replace_file(root / RECORD, canonical(body).encode(), 0o600)  # Git tracks 100644 either way
+
+
+def replace_file(path: Path, data: bytes, mode: int = 0o666) -> None:
+    """Replace path in one step, so that a reader sees the old or the new file whole. The umask applies to mode."""
+    with TemporaryDirectory(dir=path.parent, ignore_cleanup_errors=True) as stage:
+        pending = Path(stage) / path.name
+        pending.touch(mode)
+        pending.write_bytes(data)
+        pending.replace(path)
 
 
 def _with_rejections(judge: dict[str, object], held: Mapping[str, object]) -> dict[str, object]:

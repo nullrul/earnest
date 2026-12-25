@@ -226,7 +226,7 @@ def test_lint_drops_the_credit_when_the_question_itself_changes(tmp_path, name):
 def test_the_stub_file_maps_fingerprints_to_answers(tmp_path):
     write(tmp_path, "stub.json", json.dumps({REQ: {"equivalent": [YES]}}))
     with pytest.raises(judge.JudgeError, match="equivalent maps fingerprints"):
-        judge.load_model(f"stub:{tmp_path / 'stub.json'}", tmp_path)
+        judge.load_model(f"stub:{tmp_path / 'stub.json'}")
 
 
 # [utest->earnest-req-61]

@@ -13,8 +13,10 @@ PROMPT = "sha256:prompt-a"
 SPEC = "openspec/specs/shop/spec.md"
 
 
-def requirement(statement="The system SHALL greet.", *steps):
-    return Item(Id("shop", "req", 1), SPEC, 3, statement=statement, steps=tuple(steps))
+def requirement(statement="The system SHALL greet.", *steps, ids=()):
+    # an ID follows its steps, so a scenario that only moves keeps it
+    named = ids or tuple(f"{'/'.join(each)}#{steps[:place].count(each)}" for place, each in enumerate(steps))
+    return Item(Id("shop", "req", 1), SPEC, 3, statement=statement, steps=tuple(steps), scenario_ids=named)
 
 
 def entry(item, parts=(), **changes):
@@ -85,14 +87,14 @@ def test_two_scenarios_that_split_the_steps_differently_have_two_digests():
 def test_a_requirement_with_the_digest_of_its_entry_has_the_same_text():
     item = requirement("The system SHALL greet.", ("A member logs in.",))
 
-    assert compare(entry(item), item, MODEL, PROMPT, ()).text == "same"
+    assert compare(entry(item), item, MODEL, ()).text == "same"
 
 
 def test_a_requirement_with_another_digest_than_its_entry_has_changed_text():
     item = requirement("The system SHALL greet.", ("A member logs in.",))
     reworded = requirement("The system SHALL greet a member.", ("A member logs in.",))
 
-    assert compare(entry(item), reworded, MODEL, PROMPT, ()).text == "changed"
+    assert compare(entry(item), reworded, MODEL, ()).text == "changed"
 
 
 # [utest->earnest-req-35]
@@ -105,8 +107,8 @@ def test_only_the_same_requested_selector_can_supply_a_diff(previous):
     before, after = [impl("before")], [impl("after")]
     saved = entry(item, before)
 
-    assert states(compare(saved, item, MODEL, PROMPT, after).pairs) == ["changed"]
-    stale = compare({**saved, "model": previous}, item, MODEL, PROMPT, after)
+    assert states(compare(saved, item, MODEL, after).pairs) == ["changed"]
+    stale = compare({**saved, "model": previous}, item, MODEL, after)
     assert stale.text == "unusable"
     assert stale.pairs == (Pair(None, after[0]),)
 
@@ -132,8 +134,6 @@ BAD_REGION = {"type": "impl", "path": "src/a.py", "first": 1, "last": 2, "text":
         without("model"),
         with_(model="claude-code:claude-haiku-4-5-20251001"),
         with_(model="stub:abc"),
-        without("prompt"),
-        with_(prompt="sha256:prompt-b"),
         without("regions"),
         with_(regions="src/a.py"),
         with_(regions=["src/a.py"]),
@@ -143,10 +143,10 @@ BAD_REGION = {"type": "impl", "path": "src/a.py", "first": 1, "last": 2, "text":
         with_(regions=[{**BAD_REGION, "extra": 1}]),
     ],
 )
-def test_an_entry_with_no_digest_another_model_another_prompt_or_odd_regions_is_not_usable(spoil):
+def test_an_entry_with_no_digest_another_model_or_odd_regions_is_not_usable(spoil):
     item = requirement("The system SHALL greet.", ("A member logs in.",))
 
-    found = compare(spoil(entry(item)), item, MODEL, PROMPT, [impl("a")])
+    found = compare(spoil(entry(item)), item, MODEL, [impl("a")])
 
     assert found.text == "unusable"
     assert states(found.pairs) == ["new"]
@@ -156,7 +156,7 @@ def test_a_requirement_whose_scenarios_were_removed_is_a_changed_text_that_scena
     old = requirement("The system SHALL greet.", ("One.",), ("Two.",))
     new = requirement("The system SHALL greet.", ("One.",))
 
-    assert compare(entry(old), new, MODEL, PROMPT, ()).text == "changed"
+    assert compare(entry(old), new, MODEL, ()).text == "changed"
     assert scenarios_removed(old, new)
 
 
@@ -183,6 +183,13 @@ def test_only_scenarios_were_removed_when_each_current_scenario_has_the_steps_of
     assert scenarios_removed(old, new) is removed
 
 
+def test_a_scenario_that_takes_the_steps_of_a_removed_one_is_not_only_a_removal():
+    old = requirement("The system SHALL greet.", ("One.",), ("Two.",), ids=("shop-scn-1", "shop-scn-2"))
+    new = requirement("The system SHALL greet.", ("Two.",), ids=("shop-scn-1",))
+
+    assert not scenarios_removed(old, new)
+
+
 def test_a_reworded_statement_is_never_only_a_removal_of_scenarios():
     old = requirement("The system SHALL greet.", ("One.",), ("Two.",))
     new = requirement("The system SHALL greet a member.", ("One.",))
@@ -198,7 +205,7 @@ def test_the_regions_of_an_entry_pair_with_the_current_regions_through_compare()
     old = [impl("a\nb"), Part("utest", "tests/test_a.py", 1, 2, "t1\nt2")]
     new = [impl("a\nb", first=20), Part("utest", "tests/test_a.py", 5, 6, "t1\nT2")]
 
-    found = compare(entry(item, old), item, MODEL, PROMPT, new)
+    found = compare(entry(item, old), item, MODEL, new)
 
     assert found.text == "same"
     assert states(found.pairs) == ["same", "changed"]
@@ -209,7 +216,7 @@ def test_the_regions_of_an_entry_pair_with_the_current_regions_through_compare()
 def test_an_entry_with_no_regions_pairs_every_current_region_as_new():
     item = requirement()
 
-    assert states(compare(entry(item), item, MODEL, PROMPT, [impl("a")]).pairs) == ["new"]
+    assert states(compare(entry(item), item, MODEL, [impl("a")]).pairs) == ["new"]
 
 
 def test_a_region_pairs_with_its_old_text_wherever_its_lines_moved():

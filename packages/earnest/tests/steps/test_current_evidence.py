@@ -592,5 +592,6 @@ def repeated_key(repo):
 
 @then("lint exits 2, names the reason and leaves the record unchanged")
 def unreadable_record_is_refused(run, repo, written):
-    refused(run, f"{reporter.RECORD} is not an assessment record: ValueError: duplicate JSON key")
+    reason = "ValueError: an object names a key more than once"
+    refused(run, f"{reporter.RECORD} is not an assessment record: {reason}")
     assert (repo / reporter.RECORD).read_bytes() == written

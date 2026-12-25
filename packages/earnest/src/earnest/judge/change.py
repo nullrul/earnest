@@ -2,7 +2,6 @@
 
 import difflib
 import re
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import zip_longest
@@ -84,10 +83,14 @@ def matches_scenario_ids(entry: Mapping[str, object], item: Item) -> bool:
     return "scenario_ids" not in entry or entry["scenario_ids"] == list(item.scenario_ids)
 
 
+def _scenarios(item: Item) -> dict[str, tuple[str, ...]]:
+    """Return the shown steps of each scenario by its ID, which `identified` has found distinct."""
+    return dict(zip(item.scenario_ids, _steps(item), strict=True))
+
+
 def scenarios_reassigned(old: Item, new: Item) -> bool:
     """Detect replaced IDs or an intact body moving between surviving IDs."""
-    before = dict(zip(old.scenario_ids, _steps(old), strict=True))
-    after = dict(zip(new.scenario_ids, _steps(new), strict=True))
+    before, after = _scenarios(old), _scenarios(new)
     if before.keys() - after.keys() and after.keys() - before.keys():
         return True
     changed = [key for key in before.keys() & after.keys() if before[key] != after[key]]
@@ -97,29 +100,24 @@ def scenarios_reassigned(old: Item, new: Item) -> bool:
 
 def scenarios_removed(old: Item, new: Item) -> bool:
     """Return whether the statements are equal and each current scenario has the steps of its own old scenario."""
-    earlier = Counter(zip_longest(old.scenario_ids, _steps(old)))
-    current = Counter(zip_longest(new.scenario_ids, _steps(new)))
-    return _statement(old) == _statement(new) and not current - earlier
+    return _statement(old) == _statement(new) and _scenarios(new).items() <= _scenarios(old).items()
 
 
-def compare(
-    entry: Mapping[str, object] | None, item: Item, model: str, prompt: str, parts: Sequence[Part]
-) -> Comparison:
+def compare(entry: Mapping[str, object] | None, item: Item, model: str, parts: Sequence[Part]) -> Comparison:
     """Compare a requirement and its current regions with its record entry.
 
-    An entry is usable when it has a text digest, regions of the shape the record keeps, and the current model and
-    prompt. Identical text with different saved IDs cannot serve the same scenarios. Changed text and legacy
+    An entry is usable when it has a text digest, regions of the shape the record keeps and the current model; the
+    caller has checked its prompt. Identical text with different saved IDs cannot serve the same scenarios. Changed text and legacy
     IDs require a separate check against the prior spec. With no usable entry every current region is new.
     """
-    usable = _usable(entry, model, prompt)
-    if usable is None:
+    held = entry_parts(entry.get("regions")) if entry is not None and entry.get("model") == model else None
+    if entry is None or held is None or not isinstance(entry.get("text"), str):
         return Comparison("unusable", pair((), parts))
-    held, old = usable
-    if held != text_digest(item):
-        return Comparison("changed", pair(old, parts))
-    if entry is not None and not matches_scenario_ids(entry, item):
+    if entry["text"] != text_digest(item):
+        return Comparison("changed", pair(held, parts))
+    if not matches_scenario_ids(entry, item):
         return Comparison("unusable", pair((), parts))
-    return Comparison("same", pair(old, parts))
+    return Comparison("same", pair(held, parts))
 
 
 def pair(old: Sequence[Part], new: Sequence[Part]) -> tuple[Pair, ...]:
@@ -156,14 +154,6 @@ def _places(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:
     for part in sorted(parts, key=lambda each: (each.first, each.last)):
         found.setdefault((part.type, part.path), []).append(part)
     return found
-
-
-def _usable(entry: Mapping[str, object] | None, model: str, prompt: str) -> tuple[str, tuple[Part, ...]] | None:
-    """Return the text digest and the regions of a usable entry, else None."""
-    if entry is None or entry.get("model") != model or entry.get("prompt") != prompt:
-        return None
-    held, parts = entry.get("text"), entry_parts(entry.get("regions"))
-    return (held, parts) if isinstance(held, str) and parts is not None else None
 
 
 def entry_parts(raw: object) -> tuple[Part, ...] | None:

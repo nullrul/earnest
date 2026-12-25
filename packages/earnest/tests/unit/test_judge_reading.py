@@ -38,7 +38,7 @@ def canned(folder, entry, name="verdicts.json"):
 
 def loaded(folder, entry, name="verdicts.json"):
     """Load the stub model of those answers."""
-    return judge.load_model(f"stub:{canned(folder, entry, name)}", folder)
+    return judge.load_model(f"stub:{canned(folder, entry, name)}")
 
 
 # No requirement says that a malformed file of canned answers stops the check, so these carry no tag.
@@ -69,7 +69,7 @@ def test_a_selector_of_another_kind_never_reads_a_file_as_canned_answers(tmp_pat
     monkeypatch.chdir(tmp_path)
     canned(tmp_path, {}, "model")
     with pytest.raises(judge.JudgeError, match="set EARNEST_JUDGE"):
-        judge.load_model("anthropic:model", tmp_path)
+        judge.load_model("anthropic:model")
 
 
 # [utest->earnest-req-2]
@@ -145,4 +145,4 @@ def test_a_question_named_twice_cannot_let_the_later_answer_replace_the_earlier_
     path = tmp_path / "verdicts.json"
     path.write_text(f'{{"{REQ}": {{"tested": {negative}, "tested": {positive}}}}}', encoding="utf-8")
     with pytest.raises(judge.JudgeError, match="tested more than once"):
-        judge.load_model(f"stub:{path}", tmp_path)
+        judge.load_model(f"stub:{path}")

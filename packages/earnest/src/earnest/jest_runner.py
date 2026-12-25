@@ -14,7 +14,8 @@ from uuid import uuid4
 
 from earnest import adapters, evidence  # evidence imports this module too, so neither may use the other on import
 from earnest.adapters import typescript
-from earnest.index import digest, unique
+from earnest.index import digest
+from earnest.reporter import unique
 
 
 if TYPE_CHECKING:
@@ -381,9 +382,7 @@ class _Reader:
     def read(self, output: Path) -> tuple[Case, ...]:
         try:
             text = output.read_text(encoding="utf-8")
-            data = json.loads(
-                text, object_pairs_hook=lambda pairs: unique(pairs, "an object names a key more than once")
-            )
+            data = json.loads(text, object_pairs_hook=unique)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
             _stop(f"the bridge wrote no readable result: {type(error).__name__}")
         except ValueError as error:

@@ -163,7 +163,7 @@ def previews(files_repo, monkeypatch):
 
 # [utest->earnest-req-42]
 def test_equal_inputs_cannot_borrow_a_sibling_or_main_verdict(previews):
-    model = judge.load_model(f"stub:{previews / 'stub.json'}", previews)
+    model = judge.load_model(f"stub:{previews / 'stub.json'}")
     saved = _judge(previews, model).slot
     saved["requirements"][REQ]["extension"] = [1]
     for name in ("first", "second", None):
@@ -180,7 +180,7 @@ def test_equal_inputs_cannot_borrow_a_sibling_or_main_verdict(previews):
 def test_lint_requires_the_active_scope_on_both_history_slots(previews):
     found = _index(previews)
     current = found.defined["req", 1]
-    saved = _judge(previews, judge.load_model(f"stub:{previews / 'stub.json'}", previews)).slot
+    saved = _judge(previews, judge.load_model(f"stub:{previews / 'stub.json'}")).slot
     entry = saved["requirements"][REQ]
     code_regions = [Region(current.id, "src/pkg/value.py", 1, 2)]
     baseline = coverage.discover(previews, _index(previews, None))
@@ -243,7 +243,7 @@ def test_one_batch_recovers_prior_main_added_and_modified_bodies_from_only_trust
     offline(root, 1, 2, 3)
     commit_all(root)
     head = specs.head(root)
-    model = Counting(judge.load_model(f"stub:{root / 'stub.json'}", root))
+    model = Counting(judge.load_model(f"stub:{root / 'stub.json'}"))
     saved = _judge(root, model.model).slot
     assert head is not None
     assert [v["commit"] for v in saved["requirements"].values()] == [head] * 3
@@ -255,13 +255,12 @@ def test_one_batch_recovers_prior_main_added_and_modified_bodies_from_only_trust
     result = _judge(root, model, saved=saved)
     (batch,) = [data for args, data in commands if args == ["cat-file", "--batch"]]
     assert set(batch.decode().splitlines()) == {f"{head}:./{path}" for path in (MAIN, delta("first"))}
-    assert sorted((a.id.number, a.path, a.statement, b.statement) for a, b in model.changes) == [
-        (
-            n,
-            MAIN if n == 1 else delta("first"),
-            f"The counter SHALL show 1 for count {n}.",
-            f"The counter MUST show 1 for count {n}.",
-        )
+    shown = [
+        (subject, *(part.splitlines()[1] for part in text.split("Old text:\n")[1].split("New text:\n")))
+        for subject, text in model.changes
+    ]
+    assert sorted(shown) == [
+        (f"shop-req-{n}", f"The counter SHALL show 1 for count {n}.", f"The counter MUST show 1 for count {n}.")
         for n in (1, 2, 3)
     ]
     assert model.asked == []
@@ -283,7 +282,7 @@ def test_unverified_prior_delta_requires_both_full_questions(files_repo, fault):
     path = delta("second" if fault == "absent" else "first")
     root = commit_all(files_repo({path: section("ADDED", previous)}))
     offline(root, 1, matches={1: "Count 1 works", 2: "Another count"})
-    model = Counting(judge.load_model(f"stub:{root / 'stub.json'}", root))
+    model = Counting(judge.load_model(f"stub:{root / 'stub.json'}"))
     write(root, delta("first"), section("ADDED", original))
     saved = _judge(root, model.model).slot
     saved["requirements"][REQ]["commit"] = specs.head(root)

@@ -14,7 +14,6 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import current_thread, main_thread
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
@@ -22,7 +21,7 @@ from uuid import uuid4
 import pytest
 
 from earnest import cli, evidence, lean, outputs, reporter, specs
-from earnest.index import digest, encode, unique
+from earnest.index import digest, encode
 
 
 if TYPE_CHECKING:
@@ -100,24 +99,17 @@ def _validate(job: Attempt) -> None:
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
             message = "Expected a safe run, attempt and worker identity"
             raise ValueError(message)
-    if not isinstance(job.command, tuple) or not job.command:
-        message = "Expected worker arguments"
-        raise ValueError(message)
     _validate_launch(job)
     outputs.validate_outputs(job.outputs)
 
 
 def _validate_launch(job: Attempt) -> None:
-    """Check what a caller supplies to every kind of attempt. The command is already a tuple with an executable."""
+    """Check what a caller supplies to every kind of attempt."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
         message = "Expected a finite absolute deadline"
         raise ValueError(message)
-    argv = job.command
-    if any(not isinstance(a, str) or "\0" in a for a in argv):
-        message = "Expected worker arguments"
-        raise ValueError(message)
-    if not Path(argv[0]).is_absolute():
-        message = "Expected an absolute worker executable"
+    if not outputs.runnable(job.command):
+        message = "Expected worker arguments with an absolute executable"
         raise ValueError(message)
     if not isinstance(job.inputs, tuple) or not all(
         isinstance(path, Path) and path.is_absolute() for path in job.inputs
@@ -126,15 +118,8 @@ def _validate_launch(job: Attempt) -> None:
         raise ValueError(message)
 
 
-def _replace(path: Path, data: bytes) -> None:
-    with TemporaryDirectory(dir=path.parent) as stage:
-        pending = Path(stage) / path.name
-        pending.write_bytes(data)
-        pending.replace(path)
-
-
 def _publish(path: Path, data: dict[str, object]) -> None:
-    _replace(path, encode(data))
+    reporter.replace_file(path, encode(data))
 
 
 def _command(argv: _Argv) -> str:
@@ -193,7 +178,7 @@ def _restore_assessment(plan: _Plan) -> None:
     if plan.saved is None:
         path.unlink(missing_ok=True)
     else:
-        _replace(path, plan.saved)
+        reporter.replace_file(path, plan.saved)
 
 
 def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> _Plan:
@@ -329,7 +314,7 @@ def _observe(plan: _Plan, observed: _Observed) -> _Check | None:
     if code == cli.OBSERVED_INTERRUPT:
         observed.stops.append("Check interrupted")
     try:
-        check: _Check = json.loads(data, object_pairs_hook=unique)
+        check: _Check = json.loads(data, object_pairs_hook=reporter.unique)
     except (ValueError, RecursionError):
         return None
     return check if _matches(check, plan, code) else None
@@ -529,7 +514,7 @@ def _versioned(section: _Check, fields: set[str] | frozenset[str]) -> bool:
 def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
     schema: dict[str, type] = {"binding": str, "proof": dict, section: dict, "reasons": list}
     try:
-        reply: _Check = json.loads(data, object_pairs_hook=unique)
+        reply: _Check = json.loads(data, object_pairs_hook=reporter.unique)
         encode(reply)  # a receipt repeats the reply, and Python parses deeper nesting than it can write
     except (ValueError, RecursionError):
         return None

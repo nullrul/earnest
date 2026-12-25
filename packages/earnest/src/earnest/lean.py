@@ -267,21 +267,21 @@ def _build(proof: dict[str, str]) -> str:
 
 
 def _require_current(executable: Path, folder: Path, proof: dict[str, str]) -> None:
-    files = {
-        "toolchain": executable,
-        "counterModule": folder / "Counter.olean",
-        "proofModule": folder / "Proof.olean",
-        "source": folder / "Proof.lean",
-        "driver": folder / "Main.lean",
+    current = {
+        "status": "checked",
+        "source": _version(folder / "Proof.lean"),
+        "theorem": digest(_WITNESS),
+        "proofModule": _version(folder / "Proof.olean"),
+        "counterModule": _version(folder / "Counter.olean"),
+        "driver": digest(_DRIVER),
+        "toolchain": _version(executable),
     }
+    current["build"] = _build(current)
     if (
         not executable.is_absolute()
-        or proof.get("status") != "checked"
+        or not current.items() <= proof.items()
         or _version(folder / "Counter.lean") != digest(COUNTER)
-        or proof.get("driver") != digest(_DRIVER)
-        or proof.get("theorem") != digest(_WITNESS)
-        or any(proof.get(key) != _version(path) for key, path in files.items())
-        or proof.get("build") != _build(proof)
+        or _version(folder / "Main.lean") != digest(_DRIVER)
     ):
         message = "The checked capacity build changed or is incomplete"
         raise CheckerUnavailableError(message)

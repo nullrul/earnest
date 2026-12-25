@@ -24,6 +24,7 @@ from tests.judge_support import (
     ask,
     at,
     cli_result,
+    compared,
     fake_claude,
     files_index,
     index,
@@ -341,7 +342,7 @@ def test_rewording_and_reordering_keep_a_compatible_entry_extension(tmp_path, gi
     review = {"scenario": SCENARIO_IDS[0]}
     current = replace(scenarios, statement=REWORDED, steps=scenarios.steps[::-1], scenario_ids=SCENARIO_IDS[::-1])
     counted, second = again(tmp_path, model, edited_slot(run, review=review), current, says=False)
-    assert (counted.asked, counted.changes) == ([], [(scenarios, current)])
+    assert (counted.asked, counted.changes) == ([], [compared(scenarios, current)])
     assert entry_of(second.slot)["review"] == review
 
 
@@ -522,13 +523,13 @@ def test_a_check_reads_the_head_once_and_every_old_text_in_one_call(tmp_path, gi
 
 def test_the_stub_answers_the_change_question_from_the_change_key(tmp_path):
     model = stub(tmp_path, {"shop-req-1": {"change": "yes"}, "shop-req-2": {"change": "no"}})
-    assert (model.change(GREET_ITEM, NEW_TEXT), model.change(PROSE_ITEM, PROSE_ITEM)) == (True, False)
+    assert (model.change("shop-req-1", ""), model.change("shop-req-2", "")) == (True, False)
 
 
 def test_a_stub_with_no_change_key_cannot_answer_the_change_question(tmp_path):
     model = stub(tmp_path, {"shop-req-1": GREET})
     with pytest.raises(judge.JudgeError, match="shop-req-1` change"):
-        model.change(GREET_ITEM, NEW_TEXT)
+        model.change("shop-req-1", "")
 
 
 def test_a_judge_slot_without_requirements_asks_every_question(tmp_path, git):
@@ -618,7 +619,7 @@ def test_removing_a_scenario_and_transferring_its_steps_to_a_survivor_requires_a
     model, run = first(tmp_path, git, scenarios)
     current = replace(scenarios, steps=(("a",),), scenario_ids=SCENARIO_IDS[1:])
     counted, _ = again(tmp_path, model, run.slot, current, says=True)
-    assert counted.changes == [(scenarios, current)]
+    assert counted.changes == [compared(scenarios, current)]
     assert counted.asked == BOTH
 
 
@@ -626,7 +627,7 @@ def test_a_changed_statement_answered_no_with_the_same_code_asks_only_the_change
     model, run = first(tmp_path, git)
     counted, second = again(tmp_path, model, run.slot, NEW_TEXT)
     assert counted.asked == []
-    assert counted.changes == [(GREET_ITEM, NEW_TEXT)]
+    assert counted.changes == [compared(GREET_ITEM, NEW_TEXT)]
     assert second.observations == run.observations
     assert entry_of(second.slot)["text"] == text_digest(NEW_TEXT)
     assert entry_of(second.slot)["verdicts"] == entry_of(run.slot)["verdicts"]
@@ -646,19 +647,19 @@ def test_a_scenario_edit_first_asks_about_only_the_old_and_new_text(tmp_path, gi
     model, run = first(tmp_path, git, old)
 
     class ChangeFirst(Counting):
-        def change(self, before, after):
+        def change(self, subject, text):
             assert not self.asked
-            return super().change(before, after)
+            return super().change(subject, text)
 
     counted = ChangeFirst(model, demand_changed)
     second = ask(index(items=(new, PROSE_ITEM)), counted, tmp_path, run.slot)
-    assert counted.changes == [(old, new)]
+    assert counted.changes == [compared(old, new)]
     assert counted.asked == (BOTH if demand_changed else [])
     if demand_changed:
         assert_full_questions(tmp_path, counted, new)
     else:
         assert second.observations == run.observations
-    before, after = judge.change_text(*counted.changes[0]).split("Old text:\n")[1].split("New text:\n")
+    before, after = counted.changes[0][1].split("Old text:\n")[1].split("New text:\n")
     for section, item in ((before, old), (after, new)):
         assert section.splitlines()[1:-1] == [
             STATEMENT,
@@ -700,8 +701,7 @@ def test_old_steps_come_from_the_recorded_commit_even_when_head_has_the_new_step
     git.head = "c" * 40
     git.files[git.head, SPEC] = (current, PROSE_ITEM)
     counted, second = again(tmp_path, model, run.slot, current)
-    assert counted.changes == [(scenarios, current)]
-    assert counted.changes[0][0].steps == scenarios.steps
+    assert counted.changes == [compared(scenarios, current)]
     assert counted.asked == []
     assert entry_of(second.slot)["commit"] == git.head
     assert entry_of(second.slot)["text"] == text_digest(current)
@@ -717,7 +717,7 @@ def test_a_changed_statement_answered_yes_asks_both_questions_with_every_region_
         (tmp_path / "src/a.py").write_text(EDITED_CODE)
     current = replace(scenarios, statement=REWORDED)
     counted, _ = again(tmp_path, model, run.slot, current, says=True)
-    assert counted.changes == [(scenarios, current)]
+    assert counted.changes == [compared(scenarios, current)]
     assert_full_questions(tmp_path, counted, current)
 
 
@@ -729,7 +729,7 @@ def test_a_changed_statement_answered_no_with_changed_code_asks_the_change_quest
     (tmp_path / "src/a.py").write_text(EDITED_CODE)
     current = replace(scenarios, statement=REWORDED)
     counted, second = again(tmp_path, model, run.slot, current)
-    assert counted.changes == [(scenarios, current)]
+    assert counted.changes == [compared(scenarios, current)]
     assert counted.asked == BOTH
     assert all(question.diffs == (Part("impl", "src/a.py", 1, 5, CODE_DIFF),) for question in counted.questions)
     for question in counted.questions:
@@ -763,7 +763,7 @@ def offline_cli(tmp_path, monkeypatch, git):
     fake = fake_claude(tmp_path, monkeypatch)
     root = tmp_path / "project"
     root.mkdir()
-    model = judge.load_model(SELECTOR, root)
+    model = judge.load_model(SELECTOR)
     assert fake.calls == []
     yield fake, root, model
     fake.sdk.assert_not_called()

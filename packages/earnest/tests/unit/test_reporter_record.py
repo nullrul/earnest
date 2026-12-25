@@ -98,7 +98,7 @@ def test_reading_without_a_selection_gives_main_and_nothing_of_a_change(tmp_path
     [
         pytest.param(
             '{"version": 4, "judge": {}, "evidence": {"shop-req-1": {}, "shop-req-1": {}}}',
-            "ValueError: duplicate JSON key",
+            "ValueError: an object names a key more than once",
             id="a key written twice",
         ),
         pytest.param([], f"TypeError: {NOT_A_RECORD}", id="no object"),
@@ -167,6 +167,7 @@ def test_an_interrupt_after_the_replacement_leaves_the_migrated_record_whole_and
     with pytest.raises(KeyboardInterrupt):
         reporter.write_record(tmp_path, Record())
     assert record(tmp_path) == {"version": 4, **EMPTY}
+    assert path.stat().st_mode & 0o777 == 0o600  # the record stays private
     assert list(path.parent.iterdir()) == [path]
 
 

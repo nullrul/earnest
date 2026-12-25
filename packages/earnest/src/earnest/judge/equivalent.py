@@ -15,7 +15,7 @@ from earnest import judge
 from earnest.index import digest
 from earnest.judge import claude_code
 from earnest.judge.change import judged_text
-from earnest.reporter import REJECTIONS, Finding, canonical, location
+from earnest.reporter import REJECTIONS, Finding, canonical
 
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from earnest.evidence import Mutant
-    from earnest.index import Id, Index, Mark, Region
+    from earnest.index import Index, Mark, Region
 
 
 _PROMPT = files(__package__).joinpath("equivalent.txt").read_text(encoding="utf-8")
@@ -337,8 +337,7 @@ def _answer(
 
 
 def _ask(model: judge.Model | claude_code.ClaudeCode, key: _Key, text: str) -> dict[str, object]:
-    found = model.equivalent(text) if isinstance(model, claude_code.ClaudeCode) else model.equivalent(*key, text)
-    return dict(zip(("result", "reasoning"), found, strict=True))
+    return dict(zip(("result", "reasoning"), model.equivalent(*key, text), strict=True))
 
 
 def _ask_unmutable(
@@ -347,11 +346,25 @@ def _ask_unmutable(
     return dict(zip(("result", "reasoning", "path", "line"), model.unmutable(req, text, tests), strict=True))
 
 
+def _answered(row: Mapping[str, object]) -> judge.Verdict:
+    """Return the judge's answer that a saved row holds."""
+    return judge.Verdict(str(row["result"]), str(row["reasoning"]), str(row["path"]), int(str(row["line"])))
+
+
 def _cites(row: Mapping[str, object], tests: Sequence[Region]) -> bool:
     """Check a saved verdict as a fresh one is checked: its result, its reasoning and a citation in the tests."""
-    where = {"file": row["path"], "line": row["line"]}
-    answer = {"result": row["result"], "reasoning": row["reasoning"], "location": where}
-    return claude_code.validated_verdict(answer, tests) is not None
+    return claude_code.validated_verdict(judge._saved(_answered(row)), tests) is not None
+
+
+def _observations(kind: str, marks: Sequence[Mark], row: Mapping[str, object]) -> tuple[dict[str, object], ...]:
+    """Return what each maintainer said in a mark, then what the judge answered."""
+    answer = _answered(row)
+    said = [
+        (mark.target, "maintainer", replace(answer, reasoning=mark.reason, path=mark.path, line=mark.line))
+        for mark in marks
+    ]
+    said.append((marks[0].target, "judge", answer))
+    return tuple(judge.observation(str(target), kind, author, verdict) for target, author, verdict in said)
 
 
 def _marks(index: Index, *, unmutable: bool) -> tuple[dict[_Key, Mark], list[Finding]]:
@@ -388,15 +401,7 @@ def _note(marks: Sequence[Mark], row: Mapping[str, object]) -> Finding:
         f" `{before}` into `{after}` at {path}:{line}; marked here because: {judge.escaped(first.reason)}{also};"
         f" confirmed by the judge {row['model']}: {reasoning}"
     )
-    common = {"method": "inspection", "question": "equivalent", "result": claude_code.EQUIVALENT}
-    said: list[tuple[Id, str, object, dict[str, object]]] = [
-        *((mark.target, "maintainer", mark.reason, location(mark.path, mark.line)) for mark in marks),
-        (first.target, "judge", row["reasoning"], location(path, line)),
-    ]
-    observations = tuple(
-        {**common, "subject": str(subject), "author": author, "reasoning": reason, "location": where}
-        for subject, author, reason, where in said
-    )
+    observations = _observations("equivalent", marks, row)
     return Finding(first.path, first.line, "earnest/equivalent", req, message, observations)
 
 
@@ -416,11 +421,7 @@ def _cleared_note(mark: Mark, row: Mapping[str, object]) -> Finding:
         f" this mark clears the error; marked here because: {judge.escaped(mark.reason)}; confirmed by the judge"
         f" {row['model']}, which cites {judge.escaped(path)}:{line}: {judge.escaped(str(row['reasoning']))}"
     )
-    common = {"method": "inspection", "subject": req, "question": UNMUTABLE, "result": row["result"]}
-    observations = (
-        {**common, "author": "maintainer", "reasoning": mark.reason, "location": location(mark.path, mark.line)},
-        {**common, "author": "judge", "reasoning": row["reasoning"], "location": location(path, line)},
-    )
+    observations = _observations(UNMUTABLE, [mark], row)
     return Finding(mark.path, mark.line, "earnest/unmutable", req, message, observations)
 
 
