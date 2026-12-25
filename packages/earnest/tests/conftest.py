@@ -5,13 +5,17 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import CodeType, FunctionType
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from earnest import evidence
+from earnest import evidence, specs
+from earnest.adapters import typescript
 from tests.sarif import located, rows, run_earnest, sarif_run, write
 
 
@@ -55,6 +59,43 @@ def no_mutmut_statistics_in_a_child() -> Iterator[None]:
         if os.environ.get("MUTANT_UNDER_TEST") == "stats":
             patch.setattr(evidence, "_INHERITED", (*evidence._INHERITED, "MUTANT_UNDER_TEST"))
         yield
+
+
+_TURNS = 100_000  # that one call of a reader's function may take in its loops: the linked tests need under 3,000
+_TURN_TOOL = 4  # in `sys.monitoring`: coverage, debuggers, profilers and optimizers have other numbers
+_turns: Counter[int] = Counter()  # by the `id` of the code object, whose own hash reads all of it
+
+
+def _count_turn(code: CodeType, at: int, to: int) -> object:
+    """Fail the test in the very loop that takes too many turns. A jump forward ends no turn, so ignore it for good."""
+    if to > at:
+        return sys.monitoring.DISABLE
+    _turns[id(code)] += 1
+    if _turns[id(code)] > _TURNS:
+        pytest.fail(f"a loop in `{code.co_name}` does not end: it took more than {_TURNS} turns")
+    return None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_endless_loop_in_a_reader() -> Iterator[None]:
+    """Count the loop turns of the TypeScript and the spec reader, which move their position by hand.
+
+    A changed reader can stand still for good. mutmut would stop such a test at its time limit, which proves no
+    detection. The number of turns depends neither on the machine nor on its load. A child process counts none.
+    """
+    monitoring, events = sys.monitoring, sys.monitoring.events
+    calls = {events.JUMP: _count_turn, events.PY_START: lambda code, _: _turns.pop(id(code), None)}
+    monitoring.use_tool_id(_TURN_TOOL, "earnest-tests")
+    for event, call in calls.items():
+        monitoring.register_callback(_TURN_TOOL, event, call)
+    for owner in (typescript, typescript._Lexer, specs):
+        for function in vars(owner).values():
+            if isinstance(function, FunctionType):
+                monitoring.set_local_events(_TURN_TOOL, function.__code__, events.JUMP | events.PY_START)
+    yield
+    for event in calls:
+        monitoring.register_callback(_TURN_TOOL, event, None)
+    monitoring.free_tool_id(_TURN_TOOL)
 
 
 def verdicts_file(name, file="judge-verdicts.json"):

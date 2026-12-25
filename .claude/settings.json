@@ -7,6 +7,7 @@
     "pyright-lsp@claude-plugins-official": true,
     "pr-review-toolkit@claude-plugins-official": true,
     "ponytail@ponytail": true,
+    "pstack@cursor-plugins": true,
     "dev-process@claude-skills": true,
     "python-tooling@claude-skills": true,
     "git-workflow@claude-skills": true,
@@ -25,7 +26,15 @@
     "ponytail": {
       "source": {
         "repo": "DietrichGebert/ponytail",
-        "source": "github"
+        "source": "github",
+        "ref": "4b36f09c2754e7663f93afe1ee8b79b684e59356"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "repo": "cursor/plugins",
+        "source": "github",
+        "ref": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1"
       }
     },
     "openai-codex": {

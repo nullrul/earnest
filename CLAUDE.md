@@ -13,6 +13,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Never let a subagent `rm` a path it did not create. Say so in every delegation prompt.
 - When an exit code is the evidence, run `rtk proxy <cmd>` and capture `$?` yourself; RTK filtering can make a red run look green.
 
+## Ponytail and Poteto Mode
+
+Both are working methods, not project rules. Where one differs from this file, the project instructions or a
+person's words, those win. Neither one drops a requirement, a linked test, its `[utest->…]` or `[itest->…]` tag,
+an evidence rule or a review. Neither one allows a live judge call, an install, a merge, a push, a deletion, a
+message or other external action, or a settings change that nothing else allows.
+
+- Ponytail: use it on code changes, to keep them small.
+- Poteto Mode (the `pstack` plugin): only when a person asks for it. Never run `setup-pstack`, which writes to
+  `~/.claude/rules/`.
+
+`.claude/settings.json` pins both plugins. Project cloud threads do not load a repository's plugins, so load
+them there with the `ponytail-poteto` skill.
+
 ## Build
 
 `make` (install + build + lint + test), or one target: `install`, `build`, `lint`, `test`,
