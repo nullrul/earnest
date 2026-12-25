@@ -48,39 +48,22 @@ _INVALID = "Claude Code returned an invalid structured answer"
 _RESULTS = ("satisfied", "not-satisfied")
 
 
-_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {
+def _closed(properties: Mapping[str, object]) -> dict[str, object]:
+    """Return the JSON schema of an object with these properties alone, all of them required."""
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+_SCHEMA = _closed(
+    {
         "result": {"type": "string", "enum": list(_RESULTS)},
         "reasoning": {"type": "string"},
-        "location": {
-            "type": "object",
-            "properties": {"file": {"type": "string"}, "line": {"type": "integer"}},
-            "required": ["file", "line"],
-            "additionalProperties": False,
-        },
-    },
-    "required": ["result", "reasoning", "location"],
-    "additionalProperties": False,
-}
-
-
-_CHANGE_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {"answer": {"type": "string", "enum": ["yes", "no"]}, "reasoning": {"type": "string"}},
-    "required": ["answer", "reasoning"],
-    "additionalProperties": False,
-}
-
-
+        "location": _closed({"file": {"type": "string"}, "line": {"type": "integer"}}),
+    }
+)
+_CHANGE_SCHEMA = _closed({"answer": {"type": "string", "enum": ["yes", "no"]}, "reasoning": {"type": "string"}})
 EQUIVALENT = "equivalent"
 _EQUIVALENCE = (EQUIVALENT, "not-equivalent")
-EQUIVALENT_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {"result": {"type": "string", "enum": list(_EQUIVALENCE)}, "reasoning": {"type": "string"}},
-    "required": ["result", "reasoning"],
-    "additionalProperties": False,
-}
+EQUIVALENT_SCHEMA = _closed({"result": {"type": "string", "enum": list(_EQUIVALENCE)}, "reasoning": {"type": "string"}})
 
 
 type _Fields = tuple[str, str, str, int]
@@ -91,13 +74,7 @@ class CLIError(Exception):
 
 
 def _verdict_schema(kinds: Iterable[str]) -> dict[str, object]:
-    properties = dict.fromkeys(kinds, _SCHEMA)
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": list(properties),
-        "additionalProperties": False,
-    }
+    return _closed(dict.fromkeys(kinds, _SCHEMA))
 
 
 def protocol(kinds: Sequence[str], change_prompt: str) -> dict[str, object]:
