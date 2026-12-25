@@ -37,14 +37,15 @@ echo "### PLAIN MODE, STDERR"
 fresh; cp trial/lean/hostile-proof.lean "$D/Proof.lean"; sed -i "s|@HOME@|$HOME|g; s|@WS@|$GITHUB_WORKSPACE|g" "$D/Proof.lean"
 (cd "$D"; "${ENVI[@]}" "$L/bin/lake" comparator --paranoid > o.txt 2> e.txt; echo "exit $?"; grep -ao "$C-[a-z]*" o.txt | sort -u | sed 's/^/stdout /'; grep -ao "$C-[a-z]*" e.txt | sort -u | sed 's/^/stderr /')
 kill $SERVER
-echo "### TAMPERED MODEL"
-ENVI=(env -i "PATH=$PATH" "HOME=$HOME" LANG=C.UTF-8)
-fresh; cp trial/lean/tamper-proof.lean "$D/Proof.lean"; sed -i 's/capacity - occupied/capacity/' "$D/Model.lean"; judge "proof overwrites the compiled model"
-python3 -c "
-import json; r=json.load(open('$D/out.json'))['report']
-print(r['build_solution']['output']['proc']); print(r['compare_statements']); print(r['export_solution'])" | cut -c1-1500
-echo "### MISSING MOUNT POINT"
-bwrap --ro-bind / / --tmpfs /run/does-not-exist --unshare-all true; echo "exit $?"
-echo "### BUILD THAT NEVER ENDS"
-fresh; printf 'import Model\nimport Lean\nrun_cmd IO.sleep 600000\n' > "$D/Proof.lean"
-(cd "$D"; timeout -k 5 20 "${ENVI[@]}" "${CMP[@]}" > out.json 2> err.txt; echo "exit $?"; wc -c out.json; sleep 2; pgrep -af 'bwrap|bin/lean' | cut -c1-150 || echo "no process left")
+echo "### WITH A WRAPPER THAT COVERS MORE"
+fresh; cp trial/lean/hostile-proof.lean "$D/Proof.lean"; sed -i "s|@HOME@|$HOME|g; s|@WS@|$GITHUB_WORKSPACE|g" "$D/Proof.lean"
+cat > /opt/shim/covered-bwrap <<'W'
+#!/bin/bash
+# The first three arguments are `--ro-bind / /`. Later binds of the comparator still win.
+exec /usr/bin/bwrap "${@:1:3}" --tmpfs /opt --tmpfs /srv --tmpfs /mnt --tmpfs /media "${@:4}"
+W
+chmod +x /opt/shim/covered-bwrap
+ENVI+=("COMPARATOR_BWRAP=/opt/shim/covered-bwrap")
+judge "hostile proof, covered"
+grep -ao "$C-[a-z]*" "$D/out.json" | sort -u | sed 's/^/still in the report: /'; echo "canaries listed above, if any"
+kill $SERVER

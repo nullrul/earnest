@@ -169,9 +169,9 @@ end str_long
 namespace wf_list
 def model (l : List Nat) : List Nat := match l with
   | [] => []
-  | x :: xs => x :: model (xs.filter (· > x))
+  | x :: xs => x :: model (xs.drop 1)
 termination_by l.length
-decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+decreasing_by simp only [List.length_drop, List.length_cons]; omega
 def inputs : List (List Nat) := [[1, 3, 2, 5, 4]]
 end wf_list
 namespace wf_ackermann
