@@ -6,17 +6,18 @@ A test tries a few inputs. For a rule whose edge cases are easy to miss, a maint
 for every input, and that their Python or TypeScript code follows it. Earnest can already check a mathematical proof,
 but only of one built-in example, a counter that is not part of anybody's project.
 
-No mature tool proves existing Python or TypeScript code correct. A smaller promise can be kept: a person
-approves a short model of the rule, a proof checker confirms that the rule holds for every input of that model, and
-Earnest checks that the project's own tests compare the real code with the model's answers.
+No mature tool proves existing Python or TypeScript code correct. A smaller promise can be kept: a short model states the
+rule, a proof checker confirms that the rule holds for every input of that model, and Earnest checks that the project's
+own tests compare the real code with the model's answers.
 
 ## What Changes
 
-- A requirement can ask for a proof beside its tests. A project that never asks for one installs nothing and keeps its
-  results.
-- A person approves the model, the rule, examples that the rule must accept and reject, and a fixed list of inputs. The
-  approval stops counting as soon as any of these, the requirement or its scenarios change.
-- Earnest has the proof checked against the approved rule, in isolation from the project and the user's own files.
+- Proof is part of the check of every requirement. Nobody has to ask for it, and no setting turns it off.
+- The coding agent writes the model, its proof and its examples, as it writes the tests. Each model starts with a summary
+  in plain words, which the report repeats as its author's words, so that a person can inspect it without knowing the proof language.
+- A requirement without a model passes with a warning that says it was not proved. Some requirements cannot be proved.
+- A model that exists is checked in full. The proof checker judges the proof, in isolation from the project and the user's
+  own files. The project's judge then confirms that the model states the requirement and its scenarios. It is not shown the code.
 - Earnest saves the model's answer to each input. The project's ordinary tests compare the real code with these answers.
 - Earnest changes one answer at a time and runs the tests again. A test that still passes did not compare that answer,
   so the requirement fails.
@@ -25,35 +26,35 @@ Earnest checks that the project's own tests compare the real code with the model
 - **BREAKING**: the capacity counter becomes an ordinary example project of this feature. The code and the requirements
   that exist only for it are retired.
 
-The owner chose this promise on 2026-12-25 on a card that said: "I write the design and you allow Lean checks on users'
-own models. Nothing gets built or downloaded yet." It widens the earlier rule, which limited Lean to the
-capacity counter ([decision](design/architecture.md#d1)). Building it is not approved ([open approvals](design/architecture.md#open-approvals)).
+The owner decided the promise and these defaults on 2026-12-25 ([promise](design/architecture.md#d1),
+[default and warning](design/architecture.md#d2), [no approval of models](design/architecture.md#d5)). Building it is not
+approved ([open approvals](design/architecture.md#open-approvals)).
 
 ## Who it is for
 
-- **The repo maintainer** owns the specs, approves the model and decides what an unproved rule means for a release.
-- **The coding agent** writes the proof, the code and the tests, and corrects its work from the findings. It never
-  writes or approves an approval line.
+- **The repo maintainer** owns the specs, may inspect a model through its summary and examples, and decides what an unproved
+  requirement means for a release.
+- **The coding agent** writes the model, the proof, the code and the tests, and corrects its work from the findings.
 - **The CI pipeline** repeats the check without a person present and acts on its exit code.
 
 ## Success criteria
 
 ### SC1
 
-With a current approval, a sound proof is accepted and the report says that the rule is proved about the model. A proof
-that is missing, skips a step, adds an assumption or proves another rule fails its requirement.
+A sound proof is accepted, and the report says that the rule is proved about the model. It repeats the model's summary as its author's words and says whether the judge confirmed them. A
+proof that skips a step, adds an assumption or proves another rule fails its requirement. So does a model without a proof.
 
 ### SC2
 
-A change to the requirement's wording, a scenario, the model file, the permitted assumptions or the proof checker's
-version makes the approval stale. The requirement then fails and the report prints the line that a person can approve.
-Restoring the old content makes the old approval count again. Dropping the request for a proof while the approval or the
-proof files remain is an error.
+A requirement without a model passes with a warning that it was not proved, and the summary counts these requirements. A
+project without any model needs no new tool. When a model exists and the proof checker or its isolation cannot run, the
+check says so with the exit code of a check that could not run. That is neither a pass nor a warning.
 
 ### SC3
 
-A rule that rejects an example it must accept, or accepts one it must reject, fails its requirement. So does a model
-file without an example of each kind.
+A model that gives another result than one of its scenario examples, or a rule that accepts a result it must reject,
+fails its requirement. A scenario without an example is a warning that names it. Proof files under an ID that no requirement
+has are an error.
 
 ### SC4
 
@@ -75,8 +76,9 @@ A missing, outdated or hand-edited answers file cannot support a pass.
 
 ### SC8
 
-A project that asks for no proof gets the same findings, exit codes and saved evidence as before, without a new tool.
-A project that asks for one cannot pass when the proof checker or its isolation is unavailable.
+A model counts only when the judge confirms that it states the requirement and its scenarios, without having been shown the code. A
+model that the judge refuses fails its requirement. A change to the requirement, a scenario or the model asks again. Once a
+completed check has saved a refusal, no later check asks that judge the unchanged question again in that scope.
 
 ### SC9
 
@@ -88,8 +90,8 @@ Earnest's own code is then smaller than before the feature.
 - Rules about a pure function: one input value gives one output value. An input can be a tuple, so a function with
   several arguments fits.
 - Requirements with linked tests in pytest or Jest, in the main specs or one selected open change.
-- One model for one requirement, in one file that needs nothing beyond the proof checker's own libraries.
-- Linux, as a user without administrator rights.
+- At most one model for one requirement, in one file that needs nothing beyond the proof checker's own libraries.
+- Projects with a model: Linux, as a user without administrator rights. Projects without one: wherever Earnest runs today.
 - The evidence rules are fixed. No setting relaxes them.
 
 ## Future directions
@@ -105,8 +107,10 @@ This change plans the feature and holds its design. The build changes that follo
 
 ## Impact
 
-- **Users**: nothing changes without the new word in a requirement's `Needs:` line. With it, a project gains three
-  small files for each such requirement and needs Lean on the machine that runs `earnest check`.
-- **Reports**: one new kind of note. The exit codes keep their meaning.
-- **Saved results**: the entry of a requirement that asks for a proof gains one part. All other entries stay the same.
-- **This repository**: the capacity example, its two specs, its tests and its CI step change in the last build change.
+- **Users**: each requirement without a model gains a warning. Exit codes and levels of existing projects stay as they
+  are. Writing the first model makes Lean necessary on every machine that runs `earnest check` for that project.
+- **Reports**: one new kind of note and one new kind of warning. The exit codes keep their meaning.
+- **Saved results**: the judge's answers about models are saved beside its other answers. The evidence of a requirement with
+  a model is also bound to its answers file. All other entries stay the same.
+- **This repository**: its 88 requirements start with a warning. The capacity example, its two specs, its tests and
+  its CI step change in the last build change.
