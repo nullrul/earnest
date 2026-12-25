@@ -14,7 +14,7 @@ own tests compare the real code with the model's answers.
 
 - Proof is part of the check of every requirement. Nobody has to ask for it, and no setting turns it off.
 - The coding agent writes the model, its proof and its examples, as it writes the tests. Each model starts with a summary
-  in plain words, which the report repeats, so that a person can inspect it without knowing the proof language.
+  in plain words, which the report repeats as its author's words, so that a person can inspect it without knowing the proof language.
 - A requirement without a model passes with a warning that says it was not proved. Some requirements cannot be proved.
 - A model that exists is checked in full. The proof checker judges the proof, in isolation from the project and the user's
   own files. The project's judge then confirms that the model states the requirement and its scenarios. It is not shown the code.
@@ -41,7 +41,7 @@ approved ([open approvals](design/architecture.md#open-approvals)).
 
 ### SC1
 
-A sound proof is accepted, and the report says that the rule is proved about the model and repeats the model's summary. A
+A sound proof is accepted, and the report says that the rule is proved about the model. It repeats the model's summary as its author's words and says whether the judge confirmed them. A
 proof that skips a step, adds an assumption or proves another rule fails its requirement. So does a model without a proof.
 
 ### SC2
@@ -53,7 +53,8 @@ check says so with the exit code of a check that could not run. That is neither 
 ### SC3
 
 A model that gives another result than one of its scenario examples, or a rule that accepts a result it must reject,
-fails its requirement. A scenario without an example is a warning that names it.
+fails its requirement. A scenario without an example is a warning that names it. Proof files under an ID that no requirement
+has are an error.
 
 ### SC4
 
@@ -76,8 +77,8 @@ A missing, outdated or hand-edited answers file cannot support a pass.
 ### SC8
 
 A model counts only when the judge confirms that it states the requirement and its scenarios, without having been shown the code. A
-model that the judge refuses fails its requirement. A change to the requirement, a scenario or the model asks again. An
-unchanged question that was refused is never asked again.
+model that the judge refuses fails its requirement. A change to the requirement, a scenario or the model asks again. Once a
+completed check has saved a refusal, no later check asks that judge the unchanged question again in that scope.
 
 ### SC9
 

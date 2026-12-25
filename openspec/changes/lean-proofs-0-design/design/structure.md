@@ -12,12 +12,16 @@ Paths start at the repository root.
 ├─ CLAUDE.md                          (edit)   Add the proof rules. Drop the capacity proof.
 ├─ openspec/specs/
 │  ├─ model-proof/                    (new)    Hold the requirements of this feature.
-│  ├─ judge-check/                    (edit)   Cover the question about a model.
+│  ├─ judge-check/                    (edit)   Cover the question about a model, then the new warning.
+│  ├─ spec-lint/                      (edit)   Allow for the new warning.
+│  ├─ trace-check/                    (edit)   Allow for the new warning.
+│  ├─ open-changes/                   (edit)   Allow for the new warning.
 │  ├─ capacity-contract/              (delete) Retired in change 4.
 │  └─ capacity-proof/                 (delete) Retired in change 4.
 ├─ packages/earnest/
 │  ├─ src/earnest/
 │  │  ├─ proof.py                     (new)    Check models, proofs and answers.
+│  │  ├─ specs.py                     (edit)   Give the IDs of main and all open changes.
 │  │  ├─ judge/
 │  │  │  ├─ model.txt                 (new)    Ask whether a model states its requirement.
 │  │  │  ├─ equivalent.py             (edit)   Confirm models beside the marks.
@@ -54,6 +58,7 @@ A user's project gains only the folder `proofs/<requirement ID>/` with its three
 | Path | Responsible for | Component |
 | --- | --- | --- |
 | `src/earnest/proof.py` (new) | The proof folders, the warnings, the two Lean runs, the answers file, the swapped answers and both notes | Proof gate, answer check |
+| `src/earnest/specs.py` | The requirement IDs that a proof folder may name | Spec reader |
 | `src/earnest/judge/` | The question about a model, its saved confirmations and its refusals | Judge |
 | `src/earnest/cli.py` | The place of each step in lint and check | Command surface |
 | `src/earnest/evidence.py` | The digest of the answers file in the evidence key, for a check and for lint | Evidence |
@@ -65,7 +70,9 @@ A user's project gains only the folder `proofs/<requirement ID>/` with its three
 
 | Need | Existing code |
 | --- | --- |
-| Text of the requirement and its scenarios in the question about the model | `judged_text` in `judge/change.py` |
+| Text of the requirement in the question about the model | `_statement` and `_steps` in `judge/change.py`, with each scenario's entry of `Item.scenario_ids`. `judged_text` leaves the IDs out and stays unchanged, because saved verdicts rest on it. |
+| Mark the model file as untrusted data | `_block` in `judge/__init__.py`, and the last paragraph of `judge/unmutable.txt` |
+| Know the IDs of main and all open changes | The tokens that `read` in `specs.py` already collects for the next free ID, without the archive |
 | Ask once, reuse a confirmation and never repeat a refused question | `_answer`, `saved`, `_refuse`, `_refusal` and `rejections` in `judge/equivalent.py` |
 | Check that an answer cites a line of the model file | `validated_verdict` in `judge/claude_code.py` |
 | Run Lean with a time limit and end all its processes | `_process` and `PrivateFolder` in `evidence.py` |
@@ -83,14 +90,22 @@ and says why before it goes on.
 
 | Change | New or changed lines, at most | Where |
 | --- | --- | --- |
-| `lean-proofs-1-checked-model` | 240 | `proof.py` 150, `judge/equivalent.py` 45, `judge/claude_code.py` and `judge/__init__.py` 25, `cli.py` and `reporter.py` 20 |
+| `lean-proofs-1-checked-model` | 265 | `proof.py` 155, `judge/equivalent.py` 50, `judge/claude_code.py` and `judge/__init__.py` 25, `specs.py` 10, `cli.py` and `reporter.py` 25 |
 | `lean-proofs-2-python-answers` | 125 | `proof.py` 80, `evidence.py` 10, `pytest_observer.py` and `pytest_runner.py` 25, `cli.py` 10 |
 | `lean-proofs-3-typescript-answers` | 40 | `proof.py` 20, `jest_runner.py` 15, `reporter.py` 5 |
 | `lean-proofs-4-capacity-example` | 40, and about 1,269 removed | The example's function and Lean files |
 
-The feature ends at most at 445 new lines and about 820 fewer in total. The prompt `model.txt` adds
-about 25 lines of text. The tests may grow by 350, 300, 150 and 60 lines
+The feature ends at most at 470 new lines and about 800 fewer in total. The prompt `model.txt` adds
+about 25 lines of text. The tests may grow by 350, 300, 250 and 60 lines
 in the four changes, while change 4 removes about 4,290 lines of capacity tests, features and fixtures.
+
+Of the 250 lines of change 3, 100 are for existing tests that name every finding. The new warning gives each of their
+requirements one more. The shared step "the SARIF log holds exactly these findings:" in `tests/conftest.py` leaves
+`earnest/unproved` out, and only `model_proof.feature` asserts it. The promise itself changes in the four edited specs, among
+others in [`earnest-scn-12`](/openspec/specs/spec-lint/spec.md#scenario-a-project-whose-specs-code-and-tests-agree-has-no-findings),
+[`earnest-scn-90`](/openspec/specs/open-changes/spec.md#scenario-a-tag-left-by-a-removal-gives-the-removed-requirement-no-credit),
+[`earnest-scn-1`](/openspec/specs/trace-check/spec.md#scenario-every-seeded-broken-link-is-a-finding-at-its-file-and-line) and
+[`earnest-scn-4`](/openspec/specs/judge-check/spec.md#scenario-earnest-lint-asks-no-model-even-when-a-judge-is-set).
 
 ## What the capacity code becomes
 
@@ -122,7 +137,7 @@ no Lean, so a guarded requirement with a model would keep only its test evidence
 One new module, `proof.py`, holds the feature except for the judge's question, which stays with the marks whose saved answers
 it shares. The package keeps its layout.
 
-Alternatives it beat: a `lean/` package with a file for each step, too much for about 250 lines. Growing `lean.py`, whose
+Alternatives it beat: a `lean/` package with a file for each step, too much for about 255 lines. Growing `lean.py`, whose
 functions all name the counter and are deleted in the end.
 
 ### L2

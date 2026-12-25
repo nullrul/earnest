@@ -49,9 +49,9 @@ flowchart LR
   c2 --> c4
 ```
 
-Until change 2 is archived, no requirement with a model can pass: change 1 reports the proof and then stops the
-check with an error, because nothing compares the code with the model yet. Until change 3 is archived the same error
-stands for a requirement with a model and a linked Jest case. Change 3 also adds the warning for a requirement without a model,
+Until change 2 is archived, no requirement with a model can pass: change 1 ends the check of each one with an error, because nothing compares the code with the model yet. The error is added
+after the judge's question about the model and stops nothing, so that question can be tried from change 1 on. Until change 3
+is archived the same error stands for a requirement with a model and a linked Jest case. Change 3 also adds the warning for a requirement without a model,
 once a model is possible in both languages. Until then such a requirement passes without one, as today.
 
 | Change | Exit scenario | Criteria | Depends on |
@@ -68,5 +68,5 @@ start at the repository root.
 | --- | --- | --- |
 | 1 | The model file with its summary and examples, the comparator run, the judge's question about the model, and the first note. Its first task is the [trial with the real release](design/architecture.md#open-questions), which needs the [building and download approvals](design/architecture.md#open-approvals). | `packages/earnest/src/earnest/judge/equivalent.py`, `packages/earnest/src/earnest/judge/claude_code.py`, `packages/earnest/src/earnest/lean.py`, `packages/earnest/src/earnest/cli.py` |
 | 2 | The answers file, the swapped answers under pytest, the second note and the answers file in the saved evidence key. | `packages/earnest/src/earnest/pytest_runner.py`, `packages/earnest/src/earnest/pytest_observer.py`, `packages/earnest/src/earnest/evidence.py`, `packages/earnest/src/earnest/coverage.py` |
-| 3 | The swapped answers under Jest, and the warning for each requirement without a model. | `packages/earnest/src/earnest/jest_runner.py`, `packages/earnest/src/earnest/jest_environment.cjs` |
+| 3 | The swapped answers under Jest, and the warning for each requirement without a model, with the [edits of existing specs and tests](design/structure.md#line-budget) that it needs. | `packages/earnest/src/earnest/jest_runner.py`, `packages/earnest/src/earnest/jest_environment.cjs` |
 | 4 | The counter as an ordinary example project, and the removal of the [special case](design/structure.md#what-the-capacity-code-becomes). | `examples/capacity-counter/`, `openspec/specs/capacity-contract/spec.md`, `openspec/specs/capacity-proof/spec.md`, `packages/earnest/src/earnest/supervisor.py`, `packages/earnest/src/earnest/outputs.py` |
