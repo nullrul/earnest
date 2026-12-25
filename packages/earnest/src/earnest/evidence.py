@@ -35,7 +35,7 @@ from coverage.parser import PythonParser
 
 from earnest import adapters, jest_runner, judge, specs, structural
 from earnest.collection import Collected, Starts, git_lines, parsed
-from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
+from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest, shaped
 from earnest.judge import equivalent
 from earnest.judge.change import entry_parts, matches_scenario_ids
 from earnest.reporter import Finding, canonical, evidence_message
@@ -1948,25 +1948,21 @@ class _Binding(NamedTuple):
 
 
 _BAD_BINDING = "evidence: missing or incompatible BDD binding for the current scenarios"
+_ROW = {"scenario": str, "example": int, "feature": str, "node": str, "paths": list, "digest": str}  # a saved binding
 # What reading a saved claim of any shape can raise. It makes that claim count for nothing.
 _MALFORMED = (EvidenceError, OSError, KeyError, TypeError, AttributeError)
 
 
 def _saved_binding(row: object) -> _Binding:
     """Decode a single row without treating any of its strings as a file to open."""
-    if not isinstance(row, dict) or row.keys() != {*_Binding._fields, "digest"}:
-        raise EvidenceError(_BAD_BINDING)
-    paths = row["paths"]
     if (
-        not all(isinstance(row[field], str) for field in ("scenario", "feature", "node", "digest"))
-        or type(row["example"]) is not int
+        not shaped(row, _ROW)
         or not re.fullmatch(r"sha256:[0-9a-f]{64}", row["digest"])
-        or not isinstance(paths, list)
-        or not all(isinstance(path, str) for path in paths)
-        or sorted(set(paths)) != paths
+        or not all(isinstance(path, str) for path in row["paths"])
+        or sorted(set(row["paths"])) != row["paths"]
     ):
         raise EvidenceError(_BAD_BINDING)
-    return _Binding(row["scenario"], row["example"], row["feature"], row["node"], tuple(paths))
+    return _Binding(row["scenario"], row["example"], row["feature"], row["node"], tuple(row["paths"]))
 
 
 def _saved_bindings(value: object) -> list[_Binding]:

@@ -21,7 +21,7 @@ from uuid import uuid4
 import pytest
 
 from earnest import cli, evidence, lean, outputs, reporter, specs
-from earnest.index import digest, encode
+from earnest.index import digest, encode, shaped
 
 
 if TYPE_CHECKING:
@@ -266,14 +266,6 @@ def _run(
         return process.returncode, data or b""
 
 
-def _shape(value: object, schema: dict[str, type]) -> bool:
-    return (
-        isinstance(value, dict)
-        and value.keys() == schema.keys()
-        and all(type(value[key]) is kind for key, kind in schema.items())
-    )
-
-
 def _matches(check: _Check, plan: _Plan, code: int) -> bool:
     # Require the child's exact wire format before keeping any facts in the receipt.
     schema: dict[str, type] = {
@@ -291,12 +283,12 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
     outcome: dict[str, type] = {"case": int, "node": str, "status": str, "hits": int}
     verdict: dict[str, type] = {"subject": str, "question": str, "result": str, "author": str}
     return (
-        _shape(check, schema)
+        shaped(check, schema)
         and check["correlation"] == plan.correlation
         and json.dumps(check["plan"], sort_keys=True) == json.dumps(plan.expected, sort_keys=True)
         and check["exit"] == code
-        and all(_shape(row, outcome) for row in check["outcomes"])
-        and all(_shape(row, verdict) for row in check["verdicts"])
+        and all(shaped(row, outcome) for row in check["outcomes"])
+        and all(shaped(row, verdict) for row in check["verdicts"])
         and all(value in ("passed", "failed", "cleared") for value in check["mutations"].values())
         and all(type(note) is str for note in [*check["equivalents"], *check["unchecked"]])
     )
@@ -519,7 +511,7 @@ def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
     except (ValueError, RecursionError):
         return None
     if (
-        not _shape(reply, schema)
+        not shaped(reply, schema)
         or reply["binding"] != binding
         or not all(isinstance(s, str) for s in reply["reasons"])
     ):

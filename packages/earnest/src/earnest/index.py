@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import pairwise
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 
 if TYPE_CHECKING:
@@ -39,6 +39,15 @@ class Line:
 def digest(data: bytes) -> str:
     """Return `sha256:` and the lower-case hex SHA-256 of data."""
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def shaped(value: object, shape: Mapping[str, type]) -> TypeGuard[dict[str, Any]]:
+    """Return whether value is an object with exactly the keys of shape, each of exactly its type: a bool is no int."""
+    return (
+        isinstance(value, dict)
+        and value.keys() == shape.keys()
+        and all(type(value[key]) is kind for key, kind in shape.items())
+    )
 
 
 def encode(data: Mapping[str, object]) -> bytes:

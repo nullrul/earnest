@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Literal
 
-from earnest.index import TYPES, Item, digest
+from earnest.index import TYPES, Item, digest, shaped
 
 
 # A region as the record keeps it, by field, and the types that it can have.
@@ -166,11 +166,7 @@ def entry_parts(raw: object) -> tuple[Part, ...] | None:
 
 def _saved_region(each: object) -> bool:
     """Check a saved region without opening its file, which may be deleted: fields, kind, safe path and line count."""
-    if not (
-        isinstance(each, dict)
-        and each.keys() == _SHAPE.keys()
-        and all(type(each[key]) is kind for key, kind in _SHAPE.items())
-    ):
+    if not shaped(each, _SHAPE):
         return False
     path, text = each["path"], each["text"]
     try:

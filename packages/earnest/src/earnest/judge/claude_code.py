@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Never
 
+from earnest.index import shaped
 from earnest.reporter import unique
 
 
@@ -87,8 +88,8 @@ def protocol(kinds: Sequence[str], change_prompt: str) -> dict[str, object]:
     }
 
 
-def _reasoned(reasoning: object) -> bool:
-    if not isinstance(reasoning, str) or not reasoning.strip():
+def _reasoned(reasoning: str) -> bool:
+    if not reasoning.strip():
         return False
     try:
         reasoning.encode()  # A lone surrogate in JSON cannot be written to the report.
@@ -99,15 +100,13 @@ def _reasoned(reasoning: object) -> bool:
 
 def validated_verdict(answer: object, regions: Iterable[Region | Part] | None) -> _Fields | None:
     """Read a fresh, canned or recorded answer. With regions it must cite one of their lines, else it is None."""
-    if not isinstance(answer, dict) or answer.keys() != {"result", "reasoning", "location"}:
+    if not shaped(answer, {"result": str, "reasoning": str, "location": dict}):
         return None
     result, reasoning, where = answer["result"], answer["reasoning"], answer["location"]
-    if result not in RESULTS or not _reasoned(reasoning):
-        return None
-    if not isinstance(where, dict) or where.keys() != {"file", "line"}:
+    if result not in RESULTS or not _reasoned(reasoning) or not shaped(where, {"file": str, "line": int}):
         return None
     path, line = where["file"], where["line"]
-    if not isinstance(path, str) or not isinstance(line, int) or isinstance(line, bool) or line < 1:
+    if line < 1:
         return None
     if regions is not None and not any(span.path == path and span.first <= line <= span.last for span in regions):
         return None
@@ -116,7 +115,7 @@ def validated_verdict(answer: object, regions: Iterable[Region | Part] | None) -
 
 def validated_equivalence(answer: object) -> tuple[str, str] | None:
     """Read a fresh or recorded answer to the equivalence question, or None if it is malformed."""
-    if not isinstance(answer, dict) or answer.keys() != {"result", "reasoning"}:
+    if not shaped(answer, {"result": str, "reasoning": str}):
         return None
     result, reasoning = answer["result"], answer["reasoning"]
     return (result, reasoning) if result in _EQUIVALENCE and _reasoned(reasoning) else None
@@ -147,9 +146,8 @@ class ClaudeCode:
     def change(self, _subject: str, text: str) -> bool:
         """Ask the separate obligation question using only the two rendered versions."""
         data = _request(self.id.removeprefix("claude-code:"), text, _CHANGE_SCHEMA)
-        if data.keys() != {"answer", "reasoning"} or not _reasoned(data["reasoning"]):
-            raise CLIError(_INVALID)
-        if data["answer"] not in ("yes", "no"):
+        fits = shaped(data, {"answer": str, "reasoning": str}) and _reasoned(data["reasoning"])
+        if not fits or data["answer"] not in ("yes", "no"):
             raise CLIError(_INVALID)
         return data["answer"] == "yes"
 
