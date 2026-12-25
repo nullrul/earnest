@@ -387,7 +387,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             msg = f"coverage: pytest exited {done.returncode} inconsistently with the reported failures"
             raise evidence.EvidenceError(msg)
         command = [sys.executable, "-c", _REPORT, "json", "--show-contexts", f"--rcfile={config}", "-o", str(report)]
-        if evidence._run(command, copy, env) != 0:
+        if (reported := evidence._process(command, copy, env)) is None or reported.returncode != 0:
             msg = "coverage: could not read test contexts for the coverage report"
             raise evidence.EvidenceError(msg)
         executions = read_bdd(bdd, folder)

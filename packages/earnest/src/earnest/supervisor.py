@@ -242,14 +242,12 @@ def _run(
     if plan.remaining() <= 0:
         return None, b""
     try:
-        process = subprocess.Popen(  # noqa: S603
+        process = evidence._spawn(
             argv,
-            cwd=cwd or plan.folder / "out",
-            env={"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"} if env is None else env,
-            stdin=subprocess.DEVNULL,
-            stdout=stdout,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            cwd or plan.folder / "out",
+            {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"} if env is None else env,
+            stdout,
+            subprocess.DEVNULL,
         )
     except OSError:
         return None, b""

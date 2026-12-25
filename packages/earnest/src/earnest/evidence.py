@@ -27,7 +27,7 @@ from importlib.metadata import PackageNotFoundError, version
 from itertools import takewhile
 from operator import eq
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, NamedTuple, NoReturn, TypedDict
+from typing import IO, Any, Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
 
 from coverage.config import DEFAULT_EXCLUDE
@@ -277,10 +277,17 @@ def _moved(entry: str, tree: Path, own: Path) -> str:
     return str(own / path.relative_to(tree)) if path.is_relative_to(tree) else entry
 
 
-def _run(command: list[str], root: Path, env: Mapping[str, str]) -> int | None:
-    """Run command as `_process` does, and return its exit code alone; None when it timed out."""
-    done = _process(command, root, env)
-    return None if done is None else done.returncode
+def _spawn(
+    command: Sequence[str],
+    cwd: Path | None,
+    env: Mapping[str, str],
+    stdout: int | IO[bytes] = subprocess.PIPE,
+    stderr: int = subprocess.PIPE,
+) -> subprocess.Popen[bytes]:
+    """Start command with no stdin, in a session of its own, so that a signal to its group reaches all that it starts."""
+    return subprocess.Popen(  # noqa: S603
+        command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, start_new_session=True
+    )
 
 
 def _process(
@@ -292,15 +299,7 @@ def _process(
     The command runs in its own session, so a stop or an interrupt kills its whole process group, such as the workers
     mutmut forks, not the direct child alone.
     """
-    with subprocess.Popen(  # noqa: S603
-        command,
-        cwd=root,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    ) as child:
+    with _spawn(command, root, env) as child:
         try:
             while True:
                 try:
@@ -1489,17 +1488,8 @@ def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: 
                 if len(parts) > 1:  # tests that use a fixed name in the temporary folder would meet each other there
                     env["TMPDIR"] = temporary  # the same folder, so that `tmp_path` stays below it
                 with (part.observer / "output").open("wb") as output:
-                    children.append(  # an interrupt must find those already started
-                        subprocess.Popen(  # noqa: S603
-                            part.command,
-                            cwd=part.copy,
-                            env=env,
-                            stdin=subprocess.DEVNULL,
-                            stdout=output,  # where mutmut says why the unmutated tests fail
-                            stderr=subprocess.STDOUT,
-                            start_new_session=True,
-                        )
-                    )
+                    # an interrupt must find those already started. In output mutmut says why the unmutated tests fail
+                    children.append(_spawn(part.command, part.copy, env, output, subprocess.STDOUT))
             last = [(started, _progress(part, files)) for part in parts]
             while running := [at for at, child in enumerate(children) if child.returncode is None]:
                 for at in running:

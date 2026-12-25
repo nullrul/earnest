@@ -1,6 +1,7 @@
 """Run small projects as the check does, and hold what the run reports and what it leaves behind."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -194,7 +195,12 @@ def test_a_run_that_takes_too_long_is_refused_as_such(tmp_path, monkeypatch):
 # [utest->earnest-req-33]
 def test_a_run_whose_contexts_cannot_be_reported_is_refused_as_such(tmp_path, monkeypatch):
     root = _project(tmp_path / "project", _PASSING)
-    monkeypatch.setattr(evidence, "_run", lambda *_: 1)
+    run = evidence._process
+
+    def process(command, *rest):
+        return SimpleNamespace(returncode=1) if "--show-contexts" in command else run(command, *rest)
+
+    monkeypatch.setattr(evidence, "_process", process)
     _refused(
         lambda: pytest_runner.run(root, [], _BINDING),
         "coverage: could not read test contexts for the coverage report",
