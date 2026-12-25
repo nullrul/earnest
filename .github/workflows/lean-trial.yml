@@ -6,12 +6,20 @@ name: Lean trial (throwaway)
 permissions:
   contents: read
 jobs:
-  recon:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: basic, os: ubuntu-latest, args: ""}
+          - {name: state24, os: ubuntu-24.04, script: basic, args: state}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: bash trial/lean/setup.sh
       - name: Trial
-        run: bash trial/lean/recon.sh
+        run: bash trial/lean/${{ matrix.script || matrix.name }}.sh ${{ matrix.args }}
