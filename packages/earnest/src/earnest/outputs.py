@@ -39,6 +39,16 @@ def _portable_key(name: str) -> Path:
     return Path(normalize("NFD", normalize("NFD", name).casefold()))
 
 
+def runnable(argv: object) -> bool:
+    """Return whether argv is a tuple of arguments that starts with an absolute executable."""
+    return (
+        isinstance(argv, tuple)
+        and bool(argv)
+        and all(isinstance(arg, str) and "\0" not in arg for arg in argv)
+        and Path(argv[0]).is_absolute()
+    )
+
+
 def validate_outputs(expected: tuple[Output, ...]) -> None:
     """Require distinct file paths and absolute validator executables before worker launch."""
     if not isinstance(expected, tuple) or not expected:
@@ -50,13 +60,7 @@ def validate_outputs(expected: tuple[Output, ...]) -> None:
             message = "Invalid output declaration"
             raise ValueError(message)
         paths.add(_portable_key(item.path))
-        argv = item.validator
-        if (
-            not isinstance(argv, tuple)
-            or not argv
-            or any(not isinstance(arg, str) or "\0" in arg for arg in argv)
-            or not Path(argv[0]).is_absolute()
-        ):
+        if not runnable(item.validator):
             message = "Expected output validator arguments with an absolute executable"
             raise ValueError(message)
     if len(paths) != len(expected) or any(parent in paths for path in paths for parent in path.parents):

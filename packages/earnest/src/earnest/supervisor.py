@@ -99,24 +99,17 @@ def _validate(job: Attempt) -> None:
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
             message = "Expected a safe run, attempt and worker identity"
             raise ValueError(message)
-    if not isinstance(job.command, tuple) or not job.command:
-        message = "Expected worker arguments"
-        raise ValueError(message)
     _validate_launch(job)
     outputs.validate_outputs(job.outputs)
 
 
 def _validate_launch(job: Attempt) -> None:
-    """Check what a caller supplies to every kind of attempt. The command is already a tuple with an executable."""
+    """Check what a caller supplies to every kind of attempt."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
         message = "Expected a finite absolute deadline"
         raise ValueError(message)
-    argv = job.command
-    if any(not isinstance(a, str) or "\0" in a for a in argv):
-        message = "Expected worker arguments"
-        raise ValueError(message)
-    if not Path(argv[0]).is_absolute():
-        message = "Expected an absolute worker executable"
+    if not outputs.runnable(job.command):
+        message = "Expected worker arguments with an absolute executable"
         raise ValueError(message)
     if not isinstance(job.inputs, tuple) or not all(
         isinstance(path, Path) and path.is_absolute() for path in job.inputs

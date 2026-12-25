@@ -290,7 +290,7 @@ def test_one_run_holds_several_attempts(local):
     [
         ({"run": "../up"}, "Expected a safe run, attempt and worker identity"),
         ({"worker": 7}, "Expected a safe run, attempt and worker identity"),
-        ({"command": ["/bin/sh"]}, "Expected worker arguments"),
+        ({"command": ["/bin/sh"]}, "Expected worker arguments with an absolute executable"),
     ],
 )
 def test_an_invalid_attempt_says_what_is_wrong(local, invalid, message):
