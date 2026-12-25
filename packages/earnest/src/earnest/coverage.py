@@ -114,7 +114,7 @@ def discover(
             nodes[case.node].add(case.item.id)
 
     inputs = jest_runner.prepare(root, index, required, version)  # names a missing tool before any test runs
-    jest = None if inputs is None else _run_jest(root, inputs, binding)
+    jest = None if inputs is None else jest_runner.in_copy(inputs, binding)
     result = pytest_runner.RunnerResult((), {}, (), set())
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
         copy = Path(temporary) / "tree"
@@ -156,16 +156,6 @@ def _with_regions(index: Index, regions: list[Region], bdd_nodes: tuple[BddNode,
 
 def _has_python(root: Path, scope: str) -> bool:
     return any(path.endswith(".py") for path in evidence._project_paths(root, inputs_only=True, scope=scope))
-
-
-def _run_jest(root: Path, inputs: jest_runner.Inputs, binding: str) -> jest_runner.Result:
-    """Run the original TypeScript tests in a copy of their own, which pytest cannot have written to."""
-    with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
-        copy = evidence._copy(root, Path(temporary) / "tree", inputs.scope)
-        evidence.verify_inputs(copy, inputs.version, inputs.scope)
-        result = jest_runner.run(copy, inputs, binding)
-        evidence.verify_inputs(copy, inputs.version, inputs.scope)
-    return result
 
 
 def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.BddExecution, ...]:

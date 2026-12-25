@@ -66,7 +66,7 @@ def jest_runs(monkeypatch):
     def prepare(root, index, required, version):
         return jest_runner.Inputs(root, version, index.scope, (), (), (), frozenset(), {}, {}, frozenset())
 
-    def run(copy, inputs, binding):
+    def run(copy, inputs, binding, **_):
         files = {path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()}
         runs.append({"copy": copy, "binding": binding, "files": files})
         return jest_runner.Result(inputs, {}, runs.cases, {})
