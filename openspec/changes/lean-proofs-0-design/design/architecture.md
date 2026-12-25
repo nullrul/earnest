@@ -401,7 +401,7 @@ an answer or asks for one. That covers comments and the summary. The answer cite
 reused as for an `**Unmutable**` mark: a confirmation counts only for the same judge and the same question, which is the text
 of the prompt, the schema, the statement, the scenario IDs with their steps, the model file and the answers. So two examples
 with swapped IDs, or two scenarios with swapped IDs, are a new question. Once a completed check saved a refusal, that judge
-is not asked that question again in that scope.
+is not asked that question again in that scope, whatever the outputs are then.
 
 A failed or malformed answer is an error for its requirement and does not stop the check. After a failed request to Claude
 Code, which a malformed answer from it counts as, no later question about a model or a mark is asked in that check. The

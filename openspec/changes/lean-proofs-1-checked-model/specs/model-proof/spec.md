@@ -247,7 +247,7 @@ repeat what an accepted proof printed while it was compiled.
 `earnest check` SHALL compile each `Model.lean` and read the compiled model only in sandboxes without a network that hide
 the project root and `HOME`, let it write only throwaway folders and end its processes. A later step SHALL get only the
 compiled model, never through a link. The judge, the note and the comparator SHALL get the file as it was before Lean
-started. A sandbox that does not start, or would hide the system itself, SHALL end the check with exit 2.
+started. The check SHALL exit 2 if Lean cannot run in the sandbox, or a cover would hide the system or lie in Lean's folder.
 
 #### Scenario: A model file that rewrites itself changes nothing that is shown
 
@@ -283,17 +283,17 @@ started. A sandbox that does not start, or would hide the system itself, SHALL e
 `earnest-scn-540`
 
 - **GIVEN** the CI pipeline has a project with a proved model
-- **WHEN** the system refuses the model's sandbox, or `HOME` is the root folder, one at a time
+- **WHEN** the system refuses the model's sandbox, Lean cannot run in it or `HOME` is the root folder, one at a time
 - **THEN** each `earnest check` exits 2, reports no rejected model and changes no assessment
-- **AND** stderr names the AppArmor profile for the first, and advises another `HOME` for the second
+- **AND** stderr names the AppArmor profile for the first, repeats Lean's error for the second and advises another `HOME` for
+  the third
 
 ### Requirement: The report says what was proved and what was not
 
 `earnest-req-201`
 
 For each accepted proof `earnest check` SHALL report an `earnest/proof` note: Lean proved the rule for every input of the
-model, which says nothing about the project's code. It SHALL say whether the judge confirmed or refused the model,
-gave no usable answer or was not asked, and end with the summary as its author's words on one line. A later error SHALL
+model, which says nothing about the project's code. It SHALL say whether the judge confirmed or refused it, gave no usable answer or was not asked, and end with the summary as its author's words on one line. A later error SHALL
 NOT remove it. No message SHALL call the code proved. Text from the summary or Lean SHALL have control characters escaped
 and later lines marked.
 
@@ -368,7 +368,7 @@ an unusable answer SHALL be an `earnest/evidence-failed` error for that requirem
 
 A saved confirmation of a model SHALL count only for the same judge and the same prompt, schema, statement, scenario IDs
 with their steps, model file and outputs. Once a completed `earnest check` saved a refusal, no later check in that scope
-SHALL ask that judge the same question again or count a confirmation of it. After a failed request to Claude Code, the
+SHALL ask that judge the same question again or count a confirmation of it, whatever the outputs are then. After a failed request to Claude Code, the
 check SHALL send no further question about a model or a mark and SHALL say so for each.
 
 #### Scenario: Only a changed question asks about a model again

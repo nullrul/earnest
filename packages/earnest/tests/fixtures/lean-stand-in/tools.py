@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 
-ME, ARGS = Path(sys.argv[0]), sys.argv[1:]
+ME, ARGS = Path(sys.argv[0]).resolve(), sys.argv[1:]
 MODE = ME.with_name("mode").read_text() if ME.with_name("mode").exists() else ""
 STEPS = ("resolve_dependencies", "build_solution", "export_solution", "compare_statements", "check_axioms")
 KERNELS = ("Lean default", "Lean paranoid", "lean4lean", "nanoda", "con-ron", "con-leche")
@@ -65,6 +65,9 @@ def box() -> int:
     if MODE == "refused":
         print("bwrap: setting up uid map: Permission denied", file=sys.stderr)
         return 1
+    if MODE == "library":
+        print("lean: error while loading shared libraries: libleanshared.so", file=sys.stderr)
+        return 127
     at = 0
     while at < len(ARGS) and ARGS[at].startswith("--"):
         at += 1 + ARITY.get(ARGS[at], 0)

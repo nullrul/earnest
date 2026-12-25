@@ -109,8 +109,7 @@ def stand_in(tools):
         ("git", shutil.which("git", path=os.defpath)),
         ("mutmut", Path(sys.executable).parent / "mutmut"),
     ):
-        if not (tools / name).is_symlink():
-            (tools / name).symlink_to(path)
+        (tools / name).symlink_to(path)
     return tools
 
 

@@ -335,9 +335,16 @@ def settle_models(
         req = str(item.id)
         regions = (Region(item.id, path, 1, line_count(model.text.encode())),)
         text = model_text(model)
-        asked = {"model": by.id, "question": digest((text + canonical(claude_code._SCHEMA)).encode())}
-        held = _refusal(refused, asked)
-        if held is None and (row := saved(slot, req, asked["question"], MODELS)) is not None and _cites(row, regions):
+        # a model can compute other outputs in each run, so they cannot make a refused question a new one
+        question, lasting = (
+            digest((shown + canonical(claude_code._SCHEMA)).encode())
+            for shown in (text, model_text(model._replace(answers=[])))
+        )
+        asked = {"model": by.id, "question": question}
+        held = _refusal(refused, {**asked, "question": lasting})
+        if held is not None:
+            asked["question"] = lasting
+        elif (row := saved(slot, req, question, MODELS)) is not None and _cites(row, regions):
             held = row
         earlier = failure
         row, why, failure = _answer(held, asked, partial(_ask_cited, by.confirm, req, text, regions), failure)
@@ -346,14 +353,14 @@ def settle_models(
                 said[req] = f"The judge {by.id} gave no usable answer on whether the model states `{req}`."
             message = f"`{req}` has a model in {path} that no judge confirmed: {why}"
         elif row["result"] == _REJECTS[MODELS]:
-            _refuse(refused, row)
+            _refuse(refused, {**row, "question": lasting})
             said[req] = f"The judge {by.id} refused the model as a statement of `{req}`."
             message = (
                 f"`{req}` has a model that the judge refused, at {path}:{row['line']}:"
                 f" {judge.escaped(str(row['reasoning']))}; make the model state the requirement, which is a new question"
             )
         else:
-            answers[req] = {asked["question"]: row}
+            answers[req] = {question: row}
             said[req] = f"The judge {by.id} confirmed that the model states `{req}`."
             continue
         errors.append(Finding(item.path, item.line, "earnest/evidence-failed", req, message))

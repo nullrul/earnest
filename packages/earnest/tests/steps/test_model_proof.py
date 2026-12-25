@@ -586,16 +586,21 @@ def no_process():
     assert b"/bin/sleep\x00617\x00" not in running
 
 
-@when("the system refuses the model's sandbox or HOME is the root folder, one at a time", target_fixture="checks")
+@when(
+    "the system refuses the model's sandbox, Lean cannot run in it or HOME is the root folder, one at a time",
+    target_fixture="checks",
+)
 def no_sandbox(repo, tools, monkeypatch):
+    modes = {"AppArmor profile for `bwrap`": "refused", "loading shared libraries": "library"}
+
     def prepare(hint):
         if hint == "holds the system":
             monkeypatch.setenv("HOME", "/")
             return lambda: None
-        (tools / "mode").write_text("refused")
+        (tools / "mode").write_text(modes[hint])
         return (tools / "mode").unlink
 
-    return unchecked(repo, ("AppArmor profile for `bwrap`", "holds the system"), prepare)
+    return unchecked(repo, (*modes, "holds the system"), prepare)
 
 
 @when("the model prints an escape sequence and a line for the CI log and fails to compile", target_fixture="found")
@@ -696,9 +701,10 @@ CLAUDE = "claude-code:claude-test-model"
 
 
 @pytest.fixture
-def fake(tmp_path, monkeypatch):
+def fake(tmp_path, monkeypatch, tools):
     fake = fake_claude(tmp_path, monkeypatch)
-    stand_in(fake.executable.parent)
+    for name in ("lean", "bwrap"):
+        (fake.executable.parent / name).symlink_to(tools / name)
     return fake
 
 

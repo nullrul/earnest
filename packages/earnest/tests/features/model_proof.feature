@@ -148,7 +148,7 @@ Feature: Checked models
   @earnest-scn-540
   Scenario: A model that no sandbox can hold is not compiled
     Given the CI pipeline has a project with a proved model
-    When the system refuses the model's sandbox or HOME is the root folder, one at a time
+    When the system refuses the model's sandbox, Lean cannot run in it or HOME is the root folder, one at a time
     Then each check exits 2, names the cause and changes nothing
     And no test runs and the judge is not asked
 

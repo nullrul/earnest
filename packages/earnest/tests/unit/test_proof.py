@@ -403,11 +403,11 @@ def test_each_program_gets_only_the_environment_that_it_needs(repo, tools, monke
     monkeypatch.setenv("LC_ALL", "C.UTF-8")
     monkeypatch.setenv("ELAN_HOME", "/elan")
     proved(repo)
-    assert [name for name, *_ in seen] == ["lean", "lean", "lean", "lean", "leanexport", "lake"]
+    assert [name for name, *_ in seen] == ["lean", "lean", "lean", "lean", "lean", "leanexport", "lake"]
     assert not any("from outside" in env.values() for *_, env in seen)
     assert all({"PATH", "HOME", "LC_ALL"} <= env.keys() for *_, env in seen)
     assert not any(Path(folder).is_relative_to(repo) for _, folder, _ in seen)
-    assert [env.get("ELAN_HOME") for *_, env in seen] == ["/elan", "/elan", None, None, None, None]
+    assert [env.get("ELAN_HOME") for *_, env in seen] == ["/elan", "/elan", None, None, None, None, None]
     assert seen[-1][2]["COMPARATOR_BWRAP"] == f"{seen[-1][1]}/bwrap"
 
 
@@ -468,8 +468,8 @@ def test_each_step_that_reads_a_model_can_write_only_a_folder_of_its_own(repo, t
     monkeypatch.setattr(proof, "_process", process)
     proved(repo)
     prefix = str(tools.parent)
-    assert [held for *_, held in seen] == [["Model.lean"], ["rule.lean"], []]
-    assert len({box for _, box, *_ in seen}) == 3
+    assert [held for *_, held in seen] == [[], ["Model.lean"], ["rule.lean"], []]
+    assert len({box for _, box, *_ in seen}) == 4
     for args, box, library, _ in seen:
         first, last = args.index("--ro-bind"), args.index(prefix) - 1
         assert args[:first] == ["--unshare-all", "--die-with-parent", "--new-session"]
@@ -483,7 +483,7 @@ def test_each_step_that_reads_a_model_can_write_only_a_folder_of_its_own(repo, t
 
 
 # [utest->earnest-req-206]
-@pytest.mark.parametrize("left", ["nothing", "a link", "a pipe", "a folder"])
+@pytest.mark.parametrize("left", ["nothing", "a link", "a pipe", "a folder", "a huge file"])
 def test_only_a_file_of_its_own_leaves_the_sandbox(repo, tools, tmp_path, monkeypatch, left):
     real = proof._process
     (tmp_path / "outside").write_text("a compiled model")
@@ -498,6 +498,7 @@ def test_only_a_file_of_its_own_leaves_the_sandbox(repo, tools, tmp_path, monkey
                 "a link": lambda: made.symlink_to(tmp_path / "outside"),
                 "a pipe": lambda: os.mkfifo(made),
                 "a folder": made.mkdir,
+                "a huge file": lambda: (made.touch(), os.truncate(made, 2**43)),
             }[left]()
         return done
 
@@ -508,8 +509,46 @@ def test_only_a_file_of_its_own_leaves_the_sandbox(repo, tools, tmp_path, monkey
 # [utest->earnest-req-206]
 @pytest.mark.parametrize("step", ["lean_o", "lean_run", "leanexport_Challenge"])
 def test_a_refused_sandbox_of_a_model_is_no_verdict(repo, answers, step):
+    answers[step] = CompletedProcess([], -9, b"", b"")
+    with pytest.raises(evidence.EvidenceError, match=r"sandbox did not start.*exit code -9"):
+        proved(repo)
     answers[step] = CompletedProcess([], 1, b"", b"bwrap: No permissions to create new namespace\n")
     with pytest.raises(evidence.EvidenceError, match=r"sandbox did not start.*No permissions.*\n.*AppArmor"):
+        proved(repo)
+
+
+# [utest->earnest-req-206]
+@pytest.mark.parametrize("name", ["home/lean", "home/lean/home"])
+def test_a_folder_to_hide_inside_the_shown_one_of_lean_is_refused(repo, tools, tmp_path, monkeypatch, name):
+    (tmp_path / name).mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(tmp_path / name))
+    with pytest.raises(evidence.EvidenceError, match=f"must hide `{tmp_path / name}` inside it"):
+        proved(repo)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    inside = repo.rename(tools.parent / "project")
+    with pytest.raises(evidence.EvidenceError, match=f"must hide `{inside}` inside it"):
+        proved(inside)
+
+
+# [utest->earnest-req-200]
+# [utest->earnest-req-206]
+@pytest.mark.parametrize(
+    "done",
+    [
+        None,
+        CompletedProcess([], 127, b"", b"error while loading shared libraries"),
+        CompletedProcess([], -9, b"", b""),
+        CompletedProcess([], 0, b"another program", b""),
+    ],
+)
+def test_a_sandbox_in_which_lean_cannot_run_is_no_verdict(repo, tools, monkeypatch, done):
+    real = proof._process
+
+    def process(command, folder, env):
+        return done if "--chdir" in command else real(command, folder, env)
+
+    monkeypatch.setattr(proof, "_process", process)
+    with pytest.raises(evidence.EvidenceError, match="sandbox did not start, so the proof was not checked"):
         proved(repo)
 
 
@@ -655,6 +694,19 @@ def test_a_refusal_fails_the_requirement_and_is_never_asked_again(repo, tools):
         by = Judge()
         done = equivalent.settle_models([model], by, slot)
         assert (by.asked, done.errors, done.slot) == ([], first.errors, first.slot)
+
+
+# [utest->earnest-req-203]
+def test_other_outputs_of_a_refused_model_are_no_new_question(repo, tools):
+    (model,) = proved(repo).models
+    slot = equivalent.settle_models([model], Judge(NARROW), {}).slot
+    later = model._replace(answers=[*model.answers, {"input": [0, 1766700000], "output": 0}])
+    by = Judge()
+    done = equivalent.settle_models([later], by, slot)
+    assert (by.asked, len(done.errors), done.slot) == ([], 1, slot)
+    changed = Judge()
+    equivalent.settle_models([later._replace(text=f"{later.text}-- changed\n")], changed, slot)
+    assert len(changed.asked) == 1
 
 
 # [utest->earnest-req-203]

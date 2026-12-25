@@ -580,7 +580,8 @@ example gets an `earnest/unproved` warning.
   }
   ```
 
-- A project and a `HOME` that are not the root folder or `/usr`, because the sandbox hides both.
+- A project and a `HOME` that are not the root folder or `/usr` and do not lie in the folder of the installed Lean. The
+  sandbox hides both and shows Lean.
 
 A project without a proof folder needs none of this.
 
@@ -603,8 +604,8 @@ The kernel cannot evaluate some common functions of the library, and a model tha
 `Model.lean` and `Proof.lean` are compiled only in a sandbox, which has no network and hides the project and the folder that
 `HOME` names. They can still read every other file that you can read, such as below `/etc`, `/opt`, `/srv`, `/mnt` or
 `/media`, and reach a Unix socket there. The error of a rejected file quotes the compiler, so what the file read can reach
-a CI log. The report repeats nothing that an accepted proof
-printed.
+a CI log. The report repeats nothing that an accepted proof printed. An accepted model can put such a text into its outputs
+while it compiles. They go to the live judge, whose answer is saved in the assessment.
 
 ### Preview one open change
 

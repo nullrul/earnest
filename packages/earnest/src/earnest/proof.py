@@ -21,6 +21,7 @@ from earnest.structural import _at
 
 # Before you raise it, compare `rule.lean`, the names, the steps and their order below with Lake's source.
 VERSION = "4.37.0"
+_RELEASE = f"Lean (version {VERSION},"
 MODEL, PROOF = "Model.lean", "Proof.lean"
 _SUMMARY = re.compile(r"\s*/-(?![-!])((?:(?!/-|-/).)*)-/", re.DOTALL)  # not `/--` or `/-!`, nor one with another inside
 _EXPORTED = (
@@ -44,6 +45,7 @@ _PROJECT = {
 _STEPS = ("resolve_dependencies", "build_solution", "export_solution", "compare_statements", "check_axioms")
 _SKIPPED = ("build_challenge", "export_challenge")  # the rule comes from the export
 _HIDDEN = ("/home", "/root", "/run", "/tmp", "/var")  # noqa: S108 - hidden from a model
+_LARGEST = 2**28  # bytes of a compiled model
 _KERNELS = ("Lean default", "Lean paranoid", "lean4lean", "nanoda", "con-ron", "con-leche")
 
 
@@ -212,19 +214,30 @@ def _lean(root: Path) -> _Lean:
     elan = {name: value for name, value in os.environ.items() if name == "ELAN_HOME"}
     with PrivateFolder("proof-") as empty:  # where no `lean-toolchain` file selects another release
         version, prefix = (_run([tools["lean"], flag], Path(empty), **elan) for flag in ("--version", "--print-prefix"))
-    if not _said(version).startswith(f"Lean (version {VERSION},"):
+    if not _said(version).startswith(_RELEASE):
         raise EvidenceError(f"proof: a proof folder needs Lean {VERSION}, and `lean --version` says: {_said(version)}")
     lean = _Lean(Path(_said(prefix)).resolve() / "bin", tools["bwrap"], covers)
     for name in ("lean", "leanexport", "lake"):
         if not (lean.bin / name).is_file():
             raise EvidenceError(f"proof: this Lean has no comparator, because {lean.bin / name} is missing")
+    for cover in covers:
+        if Path(cover).is_relative_to(lean.bin.parent):
+            raise EvidenceError(
+                f"proof: the sandbox shows the folder of Lean, {lean.bin.parent}, and must hide `{cover}` inside it: move the"
+                " project, set `HOME` to another folder or install Lean elsewhere"
+            )
+    with PrivateFolder("proof-") as empty:
+        trial = _boxed(lean, Path(empty).resolve(), ["lean", "--version"], {})
+    if trial is None or trial.returncode or not _said(trial).startswith(_RELEASE):
+        raise _blocked(_said(trial))
     return lean
 
 
 def _own_file(path: Path) -> bytes | None:
     try:
         with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
-            return file.read() if stat.S_ISREG(os.fstat(file.fileno()).st_mode) else None
+            found = os.fstat(file.fileno())
+            return file.read(_LARGEST) if stat.S_ISREG(found.st_mode) and found.st_size <= _LARGEST else None
     except OSError:
         return None
 
@@ -248,7 +261,7 @@ def _boxed(
         ]
         program = [str(lean.bin / command[0]), *command[1:]]
         done = _run([*sandbox, *program], box, PATH=str(lean.bin), LEAN_PATH=str(library))
-        if done and done.returncode and done.stderr.startswith(b"bwrap: "):
+        if done and (done.returncode < 0 or (done.returncode and done.stderr.startswith(b"bwrap: "))):
             raise _blocked(_said(done))
         if keep and done and not done.returncode and (kept := _own_file(box / keep)) is not None:
             (library / keep).write_bytes(kept)

@@ -81,18 +81,18 @@ budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget).
 
 ### Lines as built
 
-The build has 635 new or changed production lines, 165 more than the budget, without the 24 lines of `model.txt`. The tests
-have 2,323 with the fixtures, where the budget says 350.
+The build has 655 new or changed production lines, 185 more than the budget, without the 24 lines of `model.txt`. The tests
+have 2,383 with the fixtures, where the budget says 350.
 
 | File | Lines | Budget |
 | --- | --- | --- |
 | `rule.lean` | 185 | 190 |
-| `proof.py` | 328 | 170 |
-| `judge/equivalent.py` | 73 | 50 |
+| `proof.py` | 341 | 170 |
+| `judge/equivalent.py` | 80 | 50 |
 | `judge/claude_code.py` and `judge/__init__.py` | 11 | 25 |
 | `specs.py` | 10 | 10 |
 | `cli.py` and `reporter.py` | 28 | 25 |
-| Tests with the fixtures | 2,323 | 350 |
+| Tests with the fixtures | 2,383 | 350 |
 
 The excess is kept for these reasons:
 
@@ -101,9 +101,9 @@ The excess is kept for these reasons:
   other answer passes for a rejection or a pass. The rest is one function for each operation of the table below, the
   two covers, the closed environment of each process and a message for each failure that says what to change. Its
   comments and docstrings were cut to those that the code cannot show. Cutting further would drop a check or pack lines.
-  A review then added about 66 lines: the [sandbox of the model](#d11), the refusal of a cover over the system, and the
-  marks on Lean's quoted output.
-- The tests: 32 scenarios with their steps need about 1,100 lines, and the unit tests about 740, because each kind of bad
+  Two reviews then added about 79 lines: the [sandbox of the model](#d11) with its trial run, the refusals of a cover over the
+  system or inside the folder of Lean, the size limit, and the marks on Lean's quoted output.
+- The tests: 32 scenarios with their steps need about 1,100 lines, and the unit tests about 790, because each kind of bad
   report, tool, folder and answer is one case. About 190 are the stand-in for Lean and `bwrap`. The estimate counted none of
   these one by one.
 - `judge/equivalent.py`: it also renders the question and words each way in which a model stays unconfirmed, which the
@@ -162,7 +162,9 @@ The assessment gains one part in the `judge` slot of the scope, only when a mode
 }
 ```
 
-A refusal has the shape of a refused `**Unmutable**` mark and goes into the existing `rejections` part, which only grows. The
+A refusal has the shape of a refused `**Unmutable**` mark and goes into the existing `rejections` part, which only grows. Its
+`question` is a digest without the outputs. A model file can compute other outputs in each run, for example from the clock,
+and would otherwise be a new question each time. A confirmation keeps the outputs in its digest, because the judge saw them. The
 stub reads its answer from its file:
 
 ```json
@@ -478,15 +480,19 @@ this order, which matters as in [D9](#d9):
 - The five system folders are the ones that the comparator hides. `/run` and `/tmp` hold sockets, such as that of the user's
   session, through which a program could start another one outside.
 - Only `Model.olean`, and later `Challenge.olean`, is copied from the throwaway folder to the library, and only if it is a
-  regular file and no link. A pipe or a folder in its place counts as missing. The library is read-only inside each sandbox.
+  regular file of at most 256 MiB and no link. Anything else in its place counts as missing. The library is read-only inside each sandbox.
 - `Model.olean` stays untrusted, because the model file can write any bytes into it, and Lean maps such a file into memory
   without checking it. So `rule.lean` and `leanexport` get the same sandbox. It costs one more start of `bwrap` each and no
   code, since all three share `_boxed`. The comparator still compiles the model file itself and refuses
-  a rule about another `model` or `holds`.
+  a rule about another `model` or `holds`. It does not refuse another `rule`: see the [risks](#risks).
 - `PATH` names only the folder of the installed Lean, because `rule.lean` may ask `lean` for its location, and the `lean` of
   `elan` lies below the covered `HOME`. `ELAN_HOME` reaches only the first two calls, which find that installation.
-- A message of `bwrap` itself, on stderr beside a failed exit, is exit 2 with the advice of [D10](#d10). A model file can
-  print the same words and so stop its own check, which is no pass.
+- Before any model, `lean --version` runs once in the sandbox. If it fails or says something else, no model can be judged,
+  and the check ends with exit 2 and the advice of [D10](#d10). So does a message of `bwrap` itself on stderr beside a
+  failed exit, or a signal that ends `bwrap`, in a later step. A model file can print the same words and so stop its own
+  check, which is no pass.
+- The folder of the installed Lean is shown on top of the covers, here and by the comparator. A project root or `HOME` inside
+  it would be shown too, such as a project in `/usr/src` with Lean in `/usr`, so that is refused with exit 2.
 - A model file with Lean's `module` header compiles to more than one file. The others are not copied. This was not tried.
 
 Compiling in a fresh folder without a sandbox lost, because a process that stays behind can still find the next folder.
@@ -499,7 +505,13 @@ Compiling in a fresh folder without a sandbox lost, because a process that stays
 - **Skipped tests as root.** `earnest check` on this repository counts a skipped linked scenario as missing evidence. As root it
   therefore stops before the judge once this change is merged, so the check of this repository needs another user.
 - **Both files can still read much.** Their sandboxes hide the project and `HOME`, and leave [other
-  files](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12) readable.
+  files](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12) readable, such as below `/etc`, `/opt`, `/srv` and
+  `/mnt`. An accepted model can put what it read while it compiled into its outputs. These go to the live judge, whose answer
+  the assessment saves.
+- **A crafted `Model.olean` could take over `rule.lean`.** Lean does not check the file that it maps. A model that ran its own
+  code there could export another `rule`, invent answers or drop an example. The comparator would then accept a proof of that
+  other rule, as long as `model` and `holds` match. No such exploit is known. The sandbox limits what the code reaches, and
+  not what it reports.
 - **A rejected model or proof can print what it read.** Its error quotes the compiler's output, also in a CI log.
 - **A private folder on a disk that forbids programs.** The wrapper cannot start there, and the check ends with exit 2.
 - **The judge can confirm a wrong model.** Task 4.8 tries planted ones with live requests, which a person has to start.

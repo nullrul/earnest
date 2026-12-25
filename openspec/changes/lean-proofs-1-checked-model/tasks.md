@@ -54,12 +54,15 @@ real Lean in `test-real-tools`.
   read](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12). Put the rules for builders in `CLAUDE.md`. Check:
   `make lint-file` passes on each.
 - [x] 3.12 Count the production lines against the [budget](design.md#structure). Check: at most 470, 190 of them in
-  `rule.lean`, or the reason is written down before the work goes on. Checked: 635 lines, and [the reason](design.md#lines-as-built)
+  `rule.lean`, or the reason is written down before the work goes on. Checked: 655 lines, and [the reason](design.md#lines-as-built)
   is written down.
 - [x] 3.13 Compile the model in [a sandbox](design.md#d11), and escape and mark what Lean prints. Check: with the stand-in,
   [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words)
   fail on the code before, and pass now. With the real Lean the same five failed on a temporary commit with the code before,
   in [CI run 51850796642](https://github.com/nullrul/earnest/actions/runs/51850796642), which is red for that reason.
+- [x] 3.14 Keep a refusal whatever outputs a model computes, try Lean in the sandbox before any model, refuse a cover inside
+  the folder of Lean and leave out a compiled model over 256 MiB. Check: the unit tests of these fail on the code before, and
+  pass now.
 
 ## 4. Definition of done
 
