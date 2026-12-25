@@ -40,6 +40,6 @@ def test_a_measured_file_without_the_name_of_a_source_file_earns_no_production_l
         write(tmp_path, name, "count = 1\n")
         files[name] = pytest_runner.FileCoverage((1,), frozenset({1}), {"1": [f"{node}|run"]})
     result = pytest_runner.RunnerResult((), files, (), {"test_calc.py"})
-    regions, hits = coverage._read_regions(tmp_path, result, {node: {owner}})
+    regions, hits = coverage._read_regions(tmp_path, tmp_path, result, {node: {owner}})
     assert regions == [Region(owner, "calc.py", 1, 1)]
     assert hits == {node: {("calc.py", 1)}}

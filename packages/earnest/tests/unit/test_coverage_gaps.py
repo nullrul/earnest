@@ -1,8 +1,8 @@
 import pytest
 
-from earnest import adapters, coverage
+from earnest import adapters, coverage, jest_runner
 from earnest.evidence import Measurement, Source
-from earnest.index import build_index
+from earnest.index import Id, Item, build_index
 from earnest.reporter import Comparison, Record
 from earnest.specs import Specs
 from tests.sarif import write
@@ -101,6 +101,28 @@ def test_python_files_that_no_test_loads_are_parsed_and_tests_are_left_out(files
     assert "'plain/broken.py'" in unmeasured["plain/broken.py"]
     assert "invalid syntax" in unmeasured["plain/broken.py"]
     assert measured.sources.keys() == {"package/__init__.py", *coverage.gaps(measured), *unmeasured}
+
+
+# [utest->earnest-req-8]
+def test_code_that_a_test_runs_in_a_folder_that_the_check_leaves_out_gets_no_credit(files_repo):
+    left_out = ("nested/b", "nested/deep/b", "shop/.hidden/b", ".github/b")
+    calls = "".join(f"    assert runpy.run_path('{path}.py')['code']() == 1\n" for path in ("shop/a", *left_out))
+    body = "def code():\n    return 1\n"
+    repo = files_repo(
+        {
+            "tests/test_all.py": f"import runpy\n\n\n# [utest->app-req-1]\ndef test_all():\n{calls}",
+            "shop/a.py": body,
+            **{f"{path}.py": body for path in left_out},
+            **{f"{path}.ts": "export const one = 1;\n" for path in ("shop/a", *left_out)},
+        }
+    )
+    (repo / "nested/openspec").mkdir()  # an empty folder is not in the copy that the tests run in
+    index = build_index(Specs(items=(Item(Id("app", "req", 1), "spec.md", 1),)), adapters.scan(repo))
+    measured = coverage.discover(repo, index)
+    assert measured.failing == ()
+    assert measured.hits == {"tests/test_all.py::test_all": {("shop/a.py", 1), ("shop/a.py", 2)}}
+    assert {link.path for link in measured.index.links if link.type == "impl"} == {"shop/a.py"}
+    assert jest_runner.production(repo) == ("shop/a.ts",)
 
 
 # [utest->earnest-req-51]

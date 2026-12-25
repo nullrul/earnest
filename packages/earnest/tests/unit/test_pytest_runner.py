@@ -209,7 +209,7 @@ def test_split_junit_call_and_teardown_failures_keep_both_phases_for_one_node(tm
 def test_a_root_test_cannot_count_its_own_lines_as_production(tmp_path, monkeypatch):
     result = _run_root_test(tmp_path, monkeypatch, _PASS)
     assert result.tests == {"test_slots.py"}
-    regions, hits = coverage._read_regions(tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
+    regions, hits = coverage._read_regions(tmp_path, tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
     assert regions == []
     assert hits == {_ROOT_NODE: frozenset()}
 
@@ -260,6 +260,6 @@ def test_generated_bdd_case_excludes_its_wrapper_and_step_file(tmp_path):
     assert [phase.outcome for phase in result.phases if phase.node == _ROOT_NODE] == ["passed"] * 3
     assert "test_slots.py" in result.tests
     assert any(path.endswith("pytest_bdd/scenario.py") for path in result.tests)
-    regions, hits = coverage._read_regions(tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
+    regions, hits = coverage._read_regions(tmp_path, tmp_path, result, {_ROOT_NODE: {Id("slots", "req", 1)}})
     assert regions == []
     assert hits == {_ROOT_NODE: frozenset()}
