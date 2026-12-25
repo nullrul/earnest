@@ -181,6 +181,8 @@ class Specs:
     removed: frozenset[Id] = frozenset()
     unfinished: bool = False
     invalid: bool = False
+    # The IDs of the requirements in main and every open change. Another open change alters it, so it is not compared.
+    declared: frozenset[str] = field(default=frozenset(), compare=False)
 
 
 class _Heading(NamedTuple):
@@ -281,7 +283,7 @@ def read(root: Path, change: str | None = None) -> Specs:
     deltas = [path for path in selected if path.endswith("/spec.md")]
     active_tokens = [token for path in deltas for token in _tokens(texts[path], delta=True)]
     inventory = [
-        token
+        (token, part)
         for path, part in parts.items()
         if part[0] == "changes"
         and part[-1] == "spec.md"
@@ -289,15 +291,19 @@ def read(root: Path, change: str | None = None) -> Specs:
         and not (openspec / path).is_symlink()
         for token in _tokens(_text(openspec / path), delta=True)
     ]
-    free = _next_free([*main_tokens, *active_tokens, *inventory])
-    project = _project(main_tokens) or _project(active_tokens if change is not None else inventory)
+    known = [*main_tokens, *active_tokens, *(token for token, part in inventory if _is_open_change(part))]
+    declared = frozenset(token for token in known if (each := ID_ENTRY.fullmatch(token)) and each[2] == "req")
+    free = _next_free([*main_tokens, *active_tokens, *(token for token, _ in inventory)])
+    project = _project(main_tokens) or _project(
+        active_tokens if change is not None else [token for token, _ in inventory]
+    )
     main = {path.removeprefix("openspec/specs/"): _read_file(path, texts[path], project) for path in mains}
     files = {
         path.removeprefix(f"openspec/changes/{change}/specs/"): _source(path, texts[path], project) for path in deltas
     }
     unfinished = any(_unfinished(texts[path]) for path in selected if path.endswith("/tasks.md"))
     found = _assemble(main, files, project, "main" if change is None else f"change:{change}", unfinished=unfinished)
-    return _suggest_ids(found, free)
+    return replace(_suggest_ids(found, free), declared=declared)
 
 
 def _assemble(

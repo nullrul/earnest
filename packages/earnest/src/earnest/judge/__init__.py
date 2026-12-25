@@ -282,10 +282,10 @@ def _answers(data: object) -> dict[str, dict[str, object]]:
     if not isinstance(data, dict):
         raise TypeError("the file is not a JSON object")
     for asked in data.values():
-        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable"}:
+        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable", "model"}:
             names = ", ".join(QUESTIONS)
             raise TypeError(
-                f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
+                f"each requirement maps {names}, change, equivalent, unmutable or model to an answer, not {asked!r}"
             )
         for kind in QUESTIONS:
             if kind in asked and claude_code.validated_verdict(asked[kind], None) is None:

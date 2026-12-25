@@ -13,6 +13,7 @@ from typing import TypedDict
 from earnest import adapters, coverage, evidence, jest_runner, judge, reporter, specs, structural
 from earnest.index import TYPES, Id, Index, build_index
 from earnest.judge import equivalent
+from earnest.proof import folder_findings, notes, prove
 from earnest.reporter import Finding, Record, Run
 
 
@@ -188,7 +189,7 @@ def _read(root: Path, change: str | None = None) -> tuple[Index, dict[str, str],
     index = build_index(found, adapters.scan(root))
     record = reporter.read_record(root, index.scope)
     levels = structural.traced(index)
-    return index, levels, structural.check(index), record
+    return index, levels, structural.check(index) + folder_findings(root, found, index), record
 
 
 def _requirements(index: Index) -> tuple[Mapping[str, object], ...]:
@@ -357,6 +358,10 @@ def _check(
         observation["pending"] = index.unfinished
     if index.invalid or not levels:
         return _report(index, levels, findings, blocked=True)
+    proved = prove(root, index)
+    findings += [*proved.findings, *notes(proved.models)]
+    if proved.stopped:
+        return _report(index, levels, findings, blocked=True)
     binding = coverage.attempt_binding(root, version, scope)
     if observation is not None:
         observation["binding"] = binding
@@ -366,8 +371,7 @@ def _check(
         observation["outcomes"] = validation.outcomes
     index = measured.index
     gaps = structural.measured(index, levels, validation.empty)
-    findings.extend(validation.findings)
-    findings.extend(gaps)
+    findings += [*validation.findings, *gaps]
     uncovered, comparison = coverage.compare(root, measured, main, blocked=validation.blocked)
     findings.extend(uncovered)
     if validation.blocked:

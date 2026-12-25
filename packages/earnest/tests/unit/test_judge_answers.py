@@ -34,12 +34,12 @@ UNFIT = [
     pytest.param([], "the file is not a JSON object", id="no object"),
     pytest.param(
         {REQ: []},
-        "each requirement maps implemented, tested, change, equivalent or unmutable to an answer, not []",
+        "each requirement maps implemented, tested, change, equivalent, unmutable or model to an answer, not []",
         id="answers that are no object",
     ),
     pytest.param(
         {REQ: {"reviewed": 1}},
-        "each requirement maps implemented, tested, change, equivalent or unmutable to an answer, not {'reviewed': 1}",
+        "each requirement maps implemented, tested, change, equivalent, unmutable or model to an answer, not {'reviewed': 1}",
         id="unknown question",
     ),
     pytest.param(
