@@ -1,7 +1,8 @@
 # A temporary measurement: what does `earnest check` find on this repository? It is not for merging.
 # The judge is a stub, so no model is called and no verdict or mark is confirmed for real.
 # One whole check does not finish within a job's 6 hours, so several jobs each run the real check on a share of the mutants.
-# Two more jobs run one whole check each, unsplit, to time it from start to end.
+# This is the second round on the same commit: it leaves out the mutants that the first one finished
+# (.github/measurement-done.txt.gz).
 name: Full check measurement
 
 on:
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", whole-all, whole-default]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps:
       # The commit of main that is measured, not this branch. Nothing is left out of it.
       - uses: actions/checkout@v4
@@ -32,6 +33,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # The list of finished mutants lives on this branch, and goes outside the measured project
+      - run: git show "$GITHUB_SHA:.github/measurement-done.txt.gz" > "$RUNNER_TEMP/done.txt.gz"
       # The same setup as the test-python job of ci.yml
       - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install
@@ -39,6 +42,7 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/launch.py" <<'EOF'
           # Measurement only: run `earnest check` on one share of the mutants, so that several jobs can cover all of them.
+          import gzip
           import os
           import re
           import subprocess
@@ -48,11 +52,16 @@ jobs:
 
           SHARD, SHARDS = int(os.environ["SHARD"]), int(os.environ["SHARDS"])
           make_parts, mutate = evidence._parts, evidence._mutate
+          with gzip.open(os.path.join(os.environ["RUNNER_TEMP"], "done.txt.gz"), "rt", encoding="utf-8") as listed:
+              DONE = frozenset(listed.read().split())
+
+
           def parts(tree, plugin, wanted, holders, selection):
               # Whole functions go to one share, the largest first, so every job computes the same split
-              print(f"{len(wanted)} mutants to try", file=sys.stderr, flush=True)
+              left = [mutant for mutant in wanted if mutant.key not in DONE]
+              print(f"{len(wanted)} mutants to try, {len(left)} not finished yet", file=sys.stderr, flush=True)
               groups = {}
-              for mutant in wanted:
+              for mutant in left:
                   groups.setdefault(re.sub(r"__mutmut_\d+$", "", mutant.key), []).append(mutant)
               loads, mine = [0] * SHARDS, set()
               for name, found in sorted(groups.items(), key=lambda group: (-len(group[1]), group[0])):
@@ -60,8 +69,8 @@ jobs:
                   loads[at] += len(found)
                   if at == SHARD:
                       mine.add(name)
-              share = [mutant for mutant in wanted if re.sub(r"__mutmut_\d+$", "", mutant.key) in mine]
-              print(f"share {SHARD} of {SHARDS}: {len(share)} of {len(wanted)} mutants", file=sys.stderr, flush=True)
+              share = [mutant for mutant in left if re.sub(r"__mutmut_\d+$", "", mutant.key) in mine]
+              print(f"share {SHARD} of {SHARDS}: {len(share)} of {len(left)} mutants", file=sys.stderr, flush=True)
               return make_parts(tree, plugin, share, holders, selection)
 
 
@@ -111,13 +120,9 @@ jobs:
           cat earnest.toml
       - name: Run earnest check
         env:
-          JOB: ${{ matrix.job }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: '14'
         run: |
-          case "$JOB" in
-            whole-all) export SHARD=0 SHARDS=1; flags=(--all-mutants) ;;
-            whole-default) export SHARD=0 SHARDS=1; flags=() ;;
-            *) export SHARD="$JOB" SHARDS=12; flags=(--all-mutants) ;;
-          esac
           date -u '+started %F %T'
           out="$RUNNER_TEMP/out"
           mkdir -p "$out"
@@ -133,7 +138,7 @@ jobs:
           code=0
           # Stop before the job's own limit, so that the step below still prints what there is
           EARNEST_JUDGE="stub:$RUNNER_TEMP/stub.json" /usr/bin/time -v -o "$out/time.txt" \
-            timeout -k 60 345m uv run --project packages/earnest python "$RUNNER_TEMP/launch.py" "${flags[@]}" \
+            timeout -k 60 345m uv run --project packages/earnest python "$RUNNER_TEMP/launch.py" --all-mutants \
             > "$out/check.sarif" 2> "$out/stderr.txt" || code=$?
           kill "$sampler"
           echo "$code" > "$out/exit.txt"
