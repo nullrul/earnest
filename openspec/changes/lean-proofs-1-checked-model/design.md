@@ -80,7 +80,7 @@ budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget).
 
 ### Lines as built
 
-The build has 571 new or changed production lines, 101 more than the budget, without the 23 lines of `model.txt`.
+The build has 571 new or changed production lines, 101 more than the budget, without the 24 lines of `model.txt`.
 
 | File | Lines | Budget |
 | --- | --- | --- |
