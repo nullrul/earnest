@@ -58,15 +58,19 @@ real Lean in `test-real-tools`.
   is written down.
 - [x] 3.13 Compile the model in [a sandbox](design.md#d11), and escape and mark what Lean prints. Check: with the stand-in,
   [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words)
-  fail on the code before, and pass now.
+  fail on the code before, and pass now. With the real Lean the same five failed on a temporary commit with the code before,
+  in [CI run 51850796642](https://github.com/nullrul/earnest/actions/runs/51850796642), which is red for that reason.
 
 ## 4. Definition of done
 
-- [ ] 4.1 Run every scenario of the change, the [exit scenario](proposal.md#exit-scenario) with the real Lean. Check: command,
-  output and exit code of the CI run are recorded here.
-- [x] 4.2 Pass all tests, lint and type checks. Checked: every job of
-  [CI run 51831911390](https://github.com/nullrul/earnest/actions/runs/51831911390) passed on commit `1145b72`.
-- [x] 4.3 Match every spec scenario of the change by ID and title to a passing test. Checked: all 30 scenario IDs of the two
+- [x] 4.1 Run every scenario of the change, the [exit scenario](proposal.md#exit-scenario) with the real Lean. Check: command,
+  output and exit code of the CI run are recorded here. Checked: in the job `test-real-tools` of [CI run 51849776224](https://github.com/nullrul/earnest/actions/runs/51849776224)
+  on commit `af2a1f8`, `uv run pytest -v --durations=0 tests/steps/test_model_proof.py` with `EARNEST_TEST_REAL_LEAN=1`
+  ended with "32 passed in 160.94s" and exit code 0, none skipped. The 12 scenarios of the [table](#where-each-scenario-runs)
+  that need the real Lean ran with Lean 4.37.0, `sound_proof_is_accepted` among them. The other 20 use the stand-in or no
+  Lean.
+- [x] 4.2 Pass all tests, lint and type checks. Checked: every job of [CI run 51849776224](https://github.com/nullrul/earnest/actions/runs/51849776224) passed on commit `af2a1f8`.
+- [x] 4.3 Match every spec scenario of the change by ID and title to a passing test. Checked: all 35 scenario IDs of the two
   spec files stand in a feature file with the same title, and their tests passed in that run.
 - [ ] 4.4 Review the diff for defects and simplify it. Fix every finding.
 - [ ] 4.5 Run `openspec-verify-change` on the final diff, and compare the call paths with [Runtime](design.md#runtime).
