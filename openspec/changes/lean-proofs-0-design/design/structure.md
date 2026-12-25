@@ -71,7 +71,7 @@ A user's project gains only the folder `proofs/<requirement ID>/` with its three
 | Write the answers file in one step | `replace_file` in `reporter.py` |
 | Find a requirement's own cases | `_campaign_nodes` and `_owned_jest_nodes` in `evidence.py` |
 | Run them in a private copy with pytest | `_copy` in `evidence.py`, `_project_options` in `coverage.py`, and `run` in `pytest_runner.py` with the cases added to its options |
-| Run them in a private copy with Jest | `_alone` and `in_copy` in `jest_runner.py`, and the field `assertion` of each `Case` |
+| Run them in a private copy with Jest | `in_copy` in `jest_runner.py`, with results matched by file and position, and the field `assertion` of each `Case` |
 | Notice an edit during the check | `input_version` and `verify_inputs` in `evidence.py`, which already cover every file in `proofs/` |
 
 ## Line budget

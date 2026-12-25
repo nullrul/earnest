@@ -27,8 +27,7 @@ Earnest checks that the project's own tests compare the real code with the model
 
 The owner chose this promise on 2026-12-25 on a card that said: "I write the design and you allow Lean checks on users'
 own models. Nothing gets built or downloaded yet." It widens the earlier rule, which limited Lean to the
-capacity counter ([decision](design/architecture.md#d1)). The owner has not yet seen this proposal and has not approved
-building it ([open approvals](design/architecture.md#open-approvals)).
+capacity counter ([decision](design/architecture.md#d1)). Building it is not approved ([open approvals](design/architecture.md#open-approvals)).
 
 ## Who it is for
 

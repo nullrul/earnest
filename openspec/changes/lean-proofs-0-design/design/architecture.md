@@ -183,8 +183,7 @@ theorem rule : ∀ input, holds input (model input) = true
   "answers": [
     { "input": [5, 2], "output": 3 },
     { "input": [5, 5], "output": 0 }
-  ],
-  "approval": "0123456789abcdef0123456789abcdef"
+  ]
 }
 ```
 
@@ -304,6 +303,8 @@ Asking for a proof wherever a model file exists, because deleting the file would
 
 Each such requirement has the folder `proofs/<requirement ID>/` inside the folder where pytest runs, which is the project
 root unless `earnest.toml` names another. It holds the model file, the proof file and the answers file.
+`proofs/`, this folder and its three files must be real, not symlinks. Lint and check refuse a link before they read or write
+through it, as `_refuse_symlink` does for the record.
 
 The mutation run copies the entries of the test folder into a `mutants` folder one level deeper and runs the tests there.
 A test that finds the answers relative to its own file keeps working only if both lie in the test folder. Jest runs from
@@ -426,7 +427,8 @@ needs its own rules for staleness. Running after the judge, which spends model c
 
 Earnest pins one Lean release, 4.37.0, as it pins 4.19.0 today. The comparator ships with Lean since 4.35.0. Release
 4.37.0 (2026-12-14) adds the report that [D6](#d6) relies on, and its `--paranoid` runs five checkers besides Lean's own kernel.
-Earnest asks the installed `lean` for its location and version and then calls the tools of that installation directly.
+Earnest asks the installed `lean` for its location and version from an empty private folder, so that no `lean-toolchain` file
+of the project selects another one, and then calls the tools of that installation by absolute path.
 A later pin makes every approval stale, so it needs a reason. Release 4.38 is the likely next one: it brings the sandbox to macOS,
 and its candidate drops two of the bundled checkers for the time being.
 
@@ -476,6 +478,7 @@ release files, whether CI runners allow the sandbox, and any Lean text in this d
 
 | Question | Owner | When to settle |
 | --- | --- | --- |
+| Can a proof file read the user's home folder or reach the network from the sandbox, or make `elan` fetch a toolchain, and can what it reads reach the report? | Builder of change 1 | First task of change 1 |
 | Does the generated Lean text compile, does the kernel confirm answers of each permitted type, and which manifest does Lake accept? | Builder of change 1 | First task of change 1, with the real release, before any other code |
 | Can a hostile model file bend Earnest's theorem or kernel checks? Try one that redefines `=`, `∀`, `true`, the commands and the instances that Earnest uses, and one with computed examples. | Builder of change 1 | First task of change 1 |
 | Does the comparator's sandbox start on the CI runner, and what does the runner need for it? | Builder of change 1 | First task of change 1 |
