@@ -117,11 +117,6 @@ class Run:
     comparison: Comparison | None = None  # only with uncovered code
 
 
-def layers(run: Run) -> list[str]:
-    """Return the layers a run completed: a run with a model got past the judge and the evidence, others only traced."""
-    return ["trace"] if run.model is None else ["trace", "judge", "evidence"]
-
-
 def percentages(levels: Mapping[str, str]) -> dict[str, int]:
     """Return the share of requirements at each level or above, in whole percent rounded down, so 100 means all."""
     ranks = [LEVELS.index(level) for level in levels.values()]
@@ -129,11 +124,6 @@ def percentages(levels: Mapping[str, str]) -> dict[str, int]:
         name: 100 * sum(rank >= floor for rank in ranks) // len(ranks) if ranks else 0
         for floor, name in enumerate(LEVELS[1:], start=1)
     }
-
-
-def uri(path: str) -> str:
-    """Return a path as a SARIF artifact uri: percent-encoded, with names that are not UTF-8 kept apart."""
-    return quote(path, errors="surrogateescape")  # the file system hands over names that are not UTF-8 as surrogates
 
 
 def _counts(findings: Sequence[Finding]) -> dict[str, int]:
@@ -150,7 +140,8 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
     properties |= _counts(findings)
     if run.comparison:
         properties["coverageComparison"] = asdict(run.comparison)
-    invocation: dict[str, object] = {"layers": layers(run)}
+    # a run with a model got past the judge and the evidence, others only traced
+    invocation: dict[str, object] = {"layers": ["trace"] if run.model is None else ["trace", "judge", "evidence"]}
     if run.observations is not None:
         properties["observations"] = list(run.observations)
         invocation |= {"model": run.model, "prompt": run.prompt}
@@ -191,7 +182,9 @@ def summary(findings: Sequence[Finding], levels: Mapping[str, str], comparison: 
 
 def location(path: str, line: int) -> dict[str, object]:
     """Return a SARIF physical location: the file as its artifact uri, and the line."""
-    return {"artifactLocation": {"uri": uri(path)}, "region": {"startLine": line}}
+    # percent-encoded, with names that are not UTF-8 kept apart: the file system hands them over as surrogates
+    uri = quote(path, errors="surrogateescape")
+    return {"artifactLocation": {"uri": uri}, "region": {"startLine": line}}
 
 
 def _result(finding: Finding) -> dict[str, object]:
