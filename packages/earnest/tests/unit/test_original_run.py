@@ -3,7 +3,6 @@
 A tag covers every test down to the next one.
 """
 
-import os
 import subprocess
 import sys
 import time
@@ -12,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from earnest import evidence, pytest_runner
+from tests.process_support import assert_ended
 
 
 BINDING = "sha256:" + "a" * 64
@@ -19,23 +19,6 @@ BINDING = "sha256:" + "a" * 64
 
 def python(code):
     return [sys.executable, "-c", code]
-
-
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def assert_ended(pid):
-    """Wait for the process whose number is in the file pid to end."""
-    number = int(pid.read_text(encoding="utf-8"))
-    deadline = time.monotonic() + 5
-    while alive(number) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not alive(number)
 
 
 @pytest.fixture
