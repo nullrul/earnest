@@ -32,6 +32,7 @@ An unchanged judge verdict alone cannot restore that evidence.
 Use one JSON object keyed by requirement ID. Each entry takes up to five fields.
 
 - `implemented` and `tested` each hold a verdict with `location`, `reasoning` and `result` (`satisfied` or `not-satisfied`).
+  A verdict with a blank `reasoning` or any other key is refused, exit 2.
 - `change` takes the string `"yes"` or `"no"`. Omit it only if no comparison is needed.
 - `equivalent` maps the fingerprint of a [marked mutant](../../../../README.md#mark-an-equivalent-mutant) to an object with
   `result` (`equivalent` or `not-equivalent`) and `reasoning`. Put it under the requirement whose text holds the mark, the

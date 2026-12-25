@@ -22,10 +22,10 @@ def uncaught(root: Path, path: str) -> tuple[int, list[evidence.Mutant]]:
         raise evidence.EvidenceError(f"these tests fail without a mutant: {', '.join(measured.failing)}")
     index = measured.index
     source = evidence._KeyInputs(root, index, evidence._tool())
-    found = evidence.measured_code(index, structural.traced(index), {Path(path).suffix})
+    measured_regions = evidence.measured_code(index, structural.traced(index), {Path(path).suffix})
     selected = {
         req: (item, here)
-        for req, (item, code) in found.items()
+        for req, (item, code) in measured_regions.items()
         if (here := [region for region in code if region.path == path])
     }
     if not selected:
