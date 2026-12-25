@@ -1,5 +1,3 @@
-"""Read one selected OpenSpec delta from a disposable project and retain its source locations."""
-
 import pytest
 
 from earnest import adapters, specs, structural

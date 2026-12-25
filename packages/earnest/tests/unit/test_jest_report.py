@@ -1,5 +1,3 @@
-"""The report of the Jest bridge is read only as far as it fits the request and the original files."""
-
 import io
 import json
 from copy import deepcopy
@@ -85,7 +83,6 @@ class Run:
             self.data["sources"] = {SRC: {"loaded": [], "lines": [1, 2, 3], "mixed": []}}
 
     def read(self, **changes):
-        """Let the reader read the accepted report with these keys changed."""
         return self.read_text(json.dumps({**self.data, **changes}, ensure_ascii=False))
 
     def read_text(self, report):

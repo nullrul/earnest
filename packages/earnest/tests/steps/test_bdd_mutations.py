@@ -1,5 +1,3 @@
-"""Use real mutation runs over code that several requirements share."""
-
 import json
 from shutil import copytree, ignore_patterns
 from unittest.mock import patch
@@ -39,7 +37,6 @@ EXACT, HALF, NOTHING = "assert count(1) == 2", "assert count(1) > 1", "assert co
 
 
 def shared(files_repo, first, second):
-    """Give two requirements one line. Each test text goes into both a unit test and a BDD case, or as a pair."""
     texts = [each if isinstance(each, tuple) else (each, each) for each in (first, second)]
     names = [("First count", "The first count SHALL be one more."), ("Next count", "The next count SHALL be one more.")]
     return counts(files_repo, NEXT, [(*name, *text) for name, text in zip(names, texts, strict=True)])

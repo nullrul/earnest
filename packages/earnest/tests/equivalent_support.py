@@ -27,7 +27,6 @@ YES = {"result": "equivalent", "reasoning": WHY}
 
 
 def limited(root):
-    """Write the project with satisfied verdicts and no answer about any mutant."""
     write(root, SPEC, HEAD + requirement(statement=STATEMENT))
     write(root, "pytest.ini", "[pytest]\npythonpath = src\nmarkers = shop-scn-1: work\n")
     write(root, CODE, SOURCE)
@@ -51,7 +50,6 @@ def answers(root, **equivalent):
 
 
 def run(root, command="check", selector="stub:stub.json"):
-    """Run the CLI in this process and keep each equivalence question."""
     asked, out, err = [], io.StringIO(), io.StringIO()
     ask = judge.Stub.equivalent
 
@@ -77,7 +75,6 @@ def only(found, rule):
 
 
 def mark(root, reason=REASON):
-    """Copy the printed line into the requirement with a reason, and return its fingerprint."""
     text = only(run(root), "earnest/evidence-failed")["message"]["text"]
     ((line, fingerprint),) = MARK.findall(text)
     write(root, SPEC, read(root, SPEC).replace(STATEMENT, f"{STATEMENT}\n\n{line}{reason}"))
@@ -88,7 +85,6 @@ MARK_LINE = 15  # below the statement at line 13
 
 
 def confirmed(root):
-    """Return a project whose mark was confirmed by one check, and the fingerprint."""
     fingerprint = mark(limited(root))
     answers(root, **{f"m{fingerprint}": YES})
     first = run(root)

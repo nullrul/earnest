@@ -1,5 +1,3 @@
-"""Run `earnest check` on a project whose weak tests let more mutants survive than a run waits for."""
-
 from pytest_bdd import given, scenarios, then, when
 
 from tests.counts_support import counts

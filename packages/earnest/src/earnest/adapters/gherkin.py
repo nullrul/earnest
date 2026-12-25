@@ -13,7 +13,7 @@ from gherkin.token_scanner import TokenScanner
 from earnest.index import ID_ENTRY, BddExample, BddScenario, Line, Problem, Source, UnreadTag
 
 
-type _Node = dict[str, Any]  # one part of the parser's tree
+type _Node = dict[str, Any]
 
 _PARAMETER = re.compile(r"<(.+?)>")  # the pattern of pytest-bdd
 _CLOSED_ROW = re.compile(r"(?:\\.|[^\\])*\|")
@@ -32,7 +32,6 @@ _EXAMPLES_FIX = (
 
 
 def _scenarios(parent: _Node, steps: tuple[str, ...] = ()) -> Iterator[tuple[_Node, tuple[str, ...]]]:
-    """Yield each scenario of a feature or rule, with its steps after those of the backgrounds that apply to it."""
     for child in parent["children"]:
         ((kind, node),) = child.items()
         if kind == "rule":
@@ -79,7 +78,6 @@ def _table(table: _Node, title: str, steps: tuple[str, ...], lines: Sequence[str
 
 
 def _examples(scenario: _Node, steps: tuple[str, ...], lines: Sequence[str]) -> tuple[BddExample, ...]:
-    """Return a case for each row, or none if a table has no usable row or two rows look the same to the runner."""
     title = scenario["name"]
     tables = [_table(table, title, steps, lines) for table in scenario["examples"]]
     examples = tuple(row for table in tables for row in table)

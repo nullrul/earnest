@@ -1,5 +1,3 @@
-"""Call the hooks of `mutmut_observer` in this process, and read what they leave for Earnest."""
-
 import io
 import json
 import os

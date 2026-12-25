@@ -1,5 +1,3 @@
-"""Measure the production lines that each requirement's linked cases execute, and report those that no case runs."""
-
 import argparse
 import inspect
 import shlex
@@ -75,7 +73,7 @@ def _enabled_plugins(options: list[str]) -> list[str]:
     kept: list[str] = []
     for word in args:
         pair = [word, next(args, "")] if word == "-p" else [word]
-        if "".join(pair) not in {"-pno:cov", "-pno:pytest_cov", "-pno:pytest_cov.plugin"}:  # also `-p NAME`
+        if "".join(pair) not in {"-pno:cov", "-pno:pytest_cov", "-pno:pytest_cov.plugin"}:
             kept.extend(pair)
     return kept
 
@@ -94,10 +92,7 @@ def discover(
     binding: str | None = None,
     version: str | None = None,
 ) -> evidence.Measurement:
-    """Run each applicable runner once on the same inputs and retain each case's hits alongside the grouped regions.
-
-    Jest runs when a tag or a feature binding names a TypeScript test. pytest runs unless such a project has no Python.
-    """
+    """Run each applicable runner once on the same inputs and retain each case's hits alongside the grouped regions."""
     evidence.test_folder(root)  # refuses a wrong setting before any test runs, also when only Jest does
     if version is None:
         version = evidence.input_version(root, index.scope)
@@ -149,7 +144,6 @@ def _has_python(root: Path, scope: str) -> bool:
 
 
 def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.BddExecution, ...]:
-    """Give each `earnestScenario` that names an expected row the shape of a pytest-bdd execution."""
     found = []
     for case in jest.cases if jest else ():
         feature = case.feature
@@ -179,7 +173,6 @@ def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.Bdd
 def _owned_cases(
     jest: jest_runner.Result, nodes: dict[str, set[Id]], bdd_nodes: tuple[BddNode, ...]
 ) -> dict[Id, list[jest_runner.Case]]:
-    """Group the measured Jest cases by the requirements whose tags or examples they are."""
     owners = {node: set(targets) for node, targets in nodes.items()}
     for match in bdd_nodes:
         owners.setdefault(match.node, set()).add(match.owner)
@@ -191,7 +184,6 @@ def _owned_cases(
 
 
 def _jest_regions(owned: dict[Id, list[jest_runner.Case]]) -> Iterator[Region]:
-    """Merge each owner's hits and their supporting declarations into runs of consecutive original lines."""
     for owner, cases in sorted(owned.items(), key=lambda pair: str(pair[0])):
         lines: dict[str, set[int]] = defaultdict(set)
         for path, line in {place for case in cases for place in case.hits | case.context}:
@@ -230,7 +222,7 @@ def _bdd_nodes(
     unfinished = set()
     for case in required:
         pair, row = case.pair, case.example
-        if pair is None or row is None:  # only a matched BDD case has both, and its pair is its own item's
+        if pair is None or row is None:
             continue
         at = pair.case.path, pair.case.line
         candidates = [
@@ -363,7 +355,6 @@ def _measured_source(file: Path, name: str, data: pytest_runner.FileCoverage, li
 
 
 def _defined_lines(code: CodeType, hit: set[int]) -> Iterator[int]:
-    """Yield the lines from the first decorator to the body of each function or class in which a hit line lies."""
     for constant in code.co_consts:
         if isinstance(constant, CodeType) and not hit.isdisjoint(_all_lines(constant)):
             first = constant.co_firstlineno
@@ -392,10 +383,7 @@ def gaps(measured: evidence.Measurement) -> dict[str, frozenset[int]]:
 def compare(
     root: Path, measured: evidence.Measurement, main: Record, *, blocked: bool
 ) -> tuple[list[Finding], Comparison | None]:
-    """Report each gap, and tell the code that lost its last test since the main assessment from the other gaps.
-
-    Without a gap or a measured file that now lacks a measurement there is no comparison.
-    """
+    """Report each gap, and tell the code that lost its last test since the main assessment from the other gaps."""
     parts, unavailable = ([], _BLOCKED) if blocked else _saved_parts(main)
     owners: dict[str, set[str]] = defaultdict(set)
     for owner, part in parts:
@@ -445,7 +433,6 @@ def keep_unjudged(root: Path, index: Index, main: Record) -> None:
 
 
 def _saved_parts(main: Record) -> tuple[list[tuple[str, Part]], str]:
-    """Return the measured code of each requirement in the main assessment, or the reason why it is of no use."""
     if main.version < VERSION:
         return [], f"the main assessment has version {main.version}, and a comparison needs version {VERSION}"
     entries = main.judge.get("requirements")
@@ -500,7 +487,6 @@ def _standing(text: list[str], part: Part) -> range | None:
 
 
 def _same_order(part: Part, place: range, other: Part, beside: range) -> bool:
-    """Return whether two regions still follow each other, or overlap by the same lines, as they were saved."""
     if part.last < other.first:
         return place.stop <= beside.start
     if other.last < part.first:
@@ -583,7 +569,6 @@ def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict
 
 
 def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]], executed: dict[int, int]) -> set[int]:
-    """Share only module and class statements common to every observed load context."""
     declarations = set(_import_lines(_compiled(source, path)))
     loads: dict[str, set[int]] = defaultdict(set)
     for number, names in contexts.items():
@@ -603,7 +588,6 @@ def _compiled(source: bytes, path: str) -> CodeType:
 def _regions(
     path: str, statements: tuple[int, ...], ends: dict[int, int], hits: dict[Id, set[int]], imports: set[int]
 ) -> list[Region]:
-    """Merge consecutive covered statements, including import-only lines of a file exercised by that test."""
     regions: list[Region] = []
     for target, lines in sorted(hits.items(), key=lambda hit: str(hit[0])):
         covered = lines | imports
@@ -619,7 +603,6 @@ def _regions(
 
 
 def _hits(contexts: dict[str, list[str]]) -> dict[str, set[int]]:
-    """Keep raw physical lines by full pytest node."""
     hits: dict[str, set[int]] = defaultdict(set)
     for number, names in contexts.items():
         physical = int(number)
@@ -632,7 +615,6 @@ def _hits(contexts: dict[str, list[str]]) -> dict[str, set[int]]:
 
 
 def _statement_line(physical: int, statements: tuple[int, ...], ends: dict[int, int]) -> int:
-    """Map physical context lines back to canonical statement lines reported by coverage."""
     position = bisect_right(statements, physical) - 1
     if position >= 0:
         start = statements[position]
@@ -642,7 +624,6 @@ def _statement_line(physical: int, statements: tuple[int, ...], ends: dict[int, 
 
 
 def _import_lines(code: CodeType) -> Iterator[int]:
-    """Yield statement lines of the module and its class bodies, including method definitions but excluding calls."""
     yield from (line for _, _, line in code.co_lines() if line is not None)
     for constant in code.co_consts:
         # The body of `class A[T]` lies in the scope of its parameters, which runs on load too.

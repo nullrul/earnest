@@ -1,5 +1,3 @@
-"""Which tests and mutants the mutmut runner handles when names, files and process ends are unusual."""
-
 import io
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +18,6 @@ class Exited(Exception):  # noqa: N818 - not an error: the process would have en
 
 @pytest.fixture(autouse=True)
 def process(monkeypatch):
-    """Give the runner a process id that a test can change, and an exit that it can see."""
     ids = SimpleNamespace(current=1)
 
     def ended(code):
@@ -126,7 +123,6 @@ def test_a_mutant_of_a_module_whose_name_ends_in_init_runs_with_the_tests_that_r
 
 
 def _order(tmp_path, mutmut):
-    """Return the stand-in with the order that tries its mutants for one requirement, which holds them all."""
     mutmut.folder = tmp_path / "plugin"
     mutmut.folder.mkdir()
     held = {name: [REQ] for name in mutmut.caught}

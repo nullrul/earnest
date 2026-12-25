@@ -1,5 +1,3 @@
-"""Integration: `earnest check` keeps one entry per requirement in the record and answers a rerun from it."""
-
 import json
 
 from tests.conftest import FIXTURES, lay_over

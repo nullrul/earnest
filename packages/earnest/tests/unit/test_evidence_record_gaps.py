@@ -1,5 +1,3 @@
-"""What a saved result rests on, what ends it, and what the check says when it cannot measure or trust one."""
-
 import hashlib
 import json
 import os
@@ -42,21 +40,18 @@ JEST_NODE = "web/a.test.ts::2:1"
 
 
 def refusal(call, *args, **kwargs):
-    """Return the whole message of the EvidenceError that call raises."""
     with pytest.raises(evidence.EvidenceError) as caught:
         call(*args, **kwargs)
     return str(caught.value)
 
 
 def with_jest(files_repo):
-    """Return a project with a tagged Jest test beside its pytest ones, and the packages that run it."""
     repo = files_repo(JEST)
     install(repo)
     return repo
 
 
 def stubbed_runs(monkeypatch, python=None):
-    """Replace both campaigns and the look for mutmut, and return the selections that the Python run gets."""
     selections = []
 
     def campaign(copy, owners, selection):
@@ -67,9 +62,6 @@ def stubbed_runs(monkeypatch, python=None):
     monkeypatch.setattr(evidence, "_campaign", campaign)
     monkeypatch.setattr(evidence, "_jest_campaign", lambda *_: evidence._Found())
     return selections
-
-
-# The mutation run that `gather` sets up.
 
 
 # [utest->earnest-req-104]
@@ -175,9 +167,6 @@ def test_a_run_that_takes_too_long_has_no_exit_code(tmp_path, monkeypatch):
     assert evidence._process(command, tmp_path, dict(os.environ)) is None
 
 
-# The original run.
-
-
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
     ("whens", "failing", "hits", "reason"),
@@ -256,9 +245,6 @@ def test_a_link_to_a_file_that_the_run_cannot_follow_is_refused(tmp_path, link, 
     (tmp_path / link).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / link).symlink_to(tmp_path / target)
     assert refusal(evidence.input_version, tmp_path) == f"evidence: cannot verify linked input {link}: {reason}"
-
-
-# mutmut and what it leaves behind.
 
 
 # [utest->earnest-req-4]
@@ -386,11 +372,7 @@ def test_a_mutation_run_that_takes_exactly_its_limit_is_not_over_it():
     assert "it finished no test and no mutant" in refusal(evidence._require_time, REQ, evidence.RUN_TIMEOUT + 1, 0, 50)
 
 
-# What the check reports.
-
-
 def told(repo, *mutants, failing=()):
-    """Return the messages of the findings of this evidence."""
     found = evidence.Evidence(TOOL, failing, mutants)
     return [each.message for each in evidence.evidence_failed(repo, scanned(repo), found)]
 
@@ -434,9 +416,6 @@ def test_the_failing_tests_of_one_tag_are_named_together(files_repo):
     nodes = tuple(f"tests/test_core.py::TestBox::{name}" for name in ("test_a", "test_b"))
     (message,) = told(repo, failing=nodes)
     assert message.endswith(f"its test {nodes[0]}, {nodes[1]} fails on the unmutated code: fix the test or the code")
-
-
-# What a saved result is bound to.
 
 
 # [utest->earnest-req-33]

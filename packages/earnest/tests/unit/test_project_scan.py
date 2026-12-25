@@ -1,5 +1,3 @@
-"""Tests for what earnest lint reads from the files of a project: every one that can hold a link, at its own lines."""
-
 import os
 from pathlib import Path
 
@@ -20,7 +18,6 @@ def paths(root):
 
 
 def links(root):
-    """Return each tag that a scan of root finds, as its file, line and target."""
     index = build_index(Specs(), adapters.scan(root))
     return [(link.path, link.line, str(link.target)) for link in index.links]
 

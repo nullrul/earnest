@@ -1,5 +1,3 @@
-"""Integration: `make lint-specs` gives what `earnest lint` gives, and picks the scope from the open changes."""
-
 import re
 
 import pytest
@@ -12,7 +10,6 @@ from tests.self_lint_support import REPO, borrow_lint, make_lint, run, same_summ
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    """Return a small project with this repository's lint, one linked requirement and no open change."""
     offline(tmp_path, 1, matches={1: "Count 1 works"})
     write(tmp_path, MAIN, main(item(1)))
     monkeypatch.chdir(tmp_path)
@@ -20,7 +17,6 @@ def project(tmp_path, monkeypatch):
 
 
 def _plan(root, name, n):
-    """Open a change that adds requirement n and still has to be built."""
     write(root, delta(name), section("ADDED", item(n)))
     write(root, tasks(name), "- [ ] Build it.\n")
 

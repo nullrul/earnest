@@ -1,5 +1,3 @@
-"""Validate the capacity contract, check its theorem and execute the checked counter."""
-
 import json
 import re
 import shutil

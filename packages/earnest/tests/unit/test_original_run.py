@@ -23,7 +23,6 @@ def python(code):
 
 @pytest.fixture
 def clock(monkeypatch):
-    """Let a test say what time the limits see."""
     now = SimpleNamespace(at=1000.0)
     monkeypatch.setattr(pytest_runner, "time", SimpleNamespace(monotonic=lambda: now.at))
     return now

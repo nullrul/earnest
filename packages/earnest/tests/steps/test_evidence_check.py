@@ -1,5 +1,3 @@
-"""Steps for tests/features/evidence_check.feature: `earnest check` over seeded-change's evidence overlay."""
-
 import json
 import os
 from types import SimpleNamespace
@@ -23,9 +21,6 @@ from tests.unit.test_unmutable import LINE, MARK_LINE, answers, mark, passthroug
 scenarios("evidence_check.feature")
 
 TESTS = "tests/test_auth.py"
-
-
-# The steps that change the repository or set the model.
 
 
 @given(
@@ -58,9 +53,6 @@ def edit_test(repo, req):
     assert lines[tag + 2].startswith("    assert "), lines[tag + 2]  # the tag, the def, then the first assert
     lines[tag + 2] += "  # edited"
     write(repo, TESTS, "\n".join(lines))
-
-
-# What the log holds.
 
 
 @then(parsers.parse('the only finding at "{path}" line {line:d} is an earnest/uncovered note'))

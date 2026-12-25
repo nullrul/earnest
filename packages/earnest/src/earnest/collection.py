@@ -119,7 +119,6 @@ def _named(body: Sequence[ast.AST], names: Sequence[str], *, inherited: bool) ->
 
 
 def _bindings(nodes: Sequence[ast.AST], name: str) -> Iterator[tuple[ast.AST, int]]:
-    """Yield what binds a name in one scope, also below `if`, `try` and the like, with its line."""
     for node in nodes:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             if node.name == name:

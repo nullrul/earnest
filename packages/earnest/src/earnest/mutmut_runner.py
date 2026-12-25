@@ -25,7 +25,6 @@ _SEARCH_WALL = 600
 
 
 def _size(file: Path) -> int:
-    """Say how much a file holds that grows as the runs write to it, and nothing before the first write."""
     return file.stat().st_size if file.exists() else 0
 
 
@@ -38,7 +37,6 @@ class _Checked:
     """
 
     def __init__(self, mutmut: Any, runner: Any, folder: Path) -> None:  # noqa: ANN401 - mutmut's own, or a stand-in
-        """Keep mutmut's module, its runner and the folder of the plugin."""
         self._mutmut, self._runner, self._folder = mutmut, runner, folder
         self._tests: tuple[str, ...] = ()
         self._tried = 0  # mutants since the first check of the current tests
@@ -89,7 +87,6 @@ class _Checked:
         return {} if self._close() else found
 
     def finish(self) -> None:
-        """Check the current tests after their last mutant, and end the run if they do not pass."""
         if fault := self._close():
             sys.exit(fault)
 
@@ -160,7 +157,6 @@ class _Campaign:
     """
 
     def __init__(self, mutmut: Any, runner: Any, order: Mapping[str, Any], wanted: Sequence[tuple[Any, str]]) -> None:  # noqa: ANN401
-        """Take over the order and the mutants, each with the object that holds the results of its file."""
         self._mutmut, self._order = mutmut, order
         self._folder, self._shared = Path(order["folder"]), Path(order["shared"])
         self._checked = _Checked(mutmut, runner, self._folder)
@@ -169,7 +165,6 @@ class _Campaign:
         self._done: set[tuple[str, str]] = set()  # the mutants that a requirement's tests have tried
 
     def run(self) -> None:
-        """Try all mutants, then look for what each requirement's own tests catch, and check the last tests again."""
         families: dict[tuple[str, ...], list[tuple[Any, str]]] = {}
         for file, name in self._wanted:
             families.setdefault(self._reaching(name), []).append((file, name))
@@ -180,7 +175,6 @@ class _Campaign:
         self._checked.finish()
 
     def _family(self, groups: Sequence[tuple[tuple[str, ...], list[str]]], waiting: Sequence[tuple[Any, str]]) -> None:
-        """Try the mutants that the same tests reach. The fastest requirement goes first, on all of them."""
         if not groups:
             for file, name in waiting:
                 self._save(file, name, _NO_TESTS)
@@ -207,10 +201,6 @@ class _Campaign:
         groups: Sequence[tuple[tuple[str, ...], list[str]]],
         waiting: Sequence[tuple[Any, str]],
     ) -> list[tuple[Any, str]]:
-        """Run all tests of a family on each mutant at once, then the one that failed alone.
-
-        Return the mutants that neither survived nor were caught so, for the tests of each requirement.
-        """
         reqs = [req for _, each in groups for req in each]
         found: dict[str, dict[str, Any]] = {}  # the mutants and their files by the test that failed, or "" for none
         for file, name in waiting:
@@ -230,17 +220,12 @@ class _Campaign:
         return left
 
     def _find(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, str]:
-        """Search the tests of these requirements on a mutant, and note a survivor as tried by each of them.
-
-        Return the exit code and the failed test of a run that ended as a detection.
-        """
         code, test = self._checked.search(name, tests)
         if code in self._order["surviving"]:
             self._record(name, reqs, code)
         return code, test if code in self._order["killed"] and test in tests else ""
 
     def _confirm(self, names: Sequence[str], test: str) -> dict[str, int]:
-        """Try mutants with the one test that a search found for them, if any. Note and return only the detections."""
         caught = {}
         for name, (code, failed) in (self._checked.alone(names, test) if test else {}).items():
             if failed and code in self._order["killed"]:
@@ -281,7 +266,6 @@ class _Campaign:
         return code
 
     def _record(self, name: str, reqs: Sequence[str], code: int) -> None:
-        """Note that the tests of these requirements have tried a mutant, and how that ended."""
         self._done.update((name, req) for req in reqs)
         self._log(name, reqs, code)
         if code in self._order["killed"]:
@@ -312,7 +296,6 @@ class _Campaign:
         return tuple(sorted(self._mutmut.tests_for_mutant_names([name])))
 
     def _groups(self, tests: Sequence[str]) -> list[tuple[tuple[str, ...], list[str]]]:
-        """Split tests by requirement, the fastest first. Requirements with the same tests share one group."""
         own: dict[str, list[str]] = {}
         for test in tests:
             for req in self._requirements(test):
@@ -343,7 +326,6 @@ class _Campaign:
             output.write("".join(f"{row}\n" for row in rows).encode())
 
     def _count(self, name: str) -> Counter[str]:
-        """Count the rows of each requirement in a file that all workers share."""
         file = self._shared / name
         return Counter(file.read_text(encoding="utf-8").splitlines() if file.exists() else ())
 

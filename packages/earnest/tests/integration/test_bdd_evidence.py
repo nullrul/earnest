@@ -1,5 +1,3 @@
-"""Join real pytest-bdd executions to individual obligations, measured lines and mutation campaigns."""
-
 import configparser
 import json
 from shutil import copytree, ignore_patterns

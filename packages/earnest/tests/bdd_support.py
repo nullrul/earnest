@@ -1,5 +1,3 @@
-"""Write explicitly chosen BDD links and optional pytest-bdd bindings in disposable projects."""
-
 from pathlib import Path
 from textwrap import indent
 

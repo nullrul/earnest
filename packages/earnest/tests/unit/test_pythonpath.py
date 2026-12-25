@@ -1,5 +1,3 @@
-"""A project that imports its code only through PYTHONPATH, under real pytest and mutmut."""
-
 import json
 import os
 

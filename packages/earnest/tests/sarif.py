@@ -1,5 +1,3 @@
-"""Helpers the tests share: SARIF runs, the earnest command, data tables, the requirements path and the record."""
-
 import json
 import os
 import subprocess
@@ -17,7 +15,6 @@ REQUIREMENTS = "openspec/specs/lockout/spec.md"
 
 
 def refused(call, message):
-    """Check that call ends with the evidence error that says message."""
     with pytest.raises(evidence.EvidenceError) as caught:
         call()
     assert str(caught.value) == message
@@ -32,19 +29,16 @@ def refuse_default(encoding, *_):
 
 
 def sarif_run(text):
-    """Return the one run of the SARIF log in text."""
     (run,) = json.loads(text)["runs"]
     return run
 
 
 def located(result):
-    """Return a result's file, as its percent-encoded uri, and its line."""
     location = result["locations"][0]["physicalLocation"]
     return location["artifactLocation"]["uri"], location["region"]["startLine"]
 
 
 def rows(datatable):
-    """Return a data table's rows as dicts keyed by its header."""
     header, *body = datatable
     return [dict(zip(header, row, strict=True)) for row in body]
 
@@ -82,13 +76,11 @@ def run_earnest_apart(repo, *args):
 
 
 def write(repo, path, text):
-    """Write text to path under repo, making its directories."""
     (repo / path).parent.mkdir(parents=True, exist_ok=True)
     (repo / path).write_text(text, encoding="utf-8")
 
 
 def write_all(repo, files):
-    """Write each text of files to its path under repo, and return repo."""
     for path, text in files.items():
         write(repo, path, text)
     return repo

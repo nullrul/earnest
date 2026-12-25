@@ -1,5 +1,3 @@
-"""Apply a single change's edits to one capability without reading or writing files."""
-
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
@@ -72,7 +70,6 @@ def _fold(name: str) -> str:
 
 
 def _ordered(edits: Sequence[Edit], problems: list[Problem]) -> Iterator[Edit]:
-    """Apply each operation in file order within its phase, locating conflicts at the later directive."""
     sources: dict[str, str] = {}
     destinations: set[str] = set()
     changed: set[str] = set()
@@ -103,7 +100,6 @@ def _ordered(edits: Sequence[Edit], problems: list[Problem]) -> Iterator[Edit]:
 
 
 def _rename(bundle: Bundle, name: str) -> Bundle:
-    """Change only the heading, retaining the original position, body locations and overrides."""
     items = tuple(replace(item, name=name) if item.id.kind == "req" else item for item in bundle.items)
     _, newline, body = bundle.raw.partition("\n")
     raw = f"### Requirement: {name}{newline}{body}"
@@ -148,7 +144,7 @@ def _target_problem(active: Sequence[Bundle], edit: Edit, matches: Sequence[int]
                     f"OpenSpec cannot address `{block.name}` as a separate requirement. "
                     f"Write `### Requirement: {block.name}` at {block.path}:{block.line}"
                 )
-    if edit.to:  # only a rename has one
+    if edit.to:
         other = _collision(active, edit.to, matches[0])
         if other or edit.to == edit.name:
             return edit.problem(f"`{other or edit.name}` already exists, choose a distinct name", destination=True)
@@ -172,7 +168,7 @@ def resolve(main: Sequence[Bundle], edits: Sequence[Edit]) -> Resolved:
             active[matches[0]] = _rename(active[matches[0]], edit.to)
         elif edit.kind == "remove":
             removed.update(item.id for item in active.pop(matches[0]).items)
-        elif edit.bundle:  # an addition or a modification always has one
+        elif edit.bundle:
             if not matches:
                 active.append(edit.bundle)
                 affected.update(item.id for item in edit.bundle.items)

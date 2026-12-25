@@ -1,5 +1,3 @@
-"""One mark of an equivalent mutant counts for every requirement that measures it, and is asked about only once."""
-
 import json
 from dataclasses import replace
 from unittest.mock import patch

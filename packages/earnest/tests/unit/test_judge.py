@@ -1,5 +1,3 @@
-"""Unit tests for the judge: the stub model, its questions and its observations (D14)."""
-
 import hashlib
 import re
 from dataclasses import replace
@@ -216,7 +214,6 @@ def test_a_file_nested_past_the_parser_s_depth_cannot_run(tmp_path):
 
 
 def under_tested_override(tmp_path, path, text):
-    """Rewrite path as text under a `tested` override of the code as it was, and return the judge run."""
     before = at(tmp_path, "tests/a.py", 4)
     (tmp_path / path).write_text(text)
     model = Counting(stub(tmp_path, {"shop-req-1": GREET}))

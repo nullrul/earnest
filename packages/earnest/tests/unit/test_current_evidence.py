@@ -1,5 +1,3 @@
-"""The evidence policy checks each named case against the same project inputs."""
-
 import os
 from copy import deepcopy
 from dataclasses import replace
@@ -54,7 +52,6 @@ def passes(node):
 
 
 def passing_run(index, *bindings, tagged=(UNIT, SECOND, INTEGRATION)):
-    """Make independent passing phase and hit records on the measured copy of the index."""
     nodes = (*tagged, *(binding.node for binding in bindings))
     return evidence.Measurement(
         replace(index, bdd_nodes=bindings),

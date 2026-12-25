@@ -1,5 +1,3 @@
-"""Tests for earnest.cli: the two commands, and the exit code when a run cannot start or loses its reader."""
-
 import configparser
 import json
 import signal
@@ -165,15 +163,11 @@ def test_an_error_finding_exits_one(command, files_repo, monkeypatch, capsys, tm
 
 
 def tree(repo):
-    """Return the bytes of each file below repo, by path."""
     return {path.relative_to(repo): path.read_bytes() for path in repo.rglob("*") if path.is_file()}
 
 
 VERDICT = {"result": "satisfied", "reasoning": "ok", "location": {"file": "src/checkout/auth.py", "line": 5}}
-CANNED = {
-    f"checkout-req-{number}": dict.fromkeys(judge.QUESTIONS, VERDICT)
-    for number in (1, 2, 3)  # rate limit, notice, log
-}
+CANNED = {f"checkout-req-{number}": dict.fromkeys(judge.QUESTIONS, VERDICT) for number in (1, 2, 3)}
 
 
 def canned_model(monkeypatch, tmp_path, canned=CANNED):
@@ -270,7 +264,6 @@ def unavailable_claude(tmp_path, monkeypatch):
 
 
 def stopped_before_login(fixture_repo, monkeypatch, capsys, fake):
-    """Measure once and stop before either judge process, mutation or assessment replacement."""
     repo = fixture_repo("seeded-change")
     before = tree(repo)
     calls = recording(monkeypatch)
@@ -378,7 +371,6 @@ def recording(monkeypatch):
 
     monkeypatch.setattr(evidence, "_process", record)
     monkeypatch.setattr(evidence, "_mutate", mutate)
-    # This fake tool generates a mutant on every line and reports them all killed.
     monkeypatch.setattr(evidence, "_targets", lambda copy, req, files: {f: ("", mutants(copy, f, req)) for f in files})
     monkeypatch.setattr(evidence, "_tried", killed)
     monkeypatch.setattr(evidence, "_tries", tries)
@@ -453,7 +445,6 @@ ASSESSMENT = ".earnest/assessment.json"
 
 
 def seed_evidence(repo, slot):
-    """Write a record with an `evidence` slot."""
     (repo / ".earnest").mkdir()
     data = {"version": 3, "judge": {"requirements": {}}, "evidence": slot}
     (repo / ASSESSMENT).write_text(json.dumps(data), encoding="utf-8")

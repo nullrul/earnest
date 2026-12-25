@@ -28,7 +28,6 @@ def _lint(repo, out, err):
 
 
 def _refused(repo, args):
-    """Run earnest with args, which argparse ends by itself, and return the exit code, stdout and stderr."""
     out, err = io.StringIO(), io.StringIO()
     with chdir(repo), redirect_stdout(out), redirect_stderr(err), pytest.raises(SystemExit) as stopped:
         cli.main(args)
@@ -72,7 +71,6 @@ def failing_project(repo):
 
 
 def _unwritable(repo, tmp_path, error):
-    """Run lint with a stdout that fails with error, and return the exit code and stderr."""
     out, err = Stream(tmp_path / "stdout", write_error=error), Stream(tmp_path / "stderr")
     try:
         return _lint(repo, out, err), err.text

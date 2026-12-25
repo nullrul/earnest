@@ -9,7 +9,6 @@ ASSERTION = "from pkg.value import value\n    assert value() == 1\n"
 
 
 def unchecked_project(root, body):
-    """Give a project whose unit test and BDD step both hold only body, and a judge that is satisfied anyway."""
     small_package(root)
     for name in ("tests/test_unit.py", "tests/steps/test_work.py"):
         path = f"{FOLDER}/{name}"

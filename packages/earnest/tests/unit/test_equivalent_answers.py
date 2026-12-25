@@ -1,5 +1,3 @@
-"""What the judge is asked about a person's mark, which saved answers still hold, and what each mark is reported as."""
-
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from unittest.mock import patch
@@ -29,8 +27,6 @@ CITED = ("satisfied", "the test would fail", "tests/a.py", 2)
 
 @dataclass
 class Model:
-    """A judge that records each question and gives the answers it was made with, by requirement."""
-
     answers: dict
     id: str = MODEL
     asked: list = field(default_factory=list)
@@ -55,7 +51,6 @@ def mark_of(mutant, line=15):
 
 
 def marked(tmp_path, *marks, extra=()):
-    """Return the index of a project whose two requirements hold these marks."""
     write_code(tmp_path)
     items = tuple(
         replace(item, marks=tuple(mark for mark in marks if mark.target == item.id))
@@ -188,7 +183,6 @@ def test_claude_code_is_sent_the_question_and_after_a_failed_request_no_other(tm
 
 
 def answered(result="equivalent", model=MODEL, prompt=None):
-    """Return a saved answer to an equivalence question, as the record keeps it."""
     rules = judge.digest((RULES + canonical(claude_code.EQUIVALENT_SCHEMA)).encode())
     return {
         "model": model,

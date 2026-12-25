@@ -1,5 +1,3 @@
-"""Check Lean observations and the binding between a reviewed contract and its evidence."""
-
 import json
 import re
 import shutil

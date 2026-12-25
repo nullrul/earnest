@@ -1,5 +1,3 @@
-"""Steps for tests/features/judge_check.feature: the SHALL statement, the stub judge, overrides and the saved verdicts."""
-
 import json
 import re
 import shutil
@@ -152,7 +150,6 @@ SECOND_CASE = """# [utest->checkout-req-3]
 def test_two_lockouts():
     assert [audit_lockout("one"), audit_lockout("two")] == ["one", "two"]
 """
-# The lines that an edit removes and the lines it adds.
 CODE_EDITS = {
     "checkout-req-1": (
         ["def count_failed_logins(window: int) -> int:", "    return window"],
@@ -168,15 +165,12 @@ TEST_EDITS = {
 
 
 class Asked(NamedTuple):
-    """A request that the recording model received: its kind, the requirement its text is about, and the text."""
-
-    kind: str  # "change", "implemented" or "tested"
+    kind: str
     subject: str | None
     text: str
 
 
 def classified(text, *, comparison=False):
-    """Identify each rendered question by its labels and the requirement's own words."""
     kinds = re.findall(r"^Question: (implemented|tested)$", text, re.MULTILINE)
     if comparison:
         assert not kinds, "a change question must omit both verdict questions"
@@ -198,8 +192,6 @@ def satisfied(asked):
 
 @dataclass
 class RecordingModel:
-    """Answer through the offline protocol and record the rendered text of every question."""
-
     id = "stub:" + judge.digest(b"offline recording judge")
     changes: dict[str, str] = field(default_factory=dict)
     requests: list[Asked] = field(default_factory=list)
@@ -221,7 +213,6 @@ class RecordingModel:
 
 @pytest.fixture
 def model(monkeypatch):
-    """Return a recording model, and make `earnest check` in this process ask it."""
     recording = RecordingModel()
     monkeypatch.setattr(judge, "load_model", lambda _selector: recording)
     monkeypatch.setenv("EARNEST_JUDGE", recording.id)
@@ -230,7 +221,6 @@ def model(monkeypatch):
 
 @pytest.fixture
 def runs():
-    """Return the list that each check in this process adds its run to."""
     return []
 
 
@@ -258,7 +248,6 @@ def only_nothing_to_mutate(run):
 
 
 def first_check(repo, model, runs, monkeypatch, capsys):
-    """Run the first check of a scenario, and see that it asked the model every judge question."""
     run = check_here(repo, model, runs, monkeypatch, capsys)
     assert run.returncode != 2, run.stderr  # the run happened: a tool that cannot run exits 2
     assert pairs(run.asked) == FULL, "the first check did not ask the model each judge question"
@@ -266,7 +255,6 @@ def first_check(repo, model, runs, monkeypatch, capsys):
 
 
 def pairs(asked):
-    """Return the requirement and the kind of each question, sorted."""
     return sorted((each.subject or "", each.kind) for each in asked)
 
 
@@ -289,7 +277,6 @@ def cell(observation, column):
 
 
 def same_rows(found, datatable):
-    """Assert the observations are the table's rows, in order, compared on the table's columns."""
     table = rows(datatable)
     columns = list(table[0])
     actual = [tuple(cell(observation, column) for column in columns) for observation in found]
@@ -297,7 +284,6 @@ def same_rows(found, datatable):
 
 
 def section(spec, req):
-    """Return the statement of a requirement in the text of a spec, and the steps of its scenarios."""
     block = spec.split(f"`{req}`\n", 1)[1].split("\n### ", 1)[0]
     statement, *cases = block.split("\n#### ")
     kept = [line for line in statement.splitlines() if not line.startswith(("Needs:", "Override:"))]
@@ -312,7 +298,6 @@ def expected_text(spec, req):
 
 
 def blocks(asked):
-    """Read the rendered untrusted blocks, checking that each closing tag matches."""
     return re.findall(r"^BEGIN ([a-f0-9]{16}) ([^\n]+)\n(.*?)\nEND \1$", asked.text, re.MULTILINE | re.DOTALL)
 
 
@@ -323,7 +308,6 @@ def requirement(asked):
 
 
 def table_verdict(asked):
-    """Read the large-table expectation and the current measured branch from the actual request."""
     text = requirement(asked)
     assert text == expected_text(TABLE_SPEC, "tables-req-1")
     _, expected = re.findall(r"^- \*\*THEN\*\* it has (\d+) seats$", text, re.MULTILINE)
@@ -339,26 +323,20 @@ def table_verdict(asked):
 
 
 def replaced(repo, path, old, new):
-    """Write the file at path with its one `old` replaced by `new`."""
     text = read(repo, path)
     assert text.count(old) == 1, f"{path} holds {text.count(old)} times {old!r}"
     write(repo, path, text.replace(old, new))
 
 
 def edited(repo, path, removed, added):
-    """Replace the removed lines of a file with the added ones; return both, as the diff of the edit shows them."""
     replaced(repo, path, "\n".join(removed), "\n".join(added))
     return removed, added
 
 
 def holds_diff(asked, edit):
-    """Assert the question shows each removed line with a `-` and each added line with a `+`, as a unified diff does."""
     removed, added = edit
     assert all(f"\n-{line}\n" in asked.text for line in removed), asked.text
     assert all(f"\n+{line}\n" in asked.text for line in added), asked.text
-
-
-# Background and the steps that change the repository.
 
 
 @given(parsers.parse('the repo maintainer\'s "{name}" repository'), target_fixture="repo")
@@ -644,9 +622,6 @@ def code_edited(repo, req):
     return edited(repo, CODE, *CODE_EDITS[req])
 
 
-# The checks.
-
-
 @when("the coding agent runs earnest check and records the stub's questions", target_fixture="run")
 def check_recording_stub(repo, monkeypatch, capsys):
     monkeypatch.chdir(repo)
@@ -675,9 +650,6 @@ def agent_runs_check_again(repo, model, runs, monkeypatch, capsys):
 def correct_seats(repo, model, runs, monkeypatch, capsys):
     replaced(repo, TABLE_CODE, "return 4", "return 6")
     return check_here(repo, model, runs, monkeypatch, capsys)
-
-
-# What the log, the record and the questions hold.
 
 
 @then("stderr says to set EARNEST_JUDGE")
@@ -938,7 +910,7 @@ def no_statement_at(run, path, line):
 @then(parsers.parse('the earnest/no-statement finding says that "{req}" has no statement with SHALL or MUST'))
 def no_statement_says(run, req):
     text = finding(run, "earnest/no-statement")["message"]["text"]
-    assert text.startswith(f"`{req}` (")  # the heading stands beside the ID
+    assert text.startswith(f"`{req}` (")
     assert ") has no statement with SHALL or MUST" in text
 
 
@@ -1081,8 +1053,6 @@ def set_wrong_table(repo):
 
 @pytest.fixture
 def check_table(offline_cli, monkeypatch, capsys):
-    """Run the command unmodified and distinguish pytest, judge processes, observations and mutation."""
-
     def check(repo, selector=SELECTOR):
         monkeypatch.chdir(repo)
         monkeypatch.setenv("EARNEST_JUDGE", selector)

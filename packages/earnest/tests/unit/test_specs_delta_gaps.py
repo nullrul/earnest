@@ -1,5 +1,3 @@
-"""Pin the fixes, places and limits of the reader of a selected change, and what it asks Git for old spec text."""
-
 import os
 
 import pytest
@@ -27,7 +25,6 @@ STEPS = "- **GIVEN** two orders\n- **WHEN** counted\n- **THEN** the result is 2\
 
 
 def _preview(root, main_text, delta_text, task_text=None):
-    """Read the change that holds delta_text, over main_text."""
     write(root, MAIN, main_text)
     write(root, PATH, delta_text)
     if task_text is not None:

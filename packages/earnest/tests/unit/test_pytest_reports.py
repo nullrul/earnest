@@ -1,5 +1,3 @@
-"""Refuse a faulty report of a pytest run and name its fault, and read a sound one as it was written."""
-
 import json
 
 import pytest
@@ -18,7 +16,6 @@ _FIRST, _SECOND = [1, "a counter"], [8, "left returns 1"]
 
 
 def _case(**changes):
-    """Return the row of one scenario whose steps all passed, as the observer writes it."""
     return {
         "node": _CASE,
         "source": _SOURCE,

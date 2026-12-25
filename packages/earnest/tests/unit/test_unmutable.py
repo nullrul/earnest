@@ -1,5 +1,3 @@
-"""`Unmutable` marks: a person's mark and the judge's confirmation clear the error of code with nothing to mutate."""
-
 import json
 import re
 from contextlib import contextmanager
@@ -44,12 +42,10 @@ BESIDE_UNMEASURED = SAME + "\n\ndef other(a):\n    return a + 1\n"
 
 
 def passthrough(root, source=SAME, *, body="assert same(1) == 1"):
-    """Return a project whose measured code holds nothing to mutate and whose test checks it."""
     return project(root, source, body, names="same")
 
 
 def answers(root, given=CHECKED, **verdicts):
-    """Write the canned file, with an answer about the mark unless given is None."""
     found = {"implemented": answer(file=CODE, line=1), "tested": answer(file=UNIT, line=5), **verdicts}
     if given is not None:
         found["unmutable"] = given
@@ -58,7 +54,6 @@ def answers(root, given=CHECKED, **verdicts):
 
 @contextmanager
 def recorded():
-    """Keep each question about an `Unmutable` mark."""
     asked = []
     ask = judge.Stub.unmutable
 
@@ -85,14 +80,12 @@ def add_line(root, line):
 
 
 def mark(root, reason=REASON):
-    """Copy the line that the error prints into the requirement, and return its fingerprint."""
     ((line, fingerprint),) = LINE.findall(error(run(root)))
     add_line(root, f"{line}{reason}")
     return fingerprint
 
 
 def current_fingerprint(root, code=CODE):
-    """Return the fingerprint that an override of the implementation verdict is told to name."""
     answers(root, None, implemented=answer("not-satisfied", file=code, line=2 if code != CODE else 1))
     (finding,) = rows(run(root), "earnest/judge-not-satisfied")
     (found,) = re.findall(r"names the fingerprint ([0-9a-f]{12})", finding["message"]["text"])

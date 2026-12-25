@@ -1,5 +1,3 @@
-"""The effective requirements that one valid open change leaves, and the conflicts with a rename."""
-
 import pytest
 
 from earnest import specs

@@ -24,7 +24,7 @@ _TOKEN = re.compile(
 )
 _TEMPLATE = re.compile(r"(?:\\[\s\S]|\$(?!\{)|[^`\\$])*+(?:`|\$\{|\\?\Z)")
 _NEWLINE = re.compile(r"[\n\r\u2028\u2029]")
-_QUOTED = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"")  # closed on its line
+_QUOTED = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"")
 # What looks like a comment in plain text, but not the `//` of a URL or the `/*` of a path such as `src/*` or `"/*"`.
 _COMMENT_TEXT = re.compile(r"(?<!:)//[^\n]*|(?<![\w.*@'\"\\/}])/\*[\s\S]*?(?:\*/|\Z)")
 _WORD_FLAGS = re.compile(r"[\w$]*")
@@ -63,12 +63,12 @@ _BEFORE_OBJECT = (_BEFORE_REGEX - {"else", "do"}) | frozenset(
 _BEFORE_DECLARATION = frozenset({"", ";", "{", "}", ")", "export", "default", "declare", "abstract", "else", "do"})
 # After one of these a `{` in the header of a function or class opens a type or a default, and not the body.
 _IN_HEADER = frozenset({":", "|", "&", "<", ",", "=", "=>", "?", "extends"})
-_STATEMENTS = frozenset({"block", "body", "switch"})  # each frame that can hold statements
+_STATEMENTS = frozenset({"block", "body", "switch"})
 # After one of these a name with `(...)` and then `{` or `:` is a method and not a call.
 _BEFORE_METHOD = frozenset(
     {"", "{", ",", ";", "}", "*", "async", "get", "set", "static", "public", "private", "protected", "override"}
 )
-_TESTS = frozenset({"test", "it", "xtest", "xit", "fit"})  # each a name of Jest's own
+_TESTS = frozenset({"test", "it", "xtest", "xit", "fit"})
 _CALLS = _TESTS | {"earnestScenario"}
 
 
@@ -81,9 +81,9 @@ class _Token(NamedTuple):
 
 class _State(NamedTuple):
     operand: bool = False  # whether the last significant token ends an operand, so that a `/` after it divides
-    previous: str = ""  # the last significant token
-    before: str = ""  # the one before it
-    before_operand: bool = False  # what `operand` was before the last one
+    previous: str = ""
+    before: str = ""
+    before_operand: bool = False
     pending: tuple[tuple[int, bool], ...] = ()  # each `function` or `class` that awaits its body: depth, is a value
 
 
@@ -115,7 +115,7 @@ class _Lexer:
         self.tokens: list[_Token] = []
         self.frames: list[_Frame] = []
         self.state = _State()
-        self.not_jsx: set[int] = set()  # each `<` that opened no element
+        self.not_jsx: set[int] = set()
         self.line_start = self.line_end = -1  # the line that `outside` covers
         self.outside: list[int] = []  # for each position of it, the `/` that ends a regular expression body from there
 
@@ -216,7 +216,6 @@ class _Lexer:
         self.state = self.state._replace(pending=(*self.state.pending, (len(self.frames), expression)))
 
     def on_new_line(self) -> bool:
-        """Return whether a line break stands between the last significant token and here."""
         for token in reversed(self.tokens):
             if token.kind not in {"comment", "space"}:
                 break
@@ -229,7 +228,6 @@ class _Lexer:
         self.state = self.state._replace(pending=tuple(each for each in self.state.pending if each[0] < depth))
 
     def template(self, opening: str) -> None:
-        """Emit a template chunk, from its backtick or the `}` of a substitution to the next backtick or `${`."""
         match = _match(_TEMPLATE, self.text, self.position + len(opening))  # it takes the end of the text too
         value = opening + match.group()
         self.emit(value, "literal")
@@ -285,7 +283,6 @@ class _Lexer:
             self.frames.pop()
 
     def ends_label(self) -> bool:
-        """Return whether the `:` here ends a `case` or a label, so that a block can follow it."""
         state = self.state
         top = self.frames[-1] if self.frames else _Frame("block")
         if top.kind == "switch" and top.depth:
@@ -320,7 +317,6 @@ class _Lexer:
             self.significant("}", operand=kind in {"body", "object"})
 
     def closes_tag(self) -> bool:
-        """Return whether the `/` here reads as part of `</p>`."""
         return self.text.startswith("<", self.position - 1) and bool(_CLOSING_TAG.match(self.text, self.position))
 
     def regex_end(self) -> int:
@@ -356,7 +352,6 @@ class _Lexer:
         self.outside = outside
 
     def skip(self, position: int) -> int:
-        """Return the position after the spaces and comments at position."""
         return _match(_GAP, self.text, position).end()
 
     def opens_element(self) -> bool:
@@ -377,7 +372,6 @@ class _Lexer:
         return self.text.startswith(("=", ">", "/"), self.skip(word.end()))  # an attribute named `extends`
 
     def open_element(self, frame: _Frame) -> None:
-        """Read `<` and the name, or `<>` for a fragment."""
         start = self.position
         self.emit("<")
         self.gap()
@@ -387,7 +381,6 @@ class _Lexer:
         self.significant("<")  # so that a `<` next opens type arguments and no attribute value
 
     def gap(self) -> None:
-        """Emit the spaces and comments here."""
         while match := _TOKEN.match(self.text, self.position):
             if match.lastgroup not in {"comment", "space"}:
                 return
@@ -474,7 +467,7 @@ class _Lexer:
             if frame.restore and (not at_end or len(self.frames) == outermost):
                 break
         kept, self.state = frame.restore
-        first = self.tokens[kept]  # the `<` of the element
+        first = self.tokens[kept]
         self.position, self.line = first.start, first.line
         del self.tokens[kept:]
 
@@ -489,7 +482,6 @@ def _values(code: list[_Token]) -> list[str]:
 
 
 def _tokens(text: str, *, jsx: bool) -> tuple[str, list[_Token]]:
-    """Return text less one byte order mark and with CRLF as LF, and its tokens."""
     text = text.removeprefix("\ufeff").replace("\r\n", "\n")
     return text, _Lexer(text, jsx=jsx).run()
 
@@ -520,7 +512,7 @@ def unread(text: str, *, jsx: bool) -> tuple[Line, ...]:
     comments = [match.span() for match in _COMMENT_TEXT.finditer(text)]
     found: list[Line] = []
     number, counted = 1, 0
-    index, comment = -1, 0  # the token that holds the tag, and the first comment that ends after it starts
+    index, comment = -1, 0
     quoted = False
     for tag in TAG_TEXT.finditer(text):
         at, held = tag.start(), index
@@ -542,11 +534,7 @@ def unread(text: str, *, jsx: bool) -> tuple[Line, ...]:
 
 
 def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
-    """Return the numbers of the lines that hold code: every line of each token that is no comment or space.
-
-    A string, template literal or JSX text that spans lines holds code on each of them, and code after a block comment on
-    the line where it ends counts.
-    """
+    """Return the numbers of the lines that hold code: every line of each token that is no comment or space."""
     found: set[int] = set()
     for token in _code(_tokens(text, jsx=jsx)[1]):
         found.update(range(token.line, token.line + token.value.count("\n") + 1))
@@ -567,8 +555,8 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
     closes = _closing_parens(values)
     calls = _CALLS - {"fit"} if _declares_fit(code, values) else _CALLS
     found: list[tuple[int, int, str]] = []
-    number, counted, column = 1, 0, 1  # the line and column of the position counted
-    inside = 0  # the index after the last call found
+    number, counted, column = 1, 0, 1
+    inside = 0
     for index, token in enumerate(code):
         if token.kind != "word" or token.value not in calls or (token.value == "fit" and index < inside):
             continue
@@ -607,7 +595,6 @@ def _declares_fit(code: list[_Token], values: list[str]) -> bool:
 
 
 def _imports_fit(code: list[_Token], values: list[str], start: int) -> bool:
-    """Return whether the import that goes on at start binds the value `fit` from another module than Jest's."""
     if values[start] == "type" and values[start + 1] != ",":
         return False
     bound = False
@@ -622,7 +609,6 @@ def _imports_fit(code: list[_Token], values: list[str], start: int) -> bool:
 
 
 def _binds_fit(values: list[str], opening: int) -> bool:
-    """Return whether the destructuring pattern that opens here binds the name `fit`."""
     depth = 0
     for index in range(opening, len(values)):
         value = values[index]
@@ -639,7 +625,6 @@ def _binds_fit(values: list[str], opening: int) -> bool:
 
 
 def _form(code: list[_Token], values: list[str], closes: dict[int, int], index: int) -> str | None:
-    """Return the form of the call that the name at index starts, or None when it starts none."""
     previous = values[index - 1]  # the padding for the first word
     if previous in {".", "?.", "function"}:
         return None
@@ -663,7 +648,6 @@ def _form(code: list[_Token], values: list[str], closes: dict[int, int], index: 
 
 
 def _closing_parens(values: list[str]) -> dict[int, int]:
-    """Return, for each `(` that closes, the index after its `)`."""
     closes: dict[int, int] = {}
     opened: list[int] = []
     for index, value in enumerate(values):
@@ -675,7 +659,6 @@ def _closing_parens(values: list[str]) -> dict[int, int]:
 
 
 def _past_type_arguments(values: list[str], index: int) -> int:
-    """Return the index after the `>` that matches the `<` at index."""
     depth = 0
     while index < len(values) - 1:
         depth += (values[index] == "<") - (values[index] == ">")

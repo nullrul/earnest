@@ -58,7 +58,6 @@ _CASE: dict[str, Any] = {}  # the scenario that runs now, as it was before its f
 
 
 def _write(report: str, rows: Iterable[object]) -> None:
-    """Append rows to one report of this run, in the folder that `pytest_runner` made for it alone."""
     with Path(_SETTINGS["PYTEST_EARNEST_FOLDER"], report).open("a", encoding="utf-8") as output:
         output.writelines(json.dumps(row) + "\n" for row in rows)
 
@@ -80,16 +79,15 @@ def _wrapped_callback(function: FunctionType) -> object | None:
     if "__wrapped__" in function.__dict__:
         target: object = function.__dict__["__wrapped__"]
         if not callable(target):
-            raise ValueError  # not callable
+            raise ValueError
         return target
     captured = {id(value): value for cell in function.__closure__ or () if callable(value := cell.cell_contents)}
     if len(captured) > 1:
-        raise ValueError  # ambiguous
+        raise ValueError
     return next(iter(captured.values()), None)
 
 
 def _callback_sources(function: object, *, scenario: bool = False) -> list[str] | None:
-    """Keep the local callback and its wrappers, rejecting a cycle or an unknown source."""
     framework = sys.modules.get("pytest_bdd.scenario") if scenario else None
     seen: set[int] = set()
     paths: set[str] = set()
@@ -165,7 +163,7 @@ def _installed(source: str) -> bool:
     root = Path(_SETTINGS["PYTEST_EARNEST_ROOT"])
     if path.is_relative_to(root) or path.resolve().is_relative_to(root):
         return False
-    libraries = (Path(pytest.__file__).parents[1], Path(inspect.__file__).parent)  # the second is the standard library
+    libraries = (Path(pytest.__file__).parents[1], Path(inspect.__file__).parent)
     return not {"site-packages", "dist-packages"}.isdisjoint(path.parts) or any(map(path.is_relative_to, libraries))
 
 

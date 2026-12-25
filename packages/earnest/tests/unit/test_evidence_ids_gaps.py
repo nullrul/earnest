@@ -1,5 +1,3 @@
-"""Which tests a tag binds, which cases must pass, what a run may hide, and what stops a mutation run's preparation."""
-
 import json
 import os
 import subprocess
@@ -42,7 +40,6 @@ def required(node=NODE):
 
 
 def run_of(*nodes, scope="main", skipped=()):
-    """Make a measurement in which each node passed with a hit, and each skipped node was skipped in setup."""
     phases = tuple(evidence.Phase(node, when, "passed") for node in nodes for when in ("setup", "call", "teardown"))
     phases += tuple(evidence.Phase(node, "setup", "skipped") for node in skipped)
     hits = dict.fromkeys(nodes, frozenset({("total.py", 1)}))
@@ -54,7 +51,6 @@ def validate(root, cases, measured):
 
 
 def in_c_locale(code, *args):
-    """Run code on the copy of Earnest that the tests import, where the locale's encoding is ASCII."""
     env = child_env(LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0")
     command = [sys.executable, "-c", code, *map(str, args)]
     done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
@@ -75,14 +71,10 @@ def unmutated(name, line):
 
 
 def refuse_targets(copy, monkeypatch, stdout, *, code=0, files=("a.py",)):
-    """Ask for the targets while mutmut answers stdout, and require the refusal that ends the check with exit 2."""
     done = None if stdout is None else subprocess.CompletedProcess([], code, stdout, b"")
     monkeypatch.setattr(evidence, "_process", lambda *_: done)
     with pytest.raises(evidence.EvidenceError, match=f"could not confirm mutation targets for {REQ}"):
         evidence._targets(copy, REQ, list(files))
-
-
-# Settings.
 
 
 # [utest->earnest-req-60]
@@ -136,9 +128,6 @@ def test_the_settings_file_is_read_as_utf8_in_any_locale(tmp_path):
     assert there == str(evidence.settings(tmp_path).workers) == "2"
 
 
-# PYTHONPATH.
-
-
 # [utest->earnest-req-70]
 def test_pythonpath_entries_move_into_the_copy_only_for_what_the_copy_holds(tmp_path, monkeypatch):
     project, copy, outside = tmp_path / "project", tmp_path / "copy", tmp_path / "outside"
@@ -146,9 +135,6 @@ def test_pythonpath_entries_move_into_the_copy_only_for_what_the_copy_holds(tmp_
         folder.mkdir(parents=True)
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(["src", "mine", str(outside)]))
     assert evidence.python_path(project, copy) == [str(copy / "src"), str(project / "mine"), str(outside)]
-
-
-# Which tests a tag binds.
 
 
 # [utest->earnest-req-33]
@@ -188,9 +174,6 @@ def test_an_unreadable_test_file_binds_its_functions_and_methods_but_no_nested_d
 # [utest->earnest-req-33]
 def test_an_indented_def_in_no_class_is_no_test_of_an_unreadable_file(tmp_path):
     assert tagged(tmp_path, "    # [utest->shop-req-1]\n    def test_one():\n        pass\n") == []
-
-
-# Which cases must pass.
 
 
 # [utest->earnest-req-33]
@@ -303,9 +286,6 @@ def test_an_absent_report_is_refused_with_the_reason(tmp_path):
     assert "junit.xml" in str(refused.value)
 
 
-# What a run may hide.
-
-
 # [utest->earnest-req-67]
 def test_a_pragma_is_an_error_only_on_a_measured_line(tmp_path):
     pragmas = [("p.py", line, f"pragma{line}") for line in (4, 5, 8, 9)]
@@ -344,9 +324,6 @@ def test_the_error_of_nothing_to_mutate_names_each_decorated_function():
     _, nothing = evidence._unchecked(REQ, CODE, [], ([], functions))
     why = "mutmut changes no decorated function, and here that is `a` at p.py:6, `b` at p.py:7"
     assert nothing.message.endswith(f": {NOTHING} anything: {why}. {NEEDS}")
-
-
-# Preparing a mutation run.
 
 
 # [utest->earnest-req-4]

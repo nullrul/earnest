@@ -1,5 +1,3 @@
-"""What changed in a requirement since its record entry: the judged text, its region pairs and their diffs (C4, C7, C8)."""
-
 import difflib
 import re
 from collections.abc import Mapping, Sequence
@@ -10,7 +8,6 @@ from typing import Literal
 from earnest.index import TYPES, Item, digest, shaped
 
 
-# A region as the record keeps it, by field, and the types that it can have.
 _SHAPE = {"type": str, "path": str, "first": int, "last": int, "text": str}
 _TYPES = frozenset({"impl", *TYPES})
 

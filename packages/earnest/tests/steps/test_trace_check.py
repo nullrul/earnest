@@ -1,5 +1,3 @@
-"""Steps for tests/features/trace_check.feature: `earnest lint` over the broken-links fixture."""
-
 import shutil
 
 from pytest_bdd import given, parsers, scenarios, then, when

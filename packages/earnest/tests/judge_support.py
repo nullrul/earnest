@@ -1,5 +1,3 @@
-"""Shared setup of the judge tests: a spec of two requirements, their code, and the stub model."""
-
 import json
 import os
 import shutil
@@ -87,14 +85,12 @@ def write_code(root):
 
 
 def at(root, path="src/a.py", last=5):
-    """Write the tagged files, unless they are there, and return the fingerprint of the region of path."""
     if not (root / path).exists():
         write_code(root)
     return judge.fingerprint(root, [Region(REQ_ID, path, 1, last)])
 
 
 def one(result, rule):
-    """Return the one finding of a rule in a judge run."""
     (found,) = [each for each in result.findings if each.rule == rule]
     return found
 
@@ -112,7 +108,6 @@ def stub(tmp_path, data):
 
 
 def files_index(root, files, covered=None):
-    """Write files under root, and return the index of the specs and the code that the tool reads from them."""
     write_all(root, files)
     if covered is None:
         covered = [("src/a.py", 4, 5), ("src/b.py", 1, 2)]
@@ -124,7 +119,6 @@ def over(kind, fingerprint, reason, number=FIRST_OVERRIDE_LINE):
 
 
 def overridden(*written):
-    """Return the index of the requirement with the overrides written under its statement."""
     return index(items=(replace(GREET_ITEM, overrides=written), PROSE_ITEM))
 
 
@@ -143,8 +137,6 @@ GREET = {"implemented": answer(), "tested": answer(file="tests/a.py")}
 
 
 class Counting:
-    """A model that counts the questions put to it, and answers the change question with `says`."""
-
     def __init__(self, model, says=False):
         """Wrap model, keeping its id."""
         self.id, self.model, self.says = model.id, model, says
@@ -161,7 +153,6 @@ class Counting:
 
 
 def compared(old, new):
-    """Return what `Counting.changes` holds after the change question about old and new."""
     return str(new.id), judge.change_text(old, new)
 
 
@@ -174,7 +165,6 @@ def rules(result):
 
 
 def cli_result(payload, **metadata):
-    """Wrap a structured answer in the CLI's noninteractive success envelope."""
     return {"type": "result", "subtype": "success", "is_error": False, "structured_output": payload, **metadata}
 
 
@@ -223,8 +213,6 @@ class FakeClaude:
     sdk: Mock
 
     def configure(self, *responses, status=_LOGIN, status_code=0, code=0, delay=0, stderr=""):
-        """Supply full envelopes or raw output. Repeat the last response without clearing the process log."""
-
         def encoded(data):
             return data if isinstance(data, str) else json.dumps(data)
 

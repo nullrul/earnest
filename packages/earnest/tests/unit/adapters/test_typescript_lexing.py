@@ -1,5 +1,3 @@
-"""Tests for how the TypeScript adapter tells comments and test calls from the rest of a file."""
-
 import time
 
 import pytest
@@ -70,7 +68,6 @@ def test_in_a_tsx_file_a_mismatched_closing_tag_hides_no_comment():
     assert comments(text, jsx=True) == [(1, "// one"), (3, TAG)]
 
 
-# The lines that hold code decide which tags share the tests below them.
 # [utest->earnest-req-143]
 def test_a_leading_blank_line_is_counted_before_the_first_line_of_code():
     assert typescript.code_lines("\nlet x = 1;\n") == frozenset({2})
@@ -115,8 +112,6 @@ def test_a_test_file_cut_off_inside_a_call_keeps_the_calls_above(after):
     assert (1, 1, "test") in typescript.declarations(f'test("a", f);\n{after}')
 
 
-# Each test below reads the comment lines that test tags are read from. A comment that is missed, or read where there is
-# none, is a broken link reported wrongly or not at all.
 # [utest->earnest-req-144]
 def test_a_tag_keeps_its_line_after_a_leading_blank_line():
     assert typescript.scan(f"\n{TAG}\n") == (Line(2, TAG),)
@@ -502,7 +497,6 @@ def test_in_a_tsx_file_a_tag_in_an_attribute_over_two_lines_is_reported():
     assert unread(text, jsx=True) == [(2, LOST)]
 
 
-# Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
     "code",

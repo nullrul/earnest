@@ -72,21 +72,18 @@ FIRST, SECOND, THIRD = "shop-req-1", "shop-req-2", "shop-req-3"
 
 
 def errors(check: Check) -> list[tuple[str, tuple[str, int], str]]:
-    """Return each error's rule, file and line, and message."""
     return [
         (row["ruleId"], located(row), row["message"]["text"]) for row in check.result.results if row["level"] == "error"
     ]
 
 
 def failing(check: Check) -> list[tuple[str, tuple[str, int]]]:
-    """Return the owner and location of each finding, which must all be errors of the mutation check."""
     found = check.result.results
     assert {row["ruleId"] for row in found} <= {"earnest/evidence-failed"}, check.result.err
     return [(obs["subject"], located(row)) for row in found for obs in row["properties"]["observations"]]
 
 
 def passed(check: Check, levels: dict[str, str]) -> bytes:
-    """Require a completed, saved check with these levels, and return its assessment."""
     assert check.result.code == 0, check.result.err
     assert check.result.levels == levels
     assert check.writes == 1
@@ -95,15 +92,11 @@ def passed(check: Check, levels: dict[str, str]) -> bytes:
 
 
 def incomplete(check: Check, previous: bytes) -> None:
-    """The campaign started but gave no verdict: exit 2, an explanation, no report and the earlier assessment."""
     assert check.result.code == 2, check.result.err
     assert check.result.mutations == 1
     assert "incomplete" in check.result.err
     assert not check.result.out
     unsaved(check, previous)
-
-
-# earnest-scn-132
 
 
 @given(
@@ -168,8 +161,6 @@ def cart_repaired(project, capsys):
     assert (SECOND, CART, 14) in repeat.outcomes(1)
     assert not repeat.outcomes(0)
 
-
-# earnest-scn-133
 
 DUE = "src/due.ts"
 DUE_SOURCE = """export function due(goods: number): number {
@@ -253,13 +244,8 @@ def campaign_incomplete(attempts):
         incomplete(attempt, attempt.result.before)
 
 
-# earnest-scn-134
-
-
 @given("the repo maintainer links passing Python and TypeScript tests to one requirement", target_fixture="mixed")
 def one_owner(tmp_path) -> Callable[..., JestProject]:
-    """Return a builder of the project, with the strength of the test of each language."""
-
     def build(name: str, python: str = "strong", jest: str = "strong") -> JestProject:
         project = JestProject(tmp_path / name)
         project.write(
@@ -329,8 +315,6 @@ def both_languages(omitted):
     assert not complete.outcomes(0)
 
 
-# earnest-scn-135
-
 FIRST_BINDING, SECOND_BINDING = "tests/negative.steps.test.ts", "tests/positive.steps.test.ts"
 
 
@@ -372,8 +356,6 @@ def both_stale(linted):
 def lint_reads_files(project, linted):
     file_only(linted, project[1])
 
-
-# earnest-scn-136 and earnest-scn-138
 
 BOTH_BRANCHES = 'test("labels numbers"'
 
@@ -497,9 +479,6 @@ def failure_stops(broken):
         assert len(check.originals) == 1
 
 
-# earnest-scn-137
-
-
 @given(
     "the repo maintainer links two Jest cases and matching feature scenarios to opposite branches through a helper",
     target_fixture="project",
@@ -514,7 +493,6 @@ def checked_twice(project, capsys):
 
 
 def own_branches(project: JestProject, check: Check) -> None:
-    """Each tagged test and each scenario runs the shared lines and one branch of the original file."""
     for case, branch in ((NEGATIVE_CASE, 6), (POSITIVE_CASE, 8), (NEGATIVE_ROW, 6), (POSITIVE_ROW, 8)):
         assert check.hits(case.node(project.root)) == {(SIGN, 4), (SIGN, 5), (SIGN, branch)}, case.call
 
@@ -561,8 +539,6 @@ def reversed_order(tmp_path, capsys):
     order = list(dict.fromkeys(phase.node for phase in check.measured.phases))
     assert order.index(POSITIVE_CASE.node(project.root)) < order.index(NEGATIVE_CASE.node(project.root))
 
-
-# earnest-scn-139
 
 OPTIONAL = """test.skip("labels a fraction", () => {
   expect(labelled(0.5)).toBe("label: positive");
@@ -638,8 +614,6 @@ def optional_allowed(project, capsys):
     restore_required(disposable)
     passed(disposable.check(capsys), {FIRST: "evidenced", SECOND: "evidenced"})
 
-
-# earnest-scn-140
 
 OUTLINE = """Feature: Signs
 
@@ -724,9 +698,6 @@ def example_stops(complete, unfinished):
     stopped(unfinished, 1, complete.result.after)
 
 
-# earnest-scn-141
-
-
 @given(
     "the coding agent has a passing Jest case with no production hits and a sibling that reaches production",
     target_fixture="project",
@@ -781,9 +752,6 @@ def measurement_stops(project, attempts):
         stopped(check, 1 if kind == "empty" else 2, project[2])
 
 
-# earnest-scn-142
-
-
 @given("the CI pipeline has a TypeScript project with a saved assessment", target_fixture="project")
 def saved_project(tmp_path, capsys):
     project = sign_project(tmp_path)
@@ -833,8 +801,6 @@ def links_checked(project, attempts, capsys, tmp_path):
     file_only(unlinked, previous)
 
 
-# earnest-scn-143
-
 LOOPED = """// [utest->shop-req-1]
 for (const value of [-1, -2]) {
   test("labels a negative number", () => {
@@ -879,8 +845,6 @@ def location_stops(project, attempts):
         assert len(check.originals) == 1
         stopped(check, 2, project[1])
 
-
-# earnest-scn-383
 
 FIT_SOURCE = "export function fit(value: number): number {\n  return value + 1;\n}\n"
 FIT_IMPORT = 'import { fit } from "../src/unit";\n'

@@ -16,7 +16,6 @@ def lines_of(repo, path):
 
 
 def files_of(overlay):
-    """Return the paths of the files an overlay of seeded-change lays over the project."""
     root = FIXTURES / "seeded-change" / overlay
     paths = (path for path in root.rglob("*") if path.is_file() and path.suffix != ".pyc")
     return sorted(path.relative_to(root).as_posix() for path in paths)
@@ -73,9 +72,6 @@ def test_the_base_holds_the_m3_seeds(fixture_repo):
     ]
 
 
-# The M4 overlay: `override/`.
-
-
 def test_the_override_overlay_holds_the_seeded_lines(fixture_repo):
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
     assert files_of("override") == [REQUIREMENTS]
@@ -111,8 +107,6 @@ def test_canned_verdicts_answer_the_three_questions():
     }
 
 
-# The M5 overlay: `evidence/` over the base.
-
 EVIDENCE_FILES = ["src/checkout/auth.py", "tests/test_auth.py"]
 EVIDENCE_TESTS = {
     2: "from checkout.auth import audit_lockout, count_failed_logins, lockout_message",
@@ -137,7 +131,6 @@ EVIDENCE_CODE = {
 
 
 def assert_lines(repo, path, expected):
-    """Assert the lines of path at expected's numbers."""
     lines = lines_of(repo, path)
     assert {n: lines[n - 1] for n in expected} == expected
 

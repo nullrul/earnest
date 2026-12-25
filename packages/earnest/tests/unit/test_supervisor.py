@@ -1,5 +1,3 @@
-"""Decide local attempts through supervise, replacing only the three child processes."""
-
 import json
 import os
 import select
@@ -518,8 +516,6 @@ def test_relative_validator_input_is_ambiguous_even_if_readable_before_launch(lo
     assert not local.calls
 
 
-# A leader that SIGTERM ends, or that exits at once, and its child, which holds the pipe open. On SIGTERM the child cleans
-# up for a moment and says so, or it ignores the signal.
 _FAMILY = """
 import os, signal, sys, time
 alive, leader_stays, cleans = map(int, sys.argv[1:])
@@ -574,7 +570,6 @@ def test_a_stop_lets_the_group_clean_up_and_leaves_no_process_of_it(local, *, le
 
 @pytest.fixture
 def group(local, monkeypatch):
-    """A child whose leader and last member end at set times of a fake clock, with the signals that its group got."""
     child = Mock(spec=subprocess.Popen, pid=123, args=("worker",), returncode=None)
     state = SimpleNamespace(child=child, now=100.0, leader_ends=100.0, group_ends=100.0, signals=[])
 

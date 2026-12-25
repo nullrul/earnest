@@ -1,6 +1,3 @@
-"""The passing check that a stand-in for the check child reports to the supervisor."""
-
-
 def passing_report(correlation, bound):
     """Return a passing check of the bound plan.
 

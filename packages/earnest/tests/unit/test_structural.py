@@ -1,5 +1,3 @@
-"""Tests for earnest.structural: the ID rules and each requirement's trace level."""
-
 import pytest
 
 from earnest import adapters, specs, structural

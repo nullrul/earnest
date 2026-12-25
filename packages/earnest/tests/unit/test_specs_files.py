@@ -1,5 +1,3 @@
-"""Tests for earnest.specs: which files of a folder the spec reader reads, and when it cannot read the folder (C1)."""
-
 import os
 import signal
 

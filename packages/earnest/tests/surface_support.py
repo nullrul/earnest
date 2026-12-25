@@ -1,5 +1,3 @@
-"""Stand-ins for the command surface and its check: the mutmut run, the output streams and the signal handlers."""
-
 import errno
 import os
 import signal
@@ -23,15 +21,12 @@ def caught(req, path=VALUE, line=2):
 
 @contextmanager
 def mutmut(*mutants):
-    """Stand in for the mutmut run: each requirement with a killed mutant caught it with its own tests."""
     own = {mutant.subject: True for mutant in mutants if mutant.code == 1}
     with patch.object(evidence, "_campaign", return_value=evidence._Found(list(mutants), own)) as campaign:
         yield campaign
 
 
 class Stream:
-    """A stdout or stderr over a file of its own, whose writes or flushes fail on request."""
-
     def __init__(self, path, *, write_error=None, flushes=None):
         """Open the file at path, and set how the writes and flushes fail."""
         self.file = os.open(path, os.O_WRONLY | os.O_CREAT)
@@ -61,7 +56,6 @@ class Stream:
 
 
 def default_handlers():
-    """Start from the handlers a fresh Python process has, and put the test runner's own back."""
     numbers = [getattr(signal, name) for name in SIGNALS]
     before = [signal.signal(number, signal.SIG_DFL) for number in numbers]
     yield numbers
@@ -70,7 +64,6 @@ def default_handlers():
 
 
 def raise_if_handled(number):
-    """Send this process the signal, and fail the test where no handler would unwind the run."""
     # without this look, a missing handler would end the test run itself
     if signal.getsignal(number) is not signal.default_int_handler:
         pytest.fail(f"{signal.Signals(number).name} would end the process without unwinding")

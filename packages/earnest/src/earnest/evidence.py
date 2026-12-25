@@ -1,5 +1,3 @@
-"""Evidence: the linked pytest and Jest tests and the changes `earnest check` runs, and what they leave in the record."""
-
 import ast
 import configparser
 import contextlib
@@ -51,14 +49,14 @@ RUN_TIMEOUT = 900
 ORIGINAL_TIMEOUT = 4 * 60 * 60
 MUTATION_TIMEOUT = 4 * 60 * 60
 SURVIVOR_LIMIT = 20  # this many survivors fail a requirement as surely as all of them, and each reruns all its tests
-_POLL = 0.5  # seconds between two looks at a mutation run or at the original run
+_POLL = 0.5
 # The names of the runs' temporary folders. A Unix socket below tmp_path has a short limit on its path. A campaign's
 # pytest folders reach `pytest-10` and beyond, so its name stays at least 3 characters shorter than the original run's.
 # Else a path that just fits in the original run fails under a mutation, and counts as a detected mutation.
 ORIGINAL_PREFIX = "earn-"
 CAMPAIGN_PREFIX = "m-"
 _TEST_TYPES = frozenset({"utest", "itest"})
-_MEASURED = adapters.TYPESCRIPT | {".py"}  # the suffixes of the code that a mutation run can change
+_MEASURED = adapters.TYPESCRIPT | {".py"}
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
@@ -127,7 +125,6 @@ _INCOMPLETE: dict[int | None, str] = {
 
 
 def _environment() -> dict[str, str]:
-    """Return Earnest's environment less the variables of a test run already going, for the runs Earnest starts."""
     return {name: value for name, value in os.environ.items() if not name.startswith(_INHERITED)}
 
 
@@ -169,11 +166,7 @@ _SETTINGS = {"pytest": {"folder"}, "mutation": {"workers", "time_limit"}}
 
 
 def settings(root: Path) -> Settings:
-    """Read `earnest.toml`, whose absence leaves every setting at its default. No setting changes an evidence rule.
-
-    Raises:
-        EvidenceError: the file is a link, cannot be read, holds another setting, or a setting has a wrong value.
-    """
+    """Read `earnest.toml`, whose absence leaves every setting at its default. No setting changes an evidence rule."""
     if (root / adapters.SETTINGS).is_symlink():  # a dangling one would else count as no file
         _refuse_setting("it must be a file of its own, not a link")
     try:
@@ -210,20 +203,12 @@ def _named_folder(root: Path, name: object) -> str:
 
 
 def test_folder(root: Path) -> str:
-    """Return the folder in which the project runs pytest, relative to root, and `.` when `earnest.toml` names none.
-
-    Raises:
-        EvidenceError: a setting is wrong, as for `settings`.
-    """
+    """Return the folder in which the project runs pytest, relative to root, and `.` when `earnest.toml` names none."""
     return settings(root).folder
 
 
 def within(folder: str, name: str) -> str:
-    """Name a file or a case from the test folder, for a tool that runs there.
-
-    Raises:
-        EvidenceError: the file lies outside the folder, where mutmut cannot change it.
-    """
+    """Name a file or a case from the test folder, for a tool that runs there."""
     if folder == ".":
         return name
     local = name.removeprefix(f"{folder}/")
@@ -235,11 +220,7 @@ def within(folder: str, name: str) -> str:
 
 
 def verify_mutable(root: Path, index: Index, levels: Mapping[str, str]) -> None:
-    """Refuse measured code outside the test folder before the judge is asked, since no mutation check can follow.
-
-    Raises:
-        EvidenceError: a file that mutmut would have to change lies outside the folder.
-    """
+    """Refuse measured code outside the test folder before the judge is asked, since no mutation check can follow."""
     folder = test_folder(root)
     found = measured_code(index, levels, {".py"}).values()
     for path in sorted({region.path for _, code in found for region in code}):
@@ -315,27 +296,19 @@ def _process(
 
 
 def tagged_tests(root: Path, index: Index, keys: Collection[tuple[str, int]]) -> list[str]:
-    """Return the pytest node ids of the test functions in the regions of the test tags that name one of keys.
-
-    Only Python test files give node ids: a `def test…` at the top of the file, or in a `class Test…`.
-    """
+    """Return the pytest node ids of the test functions in the regions of the test tags that name one of keys."""
     return sorted(
         {node for link, nodes in _test_tags(root, index, keys) if link.path.endswith(".py") for node in nodes}
     )
 
 
 def jest_nodes(index: Index, keys: Collection[tuple[str, int]] | None = None) -> list[str]:
-    """Return the Jest node names of the tagged tests, from the calls the index holds, for all requirements or keys.
-
-    Raises:
-        EvidenceError: a tagged region has a call that names no fixed test, such as `it.each`.
-    """
+    """Return the Jest node names of the tagged tests, from the calls the index holds, for all requirements or keys."""
     tags = _tag_regions(index, _req_keys(index) if keys is None else keys)
     return sorted({node for link, last in tags for node in _declared_ids(index, link, last)})
 
 
 def _test_tags(root: Path, index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, list[str]]]:
-    """Yield each test tag that names one of keys, with the nodes of the pytest or Jest tests in its region."""
     read = cache(partial(_test_file, root))  # one pass reads and parses a file once, the next one sees its changes
     for link, last in _tag_regions(index, keys):
         if link.path.endswith(".py"):
@@ -360,9 +333,8 @@ def _declared_ids(index: Index, link: Link, last: int) -> list[str]:
 
 
 def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, int]]:
-    """Yield each test tag that names one of keys, with the last line of its region."""
     for link in index.links:
-        item = index.resolutions[link.target].item  # none for a tag that names another project than its number's item
+        item = index.resolutions[link.target].item
         if link.type not in _TEST_TYPES or item is None or item.id.key not in keys:
             continue
         for region in index.regions_at(link.path, link.line):
@@ -371,7 +343,6 @@ def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tu
 
 
 def _test_file(root: Path, path: str) -> tuple[str, list[int], ast.Module | None]:
-    """Return a test file's text, empty if unreadable, Git's number of each of its lines, and its tree, if ast can."""
     try:
         text = (root / path).read_bytes().decode("utf-8-sig", errors="replace")
     except OSError:
@@ -410,7 +381,7 @@ def _tests(body: Iterable[ast.stmt], lines: Collection[int]) -> list[str]:
 def _scanned_ids(path: str, lines: Sequence[str], first: int, last: int) -> list[str]:
     found: list[str] = []
     owner: str | None = None
-    body: str | None = None  # the indentation of the class body, from its first line
+    body: str | None = None
     for number, text in enumerate(lines, 1):
         indent = text[: len(text) - len(text.lstrip(" \t"))]
         if text.strip() and not indent:
@@ -442,7 +413,7 @@ class RequiredCase:
     node: str | None
     pair: BddPair | None = None
     example: BddExample | None = None
-    missing_scenario: str = field(default="", compare=False)  # Label an absent match without binding an execution.
+    missing_scenario: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -594,7 +565,6 @@ def _bdd_failures(
     empty: dict[Id, set[str]],
     outcomes: list[CaseOutcome],
 ) -> Iterator[Finding]:
-    """Check each expected example against its exact execution, including the full parameter suffix."""
     nodes = _bdd_bindings(measured.index)
     for position, case in enumerate(required):
         pair = case.pair
@@ -816,10 +786,7 @@ def tool() -> str | None:
 def measured_code(
     index: Index, levels: Mapping[str, str], suffixes: Collection[str]
 ) -> dict[str, tuple[Item, list[Region]]]:
-    """Return each requirement that levels has as traced and that covers code in a file with one of suffixes.
-
-    With its covered regions in such files. This is what a run of those languages changes.
-    """
+    """Return each requirement that levels has as traced and that covers code in a file with one of suffixes."""
     found = {}
     for req, (item, code) in _covered(index).items():
         kept = [region for region in code if PurePosixPath(region.path).suffix in suffixes]
@@ -829,7 +796,6 @@ def measured_code(
 
 
 def _covered(index: Index) -> dict[str, tuple[Item, list[Region]]]:
-    """Return each `req` the index defines that has covered code, with all its covered regions."""
     return {
         str(item.id): (item, list(code))
         for item in index.defined.values()
@@ -838,7 +804,6 @@ def _covered(index: Index) -> dict[str, tuple[Item, list[Region]]]:
 
 
 def _reached(index: Index, levels: Mapping[str, str]) -> dict[str, tuple[Item, list[Region]]]:
-    """Return as `_covered` does each `req`, traced or not, with code in a file that a run over levels changes."""
     traced = measured_code(index, levels, _MEASURED).values()
     files = {region.path for _, code in traced for region in code}
     return {req: held for req, held in _covered(index).items() if any(region.path in files for region in held[1])}
@@ -942,7 +907,6 @@ def _python_campaign(
     *,
     every: bool,
 ) -> _Found:
-    """Mutate the Python code of all requirements in one fresh copy that still matches the original inputs."""
     if not selected:
         return _Found()
     index = source.index
@@ -1046,10 +1010,7 @@ def _jest_outcomes(
     *,
     first: bool = False,
 ) -> "dict[jest_runner.Site, Mutant]":
-    """Try these changes under one requirement's cases, and require exactly one outcome for each.
-
-    With first, the changes after the first detected one are not tried.
-    """
+    """Try these changes under one requirement's cases, and require exactly one outcome for each."""
     if not sites:
         return {}
     found = jest_runner.campaign(jest, req, nodes, sites, first=first)
@@ -1064,7 +1025,6 @@ def _jest_outcomes(
 
 
 def _owned_jest_nodes(index: Index, item: Item) -> list[str]:
-    """Select the owner's tagged Jest cases and its matched feature executions."""
     examples = {case.node for case in index.bdd_nodes if case.owner == item.id and jest_runner.is_node(case.node)}
     return sorted(examples.union(jest_nodes(index, [item.id.key])))
 
@@ -1078,7 +1038,7 @@ def verify_tools(root: Path, measured: Measurement) -> None:
 class _Effort(NamedTuple):
     """How a mutation run goes about its mutants. None of it changes a requirement's result or what detects a mutant."""
 
-    folder: str = "."  # the test folder, from which the run names its files
+    folder: str = "."
     limit: int = 0  # a requirement has failed once this many mutants without a mark survive, or never before the end
     workers: int = 1
     time_limit: int = MUTATION_TIMEOUT
@@ -1091,7 +1051,7 @@ class _Selection:
 
     nodes: tuple[str, ...]
     exact: frozenset[str]
-    pythonpath: tuple[str, ...] = field(default=(), compare=False)  # where the mutation run imports from
+    pythonpath: tuple[str, ...] = field(default=(), compare=False)
     effort: _Effort = field(default=_Effort(), compare=False)
 
 
@@ -1159,7 +1119,7 @@ def _excluded(source: str) -> list[int]:
     lines = source.split("\n")
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT and re.search(_NO_COVER, token.string):
-            lines[token.start[0] - 1] += mark  # still within the comment
+            lines[token.start[0] - 1] += mark
     parser = PythonParser(text="\n".join(lines), exclude=mark)
     with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
         parser.parse_source()
@@ -1250,7 +1210,6 @@ def _unchecked(
 
 
 def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
-    """Select the owner's tagged cases and each verified BDD example exactly once."""
     tagged = set(tagged_tests(root, index, [owner.key]))
     examples = {case.node for case in index.bdd_nodes if case.owner == owner and not jest_runner.is_node(case.node)}
     # A tag can also cover a BDD function. Selecting its whole group would repeat the exact rows.
@@ -1259,7 +1218,6 @@ def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
 
 
 def _targets(copy: Path, req: str, files: Sequence[str]) -> dict[str, tuple[str, list[Mutant]]]:
-    """Predict what mutmut makes of each file: the text it writes, and all its mutants, none of them tried yet."""
     done = _process([sys.executable, "-I", "-c", _TARGETS, *files], copy, _environment())
     if done is not None and done.returncode == 0:
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError):
@@ -1275,8 +1233,6 @@ def _inside(mutant: Mutant, regions: Iterable[Region]) -> bool:
 
 
 class _Part(NamedTuple):
-    """One mutmut process with its own copy of the tree and the names of the mutants it tries."""
-
     copy: Path
     observer: Path
     names: frozenset[str]
@@ -1293,7 +1249,6 @@ class _Lines:
 
     @classmethod
     def of(cls, mutants: Sequence[Mutant], owners: Mapping[str, _Owner], effort: _Effort) -> "_Lines":
-        """Apply the one rule of `_inside` to each mutant and requirement."""
         lines, counts = {}, {}
         places: dict[tuple[str, int], list[str]] = {}
         for mutant in mutants:
@@ -1308,13 +1263,10 @@ class _Lines:
         return cls(lines, counts)
 
     def survivors(self, mutants: Iterable[Mutant]) -> Counter[str]:
-        """Count the survivors without a mark of each requirement."""
         return Counter(req for each in mutants if each.code in _SURVIVING for req in self.counts[each.key])
 
 
 class _Try(NamedTuple):
-    """One run of a mutant with tests of these requirements, which counts for them."""
-
     name: str
     reqs: frozenset[str]
     code: int
@@ -1329,7 +1281,7 @@ def _campaign(tree: Path, owners: Mapping[str, _Owner], selection: _Selection) -
     measured = [req for req, owner in owners.items() if owner.regions]
     label = _named(measured)
     files = sorted({region.path for req in measured for region in owners[req].regions})
-    plugin = f"earnest_observer_{uuid4().hex}"  # a name that no project file has
+    plugin = f"earnest_observer_{uuid4().hex}"
     _configure(copy, files, selection.nodes, ("-p", plugin))
     targets = _targets(copy, label, files)
     held = _Lines.of([each for _, mutants in targets.values() for each in mutants], owners, selection.effort)
@@ -1355,7 +1307,6 @@ def _campaign(tree: Path, owners: Mapping[str, _Owner], selection: _Selection) -
 
 
 def _named(reqs: Sequence[str]) -> str:
-    """Name the requirements of a run in a message, or only the first ones of many."""
     shown = 3
     more = f" and {len(reqs) - shown} more" if len(reqs) > shown else ""
     return ", ".join(reqs[:shown]) + more
@@ -1375,7 +1326,6 @@ def _require_reasons(found: Sequence[Mutant], held: _Lines, limit: int) -> None:
 
 
 def _tries(part: _Part) -> list[_Try]:
-    """Read which requirement's tests ran on which mutant, and how each run ended."""
     try:
         rows = (part.observer / "tries").read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:  # no test reaches any mutant of this part
@@ -1438,7 +1388,6 @@ def _parts(
     holders: tuple[Mapping[str, _Owner], _Lines],
     selection: _Selection,
 ) -> list[_Part]:
-    """Split the mutants over the workers, and give each worker a tree that no other one writes to."""
     effort = selection.effort
     owners, held = holders
     shares = _shares(wanted, effort.workers)
@@ -1484,12 +1433,7 @@ def _parts(
 
 
 def _mutate(parts: Sequence[_Part], req: str, files: Sequence[str], time_limit: float) -> None:
-    """Run the parts side by side until all are done. The first one that fails or takes too long stops the others.
-
-    Raises:
-        EvidenceError: a mutmut ended with an error, finished no test and no mutant for `RUN_TIMEOUT` seconds, or all
-            of them together took more than time_limit seconds.
-    """
+    """Run the parts side by side until all are done. The first one that fails or takes too long stops the others."""
     started = time.monotonic()
     children: list[subprocess.Popen[bytes]] = []
     with contextlib.ExitStack() as folders:  # around the `finally`, so the processes end before their folders go
@@ -1533,7 +1477,6 @@ def _end(child: subprocess.Popen[bytes]) -> None:
 
 
 def _last_lines(output: Path) -> str:
-    """Quote the end of what a failed run wrote, or nothing if it wrote nothing."""
     with output.open("rb") as file:
         file.seek(max(0, output.stat().st_size - 2000))
         text = file.read().decode(errors="replace").replace("\r\n", "\n")
@@ -1619,7 +1562,7 @@ def _project_paths(root: Path, *, inputs_only: bool = False, scope: str = "main"
             or folder.name in {"node_modules", "__pycache__"}
             or folder in mutmut  # a hand-run's results, whose mtimes would let mutmut reuse them
             or adapters.is_virtual_environment(folder)
-            or (folder / ".git").exists()  # a checkout of its own
+            or (folder / ".git").exists()
             or (folder / "CACHEDIR.TAG").is_file()
         )
 
@@ -1788,7 +1731,6 @@ def junit_suite(report: Path) -> ET.Element:
 
 
 def _variants(copy: Path, path: str, text: str, keys: Sequence[str], req: str) -> list[Mutant]:
-    """Return each mutant in the text that mutmut makes of path, with its change and its line in the original."""
     variants, lines = _functions(text), text.split("\n")
     original = _functions((copy / path).read_text(encoding="utf-8"))
     # mutmut 3.8 qualifies each name with its module and encodes the class in the method name.
@@ -1844,7 +1786,6 @@ def _code(code: object) -> int | None:
 
 
 def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
-    """Return the functions of a module, and the methods of its classes as `Class.method`, by name."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
     tree = parsed(text)
     for node in tree.body:
@@ -1858,7 +1799,6 @@ def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
 
 
 def _function(key: str) -> tuple[str, str]:
-    """Return the name of the function that a mutant's key names, as `Class.method` for a method, and its `Class.`."""
     base = key.rpartition(".")[2].rpartition("__mutmut_")[0]
     if base.startswith(f"x{_CLICK}"):  # a method, `x<click>Class<click>method`
         owner, method = base[2:].split(_CLICK)  # mutmut refuses a name that holds its separator
@@ -1891,20 +1831,11 @@ def _line(change: Change) -> int:
     The offset is that of the first line where both versions differ, so comments above a `def` never shift it.
     """
     unchanged, changed = change.original.split("\n"), change.mutated.split("\n")
-    return change.first + len(list(takewhile(bool, map(eq, changed, unchanged))))  # the lines that both start with
+    return change.first + len(list(takewhile(bool, map(eq, changed, unchanged))))
 
 
 def evidence_failed(root: Path, index: Index, found: Evidence) -> list[Finding]:
-    """Return the `evidence-failed` findings of an evidence result, by the Region rule and mutmut's statuses.
-
-    Report one survivor finding per line and requirement whose measured code holds it, since no linked test caught it,
-    with the line that marks each as equivalent, or why its mark does not count. A requirement whose run stopped early
-    always gets a finding that counts the mutants it left. So does one whose own tests caught nothing that others did.
-    A failing tagged test raises a finding at its tag against the requirement the tag names.
-
-    Raises:
-        EvidenceError: a mutant's status says the mutmut run is incomplete, or mutmut gave a code it does not list.
-    """
+    """Return the `evidence-failed` findings of an evidence result, by the Region rule and mutmut's statuses."""
     return [
         *_mutant_findings(counted(index, found.mutants), found.doubts),
         *_untried_findings(found.mutants),
@@ -1945,7 +1876,6 @@ def entries(
 
 
 def _verified_key(source: "_KeyInputs", item: Item, expected: Mapping[str, object]) -> None:
-    """Check that the campaign copy and the final work tree still match the original inputs."""
     with contextlib.suppress(FileNotFoundError):
         if source.key(item) == expected:
             return
@@ -1974,7 +1904,7 @@ class _Binding(NamedTuple):
 
 
 _BAD_BINDING = "evidence: missing or incompatible BDD binding for the current scenarios"
-_ROW = {"scenario": str, "example": int, "feature": str, "node": str, "paths": list, "digest": str}  # a saved binding
+_ROW = {"scenario": str, "example": int, "feature": str, "node": str, "paths": list, "digest": str}
 # What reading a saved claim of any shape can raise. It makes that claim count for nothing.
 _MALFORMED = (EvidenceError, OSError, KeyError, TypeError, AttributeError)
 
@@ -2127,7 +2057,6 @@ class _KeyInputs:
         saved: list[_Binding] | None = None,
         pool: Collection[str] | None = None,
     ) -> dict[str, object]:
-        """Compute the detection key from measured rows or a complete set of file-only history claims."""
         rows = _bindings(self.index, item, saved)
         if code is None:
             code = judge.regions(self.index, item, judge.KINDS["implemented"])
@@ -2186,10 +2115,7 @@ def keys(
     recorded: Mapping[str, Any],
     version: int,
 ) -> dict[str, dict[str, object]]:
-    """Rehash current files at the measured locations of the saved evidence, for lint.
-
-    recorded is the judge's slot, and version the record's. A recorded mark stands while its mark and answer do.
-    """
+    """Rehash current files at the measured locations of the saved evidence, for lint."""
     if not held:
         return {}
     source = _KeyInputs(root, index, tool())
@@ -2261,7 +2187,6 @@ def merged(
 
 
 def _killed(code: Sequence[Region], found: Evidence, req: str) -> bool:
-    """Return whether linked tests detected a mutation within the requirement's own measured regions."""
     return any(each.code in _KILLED and each.subject == req and _inside(each, code) for each in found.mutants)
 
 
@@ -2270,10 +2195,7 @@ def evidenced(
     held: Mapping[str, Mapping[str, object]],
     current: Mapping[str, Mapping[str, object]],
 ) -> dict[str, str]:
-    """Return lint's levels with each traced requirement raised to evidenced whose entry passed under its current key.
-
-    current gives each requirement's key in the work tree, as `keys` does; an entry under any other key is stale.
-    """
+    """Return lint's levels with each traced requirement raised to evidenced whose entry passed under its current key."""
 
     def counts(req: str) -> bool:
         entry = held.get(req, {})
@@ -2301,11 +2223,7 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
 
 
 def counted(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
-    """Return the survivors that count against their requirement: those within its measured code.
-
-    Raises:
-        EvidenceError: a mutant's status says that the campaign is incomplete.
-    """
+    """Return the survivors that count against their requirement: those within its measured code."""
     code = _covered(index)
     return [each for each in _surviving(mutants) if each.subject in code and _inside(each, code[each.subject][1])]
 
@@ -2340,7 +2258,6 @@ def _untried_findings(mutants: Iterable[Mutant]) -> list[Finding]:
 
 
 def _own_findings(found: Evidence) -> list[Finding]:
-    """Fail each requirement that rests on the tests of others alone, at the first line where they caught a mutant."""
     findings = []
     for req in sorted(req for req, caught in found.own.items() if not caught):
         places = [(each.path, each.line) for each in found.mutants if each.subject == req and each.code in _KILLED]
@@ -2357,7 +2274,6 @@ def _short(mutant: Mutant) -> str:
 
 
 def _shown(mutant: Mutant, doubt: str | None) -> str:
-    """Show what a survivor changes, and the exact line that marks it or why its mark does not count."""
     before, after = map(judge.escaped, mutant.edit)
     advice = doubt or (
         "if both always behave the same, put this line with your reason into the requirement's text and the judge checks"
@@ -2370,7 +2286,7 @@ def _shown(mutant: Mutant, doubt: str | None) -> str:
 def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[Finding]:
     if not failing:
         return []
-    nearest: dict[tuple[str, tuple[str, int]], Link] = {}  # each failing test and requirement, at its closest tag
+    nearest: dict[tuple[str, tuple[str, int]], Link] = {}
     tagged = _test_tags(root, index, _req_keys(index))
     for link, nodes in sorted(tagged, key=lambda pair: (pair[0].path, pair[0].line)):
         for node in set(nodes) & set(failing):

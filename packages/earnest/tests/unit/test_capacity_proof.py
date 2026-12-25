@@ -1,5 +1,3 @@
-"""Check the capacity proof protocol with an offline process double and independently planned executions."""
-
 import errno
 import hashlib
 import json
@@ -57,7 +55,6 @@ _MISMATCH = "Proof.lean:5:3: error: type mismatch\n"
 
 
 def _hang(monkeypatch, step):
-    """Let the given compiler step run until its caller's own limit stops it, and return what stopped it."""
     run, stopped = subprocess.run, []
 
     def hang(argv, **kwargs):
@@ -371,7 +368,6 @@ def test_a_build_that_never_finishes_has_no_versions_to_bind(tmp_path, monkeypat
 @pytest.mark.parametrize("step", ["--version", "-o", "--stdin"])
 @pytest.mark.parametrize(("seconds", "bound"), [(30, True), (30.5, False)])
 def test_a_lean_step_over_30_seconds_binds_nothing(tmp_path, monkeypatch, step, seconds, bound):
-    """The step takes no real time: the double only says whether it would have ended within the limit it was given."""
     executable, folder = _compiler(tmp_path)
     run = subprocess.run
 
@@ -705,7 +701,6 @@ def test_a_changed_contract_is_refused_until_it_is_validated_and_reviewed_again(
             lean.verify(changed, *args)
         assert str(error.value) == reason
 
-    # Each step of a new approval is missing in turn: the validation, the frozen contract, the review and its record.
     refused("Stale validation evidence for the current inputs or Lean build", evidence, pin, b"changed", frozen)
     fresh = lean.validate(changed, EXPECTED, DECISIONS)
     for contract in (b"approved", b""):
@@ -754,7 +749,6 @@ def test_a_new_contract_validation_needs_both_counterexamples_and_an_exact_candi
     ],
 )
 def test_incomplete_decisions_validate_no_contract(decisions):
-    """Every case needs one answer from each translation, and there must be a case."""
     with pytest.raises(lean.CheckerUnavailableError, match=r"^Expected three rows of 3 boolean decisions from Lean$"):
         lean.validate(_contract(b"changed"), EXPECTED, decisions)
     with pytest.raises(lean.CheckerUnavailableError, match=r"^Expected three rows of 0 boolean decisions from Lean$"):
@@ -859,7 +853,6 @@ def test_observations_without_records_bind_no_result_to_any_case(evidence, kind,
     assert outputs.assess_counter(*evidence) == ([], count + _incomplete(kind, *CASES))
 
 
-# Results count only for a checked build and the five planned cases, each with a test of its own.
 # [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "problem",
@@ -887,7 +880,6 @@ def test_results_without_a_checked_build_or_a_complete_plan_are_bound_to_nothing
     assert outputs.assess_counter(*evidence) == ([], ["Missing counter plan or checked build"])
 
 
-# A failure counts as one only for the attempt and the build that it was observed on.
 # [utest->earnest-req-49]
 # [utest->earnest-req-50]
 @pytest.mark.parametrize("stale", [None, "binding", "build"])
@@ -911,7 +903,6 @@ def test_a_failure_decides_only_against_the_version_that_it_was_observed_on(evid
 
 
 def _with_optional_test(evidence, **change):
-    """Add the record of a skipped test outside the plan, as pytest leaves it for this very attempt and build."""
     plan, proof, behavior = evidence
     bound = {"binding": plan["binding"], "build": proof["build"]}
     phases = {"setup": "passed", "call": "skipped", "teardown": "passed"}
@@ -928,7 +919,6 @@ def test_an_optional_test_that_skips_on_the_checked_build_leaves_its_evidence_co
     assert _with_optional_test(evidence, **change) == ([], [])
 
 
-# A skip is set aside only if its record names this attempt, the checked build and a test that the plan does not bind.
 # [utest->earnest-req-49]
 @pytest.mark.parametrize(
     "change",
@@ -1021,7 +1011,6 @@ def _review(**contract_inputs):
 
 
 REVIEWED, RECORD = _review(spec=b"spec", cases=b"challenges", contract=b"contract")
-# What `_declared` writes to each input: its own name, except for the review of three of them.
 CONTENT = {key: key.encode() for key in INPUTS} | {"review": RECORD}
 
 
@@ -1039,7 +1028,6 @@ GENERATED = {"status": "generated", "source": digest(CANDIDATE)}
 
 
 def _answered(tmp_path, monkeypatch, generated, checked=None, *, submitted=None, artifact=CANDIDATE, edits=None):
-    """Supervise one attempt whose generator, and then whose checker, answers with the given fields or raw result."""
     project, inputs, command = _declared(tmp_path)
     for key, data in (edits or {}).items():
         inputs[key].write_bytes(data)
@@ -1140,7 +1128,6 @@ def test_an_attempt_reads_and_leaves_exactly_the_files_it_names(tmp_path, monkey
 def test_a_contract_change_needs_a_new_validation_and_review_whatever_the_generator_claims(
     tmp_path, monkeypatch, key, bound
 ):
-    """The generator says "verified" each time. Only the review of these exact files lets its proof be checked."""
     before = {"spec": b"spec", "cases": b"challenges", "contract": b"contract"}
     fingerprint, record = _review(**{**before, bound: b"changed"})
 
@@ -1295,7 +1282,6 @@ def test_a_fresh_check_refuses_a_changed_contract_until_its_new_validation_and_r
 
 
 def _unbound(result, status="Incomplete"):
-    """No version of a proof may enter the receipt, and the reason must say why."""
     assert result["status"] == status
     assert [result["versions"][key] for key in PROOF_FIELDS] == [None] * len(PROOF_FIELDS)
     (reason,) = result["reasons"]
@@ -1323,8 +1309,6 @@ def test_a_contract_without_a_current_validation_binds_no_proof(tmp_path, monkey
 
 
 def _raw(change):
-    """Alter the text of an otherwise valid reply."""
-
     def answer(reply):
         text = json.dumps(reply | {"validation": VALIDATED, "proof": GENERATED})
         return 0, change(text).encode()
@@ -1537,7 +1521,6 @@ def test_an_attempt_that_leaves_a_version_open_never_starts(tmp_path, monkeypatc
 
 
 def _verified(tmp_path, behavior="passed"):
-    """Build an attempt that has checked its proof and seen its tests, and is about to write its receipt."""
     _, inputs, command = _declared(tmp_path)
     folder, submitted = tmp_path / "attempt", tmp_path / "Submitted.lean"
     (folder / "out").mkdir(parents=True)
@@ -1597,7 +1580,6 @@ def test_a_late_edit_of_any_bound_file_makes_a_checked_proof_stale_whatever_its_
     assert attempt.finish()["reasons"][0] == "Changed or unavailable versions: counter, spec"
 
 
-# The deadline is part of the bound plan: a checked proof is stale from then on.
 # [utest->earnest-req-48]
 # [utest->earnest-req-50]
 @pytest.mark.parametrize(
@@ -1805,7 +1787,6 @@ def _failed_test(behavior):
     behavior["tests"][1]["call"] = "failed"
 
 
-# The receipt keeps the proof of the checked build, but verifies the attempt only with results of that very build.
 # [utest->earnest-req-49]
 # [utest->earnest-req-50]
 @pytest.mark.parametrize(

@@ -1,5 +1,3 @@
-"""Shared fixtures: fixture projects copied into tmp_path, and the steps that several features use."""
-
 import json
 import os
 import re
@@ -99,7 +97,6 @@ def no_endless_loop_in_a_reader() -> Iterator[None]:
 
 
 def verdicts_file(name, file="judge-verdicts.json"):
-    """Return the path of a fixture's canned-verdicts file."""
     return FIXTURES / name / file
 
 
@@ -120,8 +117,6 @@ _BYTECODE = ("__pycache__", "*.pyc")
 
 @pytest.fixture
 def fixture_repo(tmp_path: Path) -> Callable[[str], Path]:
-    """Return a builder that copies tests/fixtures/<name>, less its overlays and canned verdicts, into tmp_path."""
-
     def build(name: str) -> Path:
         ignore = shutil.ignore_patterns(*_BESIDE, *_BYTECODE)
         return Path(shutil.copytree(FIXTURES / name, tmp_path / name, ignore=ignore))
@@ -131,8 +126,6 @@ def fixture_repo(tmp_path: Path) -> Callable[[str], Path]:
 
 @pytest.fixture
 def files_repo(tmp_path: Path) -> Callable[[dict[str, str]], Path]:
-    """Return a builder that writes the given files into tmp_path / "repo"."""
-
     def build(files: dict[str, str]) -> Path:
         return write_all(tmp_path / "repo", files)
 
@@ -140,7 +133,6 @@ def files_repo(tmp_path: Path) -> Callable[[dict[str, str]], Path]:
 
 
 def lay_over(repo: Path, name: str, overlay: str) -> Path:
-    """Copy a fixture's overlay over repo's files, and return repo."""
     shutil.copytree(FIXTURES / name / overlay, repo, ignore=shutil.ignore_patterns(*_BYTECODE), dirs_exist_ok=True)
     return repo
 
@@ -159,20 +151,17 @@ _GIT_FIXED = {
 
 
 def git(repo: Path, *args: str) -> str:
-    """Run git with args in repo, with no inherited GIT_* variable and no user configuration, and return its stdout."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | _GIT_FIXED
     return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True, check=True).stdout
 
 
 def commit_all(repo: Path) -> Path:
-    """Make repo a new Git repository with all its files in one commit, and return repo."""
     git(repo, "init")
     git(repo, "add", "--all")
     git(repo, "commit", "--message", "fixture")
     return repo
 
 
-# An ID tag such as `@earnest-scn-3` names a scenario in its spec; it is no pytest marker.
 _ID_TAG = re.compile(r"[a-z][a-z0-9-]*-(?:req|scn)-\d+")
 
 
@@ -181,7 +170,6 @@ def pytest_bdd_apply_tag(tag, function):
     return True if _ID_TAG.fullmatch(tag) else None
 
 
-# What each column of a findings table reads from a SARIF result.
 _COLUMNS = {
     "rule": lambda result: result["ruleId"],
     "file": lambda result: located(result)[0],
@@ -191,12 +179,10 @@ _COLUMNS = {
 
 
 def location_cell(location):
-    """Return a SARIF physical location as a `location` cell reads it: `<file>:<line>`."""
     return f"{location['artifactLocation']['uri']}:{location['region']['startLine']}"
 
 
 def _cell(column, text):
-    """Return a table cell as the column reads it: a line as a number."""
     return int(text) if column == "line" else text
 
 
@@ -227,7 +213,6 @@ def agent_runs_lint(repo):
 @when("the agent runs earnest check in the top folder", target_fixture="run")
 @when("the agent runs earnest check on the project with hooks", target_fixture="run")
 def agent_runs_check_offline(repo, monkeypatch):
-    """Run the check with the stub judge of the project's own stub.json."""
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     return run_earnest(repo, "check")
 

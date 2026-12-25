@@ -1,5 +1,3 @@
-"""Steps for tests/features/spec_lint.feature: `earnest lint` over small projects that each scenario builds."""
-
 from shutil import copytree
 from unittest.mock import patch
 
@@ -26,9 +24,6 @@ scenarios("spec_lint.feature")
 
 SPEC = "openspec/specs/orders/spec.md"
 RECORD = ".earnest/assessment.json"
-
-
-# The steps that build a project.
 
 
 @given(
@@ -152,14 +147,10 @@ def only_a_proposal(files_repo):
 
 @given("the coding agent has run earnest check", target_fixture="record_before")
 def agent_has_run_check(repo):
-    """Run the check once, and return the bytes of the record it left, or None when it left none."""
     run = run_earnest(repo, "check")
     assert run.returncode != 2, run.stderr  # the run happened: a tool that cannot run exits 2
     path = repo / RECORD
     return path.read_bytes() if path.exists() else None
-
-
-# What the log and the summary hold.
 
 
 @then("the SARIF log holds no finding")
@@ -218,9 +209,6 @@ def check_after_lint(repo):
     assert lint.returncode == 0, lint.stderr
     assert sarif_run(lint.stdout)["properties"]["traceLevels"] == {"shop-req-1": "traced"}
     return run_earnest(repo, "check")
-
-
-# One direct BDD tag per spec scenario.
 
 
 ORDER_CASE = "tests/shop_scn_1.feature"
@@ -440,9 +428,6 @@ def project_unchanged(tmp_path, read_only_lint):
     _, _, measurements, before = read_only_lint
     assert measurements == 0
     assert snapshot_files(tmp_path, ".") == before
-
-
-# What a code fence or an HTML comment hides from a reader.
 
 
 @given(

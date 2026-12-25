@@ -1,5 +1,3 @@
-"""Tests for earnest.adapters: the folder walk, the adapter picked by suffix, and how a file's bytes are read."""
-
 import os
 
 import pytest
@@ -245,7 +243,6 @@ def test_a_named_pipe_is_not_scanned(tmp_path):
 
 
 def plant(root, *paths):
-    """Write each path under root as a file holding one tag line."""
     for path in paths:
         write(root, path, TAG)
 

@@ -1,5 +1,3 @@
-"""Mark a real surviving mutant in a disposable project, with the offline stub or an isolated fake Claude Code."""
-
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
@@ -42,7 +40,6 @@ def level(found):
 
 
 def survivor(found):
-    """Return the text of the only error, which must be at the comparison."""
     row = only(found, "earnest/evidence-failed")
     assert located(row) == (CODE, LINE)
     assert found.returncode == 1, found.stderr

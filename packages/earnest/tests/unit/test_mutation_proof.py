@@ -1,5 +1,3 @@
-"""Only a failed test of a mutation run detects its mutant, under real pytest and mutmut."""
-
 import os
 import tempfile
 from pathlib import Path

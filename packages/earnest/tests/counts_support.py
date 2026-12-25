@@ -1,5 +1,3 @@
-"""A project in which several requirements run the same small functions."""
-
 import json
 
 from tests.bdd_support import pair

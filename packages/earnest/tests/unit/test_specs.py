@@ -1,5 +1,3 @@
-"""Tests for earnest.specs: how the main specs become requirements and scenarios, one rule at a time (C1 to C4)."""
-
 import re
 
 import pytest
@@ -14,7 +12,6 @@ def read(files_repo, body, **more):
 
 
 def to_write(found):
-    """Return the fixes of the no-id problems: each gives the ID to write."""
     return [problem.fix for problem in found.problems if problem.rule == "no-id"]
 
 
@@ -24,9 +21,6 @@ def summary(found):
 
 def misses(found):
     return [(miss.line, miss.text, miss.fix) for miss in found.near_misses]
-
-
-# A requirement and its scenario.
 
 
 def test_a_requirement_and_its_scenario_become_items_at_their_headings(files_repo):
@@ -49,7 +43,7 @@ def test_a_requirement_holds_the_steps_of_each_scenario_as_written_less_the_blan
         ("- **WHEN** a member acts", "  and waits  ", "- **THEN** the system answers"),
         ("- **WHEN** nobody acts",),
     )
-    assert (first.steps, second.steps) == ((), ())  # the steps belong to the requirement alone
+    assert (first.steps, second.steps) == ((), ())
 
 
 def test_a_scenario_without_an_id_line_gives_its_whole_body_as_steps(files_repo):
@@ -206,9 +200,6 @@ def test_the_words_shall_and_must_count_whole_and_in_capitals(files_repo, statem
     assert not found.items[0].shall
 
 
-# Problems, one row of the table at a time.
-
-
 def test_a_block_with_no_id_is_reported_at_its_heading_with_the_id_to_write(files_repo):
     body = requirement() + requirement(req_id="x", scn_id="y").replace("`x`\n\n", "").replace("`y`\n\n", "")
     found = read(files_repo, body)
@@ -296,9 +287,6 @@ def test_the_word_shall_in_an_override_reason_is_no_statement(files_repo):
     found = read(files_repo, keyed(line).replace("The system SHALL work.", "The system works."))
     assert [problem.rule for problem in found.problems] == ["no-statement"]
     assert len(found.items[0].overrides) == 1
-
-
-# The next free numbers (C2) and the project (C3, C4).
 
 
 def numbered(*numbers, project="shop", kind="req"):
@@ -415,11 +403,7 @@ def test_while_no_id_exists_at_all_the_finding_asks_for_a_name_and_shows_the_for
     assert "`<project>-req-1`" in fix
 
 
-# Needs and Override lines.
-
-
 def keyed(*lines):
-    """Return a requirement with the lines between its statement and its scenario."""
     return requirement().replace(
         "The system SHALL work.\n\n", "The system SHALL work.\n\n" + "".join(f"{line}\n\n" for line in lines)
     )

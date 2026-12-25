@@ -1,7 +1,4 @@
-"""Processes of the tests: whether one has ended, and children of Earnest that never outlive their test.
-
-Each grandchild writes its number to a `pid` file, by which a test waits for it.
-"""
+"""Processes of the tests: whether one has ended, and children of Earnest that never outlive their test."""
 
 import os
 import signal
@@ -22,7 +19,6 @@ def alive(pid):
 
 
 def assert_ended(pid):
-    """Wait up to 5 seconds for the process whose number is in the file pid to end."""
     number = int(pid.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 5
     while alive(number) and time.monotonic() < deadline:
@@ -31,16 +27,11 @@ def assert_ended(pid):
 
 
 def grandchild(pid):
-    """Return a command that starts a sleeping process, writes its number to pid and waits for it."""
     return ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
 
 
 @contextmanager
 def running(script, *args, **options):
-    """Run the script in a Python child that imports the tests' copy of earnest, and kill that child on the way out.
-
-    The options go to `Popen`.
-    """
     child = subprocess.Popen([sys.executable, "-c", script, *args], env=child_env(), **options)
     try:
         yield child

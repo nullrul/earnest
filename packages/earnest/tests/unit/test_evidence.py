@@ -1,5 +1,3 @@
-"""Tests for earnest.evidence: the evidence layer, which runs the tagged tests and mutmut on a copy of the work tree."""
-
 import configparser
 import json
 import re
@@ -207,8 +205,6 @@ def test_a_test_file_too_deep_for_the_parser_is_read_by_its_lines(tmp_path):
     assert tagged_in(tmp_path, text) == ["tests/test_n.py::test_ok"]
 
 
-# The evidence layer: mutmut on a temporary copy of the work tree, after the original run.
-
 EVIDENCE_SPEC = (
     "# pkg Specification\n\n## Purpose\n\nA package.\n\n## Requirements\n\n"
     "### Requirement: A\n\n`shop-req-1`\n\nThe package SHALL do A.\n\n"
@@ -221,15 +217,15 @@ EVIDENCE = {
     "openspec/specs/pkg/spec.md": EVIDENCE_SPEC,
     "src/pkg/__init__.py": "",
     "src/pkg/core.py": (
-        "\n"  # 1
-        "def one():\n"  # 2
-        "    return 1\n"  # 3
+        "\n"
+        "def one():\n"
+        "    return 1\n"
         "\n\n"
-        "class Box:\n"  # 6
-        "    # a comment above the def\n"  # 7
-        "    def size(self, n):\n"  # 8
-        "        x = 1\n"  # 9
-        "        return n + x\n"  # 10
+        "class Box:\n"
+        "    # a comment above the def\n"
+        "    def size(self, n):\n"
+        "        x = 1\n"
+        "        return n + x\n"
     ),
     "src/pkg/other.py": "\ndef other():\n    return 3\n",
     "src/pkg/design.py": "\ndef design():\n    return 4\n",
@@ -274,7 +270,6 @@ def test_the_files_to_mutate_are_the_python_files_of_the_impl_regions_of_traced_
 
 
 def tree(root):
-    """Return the bytes of each file below root, by path."""
     return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
@@ -378,7 +373,6 @@ def test_a_kill_in_one_file_cannot_cover_missing_variants_in_another(files_repo,
         report = results / f"{other}.meta"
         data = json.loads(report.read_text(encoding="utf-8"))
         assert data["exit_code_by_key"] == {"pkg.other.x_other__mutmut_1": 1}
-        # Omit the same file's variants from both outputs of the disposable job.
         (results / other).write_bytes((root / other).read_bytes())
         data["exit_code_by_key"] = {}
         report.write_text(json.dumps(data), encoding="utf-8")
@@ -669,18 +663,16 @@ def test_a_mutmut_under_python_of_another_version_exits_2(files_repo, monkeypatc
     assert calls == []
 
 
-# The region filter and `evidence-failed`.
-
 REGIONS = {
     **EVIDENCE,
     "src/pkg/lines.py": (
         "def free():\n"  # 1, above every tag
-        "    return 0\n"  # 2
+        "    return 0\n"
         "\n\n"
-        "\n"  # 5
-        "\n"  # 6
-        "def both():\n"  # 7
-        "    return 1\n"  # 8
+        "\n"
+        "\n"
+        "def both():\n"
+        "    return 1\n"
     ),
 }
 
@@ -766,9 +758,6 @@ def test_a_failing_tagged_test_raises_evidence_failed_at_its_tag_line(files_repo
     assert found == [("tests/test_core.py", 6, "earnest/evidence-failed", "shop-req-1")]
 
 
-# The evidenced level and the evidence entries of E1.
-
-
 def requirement(found, name):
     return next(item for item in found.defined.values() if str(item.id) == name)
 
@@ -777,7 +766,6 @@ KILLED = (mutant("src/pkg/core.py", 3, 1), mutant("src/pkg/other.py", 3, 1, subj
 
 
 def proven(*mutants):
-    """Return the evidence of a run in which each requirement with a killed mutant caught one itself."""
     own = {each.subject: True for each in mutants if each.code == 1}
     return evidence.Evidence("mutmut 3.8.0", (), mutants, own=own)
 

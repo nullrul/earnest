@@ -7,7 +7,6 @@
 # a speed bump, not a boundary. Not covered: `--head <branch>` / `-R <repo>`, `eval`,
 # `git -C`, and commands built at run time.
 input=$(cat)
-# Fail closed: no jq or non-JSON input blocks.
 r=$(printf '%s' "$input" | jq -r '.tool_input.command // empty') || {
   echo "pre-PR gate: jq missing or input not JSON" >&2
   exit 2
@@ -35,7 +34,6 @@ dirs=("$cwd")
 [[ $c =~ (^|[[:space:]])(-C|--c|--dir)|GIT_(DIR|WORK_TREE)= ]] &&
   block "command changes directory without cd; cd to a literal path"
 nl=$'\n'
-# cd/pushd (keyword optionally quoted), then a target word or none (cd to $HOME).
 cd_re='(^|[^A-Za-z0-9_.-])(cd|pushd|chdir)["'"'"']?([[:blank:]]+("([^"]*)"|'"'([^']*)'"'|([^[:space:];&|()<>]+))|[[:blank:]]*([;&|()<>'"$nl"']|$))'
 end_re="^[[:blank:]]*([;&|()<>$nl]|\$)"
 s=$r

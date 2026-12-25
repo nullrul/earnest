@@ -1,5 +1,3 @@
-"""The exact error, line and name that a selected change gets for each edit that cannot be applied."""
-
 import pytest
 
 from earnest import specs

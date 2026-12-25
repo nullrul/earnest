@@ -1,8 +1,3 @@
-"""What `earnest check` hands from one layer to the next, and what it observes for the supervisor.
-
-pytest really runs the tagged tests. Only `evidence._campaign`, which starts mutmut, is replaced by named mutants.
-"""
-
 import json
 from itertools import count
 from unittest.mock import patch
@@ -38,7 +33,6 @@ SURVIVOR = evidence.Mutant(
 
 
 def checked(capsys, *args):
-    """Run `earnest check` and return its exit code, its SARIF run and its summary."""
     capsys.readouterr()
     code = cli.main(["check", *args])
     out, err = capsys.readouterr()
@@ -70,7 +64,6 @@ def marked(root, line, after=STATEMENT):
 
 
 def equivalent_mark(root):
-    """Mark the survivor of the first requirement, and give the judge's confirmation."""
     marked(root, f"**Equivalent**: {REQ} at {SURVIVOR.fingerprint}, adding zero changes nothing")
     stub(root, REQ, equivalent={SURVIVOR.fingerprint: {"result": "equivalent", "reasoning": WHY}})
 
@@ -220,7 +213,6 @@ def test_a_check_that_no_caller_asks_for_all_mutants_keeps_the_survivor_limit(pr
 
 
 def marked_project(root, capsys):
-    """Mark an equivalent mutant of the first requirement and the code of the second, which has nothing to mutate."""
     write(root, MAIN, main(item(1), item(2, statement="The counter SHALL return its argument.")))
     offline(root, 1, 2)
     write(root, "src/pkg/same.py", "def same(value):\n    return value\n")

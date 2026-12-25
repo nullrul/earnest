@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tests for pre-pr-gate.sh. Run: bash .claude/hooks/test-pre-pr-gate.sh
 set -u
 # Isolate fixtures from the user's git config (gpgsign, hooksPath, ...).
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -14,7 +13,6 @@ mkdir "$plain"
 fresh() { git -C "$1" rev-parse HEAD > "$(git -C "$1" rev-parse --absolute-git-dir)/pre-pr-review"; }
 stale() { echo stale > "$(git -C "$1" rev-parse --absolute-git-dir)/pre-pr-review"; }
 fail=0
-# check NAME EXPECTED_RC JSON
 check() {
   CLAUDE_PROJECT_DIR=$main bash "$gate" <<<"$3" >/dev/null 2>&1; rc=$?
   if [ "$rc" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1 (rc=$rc want $2)"; fail=1; fi

@@ -1,5 +1,3 @@
-"""What `earnest lint` and `earnest check` read with and without `--change`, and what they refuse to run."""
-
 import pytest
 
 from earnest import cli

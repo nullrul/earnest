@@ -60,7 +60,7 @@ _RETIRED = re.compile(r"retired (?P<id>[a-z0-9-]+-req-[1-9][0-9]*): (?P<reason>\
 # pytest's exit codes when it collected tests, met an error in some files, or found none
 _COLLECTED = (0, 2, 5)
 
-type Line = tuple[str, int]  # a file and a line
+type Line = tuple[str, int]
 type Block = tuple[str, int]  # a file and the first line of a statement
 
 
@@ -256,7 +256,6 @@ def split(root: Path, lines: Iterable[Line]) -> tuple[frozenset[Line], ...]:
 def _selected(
     index: Index, left_out: Collection[str]
 ) -> dict[str, tuple[Item, list[Region]]]:
-    """Return the measured Python lines of each traced requirement that is not left out."""
     found = evidence.measured_code(index, structural.traced(index), {".py"})
     return {req: held for req, held in found.items() if req not in left_out}
 
@@ -271,7 +270,7 @@ def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
         name
         for name in evidence._project_paths(
             root
-        )  # the files of the copy that pytest runs in
+        )
         if (path := PurePosixPath(name)).match("test_*.py")
         and path.is_relative_to(folder)
         and "fixtures" not in path.parts
@@ -376,7 +375,6 @@ def _lines(regions: Iterable[Region]) -> set[Line]:
 
 
 def _within(regions: Iterable[Region], lines: Collection[Line]) -> list[Region]:
-    """Cut regions down to these lines."""
     return [
         replace(region, first=line, last=line)
         for region in regions
@@ -492,7 +490,6 @@ def _load[T](path: Path, kind: type[T]) -> T:
 
 
 def _output(name: str, value: str) -> None:
-    """Hand a value to the later jobs of the workflow."""
     if file := os.environ.get("GITHUB_OUTPUT"):
         with Path(file).open("a", encoding="utf-8") as out:
             out.write(f"{name}={value}\n")

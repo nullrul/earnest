@@ -8,7 +8,7 @@ from tests.sarif import read, write
 
 
 KEEP = "import builtins; builtins.result = value()"
-TEARDOWN = "    from pkg.value import value\n    yield\n    assert value() == 1\n"  # the body of a fixture
+TEARDOWN = "    from pkg.value import value\n    yield\n    assert value() == 1\n"
 UNIT = f"{FOLDER}/tests/test_unit.py"
 STEPS = f"{FOLDER}/tests/steps/test_work.py"
 WRONG = "from pkg.value import value\n    if value() != 1:\n        "
@@ -99,7 +99,6 @@ ORDER = {
 
 
 def order_dependent(root, unit, step, code):
-    """Give a project whose cases depend on what ran before them these bodies and more production code."""
     small_package(root)
     write(root, CONFTEST, _SHARED)
     source = f"{FOLDER}/src/pkg/value.py"
@@ -111,7 +110,6 @@ def order_dependent(root, unit, step, code):
 
 
 def order_dependent_rows(root):
-    """Give a project a BDD case whose second row needs the first one, which takes longer."""
     order_dependent(root, f"{_VALUE}value()", "pass", "")
     write(root, f"{FOLDER}/tests/features/work.feature", _ROWS)
     body = f"import time; time.sleep(0.2 if n == '1' else 0)\n    assert n == '1' or ran\n    ran.append(n); {_VALUE}value()"
@@ -125,20 +123,17 @@ def order_dependent_rows(root):
 
 
 def ended_without_failure(root, conftest):
-    """Give a project whose tests check nothing the conftest.py that ends pytest under a mutation."""
     unchecked_project(root, KEEP)
     write(root, CONFTEST, conftest)
     return root
 
 
 def failing_fixture(root, check):
-    """Give a project whose tests check nothing a fixture that holds check for all of them."""
     return ended_without_failure(
         root, f"import pytest\n\n\n@pytest.fixture(autouse=True)\ndef checked(request):\n{check}"
     )
 
 
-# When a test of the project puts the leftover among pytest's shared temporary folders.
 LEFTOVER = {"in every run": "True", "only under a mutation": "'__mutmut_' in os.environ.get('MUTANT_UNDER_TEST', '')"}
 _DEPTH = 1100  # rmtree gives up on it at Python's recursion limit or the limit of open files
 
@@ -170,7 +165,6 @@ DEEP_TREE = {
 
 
 def deep_tree(root, when):
-    """Give a checked project whose unit test passes and, when `when` holds, leaves a deep tree in tmp_path."""
     small_package(root)
     body = f"assert value() == 1\n    import os\n    if {when}:\n        folder = tmp_path\n"
     body += f"        for _ in range({_DEPTH}):\n            folder /= 'd'\n            folder.mkdir()"

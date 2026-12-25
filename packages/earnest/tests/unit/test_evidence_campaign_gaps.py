@@ -1,5 +1,3 @@
-"""What a check or lint reports and keeps around the mutation campaigns, outcomes, findings and keys."""
-
 import os
 import subprocess
 import sys
@@ -163,7 +161,6 @@ def test_a_survivor_leaves_own_detection_open_unless_a_mark_names_it(files_repo,
 
 
 def ran(node_run, nodes):
-    """Return the columns of the changes that ran with only cases of nodes."""
     return [
         request["mutation"]["column"]
         for request in node_run.requests
@@ -181,7 +178,6 @@ COLUMNS = [
 
 
 def three_changes(root, fake, survives):
-    """Give both owners the same three changes on one line. survives says which ones their cases miss."""
     write(root, JEST_SIGN, SOURCE.replace("value < 0", TEXT))
     sites = [
         {**CHANGE, "operator": operator, "column": column}
@@ -307,7 +303,6 @@ def test_a_result_that_is_no_whole_number_is_unreadable():
 
 
 def binding_key(root, index, *nodes):
-    """Return the detection key of the requirement when its scenario ran as nodes."""
     source = evidence._KeyInputs(root, replace(index, bdd_nodes=nodes), "mutmut 3.8.0")
     return source.key(index.defined[REQ.key])
 
@@ -381,7 +376,6 @@ def test_a_results_folder_in_the_copy_of_the_test_folder_is_gone_before_the_muta
 
 
 def recorded_keys(repo, scope="main", parts=()):
-    """Ask lint for the key of the first requirement, whose saved entry names these parts as its measured code."""
     index = replace(build_index(specs.read(repo), adapters.scan(repo)), scope=scope)
     entry = {
         "prompt": judge.PROMPT_HASH,

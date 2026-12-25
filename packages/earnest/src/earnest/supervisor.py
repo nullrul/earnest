@@ -1,5 +1,3 @@
-"""Bind a single local attempt to a deadline, independently checked files and a current Earnest check."""
-
 from __future__ import annotations
 
 import json
@@ -103,7 +101,6 @@ def _validate(job: Attempt) -> None:
 
 
 def _validate_launch(job: Attempt) -> None:
-    """Check what a caller supplies to every kind of attempt."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
         raise ValueError("Expected a finite absolute deadline")
     if not outputs.runnable(job.command):

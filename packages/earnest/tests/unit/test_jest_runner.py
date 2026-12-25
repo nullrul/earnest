@@ -97,8 +97,6 @@ SOURCE = {"loaded": [], "lines": [1, 2, 3, 5], "mixed": []}
 
 
 class Node:
-    """Answer each launch in place of the bridge, keeping its request and environment."""
-
     def __init__(self):
         """Report every case as passed until a test edits the report, or the outcome of a change."""
         self.requests = []

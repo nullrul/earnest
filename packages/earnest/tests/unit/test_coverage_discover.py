@@ -1,5 +1,3 @@
-"""What one measurement gives each runner, and what it makes of their reports and of the project's pytest options."""
-
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -32,8 +30,6 @@ def measured_file(*contexts: tuple[int, str], statements=(1, 2), executed=(1, 2)
 
 @pytest.fixture
 def pytest_runs(monkeypatch):
-    """Stand in for pytest: record what each run was given, and answer with `.result`."""
-
     class Runs(list):
         result = pytest_runner.RunnerResult((), {}, (), set())
 
@@ -51,8 +47,6 @@ def pytest_runs(monkeypatch):
 
 @pytest.fixture
 def jest_runs(monkeypatch):
-    """Stand in for Jest, which runs for this project, and answer with `.cases`."""
-
     class Runs(list):
         cases = ()
 

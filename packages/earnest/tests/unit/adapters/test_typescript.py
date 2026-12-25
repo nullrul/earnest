@@ -1,5 +1,3 @@
-"""Tests for the TypeScript host adapter."""
-
 import time
 
 import pytest
@@ -317,7 +315,6 @@ def test_a_shebang_line_holds_no_comment():
     assert typescript.scan(text) == (Line(2, TAG),)
 
 
-# Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
 # [utest->earnest-req-33]
 def test_declarations_give_one_based_positions_of_the_identifier():
     text = (

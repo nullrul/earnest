@@ -1,5 +1,3 @@
-"""What the tests of the spec reader share: a text read as a main spec, its findings, a fake `git` and the texts named."""
-
 import os
 import shutil
 
@@ -17,7 +15,6 @@ CLOSE_FENCE = "close the code fence, or make it longer than a fence inside it: i
 
 
 def read(root, text):
-    """Write text as the main spec of root, and read the specs."""
     write(root, SPEC, text)
     return specs.read(root)
 

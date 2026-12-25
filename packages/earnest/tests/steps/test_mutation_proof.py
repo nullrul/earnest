@@ -1,5 +1,3 @@
-"""Run `earnest check` on projects in which only something beside the test bodies can notice a mutation."""
-
 from pytest_bdd import given, scenarios, then
 
 from tests.mutation_proof_support import (

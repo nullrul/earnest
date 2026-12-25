@@ -1,5 +1,3 @@
-"""Check the capacity example's command, review and file boundaries in disposable projects."""
-
 import json
 import re
 import runpy

@@ -324,7 +324,6 @@ def test_the_cases_of_one_owner_can_cover_both_arms_of_a_line(tmp_path, capsys):
 
 
 def nothing_to_mutate(check):
-    """The measured code has no operator: each requirement stays judged, and that is the only error."""
     assert (check.result.code, check.result.levels) == (1, {FIRST: "judged"}), check.result.err
     errors = [each["message"]["text"] for each in check.result.results if each["level"] == "error"]
     assert errors, check.result.err
@@ -934,7 +933,6 @@ def test_a_production_function_named_fit_is_not_jests_test(tmp_path, capsys, bod
 
 
 def observe(project, capsys, monkeypatch):
-    """Run the supervisor's private check and return its facts, with each planned case beside its outcome."""
     monkeypatch.setenv("PATH", project.search_path())
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     monkeypatch.chdir(project.root)

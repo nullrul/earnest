@@ -1,5 +1,3 @@
-"""Walk the project and read each source or feature file with the adapter for its suffix."""
-
 import contextlib
 import tomllib
 from collections.abc import Callable, Iterator
@@ -92,7 +90,6 @@ def scan(root: Path) -> list[Source]:
 
 
 def _source(path: str, data: bytes, suffix: str) -> Source | None:
-    """Decode a supported file once. Only code adapters use the ID mark filter."""
     if (nul := data.find(b"\0", 0, 8000)) >= 0:
         return gherkin.binary(path, data[:nul]) if suffix == ".feature" else None
     text = data.decode("utf-8-sig", errors="replace")

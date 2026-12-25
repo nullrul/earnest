@@ -155,7 +155,6 @@ def test_a_rejection_before_a_failed_request_is_saved(tmp_path):
 
 
 def ask(tmp_path, found, given, slot, errors=(REQ,)):
-    """Settle the `Unmutable` marks, and return what came of it with the requirements that the judge was asked about."""
     model = Model(given)
     settled = equivalent.settle_unmutable(
         tmp_path, found, [nothing_to_mutate(req) for req in errors], model, slot, failure=""

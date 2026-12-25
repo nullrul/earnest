@@ -1,5 +1,3 @@
-"""Which mutants a run tries, when it stops, how it is split and how long it may take."""
-
 import contextlib
 import json
 import math
@@ -52,8 +50,6 @@ def no_exit(monkeypatch):
 
 
 class Mutmut:
-    """Run mutants in mutmut's way: one at a time, each with the tests that the runner gives."""
-
     print_stats = None
 
     def __init__(self, caught, alone=()):
@@ -62,7 +58,7 @@ class Mutmut:
         self.file = self.made(name for name in caught if name not in alone)
         self.other = self.made(alone)
         self.folder, self.runs, self.result = None, [], None
-        self.reaching = {}  # the tests that reach a mutant, if not A and B
+        self.reaching = {}
         self.failing = {}  # the number of a run without a mutant, from 1, and the plugin's lines if it does not pass
         self.unproven = False  # whether the plugin misses each failure
         self.first = {}  # the exit code of the first run of a mutant, in which no test fails
@@ -143,7 +139,6 @@ class Mutmut:
 
     @property
     def tried(self):
-        """Return the mutants in the order of their first runs."""
         return list(dict.fromkeys(run[0] for run in self.runs if run[0]))
 
     @property
@@ -152,7 +147,6 @@ class Mutmut:
 
 
 def linked(**tests):
-    """Link test functions to requirements, given by their number."""
     return {f"shop-req-{req[1:]}": {"functions": list(functions), "exact": []} for req, functions in tests.items()}
 
 
@@ -193,7 +187,6 @@ def rows(file):
 
 
 def log(tmp_path):
-    """Return each try, as the mutant, the numbers of the requirements and the exit code."""
     found = [json.loads(row) for row in rows(tmp_path / "plugin/tries")]
     return [(name, [int(req.rpartition("-")[2]) for req in reqs], code) for name, reqs, code in found]
 
@@ -407,7 +400,6 @@ def test_a_test_belongs_to_a_requirement_by_its_function_or_as_an_exact_example(
 
 
 def owned(tmp_path, caught, **values):
-    """Run one mutant of two requirements, the second of which has two tests of its own."""
     tool = prepared([], reaching={"0": [A, B, C]}, **values)
     return tried(tmp_path, [caught], lines={"0": [REQ, SECOND]}, tests=linked(r1=[A], r2=[B, C]), tool=tool)
 
@@ -547,7 +539,6 @@ def mutant(line, code=None, *, path=PATH, subject=REQ, changed="2"):
 
 
 def finished(tmp_path, codes, *, names, stopped=(), text="made"):
-    """Leave one part's results as mutmut does, and return the part."""
     write(tmp_path, f"mutants/{PATH}", text)
     write(tmp_path, f"mutants/{PATH}.meta", json.dumps({"exit_code_by_key": codes}))
     if stopped:
@@ -612,7 +603,6 @@ def test_a_stopped_run_fails_even_when_the_judge_confirms_every_survivor(tmp_pat
 
 
 def split(tmp_path, wanted, *, marks=frozenset(), **effort):
-    """Split the mutants below the test folder of a small tree, and return the parts with their orders."""
     tree = tmp_path / "tree"
     write(tree, f"{FOLDER}/{PATH}", "x\n")
     write(tree, "data.txt", "shared\n")
@@ -669,8 +659,6 @@ def test_a_run_knows_its_marked_mutants_by_their_path_from_the_top_folder(tmp_pa
     assert [name for name, reqs in order["counts"].items() if reqs != order["lines"][name]] == [TWO]
     assert order["limit"] == 20
 
-
-# The checks of what a finished run left behind.
 
 THREE = mutant(3).key
 BOTH = [REQ, SECOND]
@@ -790,7 +778,6 @@ def mutate(parts, time_limit=30.0):
 
 @pytest.fixture
 def started(monkeypatch):
-    """Shorten the waits, and keep each process that starts."""
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.6)
     monkeypatch.setattr(evidence, "_POLL", 0.05)
     children, popen = [], subprocess.Popen
@@ -868,7 +855,6 @@ def test_an_ended_run_leaves_no_process_behind(tmp_path, started, code):
     assert ended(started[0])
 
 
-# Stands for mutmut: it notes the temporary folder that it was given.
 SEEN = 'import os; from pathlib import Path; Path("tmpdir").write_text(os.environ["TMPDIR"])'
 # Stands for mutmut: it notes its temporary folder, and fails if the folder goes while it still runs.
 NOTING = """

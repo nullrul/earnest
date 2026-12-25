@@ -1,5 +1,3 @@
-"""Structural checks: the ID findings the index decides without a model, and each requirement's trace level."""
-
 from collections.abc import Iterator, Mapping
 
 from earnest.index import BddIssue, Id, Index, Item, Link
@@ -38,12 +36,7 @@ def needs(item: Item) -> tuple[str, ...]:
 
 
 def check(index: Index) -> list[Finding]:
-    """Return the ID findings, in the order of the index; the reporter sorts them.
-
-    What the spec and feature readers cannot take whole, near-misses, tags outside the comments read, repeated numbers,
-    project names, links that resolve to no item, covers that count toward nothing, missing covers and mismatched BDD
-    scenarios.
-    """
+    """Return the ID findings, in the order of the index; the reporter sorts them."""
     return [
         *_problems(index),
         *_near_misses(index),
@@ -96,7 +89,6 @@ def _titled(subject: Id | str, name: str) -> str:
 
 
 def _at(item: Item, rule: RuleId, message: str) -> Finding:
-    """Return a finding at the item's heading, whose message starts with the item."""
     return Finding(item.path, item.line, rule, str(item.id), f"{_titled(item.id, item.name)}{message}")
 
 
@@ -153,7 +145,6 @@ def _other_projects(index: Index) -> Iterator[Finding]:
 
 
 def _links(index: Index) -> Iterator[Finding]:
-    """Turn each link's resolution into its findings: orphaned, and unwanted."""
     for link in index.links:
         resolution = index.resolutions[link.target]
         subject = str(link.target)
@@ -185,7 +176,6 @@ def _unwanted(item: Item, link: Link) -> str:
 
 
 def _closest(index: Index, target: Id, closest: Item | None) -> str:
-    """Return the advice for a link that names no item: the item with its number, as that item is to be written."""
     if closest is None:
         return "name a requirement that a spec defines, or add it to a spec"
     fixed = closest.id.of(index.project)
@@ -203,7 +193,6 @@ def _gap_rule(index: Index, item: Item) -> RuleId:
 
 
 def _gaps(index: Index) -> Iterator[Finding]:
-    """A need that no cover meets is a gap."""
     covered = resolved_covers(index)
     for item in index.defined.values():
         for kind in needs(item):
@@ -213,7 +202,6 @@ def _gaps(index: Index) -> Iterator[Finding]:
 
 
 def _bdd_links(index: Index) -> Iterator[Finding]:
-    """Locate missing matches on spec headings and rejected feature claims at their tags or headings."""
     for item in index.pairing.missing:
         message = (
             f" has no matching BDD scenario: put `@{item.id}` directly above one feature scenario with the same title"

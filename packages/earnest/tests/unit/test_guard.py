@@ -1,5 +1,3 @@
-"""`scripts/guard.py`, which keeps the listed requirements passing in CI without a judge."""
-
 import re
 import runpy
 import subprocess
@@ -20,8 +18,6 @@ CODE = "def count(n):\n    return n + 1\n\n\ndef other(n):\n    return n + 1\n"
 
 @pytest.fixture
 def guard(monkeypatch, capsys, tmp_path_factory):
-    """Run one step of the script in a project, and return its exit code and both outputs."""
-
     def run(root, *args, lines=None):
         monkeypatch.chdir(root)
         monkeypatch.delenv("EARNEST_JUDGE", raising=False)

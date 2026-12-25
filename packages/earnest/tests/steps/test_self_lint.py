@@ -1,5 +1,3 @@
-"""Steps for tests/features/self_lint.feature: this repository's own lint through Make, pre-commit and CI."""
-
 import subprocess
 import sys
 

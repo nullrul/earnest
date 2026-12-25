@@ -1,5 +1,3 @@
-"""Integration: the installed `earnest` command, a child process, gives what `run_earnest` gives in this process."""
-
 import shutil
 import subprocess
 import sys

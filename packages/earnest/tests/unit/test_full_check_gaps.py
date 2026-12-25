@@ -1,5 +1,3 @@
-"""Behaviour that a full `earnest check` of this repository found no test to hold."""
-
 from dataclasses import replace
 
 import pytest
@@ -15,7 +13,6 @@ from tests.spec_text import HEAD, SPEC, requirement
 
 
 def line_of(text, start):
-    """Return the number of the one line of text that starts with start."""
     (found,) = [number for number, line in enumerate(text.splitlines(), 1) if line.startswith(start)]
     return found
 

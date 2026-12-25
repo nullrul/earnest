@@ -211,7 +211,6 @@ class EarnestEnvironment extends TestEnvironment {
   }
 
   add(test, call) {
-    // Each line of this file that the registration went through, such as the call of a helper.
     const origin = [...frames(call)].filter(([file]) => file === this.suite.file).map(([, line]) => line);
     const record = {
       test, title: names(test), place: this.place, origin, feature: this.feature,

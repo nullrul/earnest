@@ -1,5 +1,3 @@
-"""Preview one OpenSpec change through the real lint and check commands, then compare with archive."""
-
 import json
 import re
 from shutil import copytree, ignore_patterns
@@ -100,7 +98,6 @@ def _findings(run, code, *expected):
 
 
 def _passed(run, *numbers, reused=False):
-    """Count real questions independently of reported observations and require measured evidence."""
     assert run.code == 0, run.err
     assert run.measurements == run.judgements == run.mutations == 1
     assert run.levels == {f"shop-req-{n}": "evidenced" for n in numbers}

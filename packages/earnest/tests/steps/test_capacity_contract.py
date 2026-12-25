@@ -1,5 +1,3 @@
-"""Exercise the copied capacity example with the Lean process replaced."""
-
 import codecs
 import hashlib
 import json
@@ -174,7 +172,6 @@ def all_decisions(report, cases, lean, counter):
 
 
 def _unusable_runs(lean):
-    """Each Lean run that supplies no decisions, as its status, stderr and stdout, with the reason to report."""
     first, second, third = lean.matrix
     complete = json.dumps(lean.matrix)
     return [
@@ -364,7 +361,6 @@ def test_a_spec_folder_that_cannot_be_read_stops_validation_freeze_and_verificat
 # [utest->earnest-req-31]
 # [utest->earnest-req-32]
 def test_the_translation_starts_from_the_whole_requirement_and_its_four_scenarios(counter):
-    """The translator reads the requirement and its four scenarios as written, with their IDs."""
     source = specs.read(counter)
     assert (source.project, source.scope, source.problems, source.near_misses) == ("capacity", "main", (), ())
     names = ("Room remains", "Exactly full", "Over capacity", "No capacity")
@@ -411,7 +407,6 @@ _REVIEW = "The maintainer must review the changed capacity requirement or scenar
 
 
 def _edit(counter, path, old, new):
-    """Replace old in a file of the copy, or write new to another file when old is None."""
     target = counter / path
     target.parent.mkdir(parents=True, exist_ok=True)
     text = "" if old is None else target.read_text()
@@ -501,7 +496,6 @@ def test_another_layout_of_the_same_text_gives_the_same_contract_under_another_f
 
 # [utest->earnest-req-32]
 def test_the_reviewed_fingerprint_does_not_freeze_a_run_that_fails_validation(counter, invoke, lean):
-    """Freezing needs a successful validation as well as the review."""
     report = _success(invoke("prepare"))
     weak = "weak C02, C03, C05, C07, C11, C15, C17, C23, C24, C26"
     overstrict = "overstrict C04, C05, C08, C09, C18"
@@ -524,7 +518,6 @@ def test_the_reviewed_fingerprint_does_not_freeze_a_run_that_fails_validation(co
 
 # [utest->earnest-req-32]
 def test_a_valid_run_that_nobody_reviewed_is_not_frozen_under_its_own_fingerprint(counter, invoke):
-    """Freezing needs the review of this version: a fingerprint that matches the run is not a review of it."""
     reviewed = _success(invoke("prepare"))
     cases = counter / CASES
     original = cases.read_text()

@@ -1,5 +1,3 @@
-"""Which code no test ran, and what the main assessment tells about it."""
-
 import pytest
 
 from earnest import adapters, coverage

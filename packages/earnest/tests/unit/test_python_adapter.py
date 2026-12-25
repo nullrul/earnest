@@ -1,12 +1,9 @@
-"""Tests for earnest.adapters.python through the scan: which lines of a test file each tag covers."""
-
 from earnest import adapters
 from earnest.index import build_index
 from earnest.specs import Specs
 from tests.sarif import write
 
 
-# Two requirements share the first test, and the third has the second one. The lines below are numbered from 1.
 # Line 5 holds a stray carriage return, which Git does not count as a line break and which is no code.
 TESTS = '''import sys
 

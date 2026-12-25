@@ -1,5 +1,3 @@
-"""Tests for the Python host adapter."""
-
 import pytest
 
 from earnest.adapters import python

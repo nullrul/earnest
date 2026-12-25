@@ -1,5 +1,3 @@
-"""Record what pytest collected with the observer's hooks in this process, and read it as `pytest_runner` does."""
-
 import sys
 from types import SimpleNamespace
 
@@ -12,7 +10,6 @@ from tests.sarif import write
 
 @pytest.fixture
 def report(tmp_path, monkeypatch):
-    """Point the observer at a project in tmp_path, and return the file that receives the collected cases."""
     path = tmp_path / "collected.jsonl"
     for name in ("FOLDER", "ROOT"):
         monkeypatch.setitem(pytest_observer._SETTINGS, f"PYTEST_EARNEST_{name}", str(tmp_path))

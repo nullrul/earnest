@@ -1,5 +1,3 @@
-"""The shape of a lint run's SARIF log and of its findings, to write expected reports by hand."""
-
 import json
 import sys
 
@@ -11,7 +9,6 @@ EMPTY_SUMMARY = "traced 0%, judged 0%, evidenced 0%; requirements: 0\nfindings: 
 
 
 def finding(rule, path, line, subject, message):
-    """Return the SARIF result of an error: `rule` without its `earnest/`, and `path` as its artifact uri."""
     where = {"artifactLocation": {"uri": path}, "region": {"startLine": line}}
     observation = {"method": "trace", "subject": subject, "result": rule, "reasoning": message, "location": where}
     return {
@@ -24,7 +21,6 @@ def finding(rule, path, line, subject, message):
 
 
 def assert_log(stdout, levels, traced, results, **selected):
-    """Check the whole log of a run that reached no judge; `selected` holds what a named change adds to it."""
     properties = {"traceLevels": levels, "percentages": {"traced": traced, "judged": 0, "evidenced": 0}, **selected}
     run = {
         "tool": {"driver": {"name": "earnest"}},

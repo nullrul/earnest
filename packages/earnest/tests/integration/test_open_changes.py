@@ -1,5 +1,3 @@
-"""Exercise one selected OpenSpec change from a project without Git, using only offline judges."""
-
 import json
 import re
 from shutil import copytree

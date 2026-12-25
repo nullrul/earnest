@@ -32,19 +32,16 @@ def shared_limit(files_repo, first=EXACT, second=EXACT, more=""):
 
 
 def mark(root, req, fingerprint=FINGERPRINT):
-    """Write a mark of the survivor into the text of one requirement."""
     line = f"**Equivalent**: {req} at {fingerprint}, {REASONS[req]}"
     write(root, SPEC, read(root, SPEC).replace(STATEMENTS[req], f"{STATEMENTS[req]}\n\n{line}"))
 
 
 def unmark(root):
-    """Remove every mark."""
     lines = read(root, SPEC).split("\n")
     write(root, SPEC, "\n".join(line for line in lines if not line.startswith("**Equivalent**")))
 
 
 def answers(root, fingerprint=FINGERPRINT, **given):
-    """Let the stub judge answer about the mark of `first`, `second` or both, and about no other one."""
     canned = json.loads(read(root, "stub.json"))
     for name, req in (("first", FIRST), ("second", SECOND)):
         canned[req].pop("equivalent", None)
@@ -54,7 +51,6 @@ def answers(root, fingerprint=FINGERPRINT, **given):
 
 
 def rejected_in_first(files_repo):
-    """Return a project whose judge rejected the mark in the first requirement, and would confirm it in the second."""
     root = shared_limit(files_repo)
     mark(root, FIRST)
     answers(root, first=NO, second=YES)  # another file of answers would be another judge
@@ -64,7 +60,6 @@ def rejected_in_first(files_repo):
 
 
 def rejected_then_moved(files_repo):
-    """Return `rejected_in_first` with the mark moved into the second requirement."""
     root = rejected_in_first(files_repo)
     unmark(root)
     mark(root, SECOND)

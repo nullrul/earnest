@@ -1,5 +1,3 @@
-"""Small shapes of a spec file that change what the reader takes from it, one test for each shape that no other test had."""
-
 import signal
 import subprocess
 from contextlib import contextmanager
@@ -294,7 +292,7 @@ def test_only_a_commit_id_that_git_gives_can_be_kept(tmp_path, monkeypatch, stat
     def run(args, *, check, **_):
         done = subprocess.CompletedProcess(args, status, out, b"")
         if check:
-            done.check_returncode()  # as the real `run` does
+            done.check_returncode()
         return done
 
     monkeypatch.setattr(subprocess, "run", run)

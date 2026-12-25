@@ -1,5 +1,3 @@
-"""Decode pytest phase reports and coverage.py contexts for a single measurement attempt."""
-
 import json
 from pathlib import Path
 from subprocess import CompletedProcess

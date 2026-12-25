@@ -22,7 +22,6 @@ PLAIN_ITEMS = (Item(Id("shop", "req", 1), "openspec/specs/shop/spec.md", 9),)
 
 
 def checked(root, text, *, items=PLAIN_ITEMS, **files):
-    """Measure a project with one requirement and these tests, and validate its evidence as `earnest check` does."""
     write(root, "conftest.py", "")  # puts the project on the import path
     write(root, "shop.py", "def total():\n    return 1\n")
     write_all(root, {TESTS: text, **files})
@@ -36,7 +35,6 @@ def line_of(text, part):
     return text[: text.index(part)].count("\n") + 1
 
 
-# Each form that pytest collects and no tag binds, with the name pytest gives it and the text of the line it starts on.
 FORMS = {
     "TestCase of another name": (
         f"class CartCase(unittest.TestCase):\n    {SKIPPED}    def test_cart(self):\n        assert total() == 2\n",

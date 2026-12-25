@@ -1,5 +1,3 @@
-"""The looks for code that mutmut leaves out, the reading of its mutants, and the small helpers of its runs."""
-
 import json
 import os
 import subprocess
@@ -23,14 +21,12 @@ TEST_FILE = "tests/test_n.py"
 
 
 def indexed(root, data):
-    """Write one test file with these bytes, and return the index of its tags."""
     (root / "tests").mkdir()
     (root / TEST_FILE).write_bytes(data)
     return build_index(ITEMS, adapters.scan(root))
 
 
 def tagged(root, data):
-    """Return the pytest node ids that the tags of one test file with these bytes give."""
     return evidence.tagged_tests(root, indexed(root, data), {("req", 1)})
 
 
@@ -76,7 +72,6 @@ def test_a_test_file_with_an_unknown_escape_gives_its_tests_without_a_warning(tm
 
 
 def hidden(root, files, regions=None):
-    """Look for what mutmut leaves out of files, all of whose lines are measured unless regions are given."""
     write_all(root, files)
     if regions is None:
         regions = [(path, 1, len(text.splitlines())) for path, text in files.items()]
@@ -89,7 +84,6 @@ def places(found):
 
 
 def functions(found):
-    """Return the name and lines of each decorated function, in the order of their lines."""
     _, decorated = found
     return [(name, lines) for _, (name, lines) in sorted(decorated.items())]
 
@@ -233,7 +227,6 @@ class Box:
 
 
 def variants(root, source):
-    """Return the mutants that the installed mutmut makes of source, as the evidence run reads them."""
     write(root, "setup.cfg", "[mutmut]\nsource_paths = .\n")
     write(root, CODE, source)
     done = subprocess.run(

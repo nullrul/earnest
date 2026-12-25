@@ -1,5 +1,3 @@
-"""Unit tests for the judge: the entry of each requirement in the record and what changed since it was written."""
-
 import json
 from copy import deepcopy
 from dataclasses import replace
@@ -58,11 +56,6 @@ def scenarios():
 
 @pytest.fixture
 def git(monkeypatch):
-    """Stand for Git as the judge reads it, and keep what it was asked.
-
-    `specs.head` gives `git.head`. `specs.items_at` gives the items that `git.files` holds for a commit and a spec path,
-    and none for a pair that it does not hold.
-    """
     seen = SimpleNamespace(head=None, files={}, heads=0, reads=[])
 
     def head(_root):
@@ -86,7 +79,6 @@ def first(tmp_path, git, item=GREET_ITEM):
 
 
 def again(tmp_path, model, slot, item=GREET_ITEM, says=False):
-    """Judge again from a slot with the item and the files as they are now; return the counting model and the run."""
     counted = Counting(model, says)
     return counted, ask(index(items=(item, PROSE_ITEM)), counted, tmp_path, slot)
 
@@ -96,7 +88,6 @@ def entry_of(slot):
 
 
 def edited_slot(run, **changes):
-    """Return a copy of the slot of a run with the entry of `shop-req-1` changed."""
     slot = deepcopy(run.slot)
     entry_of(slot).update(changes)
     return slot

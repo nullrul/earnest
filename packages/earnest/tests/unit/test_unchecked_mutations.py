@@ -1,5 +1,3 @@
-"""Measured code that no mutation checked: hidden by a pragma, decorated, or with nothing to change. Real mutmut."""
-
 import json
 import subprocess
 import sys
@@ -25,7 +23,6 @@ DECORATOR = "def deco(f):\n    return f\n\n\n"
 
 
 def project(root, source, body, *, names):
-    """Write one requirement whose unit test and BDD step both run body, with satisfied verdicts."""
     write(root, SPEC, HEAD + requirement())
     write(root, "pytest.ini", "[pytest]\npythonpath = src\nmarkers = shop-scn-1: work\n")
     write(root, "src/pkg/__init__.py", "")
@@ -39,7 +36,6 @@ def project(root, source, body, *, names):
 
 
 def mutation_findings(found):
-    """Return the rule, level and place of each finding about what mutation testing did or did not check."""
     rules = {"earnest/evidence-failed", "earnest/unmutated"}
     return [(r["ruleId"], r["level"], *located(r)) for r in results(found) if r["ruleId"] in rules]
 
@@ -194,7 +190,6 @@ def test_many_decorated_functions_are_looked_at_without_a_probe_for_each(tmp_pat
 
 
 def completion(root):
-    """Return the failures and gaps that supervised completion draws from one observed check."""
     code = "import sys\nfrom earnest.cli import observe_check\nsys.exit(observe_check('attempt'))"
     command = [sys.executable, "-c", code]
     done = subprocess.run(command, cwd=root, env=child_env(), capture_output=True, text=True, check=False)
@@ -206,7 +201,6 @@ def completion(root):
 UNPROVEN = "Missing or unrelated mutation evidence"
 
 
-# The expected completion is that of the release before the warning, from the same project.
 # [utest->earnest-req-68]
 def test_a_decorator_warning_leaves_supervised_completion_as_it_was(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")

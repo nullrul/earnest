@@ -1,5 +1,3 @@
-"""Which files a Jest run gets, what a campaign runs and returns, and what each stop of the two says."""
-
 import re
 from pathlib import Path
 

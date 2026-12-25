@@ -1,5 +1,3 @@
-"""Run pytest once under `pytest_observer` and read the phases and the matching coverage.py contexts from a single run."""
-
 from __future__ import annotations
 
 import json
@@ -281,14 +279,12 @@ class _Limits:
     """The two limits of the original run, which makes progress while the observer's outcomes grow."""
 
     def __init__(self, outcomes: Path) -> None:
-        """Start both clocks."""
         self._outcomes = outcomes
         self._started = self._grown = time.monotonic()
         self._size = 0
-        self.passed = ""  # the limit that the run went over
+        self.passed = ""
 
     def over(self) -> bool:
-        """Look at the outcomes and say whether the run is over a limit."""
         now = time.monotonic()
         size = self._outcomes.stat().st_size if self._outcomes.exists() else 0
         if size != self._size:

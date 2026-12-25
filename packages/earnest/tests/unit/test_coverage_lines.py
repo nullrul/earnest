@@ -1,5 +1,3 @@
-"""Which lines of a measured file count: for a case, for a load, as a source and against the saved assessment."""
-
 import warnings
 from dataclasses import asdict
 from pathlib import Path

@@ -36,7 +36,6 @@ PACKAGES = {
     "@babel/plugin-transform-modules-commonjs": 7,
 }
 RULE = "executed-operators-v3"  # part of each detection key: raise it when a change below alters what a pass proves
-# Each eligible operator and what a change turns it into.
 _REPLACEMENTS = {
     "+": "-",
     "-": "+",
@@ -121,7 +120,7 @@ class Inputs:
     features: tuple[dict[str, Any], ...]
     required: frozenset[str]  # the nodes of the tagged tests
     tagged: Mapping[str, tuple[tuple[int, int], ...]]  # each test file's lines below a tag, as first and last
-    declared: Mapping[str, frozenset[tuple[int, int]]]  # each scanned file's calls
+    declared: Mapping[str, frozenset[tuple[int, int]]]
     own_fit: frozenset[str]  # the test files whose `fit` is not Jest's
 
 
@@ -140,11 +139,7 @@ def _stop(message: str) -> NoReturn:
 
 
 def identity(project: Path) -> dict[str, str]:
-    """Read the installed version of each package from its manifest, starting no process.
-
-    Raises:
-        EvidenceError: a package is missing, unreadable, or of a major the bridge does not support.
-    """
+    """Read the installed version of each package from its manifest, starting no process."""
     versions = {}
     for name, major in PACKAGES.items():
         manifest = project / "node_modules" / name / "package.json"
@@ -189,11 +184,7 @@ def is_node(name: str) -> bool:
 
 
 def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase], version: str) -> Inputs | None:
-    """List what a run needs, or None when no tag or feature binding names a Jest test.
-
-    Raises:
-        EvidenceError: Node or a package is missing, before any test runs.
-    """
+    """List what a run needs, or None when no tag or feature binding names a Jest test."""
     nodes = evidence.jest_nodes(index)
     if not nodes and not any(call.form == "scenario" for call in index.declarations):
         return None
@@ -266,13 +257,7 @@ def _environment() -> dict[str, str]:
 def run(
     copy: Path, inputs: Inputs, binding: str, *, selected: Sequence[str] | None = None, mutation: Site | None = None
 ) -> Result:
-    """Run Jest once in the provided copy and check every field that the bridge reports.
-
-    Without `selected` every test file runs. With `mutation` the bridge changes that operator as it loads the file.
-
-    Raises:
-        EvidenceError: a tool is missing, the run gives no complete result, or the result does not fit the request.
-    """
+    """Run Jest once in the provided copy and check every field that the bridge reports."""
     program, versions = _node(), identity(inputs.project)
     tests = inputs.tests if selected is None else sorted({case_file(node) for node in selected})
     request: dict[str, object] = {
@@ -420,7 +405,6 @@ class _Reader:
             _stop(f"the result has the test {min(extra)}, which this run did not select")
 
     def place(self, path: str, line: int, column: int) -> str:
-        """Return the original text from a position to the end of its line, which must exist."""
         lines = self.lines[path]
         text = lines[line - 1][2 * (column - 1) :] if 0 < line <= len(lines) and column > 0 else b""
         if not text:
@@ -428,7 +412,6 @@ class _Reader:
         return text.decode("utf-16-le", errors="replace")
 
     def measured(self, value: object, what: str) -> dict[str, frozenset[int]]:
-        """Read original production lines by file."""
         found = {}
         for path, numbers in _object(value, what).items():
             if path not in self.inputs.production:
@@ -465,7 +448,6 @@ class _Reader:
         feature = self.feature(row["feature"])
         node = self.name(row, file, feature)
         status, phase, assertion = row["status"], row["phase"], row["assertion"]
-        # Only a failure has a phase, and only a failure of the body can be an assertion.
         if (
             status not in _STATUSES
             or phase not in _PHASES
@@ -564,7 +546,6 @@ class _Reader:
         return tuple(sorted(found))
 
     def feature(self, value: object) -> Feature | None:
-        """Give an execution the line, title and steps of its expected row, or none when no row is its own."""
         if value is None:
             return None
         row = _object(value, "feature", _FEATURE)
@@ -688,7 +669,6 @@ def in_copy(
 
 
 def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:
-    """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
     result = in_copy(original.inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
     if result.versions != original.versions:
         _stop("the installed packages changed after the original run")

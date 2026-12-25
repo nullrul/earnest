@@ -68,15 +68,12 @@ def observe_check(correlation, change=None):
 
 
 class _Clock:
-    """A clock that moves only when a test or the supervisor's own sleep moves it, with a deadline 60 seconds ahead."""
-
     def __init__(self):
         self.start = time.time()
         self.deadline = self.start + 60
         self.wall = self.steady = 0.0
 
     def leave(self, seconds):
-        """Move both clocks so that the given time is left."""
         self.wall = self.steady = 60 - seconds
 
     def sleep(self, seconds):
@@ -84,8 +81,6 @@ class _Clock:
         self.steady += seconds
 
     def install(self, monkeypatch, when=lambda: None):
-        """Replace the supervisor's clock. `when` runs before every reading and may move the clock."""
-
         def read(name):
             when()
             return self.start + getattr(self, name)
@@ -157,7 +152,6 @@ def _receipt(done):
 
 
 def _altered(local, monkeypatch, alter, **options):
-    """Run an attempt whose check answers with a passing report that `alter` changed."""
     real = supervisor._run
 
     def launch(argv, plan, **where):
@@ -172,7 +166,6 @@ def _altered(local, monkeypatch, alter, **options):
 
 
 def _rows(check):
-    """Return the one unit outcome and the one BDD outcome."""
     cases = check["plan"]["cases"]
     (unit,) = [row for row in check["outcomes"] if cases[row["case"]]["kind"] == "utest"]
     (bdd,) = [row for row in check["outcomes"] if cases[row["case"]]["kind"] == "bdd"]
@@ -196,8 +189,6 @@ def _timed(folder, seconds):
 
 
 def _behaving(tmp_path, monkeypatch, alter):
-    """Supervise one counter attempt whose checker reports a checked proof and the behavior that `alter` changed."""
-
     def check(reply):
         plan = json.loads((tmp_path / "attempt/plan.json").read_bytes())
         proof, behavior = _observations(plan)
@@ -571,7 +562,7 @@ def test_no_validator_runs_or_answers_after_a_declared_input_changed(local, tmp_
 def test_a_deadline_read_as_reached_before_the_check_starts_no_check(local, monkeypatch):
     """The wall clock is set back right after. The check must not start on the strength of a later reading."""
     clock = _Clock()
-    turns = []  # the wall times that the next readings set
+    turns = []
 
     def turn():
         if turns:

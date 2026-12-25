@@ -1,5 +1,3 @@
-"""Report coverage gaps through the CLI, and read the executable lines of TypeScript with the real packages."""
-
 import json
 
 from tests.bdd_support import pair

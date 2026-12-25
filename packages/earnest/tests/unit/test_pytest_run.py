@@ -1,5 +1,3 @@
-"""Run small projects as the check does, and hold what the run reports and what it leaves behind."""
-
 import os
 from types import SimpleNamespace
 

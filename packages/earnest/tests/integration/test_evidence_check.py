@@ -1,5 +1,3 @@
-"""Integration: the evidence that `earnest check` runs, with mutmut for real on seeded-change and its evidence overlay."""
-
 import configparser
 import json
 from pathlib import Path
@@ -91,7 +89,6 @@ def test_same_nodes_real_coverage_requires_the_original_attempt(siblings, monkey
 
 @pytest.fixture
 def campaigns(monkeypatch):
-    """Keep the exact configured nodes of each real mutmut run that ended without an error."""
     launch = evidence._mutate
     runs = []
 

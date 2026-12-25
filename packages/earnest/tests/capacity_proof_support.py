@@ -1,5 +1,3 @@
-"""Exercise the counter command in a disposable project with a single selected Lean executable."""
-
 import ast
 import hashlib
 import json
@@ -67,8 +65,6 @@ def _real_lean() -> Path:
 
 
 class Example:
-    """Run separate attempts against the same copied inputs and compiler."""
-
     def __init__(self, tmp_path: Path, real: bool = False, mode: str = "ok") -> None:
         """Select the real compiler only for the explicit real exit scenario."""
         if not (_SOURCE / "prove.py").is_file():
@@ -140,10 +136,7 @@ class Example:
 
 
 class InProcessExample(Example):
-    """Run the command in this process, so that Earnest's own check sees the lines that its supervisor runs.
-
-    The supervisor still starts the generator and the checker as isolated processes.
-    """
+    """Run the command in this process, so that Earnest's own check sees the lines that its supervisor runs."""
 
     def _command(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         script = str(self.project / "prove.py")

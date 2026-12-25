@@ -1,5 +1,3 @@
-"""Tests for the command surface: how a run that cannot finish ends, the help, lint's saved credit and the plan."""
-
 import errno
 import io
 import os
@@ -36,7 +34,6 @@ def default_handlers():
 
 @pytest.fixture
 def streams(tmp_path, monkeypatch):
-    """Replace stdout and stderr with streams that fail as the test asks."""
     made = []
 
     def replace(stdout=None, stderr=None):
@@ -53,7 +50,6 @@ def streams(tmp_path, monkeypatch):
 
 
 def during_the_run(monkeypatch, action):
-    """Call action inside a run, when it reads the specs."""
     read = cli.specs.read
 
     def interrupted(*args):
@@ -88,7 +84,7 @@ def test_a_termination_signal_unwinds_the_run_and_exits_2(name, project, default
 # [utest->earnest-req-157]
 def test_ctrl_c_unwinds_the_run_and_exits_2(project, monkeypatch, capsys):
     def ctrl_c():
-        raise KeyboardInterrupt  # what Python raises for Ctrl-C
+        raise KeyboardInterrupt
 
     during_the_run(monkeypatch, ctrl_c)
     assert cli.main(["lint"]) == 2
@@ -147,7 +143,6 @@ def test_a_reader_that_goes_away_after_the_result_keeps_the_exit_code(project, s
 
 
 def help_lines(monkeypatch, capsys, *args):
-    """Return the help that args give, one line for each entry, with its columns closed up."""
     monkeypatch.setenv("COLUMNS", "1000")  # wide enough that no help text is wrapped
     with pytest.raises(SystemExit) as stopped:
         cli.main([*args, "--help"])
@@ -218,7 +213,6 @@ SURVIVOR = evidence.Mutant(
 
 @pytest.fixture
 def evidenced(tmp_path):
-    """A project after one completed check with a confirmed equivalence mark, and mutmut stood in for."""
     root = limited(tmp_path / "project")
     line = f"**Equivalent**: {REQ} at {SURVIVOR.fingerprint}, {REASON}"
     write(root, SPEC, read(root, SPEC).replace(STATEMENT, f"{STATEMENT}\n\n{line}"))
@@ -283,7 +277,6 @@ def test_lint_of_a_change_reads_what_the_check_of_that_change_saved(files_repo, 
 
 @pytest.fixture
 def pending(files_repo, monkeypatch):
-    """A change whose addition still lacks its unit test, beside a function that no test runs."""
     root = files_repo({MAIN: main(item(1))})
     pending_change(root)
     write(root, VALUE, WITH_UNUSED)

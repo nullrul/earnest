@@ -1,5 +1,3 @@
-"""Name each unbound test at its own line, also where a file binds names in less common ways."""
-
 import pytest
 
 from earnest import evidence
@@ -12,7 +10,6 @@ CHECKS = "tests/checks.py"
 
 
 def named_at(root, text, name, start, **files):
-    """Check the project, and require that its one error names the test at the tag and the line it starts on."""
     write(root, "tests/__init__.py", "")
     (finding,) = checked(root, text, **files).findings
     assert (finding.path, finding.line) == (TESTS, line_of(text, TAG))

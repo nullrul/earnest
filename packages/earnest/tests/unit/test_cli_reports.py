@@ -1,8 +1,3 @@
-"""Whole `earnest lint` reports: the SARIF log, the summary and the exit code of small projects.
-
-A file or folder name with a byte that is not UTF-8 is given as it is in the summary and percent-encoded in the log.
-"""
-
 import pytest
 
 from tests.bdd_support import pair
@@ -98,7 +93,6 @@ LEFT_OUT = [".agent", "node_modules", "build", "packages/app/dist", "env", "muta
 
 
 def plant_left_out(repo):
-    """Put in each left-out folder a test with a broken tag and a second claim on the scenario `shop-scn-1`."""
     write(repo, "env/pyvenv.cfg", "home = /usr/bin\n")
     write(repo, "packages/shop/openspec/config.yaml", "schema: spec-driven\n")
     for folder in LEFT_OUT:

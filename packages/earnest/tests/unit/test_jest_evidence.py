@@ -1,5 +1,3 @@
-"""Jest cases pass the same gate, regions, campaigns and keys as pytest cases, and change nothing for Python."""
-
 import json
 import re
 from copy import deepcopy
@@ -108,7 +106,6 @@ def scanned(root):
 
 
 def gate(root):
-    """Measure and validate as the check does."""
     index = scanned(root)
     required = evidence.required_cases(root, index)
     measured = coverage.discover(root, index, required)
@@ -570,7 +567,6 @@ PYTHON = {
 
 
 def with_python(root, owner):
-    """Add a Python limit under its own requirement, and tag its unit test with owner."""
     write_all(root, PYTHON)
     write(root, SPEC, FILES[SPEC] + requirement(LIMIT, "shop-scn-3", name="Limit"))
     write(

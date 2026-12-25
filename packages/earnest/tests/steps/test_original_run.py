@@ -1,5 +1,3 @@
-"""Run `earnest check` with a short limit on projects whose first test run is slow or stuck."""
-
 from pytest_bdd import given, scenarios, then, when
 
 from earnest import evidence, pytest_runner

@@ -1,5 +1,3 @@
-"""Observe the same current check that serves the command line, using only a file stub."""
-
 import json
 import re
 from unittest.mock import patch

@@ -1,5 +1,3 @@
-"""Join real OpenSpec scenarios and Gherkin claims before deciding their owners' trace levels."""
-
 import pytest
 
 from earnest import adapters, specs, structural

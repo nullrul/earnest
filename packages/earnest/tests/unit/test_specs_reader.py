@@ -1,5 +1,3 @@
-"""What the spec reader takes from a project's OpenSpec files, seen in its result and in the findings that follow."""
-
 import pytest
 
 from earnest import adapters, specs, structural
@@ -22,17 +20,14 @@ FRONT = "---\nnote: |\n  ```\n  `shop-req-96`\n---\n"
 
 
 def bare(kind, *blocks):
-    """Return a delta section whose blocks follow one another with no blank line between them."""
     return f"## {kind} Requirements\n" + "".join(blocks)
 
 
 def tight(n, name, *, statement="The system SHALL count.", step="- **THEN** one", scenario=True):
-    """Return a requirement with no blank line in it or after it: the ID stands directly under the heading."""
     text = f"### Requirement: {name}\n`shop-req-{n}`\n{statement}\n"
     return text + (f"#### Scenario: {name} works\n`shop-scn-{n}`\n{step}\n" if scenario else "")
 
 
-# A scenario heading and a requirement heading, each glued to its hashes, between two good requirements.
 GLUED = section(
     "ADDED",
     item(1) + "####Scenario: Twice\n\n- **THEN** two\n",
@@ -58,16 +53,12 @@ def unmet(found):
 
 
 def links(root, change=None):
-    """Return the findings at the test tags, as their rule, level, line and subject."""
     index = build_index(specs.read(root, change), adapters.scan(root))
     return [(f.rule, f.level, f.line, f.subject) for f in structural.check(index) if f.path.startswith("tests/")]
 
 
 def orphaned(*numbered):
     return [("earnest/orphaned", "error", line, f"shop-req-{n}") for line, n in numbered]
-
-
-# Which files are read.
 
 
 # [utest->earnest-req-8]
@@ -113,10 +104,7 @@ def test_a_change_is_read_from_its_subfolders_in_a_project_with_no_main_spec(tmp
     assert specs.read(tmp_path).items == ()
 
 
-# What is read from the main specs.
-
 # [utest->earnest-req-9]
-# Line 1 is the section heading, and the file has no title. Phase X starts on line 2, with closing hashes.
 BILLED = """## Requirements
 ### requirement: Phase X ###
 `shop-req-1`
@@ -211,9 +199,6 @@ def test_main_specs_give_each_requirement_its_place_name_id_statement_and_scenar
         (35, "After no fence"),
         (42, "Annex X"),
     ]
-
-
-# What one named change makes of the main specs.
 
 
 # [utest->earnest-req-9]
@@ -311,9 +296,6 @@ def test_a_change_with_no_main_spec_is_read_from_all_its_sections_under_its_own_
     assert (found.project, found.problems, found.near_misses, found.invalid) == ("shop", (), (), False)
 
 
-# Which projects and selections there is nothing to read from.
-
-
 # [utest->earnest-req-14]
 @pytest.mark.parametrize(
     ("change", "path", "reason"),
@@ -333,9 +315,6 @@ def test_a_selection_of_no_open_change_with_specs_is_rejected_and_main_is_not_re
         write(tmp_path, path, "# Revise\n")
     with pytest.raises(specs.SpecsError, match=reason):
         specs.read(tmp_path, change)
-
-
-# Statements and scenarios.
 
 
 # [utest->earnest-req-13]
@@ -443,9 +422,6 @@ def test_a_modification_that_drops_shall_on_the_last_line_is_reported_where_it_i
         ("no-statement", ORDERS, 2, "shop-req-1", "First", NO_STATEMENT),
         ("no-scenario", ORDERS, 2, "shop-req-1", "First", NO_SCENARIO),
     ]
-
-
-# IDs.
 
 
 # [utest->earnest-req-10]
@@ -568,9 +544,6 @@ def test_while_main_has_no_id_the_named_change_says_which_project_name_is_wrong(
     assert "write `shop-req-3`" in wrong.message
 
 
-# Every finding names its fix.
-
-
 # [utest->earnest-req-15]
 @pytest.mark.parametrize(
     ("right", "wrong", "fix"),
@@ -673,9 +646,6 @@ def test_a_mistyped_project_in_a_main_spec_is_to_be_written_as_the_name_of_the_p
     ]
 
 
-# Broken links between test tags and the specs as they are read.
-
-
 # [utest->earnest-req-1]
 def test_a_tag_is_broken_when_the_specs_that_are_read_do_not_define_its_requirement(tmp_path):
     text = (
@@ -742,7 +712,6 @@ def test_a_modified_requirement_keeps_its_number_and_tag_against_an_addition_rea
 
 
 # [utest->earnest-req-1]
-# Which requirements a main spec defines, by the shape of what stands around them.
 SHAPES = (
     "## Requirements\n"
     + tight(1, "Wants itest", statement="It SHALL.\nNeeds: itest")

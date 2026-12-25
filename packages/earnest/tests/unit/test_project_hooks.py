@@ -1,5 +1,3 @@
-"""Tell a pytest hook of the project from one of an installed plugin."""
-
 import json
 from importlib.util import module_from_spec, spec_from_file_location
 
@@ -11,7 +9,6 @@ from tests.sarif import write, write_all
 
 _BINDING = "sha256:" + "a" * 64
 _HOOK = "def pytest_runtest_call(item):\n    pass\n"
-# Each way to bring a hook that runs during a test into the run, as the files it needs.
 _OWN = {
     "nested conftest": {"tests/sub/conftest.py": _HOOK, "tests/sub/test_b.py": "def test_b():\n    pass\n"},
     "project plugin": {"conftest.py": 'pytest_plugins = ["plug"]\n', "plug.py": _HOOK},

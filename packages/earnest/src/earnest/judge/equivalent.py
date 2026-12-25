@@ -101,7 +101,6 @@ def _well_formed(row: Mapping[str, object], kind: str) -> bool:
 
 
 def _same(slot: Mapping[str, object], fingerprint: str, asked: Mapping[str, object]) -> dict[str, object] | None:
-    """Return the saved answer of one judge to one question, from any requirement."""
     rows = slot.get(SLOT)
     found = (
         row
@@ -157,7 +156,6 @@ def _refuse(refused: _Rows, row: dict[str, object]) -> None:
 
 
 def _refusal(refused: _Rows, asked: Mapping[str, object]) -> dict[str, object] | None:
-    """Return the rejection by the same judge of the same question."""
     return refused.get(str(asked["model"]), {}).get(str(asked["question"]))
 
 
@@ -319,10 +317,7 @@ def _answer(
     ask: Callable[[], Mapping[str, object]],
     failure: str,
 ) -> tuple[dict[str, object] | None, str, str]:
-    """Return the saved answer of the same judge to the same question, or a fresh one.
-
-    Without one return why, and after a request to Claude Code failed, that failure, which stops the later ones.
-    """
+    """Return the saved answer of the same judge to the same question, or a fresh one."""
     if held is not None and (held["model"], held["question"]) == (asked["model"], asked["question"]):
         return held, "", failure
     if failure:
@@ -345,7 +340,6 @@ def _ask_unmutable(
 
 
 def _answered(row: Mapping[str, object]) -> judge.Verdict:
-    """Return the judge's answer that a saved row holds."""
     return judge.Verdict(str(row["result"]), str(row["reasoning"]), str(row["path"]), int(str(row["line"])))
 
 
@@ -355,7 +349,6 @@ def _cites(row: Mapping[str, object], tests: Sequence[Region]) -> bool:
 
 
 def _observations(kind: str, marks: Sequence[Mark], row: Mapping[str, object]) -> tuple[dict[str, object], ...]:
-    """Return what each maintainer said in a mark, then what the judge answered."""
     answer = _answered(row)
     said = [
         (mark.target, "maintainer", replace(answer, reasoning=mark.reason, path=mark.path, line=mark.line))
@@ -366,7 +359,6 @@ def _observations(kind: str, marks: Sequence[Mark], row: Mapping[str, object]) -
 
 
 def _marks(index: Index, *, unmutable: bool) -> tuple[dict[_Key, Mark], list[Finding]]:
-    """Return each mark of one sort by its requirement and fingerprint, and a `duplicate` for each repeat."""
     marks: dict[_Key, Mark] = {}
     found = []
     for mark in (mark for item in index.defined.values() for mark in item.marks if mark.unmutable == unmutable):
@@ -378,7 +370,6 @@ def _marks(index: Index, *, unmutable: bool) -> tuple[dict[_Key, Mark], list[Fin
 
 
 def _named(marks: Mapping[_Key, Mark]) -> dict[str, list[Mark]]:
-    """Group the marks of all requirements by the mutant that they name."""
     named: dict[str, list[Mark]] = {}
     for mark in marks.values():
         named.setdefault(mark.fingerprint, []).append(mark)
@@ -386,7 +377,6 @@ def _named(marks: Mapping[_Key, Mark]) -> dict[str, list[Mark]]:
 
 
 def _note(marks: Sequence[Mark], row: Mapping[str, object]) -> Finding:
-    """Say who marked one mutant and why, and what the judge answered: one note, however many marks name it."""
     first, *others = marks
     req, path, line = str(first.target), str(row["path"]), int(str(row["line"]))
     before, after, reasoning = (judge.escaped(str(row[key])) for key in ("before", "after", "reasoning"))
@@ -412,7 +402,6 @@ def _drift(mark: Mark) -> Finding:
 
 
 def _cleared_note(mark: Mark, row: Mapping[str, object]) -> Finding:
-    """Say that a mark cleared its requirement's error, why it was marked and what the judge answered."""
     req, path, line = str(mark.target), str(row["path"]), int(str(row["line"]))
     message = (
         f"`{req}` stays judged, never evidenced: its measured code holds nothing that mutation testing can change, and"

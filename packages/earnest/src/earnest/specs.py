@@ -1,5 +1,3 @@
-"""Read main specs, optionally applying one open change in memory and retaining each block's source."""
-
 import os
 import re
 import subprocess
@@ -66,14 +64,12 @@ _HIDDEN = re.compile(
     re.MULTILINE,
 )
 _HTML_COMMENT = re.compile(r"<!--(?:-?>|.*?(?:--!?>|\Z))", re.DOTALL)
-# The start of a line that indentation could make code, also after list or quote markers.
 _CODE_LIKE = re.compile(r"(?:[ \t>*+-]|[0-9]{1,9}[.)])*?(?:[ ]{4}|\t)")
 _TABLE_LIKE = re.compile(r"\||\n[ \t]*:")  # a cell, or a delimiter row such as `:-:`
 # A heading, which its line ends, or a comment that starts a list item or quote, which a line outside of it ends.
 _ENDS_EARLY = re.compile(r"(?:[ \t>*+-]|[0-9]{1,9}[.)])*(?:#{1,6}[ \t]|<!--)")
-# In one line: an escaped character, a code span or a backtick that opens none.
 _CODE = re.compile(r"\\.|(?P<run>`+)(?!`).+?(?<!`)(?P=run)(?!`)|(?P<stray>`+)")
-_OPENER = re.compile(r"<[A-Za-z/!?]")  # what can start a comment, a tag or other raw HTML
+_OPENER = re.compile(r"<[A-Za-z/!?]")
 _WHOLE_COMMENT = re.compile(r"[ \t]*<!--[^<`]*-->[ \t]*")
 _SCENARIO_FIX = "write `#### Scenario: <name>` with an ID and steps under a requirement"
 _ID_LINE = re.compile(r"`([^`]*)`")
@@ -99,7 +95,7 @@ _OVERRIDE = re.compile(
 )
 _MARK = re.compile(ID_ENTRY.pattern + r" at (?P<print>[0-9a-f]{32}),\s*(?P<reason>\S.*)")
 _UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at (?P<print>[0-9a-f]{12}),\s*(?P<reason>\S.*)")
-_NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)  # what alone gives no reason
+_NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)
 _KEY_FIX = "write the key exactly as `{}: `, with a capital, no {}formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
 _NEEDS_FIX = f"write the types separated by `, `, each one of {_TYPE_LIST}"
@@ -198,8 +194,6 @@ class _Main(NamedTuple):
 
 @dataclass
 class _File:
-    """One spec file as it is read: its lines and what it has given so far."""
-
     path: str
     lines: tuple[Line, ...]
     fenced: frozenset[int]
@@ -303,7 +297,6 @@ def read(root: Path, change: str | None = None) -> Specs:
 def _assemble(
     sources: dict[str, _Main], files: dict[str, _File], project: str | None, scope: str, *, unfinished: bool
 ) -> Specs:
-    """Resolve each capability once, then check ownership across the whole projection."""
     main = {key: source.bundles for key, source in sources.items()}
     updates = {key: _apply(sources.get(key, _Main()), file) for key, file in files.items()}
     effective = main | {key: update.bundles for key, update in updates.items()}
@@ -347,7 +340,6 @@ def _check_owners(
     files: dict[str, _File],
     removed: frozenset[Id],
 ) -> tuple[bool, set[Item]]:
-    """Track the original parent by capability and heading line, even while repairing a missing ID."""
     owners = {i.id.key: (key, b.block.line, i.name) for key, bundles in main.items() for b in bundles for i in b.items}
     active = Counter(i.id.key for bundles in effective.values() for b in bundles for i in b.items)
     retired = {i.key for i in removed}
@@ -371,7 +363,7 @@ def _check_owners(
 
 def _check_boundaries(main: _Main, file: _File, bundles: Sequence[Bundle]) -> None:
     """A retained boundary can hide an addition. Dropping it can expose an unchecked requirement."""
-    if main.tail and not main.bundles and bundles:  # The boundary is in the preamble.
+    if main.tail and not main.bundles and bundles:
         file.problems.append(main.tail)
     if main.tail and main.hidden and main.bundles:
         owner = main.bundles[-1].block  # A rename keeps this location and the heading in its body.
@@ -441,7 +433,6 @@ def items_at(root: Path, pairs: Sequence[tuple[str, str]]) -> tuple[tuple[Item, 
 
 
 def _spec_path(path: str) -> tuple[str, str] | None:
-    """Return the source scope and relative capability file of a safe single-line Git batch name."""
     parts = path.split("/")
     if any(char in path for char in "\r\n\x00") or any(not part or part.startswith(".") for part in parts):
         return None
@@ -539,12 +530,10 @@ def _text(file: Path) -> str:
 
 
 def _decode(data: bytes) -> str:
-    """Return a spec file's bytes as text: a byte order mark dropped, bad bytes replaced, CRLF as a newline."""
     return data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
 
 
 def _tokens(text: str, *, delta: bool = False) -> list[str]:
-    """Return the tokens that stand alone in backticks on a line of text outside code fences, wherever they are."""
     lines = split_lines(text)
     fenced, *_ = _fenced(lines, delta=delta)
     found = (_ID_LINE.fullmatch(line.text.strip()) for line in lines if line.number not in fenced)
@@ -552,13 +541,11 @@ def _tokens(text: str, *, delta: bool = False) -> list[str]:
 
 
 def _next_free(tokens: Sequence[str]) -> dict[str, int]:
-    """Return the next free number of each kind: one above the highest that a token spells, well formed or not."""
     taken = [(each[1].lower(), int(each[2])) for token in tokens if (each := _NUMBERED.search(token))]
     return {kind: max((number for found, number in taken if found == kind), default=0) + 1 for kind in KINDS}
 
 
 def _project(tokens: Sequence[str]) -> str | None:
-    """Return the name that most IDs among the tokens start with, the first one met when two are equal."""
     common = Counter(each[1] for token in tokens if (each := ID_ENTRY.fullmatch(token))).most_common()
     return common[0][0] if common else None
 
@@ -690,7 +677,6 @@ def _line_end(text: str, at: int) -> int:
 
 
 def _in_doubt(before: str, token: str, after: str) -> bool:
-    """Return whether a comment or a code span could be none, by its paragraph before it and up to the line below."""
     line = before[before.rfind("\n") + 1 :]
     if _CODE_LIKE.match(line):
         return True
@@ -705,7 +691,7 @@ def _obscured(file: _File, number: int) -> str:
     or `?` may stand only in a code span or a whole comment on one line, even in a fence. All other ways to hide a line
     start at a `[` and end at a blank line.
     """
-    stray = bracket = False  # since the last blank line: an unpaired backtick, and a `[` outside code
+    stray = bracket = False
     for line in file.lines[: number - 1]:
         for text in line.text.removesuffix("\r").split("\r"):  # Markdown ends a line there too
             if not text.strip(" \t"):
@@ -803,7 +789,6 @@ def _read_file(path: str, text: str, project: str | None) -> _Main:
 
 
 def _bundle(file: _File, heads: Sequence[_Heading], index: int) -> Bundle:
-    """Capture a requirement's complete body and only the diagnostics that belong to it."""
     local = _File(file.path, file.lines, file.fenced, file.visible, file.shown, file.project)
     block = _requirement(local, heads, index)
     # Archive includes a trailing H1 in the raw block a replacement removes.
@@ -900,7 +885,6 @@ def _renames(file: _File, lines: Sequence[Line]) -> list[Edit]:
 
 
 def _children(heads: Sequence[_Heading], parent: int) -> list[int]:
-    """Return the headings that are direct children of a heading: no heading between them is of a lower level."""
     level = heads[parent].level
     found: list[int] = []
     for index in range(parent + 1, len(heads)):
@@ -992,7 +976,6 @@ def _scenario(file: _File, heads: Sequence[_Heading], index: int, *, stated: boo
 
 
 def _shown(file: _File, lines: Sequence[Line]) -> list[str]:
-    """Return what the judge reads of the lines, leaving out each line that a comment filled and the blank one after it."""
     found: list[str] = []
     dropped = False
     for line in lines:
@@ -1011,11 +994,7 @@ def _shown(file: _File, lines: Sequence[Line]) -> list[str]:
 def _identify(
     file: _File, kind: str, head: _Heading, body: Sequence[Line], name: str
 ) -> tuple[Id | None, Sequence[Line]]:
-    """Return the ID on the first non-blank line under a heading and the lines after it, or report what is wrong.
-
-    A first line that is an ID in backticks, well formed or not, gives its ID or a near-miss. Any other first line
-    leaves the block without an ID, and a problem that gives the ID to write.
-    """
+    """Return the ID on the first non-blank line under a heading and the lines after it, or report what is wrong."""
     first = next((line for line in body if line.text.strip()), None)
     token = _token(file, first) if first is not None else None
     if first is None or token is None:
@@ -1030,7 +1009,6 @@ def _identify(
 
 
 def _token(file: _File, line: Line) -> str | None:
-    """Return the token of a line that is one backticked token with a mark of an ID, outside code fences."""
     found = None if line.number in file.fenced else _ID_LINE.fullmatch(line.text.strip())
     return found.group(1) if found and has_marks(found.group(1)) else None
 
@@ -1081,7 +1059,6 @@ def _key_match(file: _File, line: Line) -> re.Match[str] | None:
 def _keys(
     file: _File, owner: Id | None, rest: Sequence[Line]
 ) -> tuple[tuple[str, ...] | None, tuple[Override, ...], tuple[Mark, ...], list[Line]]:
-    """Read a requirement's key lines: its needs, overrides and marks, and the lines that are its statement."""
     needs: tuple[str, ...] | None = None
     overrides: list[Override] = []
     marks: list[Mark] = []
@@ -1102,7 +1079,6 @@ def _keys(
 
 
 def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple[str, ...] | Override | Mark | None:
-    """Read one key line: its types, its override or its mark, or None after reporting it as a near-miss."""
     text = line.text.rstrip()
     hidden = not _KEY.match(file.visible[line.number - 1])  # only a `Needs:` line gets here from inside a comment
     exact = _KEY_LINE.fullmatch(text)
@@ -1126,13 +1102,11 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
 
 
 def _needs(value: str) -> tuple[str, ...] | None:
-    """Return the required test types separated by exactly `, `, or None for an invalid value."""
     entries = value.split(", ")
     return tuple(entries) if all(entry in TYPES for entry in entries) else None
 
 
 def _claim(file: _File, owner: Id, number: int, name: str, value: str) -> Override | Mark | None:
-    """Read an `Override:`, `Equivalent:` or `Unmutable:` value under owner: one of owner, or None after a near-miss."""
     pattern, fix = {
         "Override": (_OVERRIDE, _OVERRIDE_FIX),
         "Equivalent": (_MARK, _MARK_FIX),
@@ -1153,7 +1127,6 @@ def _claim(file: _File, owner: Id, number: int, name: str, value: str) -> Overri
 
 
 def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:
-    """Return how to fix an override or mark that names another item than the one it sits under, or an empty text."""
     if (target.project, target.key) == (owner.project, owner.key):
         return ""
     fixed = owner.of(file.project)
@@ -1163,7 +1136,6 @@ def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:
 
 
 def _statement(texts: list[str]) -> str:
-    """Return the lines without the blank lines around them."""
     while texts and not texts[0].strip():
         texts.pop(0)
     while texts and not texts[-1].strip():

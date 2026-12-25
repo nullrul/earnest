@@ -1,5 +1,3 @@
-"""Run the CLI in the top folder of disposable projects whose package lies below it."""
-
 import ast
 import re
 from collections import Counter

@@ -80,7 +80,7 @@ class Case:
     excluded: Mapping[str, tuple[tuple[int, int], ...]] = field(default_factory=dict)
     loaded: tuple[str, ...] = ()
     status: str = "passed"
-    phase: str = "call"  # where a failed case first failed
+    phase: str = "call"
     scenario: str = ""
     feature: str = ""
     example: int = 0
@@ -103,7 +103,6 @@ class Case:
         return f"{self.file}::{line}:{column}{suffix}"
 
     def record(self, root: Path) -> dict[str, object]:
-        """State the whole observation for the fake, including the changes that this case notices."""
         line, column = self.position(root)
         failed = self.status == "failed"
         spots = {site: [site.path, site.line, site.column(root)] for site in (*self.sites, *self.kills, *self.crashes)}
@@ -167,8 +166,6 @@ def at(site: Site) -> str:
 
 @dataclass(frozen=True)
 class Check:
-    """One command with the observed measurement, mutation outcomes, record writes and processes."""
-
     result: Result
     measured: evidence.Measurement | None
     proof: evidence.Evidence | None
@@ -186,7 +183,6 @@ class Check:
 
     @property
     def alone(self) -> list[dict]:
-        """Return the runs of one owner's unchanged cases, which come before its changes."""
         return [request for request in self.requests if request["mutation"] is None and request["selected"] is not None]
 
     @property
@@ -199,7 +195,6 @@ class Check:
         return set(self.measured.hits[node])
 
     def judged(self, subject: str) -> dict[str, set[int]]:
-        """Return the lines that the implementation question of one requirement shows, by file."""
         (question,) = [q for q in self.result.questions if (q.subject, q.kind) == (subject, "implemented")]
         lines: dict[str, set[int]] = {}
         for region in question.tagged["implemented"]:
@@ -224,8 +219,6 @@ def toolchain() -> Path:
 
 
 class JestProject:
-    """A project folder, its installed packages and a private `node` that is first on PATH."""
-
     def __init__(self, folder: Path) -> None:
         """Install the packages, linked when real and as bare manifests otherwise."""
         self.root, self.tools = folder / "project", folder / "bin"
@@ -252,20 +245,17 @@ class JestProject:
         return {name: json.loads(file.read_text())["version"] for name, file in installed.items() if file.is_file()}
 
     def install(self, changed: Mapping[str, str | None]) -> None:
-        """Set the present packages aside for bare manifests with other versions, or without the packages set to None."""
         versions = {**self.versions(), **changed}
         self.set_aside()
         self._manifests({name: version for name, version in versions.items() if version is not None})
 
     def set_aside(self) -> None:
-        """Move the installed packages out of the project, remembering the first ones as the originals."""
         self._replaced += 1
         target = self.tools.parent / f"modules-{self._replaced}"
         (self.root / "node_modules").rename(target)
         self._original = self._original or target
 
     def restore(self) -> None:
-        """Put the original packages back."""
         assert self._original is not None
         original, self._original = self._original, None
         if (self.root / "node_modules").exists():
@@ -288,10 +278,7 @@ class JestProject:
         fake: bool = False,
         sources: Mapping[str, Source] | None = None,
     ) -> None:
-        """State what the files now do. A fault or `fake` keeps the scripted node, since no real tool gives it.
-
-        `sources` states the files that hold more than the lines that the cases run.
-        """
+        """State what the files now do. A fault or `fake` keeps the scripted node, since no real tool gives it."""
         self.cases = cases
         inventory: dict[str, set[int]] = {}
         for case in cases:
@@ -311,12 +298,10 @@ class JestProject:
         write(self.tools, "script.json", json.dumps(script))
 
     def node(self, call: str) -> str:
-        """Return the node name of the scripted case whose call starts with the text."""
         (case,) = [case for case in self.cases if case.call.startswith(call)]
         return case.node(self.root)
 
     def answers(self, locations: Mapping[str, tuple[str, int, str]]) -> None:
-        """Satisfy both questions about each requirement, citing a code line and its test file."""
         stub = {
             subject: {"implemented": answer(file=path, line=line), "tested": answer(file=test, line=1)}
             for subject, (path, line, test) in locations.items()
@@ -331,7 +316,6 @@ class JestProject:
         return self.path if self.path is not None else os.pathsep.join([str(self.tools), os.environ.get("PATH", "")])
 
     def run(self, capsys: pytest.CaptureFixture[str], *args: str) -> Check:
-        """Run the real CLI, observing its measurement, mutations, writes and child processes without changing them."""
         measurements, proofs, programs = [], [], []
         discover, gather, start = coverage.discover, evidence.gather, subprocess.Popen.__init__
         earlier = len(self.launches())
@@ -374,19 +358,16 @@ class JestProject:
 
 @contextmanager
 def short_timeout() -> Iterator[None]:
-    """Shorten every runner's own limit, so that a scripted hang ends without a real wait."""
     with patch.object(evidence, "RUN_TIMEOUT", SHORT_TIMEOUT):
         yield
 
 
 def unsaved(check: Check, previous: bytes | None) -> None:
-    """The command left the assessment as it was, byte for byte, without attempting a write."""
     assert check.writes == 0
     assert check.result.before == check.result.after == previous
 
 
 def stopped(check: Check, code: int, previous: bytes | None) -> None:
-    """The command ended before any judgement, reuse, mutation, write or credit."""
     run = check.result
     assert run.code == code, run.err
     assert run.judgements == run.mutations == 0
@@ -400,7 +381,6 @@ def stopped(check: Check, code: int, previous: bytes | None) -> None:
 
 
 def file_only(check: Check, previous: bytes | None) -> None:
-    """Lint read files alone: no Node, no pytest, no mutmut, no judge and no write."""
     run = check.result
     assert run.measurements == run.judgements == run.mutations == 0
     assert not run.questions
@@ -475,7 +455,6 @@ SIGN_REQUIREMENTS = (
 
 
 def sign_case(file: str, call: str, branch: int, **changes: object) -> Case:
-    """Reach the shared lines and one branch, noticing the inverted condition."""
     fields = {
         "hits": {SIGN: (4, 5, branch)},
         "sites": (BELOW_ZERO,),
@@ -508,7 +487,6 @@ SIGN_CASES = (NEGATIVE_CASE, POSITIVE_CASE, NEGATIVE_ROW, POSITIVE_ROW)
 
 
 def sign_project(folder: Path, *, reverse: bool = False) -> JestProject:
-    """Link two tagged tests and two feature scenarios to opposite branches, in either registration order."""
     project = JestProject(folder)
     order = -1 if reverse else 1
     project.write(
@@ -668,14 +646,12 @@ def cart_project(folder: Path) -> JestProject:
     return project
 
 
-# A project with one requirement and one TypeScript function, for the controls that vary a single body.
 UNIT, STEPS, FEATURE = "tests/unit.test.ts", "tests/unit.steps.test.ts", "tests/unit.feature"
 ONE_SCENARIO = "Feature: One\n\n  @shop-scn-1\n  Scenario: Work works\n    Then the work is done\n"
 ROW = 'earnestScenario("tests/unit.feature", "shop-scn-1", 4'
 
 
 def one_project(folder: Path, source: str, imports: str, body: str, step: str) -> JestProject:
-    """Tag one test for the only requirement and bind its scenario, leaving the script to the caller."""
     project = JestProject(folder)
     project.write(
         {
@@ -690,7 +666,6 @@ def one_project(folder: Path, source: str, imports: str, body: str, step: str) -
 
 
 def one_cases(hits, step_hits, **changes) -> tuple[Case, Case]:
-    """State the tagged test and the scenario of a one-function project."""
     row = {"scenario": "shop-scn-1", "feature": FEATURE, "example": 4}
     return (
         Case(UNIT, 'test("works"', {"src/unit.ts": hits}, **changes),
@@ -698,7 +673,6 @@ def one_cases(hits, step_hits, **changes) -> tuple[Case, Case]:
     )
 
 
-# Mixed projects: the Python limit and the TypeScript retry allow a count below 3.
 LIMIT, RETRY = "src/pkg/limit.py", "src/retry.ts"
 LIMIT_SOURCE = "def allowed(count):\n    return count < 3\n"
 RETRY_SOURCE = "export function retry(count: number): boolean {\n  return count < 3;\n}\n"

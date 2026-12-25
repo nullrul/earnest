@@ -1,5 +1,3 @@
-"""What a code fence that never closes or an HTML comment hides from a reader of a spec, and what Earnest says of it."""
-
 import pytest
 
 from earnest import cli, specs
@@ -162,7 +160,7 @@ def test_a_shall_that_only_an_html_comment_holds_is_no_statement(tmp_path, state
 def test_a_shall_outside_every_html_comment_is_a_statement(tmp_path, statement):
     found = read(tmp_path, HEAD + requirement(statement=statement))
     assert (found.problems, found.items[0].shall) == ((), True)
-    assert found.items[0].statement == statement  # the comment stays as written
+    assert found.items[0].statement == statement
 
 
 # [utest->earnest-req-13]

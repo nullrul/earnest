@@ -1,5 +1,3 @@
-"""Tests for the conftest helpers that build fixture projects."""
-
 import os
 import subprocess
 import sys

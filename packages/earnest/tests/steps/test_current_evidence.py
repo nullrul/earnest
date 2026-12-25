@@ -1,5 +1,3 @@
-"""Observe the real check from the original pytest run through judgement, mutation and record replacement."""
-
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -60,7 +58,6 @@ def repo(files_repo, tmp_path, monkeypatch):
 
 @pytest.fixture
 def invoke(repo, monkeypatch, capsys):
-    """Count launches separately from questions and from observations returned in SARIF."""
     monkeypatch.chdir(repo)
     assessment = repo / reporter.RECORD
     launch, mutate, ask = evidence._process, evidence._mutate, judge.Stub.ask
@@ -340,7 +337,6 @@ def one_test_fails(repo, invoke):
 
 
 def failures(run):
-    """Return the requirement and place of each finding of a check that stopped at a failed test."""
     stopped(run)
     assert run.code == 1
     rows = run.log["results"]

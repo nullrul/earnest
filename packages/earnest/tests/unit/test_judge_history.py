@@ -1,5 +1,3 @@
-"""Which saved verdicts the judge still trusts: the record's protocol, the saved regions and the history in Git."""
-
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from types import SimpleNamespace
@@ -39,8 +37,6 @@ GONE = {"type": "impl", "path": "src/gone.py", "first": 1, "last": 1, "text": "o
 
 @dataclass(frozen=True)
 class Recorded(claude_code.ClaudeCode):
-    """The Claude Code judge with the two requests of `judge.judge` replaced by recording doubles."""
-
     answers: dict[str, object] = field(default_factory=lambda: deepcopy(GREET))
     failure: str = ""
     requests: list[dict[str, tuple[str, tuple[Region, ...]]]] = field(default_factory=list)
@@ -63,7 +59,6 @@ class Recorded(claude_code.ClaudeCode):
 
 @pytest.fixture
 def history(tmp_path, monkeypatch):
-    """Write the tagged files and stand for Git: HEAD holds the requirement unless a test says otherwise."""
     seen = SimpleNamespace(head=HEAD, files={(HEAD, SPEC): (GREET_ITEM,)})
     monkeypatch.setattr(specs, "head", lambda _root: seen.head)
     monkeypatch.setattr(specs, "items_at", lambda _root, pairs: tuple(seen.files.get(pair) for pair in pairs))
@@ -72,7 +67,6 @@ def history(tmp_path, monkeypatch):
 
 
 def found(*spans, item=GREET_ITEM):
-    """Return the index of one requirement with its tagged test and the given code regions."""
     base = build_index(Specs(items=(item,), project="shop"), [code("tests/a.py", "utest->shop-req-1", 4)])
     return measured(base, [Region(REQ_ID, *span) for span in spans or [("src/a.py", 1, 5)]])
 
@@ -91,7 +85,6 @@ def edit_code(root, path="src/a.py"):
 
 
 def full_and_diffed(model):
-    """Return the kinds that the one request asked in full, and those that it asked from a diff."""
     (request,) = model.requests
     diffed = [kind for kind, (text, _) in request.items() if " diff\n" in text]
     return [kind for kind in request if kind not in diffed], diffed
@@ -161,7 +154,6 @@ def test_a_saved_citation_that_its_region_cannot_hold_is_asked_again(tmp_path, h
 
 
 def changed_with(tmp_path, spoil):
-    """Judge, spoil the saved entry, edit the code and judge again; return the model of the second run."""
     first = run(tmp_path, Recorded(SELECTOR))
     spoil(entry_of(first.slot))
     edit_code(tmp_path)
@@ -264,7 +256,6 @@ def test_an_entry_with_other_scenario_ids_leaves_every_current_region_new():
 
 
 def from_version_three(tmp_path, history, item):
-    """Return a version 3 slot that names the old commit, and the stub model that wrote its verdicts."""
     model = stub(tmp_path, {REQ: GREET})
     history.head = None
     slot = run(tmp_path, model, at=found(item=item)).slot

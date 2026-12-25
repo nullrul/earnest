@@ -1,6 +1,3 @@
-"""Text builders for the spec files and code files that the tests write."""
-
-
 def spec(*blocks):
     """Return the text of a spec.md whose first requirement starts at line 9, after the header and a blank line."""
     return "# orders Specification\n\n## Purpose\n\nTake orders.\n\n## Requirements\n\n" + "".join(blocks)

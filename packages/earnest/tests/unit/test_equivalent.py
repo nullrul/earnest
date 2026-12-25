@@ -1,5 +1,3 @@
-"""Marks of equivalent mutants: what a fingerprint covers, which answers count, and what the record can vouch for."""
-
 import json
 from dataclasses import replace
 from unittest.mock import patch
@@ -49,7 +47,6 @@ def test_a_fingerprint_follows_a_moved_function_and_changes_with_everything_else
 
 
 def marked(root, *mutants, extra=""):
-    """Return the index of a spec that marks these mutants."""
     lines = "".join(f"Equivalent: {REQ} at {each.fingerprint}, {REASON}\n" for each in mutants)
     write(root, SPEC, HEAD + requirement(statement=f"The system SHALL work.\n\n{lines}{extra}"))
     write(root, CODE, SOURCE)

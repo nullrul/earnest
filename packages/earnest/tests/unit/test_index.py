@@ -1,5 +1,3 @@
-"""Tests for earnest.index: the ID and tag grammar, the Near-miss fixes, Reference resolution and Regions."""
-
 from dataclasses import replace
 
 import pytest
@@ -24,7 +22,6 @@ def comments(*lines):
 
 
 def tagged(*lines):
-    """Return the index of one comment line per argument, numbered from 1."""
     return build_index(Specs(), [comments(*enumerate(lines, 1))])
 
 
@@ -155,7 +152,6 @@ def test_the_index_carries_the_near_misses_and_problems_and_project_of_the_specs
 
 
 def source(tags, code, count, path="src/a.py"):
-    """Return a source with a tag comment at each (line, id), code on the given lines, and count lines in all."""
     lines = tuple(Line(number, f"# [itest->{target}]") for number, target in tags)
     return Source(path, lines, code_lines=frozenset(code), line_count=count)
 
@@ -167,7 +163,6 @@ def regions(*sources):
     return build_index(Specs(), list(sources)).regions
 
 
-# Each region holds the lines whose tests its tag covers.
 # [utest->earnest-req-143]
 def test_region_runs_from_a_tag_to_the_next_tag():
     found = regions(source([(1, "shop-req-1"), (5, "shop-req-2")], {2, 3, 4, 6, 7}, 8))

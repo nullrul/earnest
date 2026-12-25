@@ -1,5 +1,3 @@
-"""`scripts/idle_links.py`, which fails CI on a linked test that runs no implementation code."""
-
 import runpy
 import sys
 
@@ -55,8 +53,6 @@ class TestBuilt:
 
 @pytest.fixture
 def listed(tmp_path, monkeypatch, capsys):
-    """Run the script on a project whose coverage data holds the given test contexts for one line."""
-
     def run(*contexts, tests=TESTS):
         write(tmp_path, "openspec/specs/orders/spec.md", SPEC)
         write(tmp_path, "tests/test_count.py", tests)

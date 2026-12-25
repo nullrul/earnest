@@ -1,5 +1,3 @@
-"""Tests for earnest.reporter: what the log and the summary report, and how the assessment record is read and written."""
-
 import fcntl
 import json
 import os
@@ -20,14 +18,12 @@ NOT_A_RECORD = "the file is not a JSON object with a version"
 
 
 def seed(root, data):
-    """Write data, as JSON unless it is text already, to the record under root, and return the file and its bytes."""
     write(root, reporter.RECORD, data if isinstance(data, str) else json.dumps(data))
     path = root / reporter.RECORD
     return path, path.read_bytes()
 
 
 def scoped(**view):
-    """Return a version 4 record whose one change holds view over the empty slots."""
     return {"version": 4, **EMPTY, "changeScopes": {CHANGE: {**EMPTY, **view}}}
 
 

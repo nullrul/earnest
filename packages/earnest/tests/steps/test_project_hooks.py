@@ -1,5 +1,3 @@
-"""Run `earnest check` on projects whose conftest.py defines pytest hooks."""
-
 from pytest_bdd import given, parsers, scenarios, then
 
 from tests.project_hooks_support import ASSERTION, CONFTEST, unchecked_project

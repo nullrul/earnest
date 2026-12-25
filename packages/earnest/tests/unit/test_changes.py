@@ -1,5 +1,3 @@
-"""What a selected change keeps, replaces and retires within one capability."""
-
 from dataclasses import asdict, replace
 
 import pytest
@@ -281,7 +279,6 @@ def test_an_invalid_modification_cannot_retire_the_owner_or_make_its_tag_pending
     baseline = specs.read(tmp_path)
     old = changes.Bundle(baseline.blocks[0], baseline.items, item(1))
 
-    # Parse the replacement in isolation, then supply its delta location to the resolver.
     write(tmp_path / "edit", MAIN, main(revised))
     parsed = specs.read(tmp_path / "edit")
     block = parsed.blocks[0]

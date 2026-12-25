@@ -1,5 +1,3 @@
-"""Grammar and index: IDs, tags and near-misses, joined with the requirements and scenarios that the spec reader found."""
-
 import hashlib
 import io
 import json
@@ -16,13 +14,13 @@ if TYPE_CHECKING:
     from earnest.specs import Specs
 
 
-TYPES = ("utest", "itest")  # the artifact types of a tag, and the entries of a `Needs:` line
+TYPES = ("utest", "itest")
 KINDS = ("req", "scn")
-_ID = r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(req|scn)-([1-9][0-9]{0,8})"  # nine digits at most
+_ID = r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(req|scn)-([1-9][0-9]{0,8})"
 ID_ENTRY = re.compile(_ID)
 _TAG = re.compile(rf"\[\s*({'|'.join(TYPES)})\s*->\s*{_ID}\s*\]")
 _BRACKETS = re.compile(r"\[[^\[\]]*\]")  # no bracket inside, so that every line parses in one pass
-_MARKS = ("-req-", "-scn-")  # a token with none of them is no attempt at an ID
+_MARKS = ("-req-", "-scn-")
 _FORM = "<project>-<req|scn>-<number>"
 TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")  # also a malformed one, for the readers
 _TAG_SHAPE = re.compile(r"\[\s*([^\]\s>-]*)\s*->\s*(\S*?)\s*\]")
@@ -103,11 +101,7 @@ class Declaration:
 
 @dataclass(frozen=True)
 class UnreadTag:
-    """A tag that links nothing where it is, though it was probably meant to.
-
-    In a code file no comment holds it, as Earnest reads the file. In a feature file it is a scenario ID, without its `@`,
-    on the heading of a feature, a rule or an Examples table.
-    """
+    """A tag that links nothing where it is, though it was probably meant to."""
 
     path: str
     line: int
