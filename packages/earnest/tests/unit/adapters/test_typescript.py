@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+import tests.conftest
 from earnest.adapters import typescript
 from earnest.index import Line
 
@@ -12,13 +13,15 @@ TAG = "// [utest->shop-req-1]"
 
 
 # Guards on speed, which no requirement states.
-def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time():
+def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time(monkeypatch):
+    monkeypatch.setattr(tests.conftest, "_TURNS", 1_000_000)  # for a text this long
     started = time.perf_counter()
     assert typescript.scan("(/a[" * 200_000 + f"\n{TAG}\n") == (Line(2, TAG),)
     assert time.perf_counter() - started < 20
 
 
-def test_in_a_tsx_file_elements_that_never_close_are_read_as_code():
+def test_in_a_tsx_file_elements_that_never_close_are_read_as_code(monkeypatch):
+    monkeypatch.setattr(tests.conftest, "_TURNS", 1_000_000)
     text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
     assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
 
