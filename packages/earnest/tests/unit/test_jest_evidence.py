@@ -16,6 +16,7 @@ from tests.open_changes_support import invoke
 from tests.sarif import located, write
 from tests.spec_text import HEAD, requirement
 from tests.unit.test_jest_runner import BELOW, SIGN, SPEC, VERSIONS, Node, case, failure, install
+from tests.unit.test_jest_runner import FILES as RUNNER_FILES
 
 
 REQ, REST, LIMIT = "shop-req-1", "shop-req-2", "shop-req-3"
@@ -30,33 +31,15 @@ SOURCE = (
     "}\n"
 )
 FILES = {
-    SPEC: HEAD + requirement() + requirement(REST, "shop-scn-2", name="Rest"),
+    **{path: RUNNER_FILES[path] for path in (SPEC, UNIT, STEPS, "tests/helper.ts")},
     SIGN: SOURCE,
-    UNIT: (
-        'import { sign } from "../src/sign";\n'
-        f"// [utest->{REQ}]\n"
-        'test("negative", () => { expect(sign(-1)).toBe("negative"); });\n'
-        f"// [utest->{REST}]\n"
-        'test("positive", () => { expect(sign(1)).toBe("positive"); });\n'
-    ),
-    STEPS: (
-        'import { sign } from "../src/sign";\n'
-        f'earnestScenario("{FEATURE}", "shop-scn-1", 3, [\n'
-        '  ["it is negative", () => { expect(sign(-1)).toBe("negative"); }],\n'
-        "]);\n"
-    ),
     "tests/rest.steps.test.ts": (
         'import { sign } from "../src/sign";\n'
         f'earnestScenario("{FEATURE}", "shop-scn-2", 6, [\n'
         '  ["it is positive", () => { expect(sign(1)).toBe("positive"); }],\n'
         "]);\n"
     ),
-    FEATURE: (
-        "Feature: Signs\n"
-        "  @shop-scn-1\n  Scenario: Work works\n    Then it is negative\n"
-        "  @shop-scn-2\n  Scenario: Rest works\n    Then it is positive\n"
-    ),
-    "tests/helper.ts": "export const one = 1;\n",
+    FEATURE: RUNNER_FILES[FEATURE] + "  @shop-scn-2\n  Scenario: Rest works\n    Then it is positive\n",
 }
 NEGATIVE, POSITIVE = f"{UNIT}::3:1", f"{UNIT}::5:1"
 FIRST, SECOND = f"{STEPS}::2:1[3]", "tests/rest.steps.test.ts::2:1[6]"

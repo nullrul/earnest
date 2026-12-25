@@ -21,12 +21,15 @@ from tests.unit.test_jest_runner import (
     STEPS,
     UNIT,
     VERSIONS,
-    Node,
     case,
     failure,
     install,
+    node,
+    project,
 )
 
+
+__all__ = ["node", "project"]  # fixtures of the runner's module
 
 ONE = {SPEC: HEAD + requirement(), SIGN: FILES[SIGN]}
 TAGGED = 'import { sign } from "../src/sign";\n// [utest->shop-req-1]\ntest("negative", () => {});\n'
@@ -41,19 +44,6 @@ def project_of(folder, files):
         write(folder, path, text)
     install(folder)
     return folder
-
-
-@pytest.fixture
-def project(tmp_path):
-    return project_of(tmp_path / "repo", FILES)
-
-
-@pytest.fixture
-def node(monkeypatch):
-    fake = Node()
-    monkeypatch.setattr(jest_runner.shutil, "which", lambda name: f"/tools/{name}")
-    monkeypatch.setattr(evidence, "_process", fake)
-    return fake
 
 
 def prepared(root, change=None):
