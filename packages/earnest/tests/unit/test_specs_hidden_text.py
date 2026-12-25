@@ -3,25 +3,14 @@
 import pytest
 
 from earnest import cli, specs
-from tests.open_changes_support import MAIN, delta, item, main, rename_section, section
+from tests.open_changes_support import MAIN, item, main, rename_section, section
 from tests.sarif import write
+from tests.spec_support import CHANGE, CLOSE_FENCE, ORDERS, problems, read
 from tests.spec_text import HEAD, SPEC, requirement
 
 
-CHANGE = "revise"
-ORDERS = delta(CHANGE)
-CLOSE_FENCE = "close the code fence, or make it longer than a fence inside it: it hides the lines below it"
 VISIBLE_STATEMENT = "write what the system does with the word SHALL or MUST outside any HTML comment"
 VISIBLE_NEEDS = "an HTML comment hides it from a reader: move it out of the comment or delete it"
-
-
-def read(root, text):
-    write(root, SPEC, text)
-    return specs.read(root)
-
-
-def problems(found):
-    return [(p.rule, p.path, p.line, p.subject, p.fix) for p in found.problems]
 
 
 def open_fence(path, line, text="```"):

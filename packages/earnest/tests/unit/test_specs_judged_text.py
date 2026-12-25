@@ -8,26 +8,18 @@ import pytest
 from earnest import cli, judge, specs
 from earnest.judge.change import judged_text, scenarios_reassigned, scenarios_removed, text_digest
 from tests.conftest import commit_all, git
-from tests.open_changes_support import MAIN, delta, item, main, section
+from tests.open_changes_support import MAIN, item, main, section
 from tests.sarif import write
+from tests.spec_support import CHANGE, ORDERS, SHALL, STEPS, problems, read
 from tests.spec_text import HEAD, SPEC, requirement
 
 
-CHANGE = "revise"
-ORDERS = delta(CHANGE)
-STEPS = "- **WHEN** a member acts\n- **THEN** the system answers"
-SHALL = "The system SHALL work."
 FENCE_FIX = "move the code fence to a line of its own below the list marker: on that line OpenSpec does not see it"
 LOOSE_FIX = (
     "close the fence around line {} where it should end, or indent each line in it at least as far as its opening"
     " marker and its closing marker exactly as far"
 )
 HIDDEN_STEPS = "move its steps out of the HTML comment, or delete the scenario"
-
-
-def read(root, text):
-    write(root, SPEC, text)
-    return specs.read(root)
 
 
 def shown(root, statement):
@@ -37,10 +29,6 @@ def shown(root, statement):
 
 def steps(root, written):
     return read(root, HEAD + requirement().replace(STEPS, written)).items[0].shown_steps
-
-
-def problems(found):
-    return [(p.rule, p.path, p.line, p.subject, p.fix) for p in found.problems]
 
 
 # [utest->earnest-req-125]
