@@ -493,8 +493,8 @@ and project files unchanged.
 `earnest-req-207`
 
 `earnest check` SHALL count no line as production code in a file that is not `.py`, TypeScript, `.feature` or a pytest or
-coverage settings file. It SHALL count none in `conftest.py`, a `.env*` file, a file whose tests or BDD steps pytest or
-Jest runs, a `test` or `tests` folder, or a folder that
+coverage settings file. It SHALL count none in `conftest.py`, a `.env*` file, a file whose tests pytest or Jest runs, a
+file whose BDD steps pytest runs, a `test` or `tests` folder, or a folder that
 [`earnest-req-8`](../trace-check/spec.md#requirement-the-check-reads-the-project-folder) leaves out.
 
 #### Scenario: A test that runs only code outside production files proves nothing
