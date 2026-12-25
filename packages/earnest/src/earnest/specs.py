@@ -92,9 +92,11 @@ _ACTED_ON = re.compile(
     r"(?i:#{2,6}\s+\S|#\s+Requirements\b|###Requirement:|####Scenario:)"
     rf"|(?:{_RENAME.pattern}|{_REMOVAL.pattern}|{_KEY_LINE.pattern})$"
 )
-_OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
-_MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{32}),\s*(\S.*)")
-_UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{12}),\s*(\S.*)")
+_OVERRIDE = re.compile(
+    ID_ENTRY.pattern + r" (?P<kind>implemented|tested) at (?P<print>[0-9a-f]{12}),\s*(?P<reason>\S.*)"
+)
+_MARK = re.compile(ID_ENTRY.pattern + r" at (?P<print>[0-9a-f]{32}),\s*(?P<reason>\S.*)")
+_UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at (?P<print>[0-9a-f]{12}),\s*(?P<reason>\S.*)")
 _NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)  # what alone gives no reason
 _KEY_FIX = "write the key exactly as `{}: `, with a capital, no {}formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
@@ -1120,15 +1122,7 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
     if fix := _obscured(file, line.number):
         file.misses.append(NearMiss(file.path, line.number, text, fix))
         return None
-    read: Override | Mark | NearMiss
-    if name == "Override":
-        read = _override(file, line.number, owner, value or text)
-    else:
-        read = _mark(file, line.number, owner, value or text, unmutable=name == "Unmutable")
-    if isinstance(read, NearMiss):
-        file.misses.append(read)
-        return None
-    return read
+    return _claim(file, owner, line.number, name, value or text)
 
 
 def _needs(value: str) -> tuple[str, ...] | None:
@@ -1137,29 +1131,25 @@ def _needs(value: str) -> tuple[str, ...] | None:
     return tuple(entries) if all(entry in TYPES for entry in entries) else None
 
 
-def _override(file: _File, number: int, owner: Id, value: str) -> Override | NearMiss:
-    """Read an `Override:` value under owner: an override of owner, or a near-miss."""
-    parsed = _OVERRIDE.fullmatch(value)
-    if parsed is None:
-        return NearMiss(file.path, number, value, _OVERRIDE_FIX)
-    target = to_id(parsed)
-    if fix := _misplaced(file, owner, target, "override"):
-        return NearMiss(file.path, number, value, fix)
-    kind, fingerprint, reason = parsed.group(4, 5, 6)
-    return Override(target, kind, fingerprint, reason.strip(), file.path, number)
-
-
-def _mark(file: _File, number: int, owner: Id, value: str, *, unmutable: bool) -> Mark | NearMiss:
-    """Read an `Equivalent:` or `Unmutable:` value under owner: a mark of owner, or a near-miss."""
-    pattern, fix = (_UNMUTABLE, _UNMUTABLE_FIX) if unmutable else (_MARK, _MARK_FIX)
+def _claim(file: _File, owner: Id, number: int, name: str, value: str) -> Override | Mark | None:
+    """Read an `Override:`, `Equivalent:` or `Unmutable:` value under owner: one of owner, or None after a near-miss."""
+    pattern, fix = {
+        "Override": (_OVERRIDE, _OVERRIDE_FIX),
+        "Equivalent": (_MARK, _MARK_FIX),
+        "Unmutable": (_UNMUTABLE, _UNMUTABLE_FIX),
+    }[name]
     parsed = pattern.fullmatch(value)
-    if parsed is None or not _NO_REASON.sub("", parsed.group(5)):
-        return NearMiss(file.path, number, value, fix)
-    target = to_id(parsed)
-    if fix := _misplaced(file, owner, target, "mark"):
-        return NearMiss(file.path, number, value, fix)
-    fingerprint, reason = parsed.group(4, 5)
-    return Mark(target, fingerprint, reason.strip(), file.path, number, unmutable)
+    # An override may give any reason. A mark's reason must hold a word of its own.
+    if parsed and (name == "Override" or _NO_REASON.sub("", parsed["reason"])):
+        target = to_id(parsed)
+        fix = _misplaced(file, owner, target, "override" if name == "Override" else "mark")
+        if not fix:
+            fingerprint, reason = parsed["print"], parsed["reason"].strip()
+            if name == "Override":
+                return Override(target, parsed["kind"], fingerprint, reason, file.path, number)
+            return Mark(target, fingerprint, reason, file.path, number, unmutable=name == "Unmutable")
+    file.misses.append(NearMiss(file.path, number, value, fix))
+    return None
 
 
 def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:
