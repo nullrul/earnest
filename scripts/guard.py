@@ -257,14 +257,9 @@ def split(root: Path, lines: Iterable[Line]) -> tuple[frozenset[Line], ...]:
 def _selected(
     index: Index, left_out: Collection[str]
 ) -> dict[str, tuple[Item, list[Region]]]:
-    """Return the measured Python lines of each traced requirement, as `evidence.gather` selects them."""
-    levels = structural.traced(index)
-    files = evidence.mutation_files(index, levels)
-    return {
-        req: (item, [region for region in code if region.path in files])
-        for req, (item, code) in evidence._mutated(index, files).items()
-        if levels[req] == "traced" and req not in left_out
-    }
+    """Return the measured Python lines of each traced requirement that is not left out."""
+    found = evidence.measured_code(index, structural.traced(index), {".py"})
+    return {req: held for req, held in found.items() if req not in left_out}
 
 
 def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
@@ -447,13 +442,7 @@ def joined(plan: Plan, digest: str, results: Sequence[Result]) -> evidence._Foun
     if numbers != list(range(len(plan.shards))):
         message = f"expected one result for each of the {len(plan.shards)} shards, and found {numbers}"
         raise GuardError(message)
-    own: dict[str, bool] = {}
-    for result in results:
-        for req, caught in result.found.own.items():
-            own[req] = caught or own.get(req, False)
-    return evidence._Found(
-        [mutant for result in results for mutant in result.found.mutants], own
-    )
+    return evidence.joined(result.found for result in results)
 
 
 def judged(root: Path, plan: Plan, found: evidence._Found) -> list[str]:

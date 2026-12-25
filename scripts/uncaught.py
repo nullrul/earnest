@@ -23,10 +23,11 @@ def uncaught(root: Path, path: str) -> tuple[int, list[evidence.Mutant]]:
         raise evidence.EvidenceError(message)
     index = measured.index
     source = evidence._KeyInputs(root, index, evidence._tool())
+    found = evidence.measured_code(index, structural.traced(index), {Path(path).suffix})
     selected = {
-        req: (item, [region for region in code if region.path == path])
-        for req, (item, code) in evidence._mutated(index, [path]).items()
-        if structural.traced(index).get(req) == "traced"
+        req: (item, here)
+        for req, (item, code) in found.items()
+        if (here := [region for region in code if region.path == path])
     }
     if not selected:
         message = f"no linked test runs {path}"

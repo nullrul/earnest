@@ -344,11 +344,13 @@ def scanned(repo):
 
 def test_the_files_to_mutate_are_the_python_files_of_the_impl_regions_of_traced_requirements(files_repo):
     repo = files_repo(EVIDENCE)
-    assert evidence.mutation_files(scanned(repo), LEVELS) == ["src/pkg/core.py"]
-    assert evidence.mutation_files(scanned(repo), {**LEVELS, "shop-req-2": "traced"}) == [
-        "src/pkg/core.py",
-        "src/pkg/other.py",
-    ]
+
+    def files(levels):
+        found = evidence.measured_code(scanned(repo), levels, {".py"})
+        return sorted({region.path for _, code in found.values() for region in code})
+
+    assert files(LEVELS) == ["src/pkg/core.py"]
+    assert files({**LEVELS, "shop-req-2": "traced"}) == ["src/pkg/core.py", "src/pkg/other.py"]
 
 
 def tree(root):

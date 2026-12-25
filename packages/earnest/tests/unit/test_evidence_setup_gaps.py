@@ -153,7 +153,8 @@ def test_only_the_code_of_traced_requirements_is_mutated(files_repo):
     )
     # The third requirement has no level at all, which counts as untraced.
     levels = {"shop-req-1": "traced", "shop-req-2": "untraced"}
-    assert evidence.mutation_files(index, levels) == ["src/m1.py"]
+    found = evidence.measured_code(index, levels, {".py"})
+    assert [region.path for _, code in found.values() for region in code] == ["src/m1.py"]
 
 
 # [utest->earnest-req-60]

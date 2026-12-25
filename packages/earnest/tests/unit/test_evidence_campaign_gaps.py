@@ -264,7 +264,7 @@ def test_a_search_for_an_own_catch_that_ends_early_without_one_saves_nothing(jes
 # [utest->earnest-req-5]
 def test_a_typescript_campaign_covers_only_the_requirements_of_the_run(jest_project, node):
     measured, _ = gate(jest_project)
-    selected = evidence._mutated(measured.index, [JEST_SIGN])
+    selected = evidence._covered(measured.index)
     found = evidence._jest_campaign(measured.index, {JEST_REQ: selected[JEST_REQ]}, measured.jest)
     assert {each.subject for each in found.mutants} == {JEST_REQ}
     assert found.own == {JEST_REQ: True}

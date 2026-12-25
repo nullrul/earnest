@@ -58,6 +58,7 @@ _POLL = 0.5  # seconds between two looks at a mutation run or at the original ru
 ORIGINAL_PREFIX = "earn-"
 CAMPAIGN_PREFIX = "m-"
 _TEST_TYPES = frozenset({"utest", "itest"})
+_MEASURED = adapters.TYPESCRIPT | {".py"}  # the suffixes of the code that a mutation run can change
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"  # the major whose result format the reader parses
@@ -242,7 +243,8 @@ def verify_mutable(root: Path, index: Index, levels: Mapping[str, str]) -> None:
         EvidenceError: a file that mutmut would have to change lies outside the folder.
     """
     folder = test_folder(root)
-    for path in mutation_files(index, levels):
+    found = measured_code(index, levels, {".py"}).values()
+    for path in sorted({region.path for _, code in found for region in code}):
         within(folder, path)
 
 
@@ -807,23 +809,35 @@ def tool() -> str | None:
         return None
 
 
-def mutation_files(index: Index, levels: Mapping[str, str]) -> list[str]:
-    """Return the files mutmut mutates: the Python files holding a covered region of a traced requirement."""
-    return [path for path in _measured_files(index, levels) if path.endswith(".py")]
+def measured_code(
+    index: Index, levels: Mapping[str, str], suffixes: Collection[str]
+) -> dict[str, tuple[Item, list[Region]]]:
+    """Return each requirement that levels has as traced and that covers code in a file with one of suffixes.
+
+    With its covered regions in such files. This is what a run of those languages changes.
+    """
+    found = {}
+    for req, (item, code) in _covered(index).items():
+        kept = [region for region in code if PurePosixPath(region.path).suffix in suffixes]
+        if kept and levels.get(req, "untraced") != "untraced":
+            found[req] = item, kept
+    return found
 
 
-def _measured_files(index: Index, levels: Mapping[str, str]) -> list[str]:
-    """Return the Python and TypeScript files holding a covered region of a traced requirement."""
-    paths = {region.path for item, region in _impl_regions(index) if levels.get(str(item.id), "untraced") != "untraced"}
-    return sorted(path for path in paths if PurePosixPath(path).suffix in {".py", *adapters.TYPESCRIPT})
+def _covered(index: Index) -> dict[str, tuple[Item, list[Region]]]:
+    """Return each `req` the index defines that has covered code, with all its covered regions."""
+    return {
+        str(item.id): (item, list(code))
+        for item in index.defined.values()
+        if item.id.kind == "req" and (code := judge.regions(index, item, judge.KINDS["implemented"]))
+    }
 
 
-def _impl_regions(index: Index) -> Iterator[tuple[Item, Region]]:
-    """Yield each `req` item the index defines with each of its covered regions."""
-    for item in index.defined.values():
-        if item.id.kind == "req":
-            for region in judge.regions(index, item, judge.KINDS["implemented"]):
-                yield item, region
+def _reached(index: Index, levels: Mapping[str, str]) -> dict[str, tuple[Item, list[Region]]]:
+    """Return as `_covered` does each `req`, traced or not, with code in a file that a run over levels changes."""
+    traced = measured_code(index, levels, _MEASURED).values()
+    files = {region.path for _, code in traced for region in code}
+    return {req: held for req, held in _covered(index).items() if any(region.path in files for region in held[1])}
 
 
 def _req_keys(index: Index) -> list[tuple[str, int]]:
@@ -856,10 +870,9 @@ def gather(  # noqa: PLR0913 - the options are passed by name
             config already defines mutmut settings; an untagged test fails; or a run gives no reliable result.
         OSError: the copy cannot be written.
     """
-    files = mutation_files(index, levels)
-    name = _tool() if files or jest is None else None
-    reached = _mutated(index, _measured_files(index, levels))
-    selected = {req: pair for req, pair in reached.items() if levels.get(req, "untraced") != "untraced"}
+    python = measured_code(index, levels, {".py"})
+    name = _tool() if python or jest is None else None
+    selected = measured_code(index, levels, _MEASURED)
     source = _KeyInputs(root, index, name)
     inputs = {req: source.key(item) for req, (item, _) in selected.items()}
     if failing:
@@ -869,11 +882,6 @@ def gather(  # noqa: PLR0913 - the options are passed by name
             _stop(f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so {stopped}")
         return Evidence(name, tuple(failing), ())
 
-    python = {
-        req: (item, regions)
-        for req, (item, code) in selected.items()
-        if (regions := [region for region in code if region.path in files])
-    }
     # Both languages must finish before a survivor in either one counts for its owner.
     runs = [_python_campaign(source, python, inputs, every=every), _jest_campaign(index, selected, jest)]
     mutants = [mutant for req in selected for run in runs for mutant in run.mutants if mutant.subject == req]
@@ -907,11 +915,18 @@ def _open_survivors(index: Index, mutants: Iterable[Mutant]) -> Counter[str]:
 def _own_catches(index: Index, mutants: Iterable[Mutant], runs: Iterable[_Found]) -> dict[str, bool]:
     """Join both languages: one catch in either is enough. With a survivor the search for one stops, so it is open."""
     failed = _open_survivors(index, mutants)
+    return {req: caught for req, caught in joined(runs).own.items() if caught or not failed[req]}
+
+
+def joined(runs: Iterable[_Found]) -> _Found:
+    """Put the results of several runs together. A requirement's own catch in any one of them counts."""
+    mutants: list[Mutant] = []
     own: dict[str, bool] = {}
     for run in runs:
+        mutants += run.mutants
         for req, caught in run.own.items():
             own[req] = caught or own.get(req, False)
-    return {req: caught for req, caught in own.items() if caught or not failed[req]}
+    return _Found(mutants, own)
 
 
 def _python_campaign(
@@ -1901,12 +1916,11 @@ def entries(
         EvidenceError: the measured code or linked tests changed during the run.
         OSError: a tagged file cannot be read.
     """
-    files = set(_measured_files(index, levels))
     against = {each.subject for each in failed}
     unchecked = {each.subject for each in found.unchecked}
     kept: dict[str, dict[str, object]] = {}
     source = _KeyInputs(root, index, found.tool)
-    for req, (item, code) in _mutated(index, files).items():
+    for req, (item, code) in _reached(index, levels).items():
         tested = found.inputs.get(req)
         if tested is not None:
             _verified_key(source, item, tested)
@@ -2225,8 +2239,7 @@ def merged(
     The run's own are the requirements whose files it set out to change: each takes its fresh entry, or none when the
     run reached no verdict on it. Keep extensions only for an unchanged result under the same key.
     """
-    files = set(_measured_files(index, levels))
-    reached = _mutated(index, files)
+    reached = _reached(index, levels)
     kept = {req: entry for req, entry in held.items() if req not in reached}
     for req, entry in fresh.items():
         previous = held.get(req, {})
@@ -2238,14 +2251,6 @@ def merged(
 def _killed(code: Sequence[Region], found: Evidence, req: str) -> bool:
     """Return whether linked tests detected a mutation within the requirement's own measured regions."""
     return any(each.code in _KILLED and each.subject == req and _inside(each, code) for each in found.mutants)
-
-
-def _mutated(index: Index, files: Collection[str]) -> dict[str, tuple[Item, list[Region]]]:
-    """Return each `req` with a covered region in one of the files mutmut mutates, with all its covered regions."""
-    found: dict[str, tuple[Item, list[Region]]] = {}
-    for item, region in _impl_regions(index):
-        found.setdefault(str(item.id), (item, []))[1].append(region)
-    return {req: (item, code) for req, (item, code) in found.items() if any(region.path in files for region in code)}
 
 
 def evidenced(
@@ -2289,10 +2294,8 @@ def counted(index: Index, mutants: Iterable[Mutant]) -> list[Mutant]:
     Raises:
         EvidenceError: a mutant's status says that the campaign is incomplete.
     """
-    regions: dict[str, list[Region]] = {}
-    for item, region in _impl_regions(index):
-        regions.setdefault(str(item.id), []).append(region)
-    return [mutant for mutant in _surviving(mutants) if _inside(mutant, regions.get(mutant.subject, ()))]
+    code = _covered(index)
+    return [each for each in _surviving(mutants) if each.subject in code and _inside(each, code[each.subject][1])]
 
 
 def _mutant_findings(survivors: Iterable[Mutant], doubts: Mapping[tuple[str, str], str]) -> list[Finding]:
