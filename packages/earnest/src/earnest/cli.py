@@ -388,10 +388,7 @@ def _check(
         )
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
     # `entries` passes only a judged requirement. A held entry never counts: its code is gone, or `merged` drops it.
-    levels = {
-        req: "evidenced" if kept.get(req, {}).get("result") == "passed" else level
-        for req, level in judged.levels.items()
-    }
+    levels = evidence.credited(judged.levels, kept)
     findings = [*findings, *judged.findings, *marks.findings, *failed, *proof.unchecked]
     record.judge.update({**judged.slot, **marks.slot})
     if change is None:

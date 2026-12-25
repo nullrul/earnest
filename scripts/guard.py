@@ -472,10 +472,7 @@ def judged(root: Path, plan: Plan, found: evidence._Found) -> list[str]:
     proof, marks = cli._settled(root, index, proof, Canned(), record)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, answers.levels, proof, failed)
-    final = {
-        req: "evidenced" if kept.get(req, {}).get("result") == "passed" else level
-        for req, level in answers.levels.items()
-    }
+    final = evidence.credited(answers.levels, kept)
     found_here = (*answers.findings, *marks.findings, *failed, *proof.unchecked)
     errors = [
         each

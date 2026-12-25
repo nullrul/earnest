@@ -371,7 +371,7 @@ class _Reader:
     """Check one result against its request and the original sources, as they were before the run."""
 
     def __init__(self, copy: Path, inputs: Inputs, request: Mapping[str, Any]) -> None:
-        self.inputs, self.request = inputs, request
+        self.copy, self.inputs, self.request = copy.resolve(), inputs, request
         self.lines = {path: _source_lines(copy / path) for path in (*inputs.tests, *inputs.production)}
         self.inventory: dict[str, frozenset[int]]  # result() sets it before it reads a case or a source
         self.sources: dict[str, evidence.Source] = {}
@@ -495,8 +495,7 @@ class _Reader:
         if any(lines and not hits.get(path) for path, lines in context.items()):
             msg = f"the context of {node} is in a file that it did not run"
             raise ValueError(msg)
-        # An arm on a line that no case ran stops the check in coverage, and a loaded path outside the project's
-        # sources stops it where evidence binds that path.
+        # An arm on a line that no case ran stops the check in coverage.
         excluded = frozenset(
             (path, _number(arm, "excluded arm"), _number(line, "excluded arm"))
             for path, arms in _object(row["excluded"], "excluded arms").items()
@@ -514,7 +513,7 @@ class _Reader:
             excluded,
             self.sites(row["sites"], hits),
             feature,
-            _texts(row["loaded"], "loaded files"),
+            tuple(self.loaded(path) for path in _texts(row["loaded"], "loaded files")),
         )
 
     def name(self, row: Mapping[str, object], file: str, feature: Feature | None) -> str:
@@ -599,6 +598,13 @@ class _Reader:
         )
         completed = _texts(row["completed"], "completed steps")
         return Feature(path, known["line"], name, example, known["title"], tuple(known["steps"]), completed)
+
+    def loaded(self, name: str) -> str:
+        path = PurePosixPath(name)
+        if path.is_absolute() or ".." in path.parts or str(path) != name or not (self.copy / name).is_file():
+            msg = f"the loaded file {name:.200} is not in the project"
+            raise ValueError(msg)
+        return name
 
 
 def _operator(text: str) -> str:

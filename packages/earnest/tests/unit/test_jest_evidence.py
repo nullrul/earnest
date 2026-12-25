@@ -283,6 +283,7 @@ def test_a_binding_that_loads_no_current_source_gives_no_evidence(project, node,
     node.original[2]["loaded"] = [loaded]
     run = invoke(project, capsys, "check")
     assert run.code == 2, run.err
+    assert not run.questions
     assert saved(project) is None
 
 

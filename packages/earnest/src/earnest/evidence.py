@@ -2269,6 +2269,11 @@ def evidenced(
     return {req: "evidenced" if level == "traced" and counts(req) else level for req, level in levels.items()}
 
 
+def credited(levels: Mapping[str, str], kept: Mapping[str, Mapping[str, object]]) -> dict[str, str]:
+    """Return a check's levels with each requirement raised to evidenced whose entry from this run passed."""
+    return {req: "evidenced" if kept.get(req, {}).get("result") == "passed" else level for req, level in levels.items()}
+
+
 def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
     kept = []
     for mutant in mutants:
