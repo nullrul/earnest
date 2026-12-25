@@ -138,6 +138,19 @@ def test_a_link_to_a_spec_of_the_selected_change_is_a_bound_input(tmp_path, pyte
 
 
 # [utest->earnest-req-33]
+def test_a_full_jest_run_that_edits_an_input_of_its_copy_is_refused(tmp_path, monkeypatch, jest_runs):
+    root = project(tmp_path, {"web/sign.ts": "export const one = 1;\n"})
+
+    def run(copy, inputs, binding, **_):
+        (copy / "web/sign.ts").write_text("export const one = 2;\n")
+        return jest_runner.Result(inputs, {}, (), {})
+
+    monkeypatch.setattr(jest_runner, "run", run)
+    with pytest.raises(evidence.EvidenceError, match="inputs changed"):
+        coverage.discover(root, index_of(root))
+
+
+# [utest->earnest-req-33]
 def test_an_attempt_is_bound_to_its_project(tmp_path, monkeypatch):
     monkeypatch.setattr(coverage, "uuid4", lambda: UUID(int=1))
     first = coverage.attempt_binding(tmp_path / "one", "v1")

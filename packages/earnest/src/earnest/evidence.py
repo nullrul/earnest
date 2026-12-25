@@ -27,7 +27,7 @@ from importlib.metadata import PackageNotFoundError, version
 from itertools import takewhile
 from operator import eq
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, NamedTuple, NoReturn, TypedDict, cast
+from typing import Any, Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
 
 from coverage.config import DEFAULT_EXCLUDE
@@ -2159,7 +2159,7 @@ def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int |
 def keys(  # noqa: PLR0913 - what the record or the check adds is optional and passed by name
     root: Path,
     index: Index,
-    held: Collection[str],
+    held: Mapping[str, Any],
     *,
     recorded: Mapping[str, Any] | None = None,
     version: int | None = None,
@@ -2173,8 +2173,7 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
     if not held:
         return {}
     source = _KeyInputs(root, index, tool())
-    saved = cast("Mapping[str, Any]", held)  # the saved evidence for lint. A check names requirements, saved or not
-    named = _named_paths(index, saved)
+    named = _named_paths(index, held)
     current = {}
     for item in index.defined.values():
         req = str(item.id)
@@ -2185,27 +2184,31 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
                 current[req] = source.marked(source.key(item), (equivalents or {}).get(req, {}))
             continue
         # A stale or malformed claim affects this owner only. Never fall back to a live measurement in lint.
-        with contextlib.suppress(*_MALFORMED):
-            previous = saved[req]["key"]
-            if code := _recorded_code(source, item, recorded["requirements"].get(req), version):
-                pool = named.union(row["path"] for row in previous["pool"]["files"])
-                bound = source.key(item, code, saved=_saved_bindings(previous), pool=pool)
-                current[req] = source.marked(bound, _standing(index, item, previous, recorded))
+        try:  # only reads saved data: a bug in computing the key must not pass as a stale claim
+            previous = held[req]["key"]
+            rows = _saved_bindings(previous)
+            pool = named.union(os.fspath(row["path"]) for row in previous["pool"]["files"])
+            marks = _standing(index, item, previous, recorded)
+            code = _recorded_code(source, item, recorded["requirements"].get(req), version)
+        except _MALFORMED:
+            continue
+        if code:
+            with contextlib.suppress(EvidenceError, OSError):
+                current[req] = source.marked(source.key(item, code, saved=rows, pool=pool), marks)
     return current
 
 
-def _named_paths(index: Index, held: Collection[str]) -> set[str]:
+def _named_paths(index: Index, held: Mapping[str, Any]) -> set[str]:
     """Return the binding and step files that any saved entry of a present requirement names.
 
     Each result can rest on all of them, so an entry whose own list lacks one matches no key.
     """
     paths: set[str] = set()
-    if isinstance(held, Mapping):
-        for item in index.defined.values():
-            entry = held.get(str(item.id))
-            key = entry.get("key") if isinstance(entry, dict) else None
-            with contextlib.suppress(EvidenceError):  # a malformed claim affects its owner only
-                paths.update(path for row in _saved_bindings(key) for path in row.paths)
+    for item in index.defined.values():
+        entry = held.get(str(item.id))
+        key = entry.get("key") if isinstance(entry, dict) else None
+        with contextlib.suppress(EvidenceError):  # a malformed claim affects its owner only
+            paths.update(path for row in _saved_bindings(key) for path in row.paths)
     return paths
 
 

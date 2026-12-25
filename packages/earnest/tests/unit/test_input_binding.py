@@ -151,7 +151,7 @@ def test_the_specs_of_the_selected_change_bind_its_run_even_in_a_folder_named_bu
 def saved(root: Path):
     """Return the index of a small project, and a passed result under each requirement's current key."""
     index = files_index(root, TAGGED)
-    current = evidence.keys(root, index, {REQ})
+    current = evidence.keys(root, index, {REQ: {}})
     return index, {REQ: {"result": "passed", "key": current[REQ]}}
 
 

@@ -229,7 +229,7 @@ def assess_counter(
             current = [
                 _counter_result(case, row, kind)
                 for row in rows
-                if isinstance(row, dict) and place.items() <= row.items()
+                if isinstance(row, dict) and {key: row.get(key) for key in _IDENTITY} == place
             ]
             if current not in ([True], [False]):
                 gaps.append(f"{case['id']}: expected one complete current result for {kind}")
