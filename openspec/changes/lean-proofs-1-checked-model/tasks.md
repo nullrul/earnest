@@ -35,38 +35,41 @@ real Lean in `test-real-tools`.
   decision](/openspec/changes/lean-proofs-0-design/design/structure.md#l2) keeps. Check: the built wheel holds it. Only 3.10
   runs it.
 - [x] 3.5 Add `proof.prove` and stop `cli._check` on its errors. Check: 3.3 passes.
-- [ ] 3.6 Unit: the question's text and its digest, reuse, refusals, a wrong citation, the failed request that ends later
+- [x] 3.6 Unit: the question's text and its digest, reuse, refusals, a wrong citation, the failed request that ends later
   questions, and the stub's `model` key. Check: they fail.
-- [ ] 3.7 Add `model.txt`, `confirm` and `settle_models`, and let `settle` and `cli._settled` take an earlier failure.
+- [x] 3.7 Add `model.txt`, `confirm` and `settle_models`, and let `settle` and `cli._settled` take an earlier failure.
   Check: 3.6 passes, and the tests of marks and of the guard stay green.
-- [ ] 3.8 Unit: the note with each state of the judge, an escaped summary, the warning and the error of a missing
+- [x] 3.8 Unit: the note with each state of the judge, an escaped summary, the warning and the error of a missing
   comparison. Check: they fail.
-- [ ] 3.9 Add both rules to `reporter.py`, and `proof.notes` and `proof.uncompared`. Check: 3.8 and 2.1 pass.
+- [x] 3.9 Add both rules to `reporter.py`, and `proof.notes` and `proof.uncompared`. Check: 3.8 and 2.1 pass.
 - [x] 3.10 Download Lean 4.37.0 in `test-real-tools` from the [recorded URL and digest](design.md#d8) and run
   `test_model_proof.py` there with `EARNEST_TEST_REAL_LEAN=1`. Keep the project and `HOME` of
   [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) in a folder
   below `/opt`, because the comparator hides `/tmp` and `/home` by itself. Check: the log shows the real scenarios as passed,
   not skipped, that scenario fails without the wrapper, and the capacity step still finds Lean 4.19.0.
-- [ ] 3.11 Describe in `README.md` the model file, what the note does and does not say and the missing comparison. Give Linux
+- [x] 3.11 Describe in `README.md` the model file, what the note does and does not say and the missing comparison. Give Linux
   without root, the [profile for Ubuntu 24.04](design.md#d10) as a one-time step for root, the [functions on which the kernel
   gets stuck](/openspec/changes/lean-proofs-0-design/design/architecture.md#d7) with the advice to work on `s.toList`, the
   rights of a model file and [what a proof file can still
   read](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12). Put the rules for builders in `CLAUDE.md`. Check:
   `make lint-file` passes on each.
-- [ ] 3.12 Count the production lines against the [budget](design.md#structure). Check: at most 470, 190 of them in
-  `rule.lean`, or the reason is written down before the work goes on.
+- [x] 3.12 Count the production lines against the [budget](design.md#structure). Check: at most 470, 190 of them in
+  `rule.lean`, or the reason is written down before the work goes on. Checked: 571 lines, and [the reason](design.md#lines-as-built)
+  is written down.
 
 ## 4. Definition of done
 
 - [ ] 4.1 Run every scenario of the change, the [exit scenario](proposal.md#exit-scenario) with the real Lean. Check: command,
   output and exit code of the CI run are recorded here.
-- [ ] 4.2 Pass all tests, lint and type checks.
-- [ ] 4.3 Match every spec scenario of the change by ID and title to a passing test.
+- [x] 4.2 Pass all tests, lint and type checks. Checked: every job of
+  [CI run 51831911390](https://github.com/nullrul/earnest/actions/runs/51831911390) passed on commit `1145b72`.
+- [x] 4.3 Match every spec scenario of the change by ID and title to a passing test. Checked: all 30 scenario IDs of the two
+  spec files stand in a feature file with the same title, and their tests passed in that run.
 - [ ] 4.4 Review the diff for defects and simplify it. Fix every finding.
 - [ ] 4.5 Run `openspec-verify-change` on the final diff, and compare the call paths with [Runtime](design.md#runtime).
 - [ ] 4.6 Record recurring lessons, or record none.
-- [ ] 4.7 Record the time of the Lean commands from the CI log, beside the [trial's times](design.md#results-of-the-trial).
-  Check: the numbers stand here for the README of the next change.
+- [x] 4.7 Record the time of the Lean commands from the CI log, beside the [trial's times](design.md#results-of-the-trial).
+  Check: the numbers stand here for the README of the next change. Checked: [the times](design.md#times-of-the-built-commands).
 - [ ] 4.8 (needs user approval) Try the judge with live requests on planted wrong models: too narrow, repeating a bug of the
   code, with a false summary, and with a rule that says nothing. A person has to start them. Check: it refuses each one,
   or the limit is written into the README. This change is not archived before.
