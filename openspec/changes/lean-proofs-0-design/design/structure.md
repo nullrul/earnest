@@ -23,7 +23,7 @@ Paths start at the repository root.
 │  │  ├─ cli.py                       (edit)   Call the two steps in order.
 │  │  ├─ reporter.py                  (edit)   Name one more note.
 │  │  ├─ evidence.py                  (edit)   Bind saved results to the proof files.
-│  │  ├─ pytest_observer.py           (edit)   Say whether an assertion failed.
+│  │  ├─ pytest_observer.py           (edit)   Say whether a test's own assertion failed.
 │  │  ├─ pytest_runner.py             (edit)   Read that fact.
 │  │  ├─ jest_runner.py               (edit)   Accept an edit of the private copy.
 │  │  ├─ lean.py                      (delete) Capacity only.
@@ -81,12 +81,12 @@ and says why before it goes on.
 
 | Change | New or changed lines, at most | Where |
 | --- | --- | --- |
-| `lean-proofs-1-approved-proof` | 190 | `proof.py` 140, `specs.py` and `index.py` 30, `cli.py` and `reporter.py` 20 |
-| `lean-proofs-2-python-answers` | 120 | `proof.py` 80, `evidence.py` 15, `pytest_observer.py` and `pytest_runner.py` 15, `cli.py` 10 |
+| `lean-proofs-1-approved-proof` | 215 | `proof.py` 160, `specs.py` and `index.py` 35, `cli.py` and `reporter.py` 20 |
+| `lean-proofs-2-python-answers` | 130 | `proof.py` 80, `evidence.py` 15, `pytest_observer.py` and `pytest_runner.py` 25, `cli.py` 10 |
 | `lean-proofs-3-typescript-answers` | 30 | `proof.py` 15, `jest_runner.py` 15 |
 | `lean-proofs-4-capacity-example` | 40, and about 1,269 removed | The example's function and Lean files |
 
-The feature ends at most at 380 new lines and about 890 fewer in total. The tests may grow by 350, 300, 150 and 60 lines
+The feature ends at most at 415 new lines and about 850 fewer in total. The tests may grow by 350, 300, 150 and 60 lines
 in the four changes, while change 4 removes about 4,290 lines of capacity tests, features and fixtures.
 
 ## What the capacity code becomes
@@ -118,7 +118,7 @@ no Lean, so a guarded requirement that asks for a proof would keep only its test
 
 One new module, `proof.py`, holds the whole feature. The package keeps its flat layout with one module for each component.
 
-Alternatives it beat: a `lean/` package with a file for each step, too much for about 235 lines. Growing `lean.py`, whose
+Alternatives it beat: a `lean/` package with a file for each step, too much for about 255 lines. Growing `lean.py`, whose
 functions all name the counter and are deleted in the end.
 
 ### L2

@@ -1,8 +1,9 @@
 # Tasks
 
 Each change is archived when its definition of done holds. [Change sequence](design.md#change-sequence) says what each
-one delivers and depends on. The [open approvals](design/architecture.md#open-approvals) say what the owner must allow
-before a change can finish.
+one delivers and depends on. The owner has not approved building: the
+[open approvals](design/architecture.md#open-approvals) say what they must allow before the first change starts and before
+a change can finish.
 
 ## 1. Build changes
 

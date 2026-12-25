@@ -20,14 +20,15 @@ Earnest checks that the project's own tests compare the real code with the model
 - Earnest saves the model's answer to each input. The project's ordinary tests compare the real code with these answers.
 - Earnest changes one answer at a time and runs the tests again. A test that still passes did not compare that answer,
   so the requirement fails.
-- The report states two separate facts: the rule is proved about the model, and the linked tests compare the code with
-  every saved answer. It never says that the code is proved.
+- The report states two separate facts: the rule is proved about the model, and a linked test failed when each saved
+  answer was changed. It never says that the code is proved.
 - **BREAKING**: the capacity counter becomes an ordinary example project of this feature. The code and the requirements
   that exist only for it are retired.
 
 The owner chose this promise on 2026-12-25 on a card that said: "I write the design and you allow Lean checks on users'
 own models. Nothing gets built or downloaded yet." It widens the earlier rule, which limited Lean to the
-capacity counter ([decision](design/architecture.md#d1)).
+capacity counter ([decision](design/architecture.md#d1)). The owner has not yet seen this proposal and has not approved
+building it ([open approvals](design/architecture.md#open-approvals)).
 
 ## Who it is for
 
@@ -47,7 +48,8 @@ that is missing, skips a step, adds an assumption or proves another rule fails i
 
 A change to the requirement's wording, a scenario, the model file, the permitted assumptions or the proof checker's
 version makes the approval stale. The requirement then fails and the report prints the line that a person can approve.
-Restoring the old content makes the old approval count again.
+Restoring the old content makes the old approval count again. Dropping the request for a proof while the approval or the
+proof files remain is an error.
 
 ### SC3
 
@@ -65,8 +67,8 @@ The same holds for TypeScript code tested with Jest.
 
 ### SC6
 
-A linked test that does not compare the code with one of the saved answers fails its requirement, and the
-finding names the input. A test that crashes on the changed answer does not count as having compared it.
+A requirement fails when none of its linked tests fails an assertion of its own after one saved answer is changed, and the
+finding names the input. A crash on the changed answer, or an assertion inside the production code, does not count.
 
 ### SC7
 

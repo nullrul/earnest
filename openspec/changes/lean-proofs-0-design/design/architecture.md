@@ -190,7 +190,8 @@ theorem rule : ∀ input, holds input (model input) = true
 
 Inputs and outputs can hold natural numbers, integers, booleans, text, lists, optional values and tuples. A whole number
 outside ±(2^53 - 1) is refused: `JSON.parse` would round it, so a TypeScript bug that rounds the same way could pass.
-Such a model gives the number as text. Decimal numbers are refused too.
+Such a model gives the number as text. Decimal numbers are refused too, and so is a type with two values that have the same
+JSON, such as an optional value inside another one.
 
 ### Operations
 
@@ -209,24 +210,26 @@ Such a model gives the number as text. Decimal numbers are refused too.
 | Problem | Rule and level | Command | Criteria |
 | --- | --- | --- | --- |
 | No model file, no approval, a stale one or more than one | `earnest/gap`, error; `earnest/pending` for an unfinished selected change | lint, check | [SC2](../proposal.md#sc2) |
+| An approval line or a folder `proofs/<requirement ID>/` for a requirement in scope that does not ask for a proof | `earnest/gap`, error, never pending | lint, check | [SC2](../proposal.md#sc2) |
 | `proof` without a test kind, or a malformed approval line | `earnest/near-miss`, error | lint, check | [SC2](../proposal.md#sc2) |
-| An example disagrees, a list is empty or the kernel cannot confirm an answer | `earnest/evidence-failed`, error | check | [SC3](../proposal.md#sc3) |
+| An example disagrees or is computed, a list is empty or the kernel cannot confirm an answer | `earnest/evidence-failed`, error | check | [SC3](../proposal.md#sc3) |
 | The comparator rejects the proof, or the proof file is missing | `earnest/evidence-failed`, error | check | [SC1](../proposal.md#sc1) |
 | The answers file differs, and is now written | `earnest/evidence-failed`, error | check | [SC7](../proposal.md#sc7) |
-| No linked test compares an answer | `earnest/evidence-failed`, error | check | [SC6](../proposal.md#sc6) |
+| No linked test failed an assertion after an answer was swapped | `earnest/evidence-failed`, error | check | [SC6](../proposal.md#sc6) |
 | The rule is proved about the model | `earnest/proof` (new), note | check | [SC1](../proposal.md#sc1), [SC4](../proposal.md#sc4) |
-| The linked tests compare the code with all answers | `earnest/proof` (new), note | check | [SC4](../proposal.md#sc4), [SC5](../proposal.md#sc5) |
+| A linked test failed when each saved answer was swapped | `earnest/proof` (new), note | check | [SC4](../proposal.md#sc4), [SC5](../proposal.md#sc5) |
 
 The two notes read, for example:
 
 - "Lean 4.37.0 proved the approved rule for every input of the model in `proofs/shop-req-12/Model.lean`. This says nothing
   about the project's code."
-- "The linked tests of `shop-req-12` compare the code with all 4 saved answers of the model. Other inputs are untested."
+- "A linked test of `shop-req-12` failed when each of the 4 saved answers of the model was swapped. Other inputs are
+  untested, and this does not show how closely the test compares."
 
 ### Exit codes, levels and the record
 
-- Exit 1 for each error above, like any unmet mandatory evidence. Exit 2 when Lean, its comparator or the sandbox is missing,
-  has another version, or Earnest runs as root: the check could not run, as for a missing mutmut or Node.
+- Exit 1 for each error above, like any unmet mandatory evidence. Exit 2 when Lean, its comparator, `git` or the sandbox is missing,
+  Lean has another version, the sandbox cannot start ([D6](#d6)) or Earnest runs as root: the check could not run, as for a missing mutmut or Node.
 - The levels stay untraced, traced, judged and evidenced. A requirement without a current approval is untraced. An unmet
   proof stops the check before the judge, so its requirement cannot rise above traced.
 - The record stays at version 4. The evidence key of a requirement that asks for a proof gains a `proof` part (new) with the
@@ -240,7 +243,8 @@ The two notes read, for example:
   proof was accepted. It then ends with exit 1, because the tests must be run against the new file. A supervised attempt
   sees that as changed inputs and stays incomplete.
 - Lean starts only for a requirement that asks for a proof. Its environment holds `PATH`, `HOME` and the locale, so no
-  `LAKE_`, `LEAN_` or `COMPARATOR_` variable of the caller can swap a tool or switch off the sandbox.
+  `LAKE_`, `LEAN_` or `COMPARATOR_` variable of the caller reaches it. `PATH` still selects `lean`, `bwrap`, `git` and `env`,
+  so whoever controls it is trusted.
 - Earnest never downloads Lean, and never passes `--inadvisably-no-sandbox`.
 - The approved model runs outside the sandbox, as project tests do. The proof file is untrusted, so it is built only
   inside the comparator's sandbox, and nothing built there is run afterwards.
@@ -256,11 +260,19 @@ The two notes read, for example:
    anything new.
 4. An agent writes the approval itself. That only a person approves is a convention, as for equivalence marks. The line
    and its author are visible in the pull request.
-5. A test compares only a part of a structured answer. The swap replaces the whole output, so it does not show which part
-   was compared.
-6. Lean, its kernels, its sandbox or the installed copy of it is faulty. Earnest checks the reported version, not the files.
+5. A test compares loosely: only a part of a structured answer, only whether it is zero, only its sign, or within a
+   tolerance. With the answers 3, 0, 0 and 0, `assert bool(code(x)) == bool(answer)` fails on every swap, yet code that
+   returns 99 for 3 passes. The swap shows that the answer matters, not that the comparison is exact.
+6. The approved model file hides something from its reader. It can redefine notation, macros or instances, so that its rule
+   means something else than it seems to. [D4](#d4) limits this to the file itself and what a person reads there.
+7. A flaky test fails by chance in a swapped run. The two runs with the untouched file make that less likely, not
+   impossible.
+8. One edit removes the word `proof`, the approval line and the proof folder together. Nothing is left to notice, as
+   when a whole requirement is deleted, and only the reviewer of the diff sees it.
+9. Lean, its kernels, its sandbox or the installed copy of it is faulty, or `PATH` names a false copy. Earnest checks the
+   reported version, not the files.
 
-A crash on a changed answer, a flaky test, a leftover result, a missing tool, a hand-edited answers file and
+A crash on a changed answer, a leftover result, a missing tool, a hand-edited answers file and
 a compiled replacement of a Lean function are not on this list, because the decisions below refuse them.
 
 ## Decisions
@@ -282,6 +294,9 @@ A requirement opts in with the word `proof` in its `Needs:` line, always beside 
 the word into a flag of its own. The list of test kinds stays as it is, because that list also defines the test tags:
 adding the word there would create a `[proof->…]` tag and demand a linked test of that kind.
 
+Deleting the word must not drop the demand in silence. An approval line or a proof folder that is left behind is therefore an
+error, in lint too.
+
 Alternatives it beat: a third test kind, for that reason. A setting in `earnest.toml`, which holds no evidence rule.
 Asking for a proof wherever a model file exists, because deleting the file would then drop the demand in silence.
 
@@ -302,7 +317,14 @@ Alternatives it beat: a folder beside `openspec/`, which breaks the mutation run
 The model file defines `model`, `holds`, `accepts`, `rejects` and `inputs`, and Earnest writes the theorem from the first two.
 `holds` answers with a boolean, so Earnest can run the same rule on the examples that the proof is about. At least one
 example of each kind is required: a rule that is always true fails on the rejected one. A person takes the examples from the
-requirement and its scenarios, without looking at the model's answers, which exist only after the approval.
+requirement and its scenarios, without looking at the model's answers, which exist only after the approval. The examples are
+literal pairs. A list that is computed, above all from `model`, is refused, because it would agree with any model.
+
+The comparator trusts everything that the statement file imports, and that file imports the model. Notation, a macro or an
+instance in the model file could thus change what Earnest's own text means. Earnest should therefore build the theorem and the
+kernel checks as Lean terms over the full names of the five definitions, from a program that loads the compiled model
+without taking over its syntax, and compare the statement file's compiled theorem with that term. Parsing generated text
+after the import is the fallback only if the first trial shows that hostile model files cannot bend it.
 
 Alternatives it beat: a free theorem, where Earnest could neither run an example nor notice a statement that is true for no
 interesting reason. Examples as separate Lean theorems, which would need a rule for finding and counting them.
@@ -332,7 +354,13 @@ confirmation, which would let a model approve what a person has to.
 `lake comparator --paranoid --json` judges the proof. For each run Earnest makes a fresh private folder with the two
 files under their fixed names, a generated statement file whose proof is `sorry`, a Lake configuration without
 dependencies, its manifest and the comparator's configuration. It accepts only exit 0 together with a report that says
-`accepted`, `sandboxed` and the expected configuration. Exit 1 is a rejection. Anything else means that the check could not run.
+`accepted`, `sandboxed` and the expected configuration.
+
+Exit 1 alone does not say that the proof is bad. In 4.37.0 `sandboxed` means only that a `bwrap` program was found. When the
+system refuses the namespace, the first sandboxed step, `resolve_dependencies`, fails and the exit code is 1. Earnest
+therefore reads the steps of the report. The proof is rejected only when the first failed step builds or exports the
+solution, compares the statements, checks the axioms or runs a kernel. The export counts because a proof file
+without the theorem may fail only there. An earlier failure, exit 2 or an unreadable report means that the check could not run.
 
 The comparator compares the statement and every definition it uses with the trusted copy, permits only the listed axioms, and
 replays the proof with several independent kernels. That refuses `sorry`, native evaluation, an added axiom, changed
@@ -365,12 +393,14 @@ times. So a list of N inputs costs N + 2 runs in each of the two that is used.
 
 - The swapped value is itself an output of the model, so its form is always valid. A model whose inputs all give the same
   output is refused, and the finding asks for another input.
-- An assertion is what Jest runs already report as one, and in pytest an `AssertionError` or a call of `pytest.fail` in the test's call
-  phase. Today the pytest observer reports only that a phase failed, so it gains that one fact.
+- An assertion is what Jest runs already report as one. In pytest it is an `AssertionError` or a call of `pytest.fail` in the
+  test's call phase whose innermost frame in the project lies in a test file, by the same rule as for Jest: a linked test file
+  or a file in a test folder. An `assert` inside production code is a crash. Today the pytest observer reports only that
+  a phase failed, so it gains that one fact.
 - A crash, a failed fixture, a timeout or a case that did not run shows nothing. If no assertion failed, the requirement fails and the
   finding names the crash. A run that pytest or Jest cannot finish stops the check with exit 2.
-- The runs with the untouched file refuse a test that passes only together with other tests or that fails at random
-  in either of them. Without them such a test would seem to compare every answer.
+- The runs with the untouched file refuse a test that passes only together with other tests. They also make a flaky test less
+  likely to pass, but one that fails by chance only in the swapped runs still counts.
 
 Mutation testing cannot replace this. It breaks the code and accepts a catch by any linked test, so it does not show that the
 comparison caught anything.
@@ -413,8 +443,9 @@ example first, which would leave the retired requirements without a successor fo
 
 ## Risks
 
-- **Sandbox.** The comparator needs `bubblewrap` and unprivileged user namespaces. Some containers and hardened systems
-  refuse these. Such a machine gets exit 2 and never a pass. Project cloud sessions run as root and so cannot run the real
+- **Sandbox.** The comparator needs `git`, `bubblewrap` and either unprivileged user namespaces or a `bwrap` installed setuid
+  root. Some containers and hardened systems refuse these. The comparator itself then ends with exit 1, like for a bad
+  proof. Earnest tells the two apart by the failed step ([D6](#d6)) and ends with exit 2. Neither is a pass. Project cloud sessions run as root and so cannot run the real
   proof. There the tests use a stand-in, and CI runs the real one.
 - **Time.** Each check repeats the proof and N + 2 test runs for each such requirement. The first real measurement comes with
   changes 1 and 2. The README then says how many inputs are sensible.
@@ -430,6 +461,8 @@ Read on 2026-12-25 from the files behind the Lean manual and from Lean's source 
   challenge and solution files, `--paranoid` for unreviewed AI-written proofs, and what remains to be trusted.
 - [Lake's help text at 4.37.0](https://github.com/leanprover/lean4/blob/v4.37.0/src/lake/Lake/CLI/Help.lean): options,
   configuration, exit codes, the JSON report, its requirements, and Linux only.
+- [The comparator's source at 4.37.0](https://github.com/leanprover/lean4/blob/v4.37.0/src/lake/Lake/CLI/Check.lean): the
+  steps, what `sandboxed` means, the exit codes and the need for `git`.
 - [Release notes of 4.35.0](https://github.com/leanprover/reference-manual/blob/main/Manual/Releases/v4_35_0.lean),
   [4.37.0](https://github.com/leanprover/reference-manual/blob/main/Manual/Releases/v4_37_0.lean) and
   [the 4.38.0 candidate](https://github.com/leanprover/reference-manual/blob/main/Manual/Releases/v4_38_0.lean): when the
@@ -443,6 +476,7 @@ release files, whether CI runners allow the sandbox, and any Lean text in this d
 | Question | Owner | When to settle |
 | --- | --- | --- |
 | Does the generated Lean text compile, does the kernel confirm answers of each permitted type, and which manifest does Lake accept? | Builder of change 1 | First task of change 1, with the real release, before any other code |
+| Can a hostile model file bend Earnest's theorem or kernel checks? Try one that redefines `=`, `∀`, `true`, the commands and the instances that Earnest uses, and one with computed examples. | Builder of change 1 | First task of change 1 |
 | Does the comparator's sandbox start on the CI runner, and what does the runner need for it? | Builder of change 1 | First task of change 1 |
 | How long do the proof and the swapped answers take, and how many inputs should the README recommend? | Builder of change 2 | Measured on the exit scenario of change 2 |
 | Is 4.38.0 stable by then, and worth the pin for macOS? | Owner | With the download approval |
@@ -456,7 +490,7 @@ The owner has answered none of these yet:
 
 | Approval | Why it is needed | Blocks |
 | --- | --- | --- |
+| Approve building, after reviewing this design | The owner's card says "Nothing gets built or downloaded yet", and the owner has seen none of these files | `lean-proofs-1-approved-proof`, and so every build change |
 | Download Lean 4.37.0 in CI and on developer machines, and install `bubblewrap` in CI | The owner's approval says that nothing gets downloaded yet, and Lean 4.19.0 has no comparator | The real proof run of change 1, and so its archive |
 | Retire the requirements [earnest-req-31](/openspec/specs/capacity-contract/spec.md#requirement-challenge-the-translation-with-independent-cases), [earnest-req-32](/openspec/specs/capacity-contract/spec.md#requirement-freeze-and-verify-a-reviewed-contract), [earnest-req-47](/openspec/specs/capacity-proof/spec.md#requirement-check-the-theorem-on-the-actual-counter), [earnest-req-48](/openspec/specs/capacity-proof/spec.md#requirement-bind-proof-evidence-to-exact-versions), [earnest-req-49](/openspec/specs/capacity-proof/spec.md#requirement-verify-every-planned-execution-independently) and [earnest-req-50](/openspec/specs/capacity-proof/spec.md#requirement-decide-the-counter-run-from-three-independent-results) | They are promises of the released example, and the successor drops the 26 independently recorded cases | Change 4 |
 | Approve the model file of the rebuilt example with an `**Approved**` line | Only a person approves a model | Change 4 |
-| Review this design | It was written under the standing instruction and not yet read by the owner | Nothing |
