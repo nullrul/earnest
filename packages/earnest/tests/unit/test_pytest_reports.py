@@ -97,6 +97,7 @@ _BDD_FAULTS = {
         f"tests/other.py::test_count is not bound in {_SOURCE}",
     ),
     "a case twice": ([_case(), _case()], "repeated execution of one case"),
+    "node that is not text": ([_case(node=1)], "'int' object has no attribute 'startswith'"),
     "row without its steps": ([{"node": _CASE}], "'path'"),
 }
 
@@ -201,6 +202,14 @@ def test_hooks_that_cannot_be_read_are_refused_as_such(tmp_path):
         lambda: pytest_runner._refuse_hooks(report),
         f"coverage: cannot read the project's pytest hooks: [Errno 2] No such file or directory: '{report}'",
     )
+
+
+# [utest->earnest-req-71]
+def test_a_hook_row_without_its_hook_is_refused(tmp_path):
+    report = tmp_path / "hooks.jsonl"
+    report.write_text('["a"]\n', encoding="utf-8")
+    with pytest.raises(evidence.EvidenceError, match="cannot read the project's pytest hooks"):
+        pytest_runner._refuse_hooks(report)
 
 
 # [utest->earnest-req-33]

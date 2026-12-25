@@ -118,22 +118,27 @@ def _callback_sources(function: object, *, scenario: bool = False) -> list[str] 
         function = wrapped
 
 
+def _started(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> dict[str, Any]:
+    """Describe the full rendered scenario, with its Background steps. Undecorated, so that mutmut mutates it."""
+    return {
+        "node": request.node.nodeid,
+        "source": _relative(request.node.path),
+        "callbacks": _callback_sources(getattr(request, "function", None), scenario=True),
+        "path": _relative(feature.filename),
+        "line": scenario.line_number,
+        "title": scenario.name,
+        "tags": sorted(scenario.tags),
+        "expected": [[step.line_number, step.name] for step in scenario.steps],
+        "helpers": [],
+        "passed": [],
+    }
+
+
 @pytest.hookimpl(optionalhook=True)
 def pytest_bdd_before_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> None:
-    """Note the full rendered scenario, with its Background steps, before a step can change it."""
+    """Note the scenario before a step can change it."""
     _CASE.clear()
-    _CASE.update(
-        node=request.node.nodeid,
-        source=_relative(request.node.path),
-        callbacks=_callback_sources(getattr(request, "function", None), scenario=True),
-        path=_relative(feature.filename),
-        line=scenario.line_number,
-        title=scenario.name,
-        tags=sorted(scenario.tags),
-        expected=[[step.line_number, step.name] for step in scenario.steps],
-        helpers=[],
-        passed=[],
-    )
+    _CASE.update(_started(request, feature, scenario))
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -148,7 +153,7 @@ def pytest_bdd_after_step(step: Step) -> None:
     _CASE["passed"].append([step.line_number, step.name])
 
 
-@pytest.hookimpl(optionalhook=True)
+@pytest.hookimpl(optionalhook=True, tryfirst=True)  # first, so that another plugin's hook that raises drops no row
 def pytest_bdd_after_scenario() -> None:
     """Record the execution, including one whose steps did not finish. pytest-bdd calls this in a `finally`."""
     _write("bdd.jsonl", [_CASE])

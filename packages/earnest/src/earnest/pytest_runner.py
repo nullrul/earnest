@@ -83,11 +83,11 @@ def _at(folder: str, name: str) -> str:
 
 
 def _read(path: Path, what: str, decode: Callable[[Any], Any]) -> tuple[Any, ...]:
-    """Decode each row of one report of the observer. A report that is absent or cut short records nothing."""
+    """Decode each row of one report of the observer. An absent report, or a row cut short, stops the check."""
     try:
         with path.open(encoding="utf-8") as stream:
             return tuple(decode(json.loads(line)) for line in stream)
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         msg = f"coverage: cannot read {what}: {error}"
         raise evidence.EvidenceError(msg) from error
 
@@ -259,12 +259,17 @@ def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = No
     return files | {phase.node.partition("::")[0] for phase in phases or ()}
 
 
+def _hook(row: list[str]) -> tuple[str, str]:
+    file, hook = row
+    return file, hook
+
+
 def _refuse_hooks(path: Path) -> None:
     """Stop on a hook of the project that runs outside collection.
 
     Its lines would count as hits of the current test, and its failure would count as detecting a mutation.
     """
-    rows = _read(path, "the project's pytest hooks", tuple)
+    rows = _read(path, "the project's pytest hooks", _hook)
     if rows:
         found = ", ".join(f"{hook} in {file}" for file, hook in sorted(set(rows)))
         msg = (
