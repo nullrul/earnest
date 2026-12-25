@@ -105,6 +105,36 @@ jobs:
         run: |
           PATH="/opt/earnest/home/lean-4.37.0-linux/bin:$PATH"
           uv run pytest -v --durations=0 tests/steps/test_model_proof.py
+      - name: TEMPORARY - time each program, then show that the hidden-files scenario fails without the covers
+        if: always()
+        working-directory: packages/earnest
+        env:
+          EARNEST_TEST_REAL_LEAN: '1'
+        run: |
+          PATH="/opt/earnest/home/lean-4.37.0-linux/bin:$PATH"
+          cat > "$RUNNER_TEMP/timed.py" <<'E'
+          import time
+          from pathlib import Path
+          from earnest import cli, proof
+          real = proof._run
+          def run(command, folder, **extra):
+              start = time.monotonic()
+              done = real(command, folder, **extra)
+              print("TIME", round(time.monotonic() - start, 2), done.returncode, Path(command[0]).name, *command[1:3])
+              return done
+          proof._run = run
+          root = Path("tests/fixtures/proved-counter").resolve()
+          index, *_ = cli._read(root, None)
+          done = proof.prove(root, index)
+          print("PROVED", len(done.models), done.findings, done.stopped)
+          E
+          uv run python "$RUNNER_TEMP/timed.py"
+          sed -i 's/{" ".join(covers)} //' src/earnest/proof.py
+          git diff --stat; git diff src/earnest/proof.py
+          if uv run pytest -v tests/steps/test_model_proof.py -k cannot_read_the_project; then
+            echo "UNEXPECTED: passed without the covers"; exit 1
+          fi
+          echo "EXPECTED: failed without the covers"
 
   build-earnest:
     needs: test-python
