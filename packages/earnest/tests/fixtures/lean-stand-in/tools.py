@@ -7,6 +7,7 @@ Each program is this file under its own name. The reports copy those that the re
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -56,15 +57,57 @@ def answers(text: str) -> dict[str, object]:
     return {"scenarios": [row[0] for row in rows], "answers": given}
 
 
-def printed(proof: str) -> str:
-    """Print what the proof file prints, with each file that it names unless the sandbox covers it."""
+ARITY = {"--ro-bind": 2, "--bind": 2, "--dev": 1, "--proc": 1, "--tmpfs": 1, "--chdir": 1}
+
+
+def box() -> int:
+    """Run the command in no real sandbox, end what it leaves running, and tell it which arguments it got."""
+    if MODE == "refused":
+        print("bwrap: setting up uid map: Permission denied", file=sys.stderr)
+        return 1
+    at = 0
+    while at < len(ARGS) and ARGS[at].startswith("--"):
+        at += 1 + ARITY.get(ARGS[at], 0)
+    if at == len(ARGS):
+        print(json.dumps(ARGS))
+        return 0
+    env = os.environ | {"STAND_IN_BOX": json.dumps(ARGS[:at])}
+    child = subprocess.Popen(ARGS[at:], cwd=ARGS[ARGS.index("--chdir") + 1], env=env, start_new_session=True)
+    code = child.wait()
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    return code
+
+
+def compiled(text: str) -> int:
+    """Do what the commands in the few hostile models of the tests do while they compile."""
+    for name, data in re.findall(r'writeFile "([\w.]+)" ("(?:[^"\\]|\\.)*")', text):
+        Path(name).write_text(json.loads(data))
+    if "IO.Process.spawn" in text:
+        quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        subprocess.Popen(["/bin/sleep", "617"], **quiet)
+    if "False := trivial" in text:
+        print(printed(text, json.loads(os.environ.get("STAND_IN_BOX", "[]"))), "error: Type mismatch", sep="\n")
+        return 1
+    Path(ARGS[1]).write_text(text)
+    return 0
+
+
+def comparator_box() -> list[str]:
     start = [os.environ["COMPARATOR_BWRAP"], "--ro-bind", "/", "/", "--unshare-all"]
     args = json.loads(subprocess.run(start, env={}, capture_output=True, check=True).stdout)
     assert args[:3] == ["--ro-bind", "/", "/"]
+    return args
+
+
+def printed(source: str, args: list[str]) -> str:
+    """Print what the file prints, with each file that it names unless the sandbox covers it."""
     covers = [Path(path) for flag, path in zip(args, args[1:], strict=False) if flag == "--tmpfs"]
-    paths = [Path(path) for path in re.findall(r'"(/[^"]+)"', proof)]
+    paths = [Path(path) for path in re.findall(r'"(/[^"]+)"', source)]
     seen = [path.read_text() for path in paths if not any(path.is_relative_to(cover) for cover in covers)]
-    return "\n".join([*seen, *re.findall(r'logInfo m!"([^"{]+)"', proof)])
+    return "\n".join([*seen, *map(json.loads, re.findall(r'logInfo m!("[^"{]+")', source))])
 
 
 def fault(model: str, proof: str) -> tuple[str, str]:
@@ -83,7 +126,7 @@ def fault(model: str, proof: str) -> tuple[str, str]:
         return STEPS[2], "PANIC at LeanExport.dumpConstant: Constant rule not found in environment."
     if "macro_rules" in model:
         return STEPS[3], differs
-    if "getEnv" in model:
+    if "inside ||" in model:
         return STEPS[3], "Const does not match between challenge and target 'holds'"
     return next((found for text, found in known.items() if text in proof), ("", ""))
 
@@ -97,7 +140,7 @@ def compare() -> int:
     model, proof = (Path(name).read_text() for name in ("Model.lean", "Proof.lean"))
     failed, reason = fault(model, proof)
     at = STEPS.index(failed) if failed else len(STEPS)
-    said = {"build_solution": printed(proof) + "\n"} if at else {}
+    said = {"build_solution": printed(proof, comparator_box()) + "\n"} if at else {}
     said[failed] = said.get(failed, "") + reason
 
     def row(number: int, name: str) -> dict[str, object]:
@@ -119,7 +162,7 @@ def main() -> int:
     with ME.with_name("calls").open("a") as log:
         print(ME.name, *ARGS, file=log)
     if ME.name == "bwrap":
-        print(json.dumps(ARGS))
+        return box()
     elif ME.name == "leanexport":
         print("{}")
     elif ME.name == "lake":
@@ -130,7 +173,10 @@ def main() -> int:
     elif ARGS == ["--print-prefix"]:
         print(ME.parents[1])
     elif ARGS[0] == "-o":
-        Path(ARGS[1]).write_text(Path(ARGS[2]).read_text())
+        return compiled(Path(ARGS[2]).read_text())
+    elif Path(os.environ["LEAN_PATH"], "Lean.olean").exists():
+        print("object file 'Lean.olean' has invalid header")
+        return 1
     else:
         print(json.dumps(answers(Path(os.environ["LEAN_PATH"], "Model.olean").read_text())))
     return 0

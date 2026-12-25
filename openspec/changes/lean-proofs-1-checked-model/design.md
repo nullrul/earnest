@@ -46,7 +46,8 @@ and the sandbox in a container.
 
 The commands that `earnest check` starts for one tiny model took these times in
 [CI run 51823637359](https://github.com/nullrul/earnest/actions/runs/51823637359), with a user without administrator
-rights. The first two run once in each check, the others once for each model, which makes 5.2 seconds for a model.
+rights. That run belongs to a temporary commit that left out the wrapper on purpose, so it failed, and only its timings are
+used. The three commands that read the model ran without [their sandbox](#d11) then. The first two run once in each check, the others once for each model, which makes 5.2 seconds for a model.
 
 | Command | Seconds |
 | --- | --- |
@@ -80,16 +81,18 @@ budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget).
 
 ### Lines as built
 
-The build has 571 new or changed production lines, 101 more than the budget, without the 24 lines of `model.txt`.
+The build has 635 new or changed production lines, 165 more than the budget, without the 24 lines of `model.txt`. The tests
+have 2,323 with the fixtures, where the budget says 350.
 
 | File | Lines | Budget |
 | --- | --- | --- |
-| `rule.lean` | 187 | 190 |
-| `proof.py` | 262 | 170 |
+| `rule.lean` | 185 | 190 |
+| `proof.py` | 328 | 170 |
 | `judge/equivalent.py` | 73 | 50 |
 | `judge/claude_code.py` and `judge/__init__.py` | 11 | 25 |
 | `specs.py` | 10 | 10 |
 | `cli.py` and `reporter.py` | 28 | 25 |
+| Tests with the fixtures | 2,323 | 350 |
 
 The excess is kept for these reasons:
 
@@ -98,6 +101,11 @@ The excess is kept for these reasons:
   other answer passes for a rejection or a pass. The rest is one function for each operation of the table below, the
   two covers, the closed environment of each process and a message for each failure that says what to change. Its
   comments and docstrings were cut to those that the code cannot show. Cutting further would drop a check or pack lines.
+  A review then added about 66 lines: the [sandbox of the model](#d11), the refusal of a cover over the system, and the
+  marks on Lean's quoted output.
+- The tests: 32 scenarios with their steps need about 1,100 lines, and the unit tests about 740, because each kind of bad
+  report, tool, folder and answer is one case. About 190 are the stand-in for Lean and `bwrap`. The estimate counted none of
+  these one by one.
 - `judge/equivalent.py`: it also renders the question and words each way in which a model stays unconfirmed, which the
   report has to tell apart.
 
@@ -106,11 +114,12 @@ The excess is kept for these reasons:
 | Give the known requirement IDs | `specs.read` | Spec tokens of main and the open changes | `Specs.declared` (new) | Reads specs, as today |
 | Check the proof folders | `proof.folder_findings` (new) | Root, specs, index | `gap` and `orphaned` findings, or `OSError` for a link | Reads `proofs/` |
 | Check every model in scope | `proof.prove` (new) | Root, index | `proof.Proved` (new): accepted models with their outputs, errors and warnings | Runs the steps below |
-| Find and pin Lean | `proof._tools` (new) | `PATH`, user ID | Absolute paths, or `EvidenceError` | Starts `lean` in an empty private folder |
-| Compute the answers | `proof._answers` (new) | Model file | Outputs and the exported rule, or a reason | Runs `lean` and `leanexport` in a private folder |
+| Find and pin Lean | `proof._lean` (new) | `PATH`, user ID, project root, `HOME` | Absolute paths and the covers, or `EvidenceError` | Starts `lean` in an empty private folder |
+| Run a program that reads the model | `proof._boxed` (new) | Command, its input file | Its result, and one regular file for the library | Starts `bwrap` with a throwaway folder |
+| Compute the answers | `proof._answers` (new) | Bytes of the model file | Outputs and the exported rule, or a reason | Runs `lean` twice and `leanexport`, each in `_boxed` |
 | Build the rule | `main` in `rule.lean` (new) | Compiled model | One JSON object with the outputs or a reason, and the module `Challenge.olean` | Started by `proof._answers` |
-| Cover the project | `proof._wrapper` (new) | Project root, `HOME`, path of `bwrap` | An executable file for `COMPARATOR_BWRAP` | Writes it in the second private folder |
-| Judge the proof | `proof._compare` (new) | Both files, the exported rule | Accepted, a reason, or `EvidenceError` | Runs `lake comparator` in a second private folder |
+| Cover the project | `proof._wrapper` (new) | The covers, path of `bwrap` | An executable file for `COMPARATOR_BWRAP` | Writes it in the second private folder |
+| Judge the proof | `proof._compare` (new) | Bytes of both files, the exported rule | Accepted, a reason, or `EvidenceError` | Runs `lake comparator` in a second private folder |
 | Render the question | `equivalent.model_text` (new) | An accepted model: item, file, outputs | Text for the judge | None |
 | Settle the models | `equivalent.settle_models` (new) | Accepted models, judge, saved answers | `equivalent.Settled` | At most one request for each model |
 | Ask the judge | `confirm` (new) on `judge.Model`, `judge.Stub` and `claude_code.ClaudeCode` | Requirement, text, a `Region` over the model file | A verdict that cites a line of it | One request |
@@ -122,13 +131,14 @@ against any regions. `settle_models` reuses `_answer`, `saved`, `_refuse`, `_ref
 `_process`, `PrivateFolder`, `_failed` and `test_folder` of `evidence.py`.
 
 The command lines of one model, each started through `evidence._process` with only `PATH`, `HOME`, the locale and the
-variables shown. `$L` is the folder of the installed Lean, `$P` the package, `$A` and `$B` are the two private folders:
+variables shown. `$L` is the folder of the installed Lean, `$A` the library that Earnest alone writes and `$B` the private
+Lean project. Each `$box` stands for `bwrap` with [these arguments](#d11) and a throwaway folder of its own, `$T`:
 
 ```bash
-# in $A, with the model file
-$L/bin/lean -o Model.olean Model.lean
-LEAN_PATH=$A $L/bin/lean --run $P/rule.lean
-LEAN_PATH=$A $L/bin/leanexport Challenge -- <the fixed list of names>   # stdout goes to challenge.ndjson
+# each in $T, with PATH=$L/bin and LEAN_PATH=$A
+$box $L/bin/lean -o Model.olean Model.lean     # then Earnest copies Model.olean to $A
+$box $L/bin/lean --run rule.lean               # then Earnest copies Challenge.olean to $A
+$box $L/bin/leanexport Challenge -- <the fixed list of names>   # stdout goes to $A/challenge.ndjson
 # in $B, with the model file, the proof file, lakefile.toml, lake-manifest.json and comparator.json
 COMPARATOR_BWRAP=$B/bwrap $L/bin/lake comparator --paranoid --json --challenge-from-export=$A/challenge.ndjson
 ```
@@ -211,6 +221,11 @@ sequenceDiagram
 [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof),
 [earnest-scn-523](specs/model-proof/spec.md#scenario-root-cannot-check-a-proof),
 [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder),
+[earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown),
+[earnest-scn-538](specs/model-proof/spec.md#scenario-a-model-file-leaves-no-library-and-no-process-behind),
+[earnest-scn-539](specs/model-proof/spec.md#scenario-a-model-file-cannot-read-the-project-or-the-home-folder),
+[earnest-scn-540](specs/model-proof/spec.md#scenario-a-model-that-no-sandbox-can-hold-is-not-compiled),
+[earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words),
 [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean) and
 [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report).
 
@@ -227,20 +242,22 @@ sequenceDiagram
     alt No proof folder in scope
         P-->>C: nothing, without a look at Lean
     else
-        P->>P: _tools refuses root
+        P->>P: read both files of each complete folder
+        P->>P: _lean refuses root, and a cover over the system
         P->>E: _process: lean version and location
         E->>L: in an empty private folder
         Note over P: a missing tool or another version is EvidenceError, exit 2
         loop Each complete folder in scope
-            P->>P: _answers
+            P->>P: _answers, _boxed for each command
             P->>E: PrivateFolder, _process
-            E->>L: lean -o Model.olean
-            E->>L: lean --run rule.lean, whose kernel computes each output
+            E->>L: bwrap, lean -o Model.olean
+            E->>L: bwrap, lean --run rule.lean, whose kernel computes each output
+            Note over P: a sandbox that does not start is EvidenceError, exit 2
             alt No compiled model, a stuck output, or an example or reject that does not hold
                 P->>E: _failed
             else
                 P->>E: _process
-                E->>L: leanexport of the rule
+                E->>L: bwrap, leanexport of the rule
                 P->>P: _compare, _wrapper
                 P->>E: PrivateFolder, _process
                 E->>L: lake comparator with the exported rule and the wrapper
@@ -290,6 +307,7 @@ sequenceDiagram
     C->>J: judge(index, levels, model, root, record)
     J-->>C: verdicts, or JudgeError, exit 2
     C->>E: verify_inputs, verify_tools
+    C->>C: _ask_models(accepted, model, record)
     C->>Q: settle_models(accepted, model, record.judge)
     loop Each accepted model
         Q->>Q: model_text, _refusal, saved
@@ -303,10 +321,10 @@ sequenceDiagram
         end
     end
     Q-->>C: Settled: confirmations, refusals, errors, failure
-    C->>C: put the models and rejections parts into record.judge
+    C->>C: _ask_models puts the models and rejections parts into record.judge
+    C->>C: _ask_models adds proof.notes and proof.uncompared
     C->>E: gather, the mutation checks
     C->>C: _settled(failure), which hands it to settle and settle_unmutable
-    C->>C: proof.notes, proof.uncompared
     C->>C: reporter.write_record, _report, exit 1
 ```
 
@@ -320,7 +338,8 @@ the wrapper were added after the trial on the same day.
 | --- | --- | --- |
 | Folders | `_read` to `folder_findings` | The one decision which folders count, for lint and check alike, and the refusal of a link |
 | Models | `_check` to `prove` | The one decision whether the check may go on, over all models of the scope |
-| Models | `prove` to `_answers` and `_compare` | Two untrusted files with different rights: the model file is compiled with the user's rights, the proof file only in the sandbox |
+| Models | `prove` to `_answers` and `_compare` | Two untrusted files with different sandboxes: Earnest's own for the model file, the comparator's for the proof file |
+| Models | `_answers` to `_boxed` | The sandbox of each program that reads the model, and the one file that may leave it |
 | Models | `_answers` to `rule.lean` | The rule and the answers come from Lean's own terms and kernel, which Python cannot reach |
 | Models | `_compare` to the wrapper | The two covers that the comparator has no option for |
 | Models | `_answers` and `_compare` to `evidence._process` | The process boundary, the time limit and the end of all child processes |
@@ -417,8 +436,8 @@ Cover the project root and `HOME` with a wrapper around `bwrap`, as the
 - Both folders are given with links resolved and quoted for the shell. A `HOME` that does not exist gets no cover, because
   `bwrap` cannot make a folder on the read-only system.
 - The comparator starts the wrapper with an empty environment. It therefore names `/bin/sh` and the full path of `bwrap`.
-- If a cover hides something that Lean itself needs, such as with `HOME=/`, the first step should fail, which is exit 2 and
-  no pass. This was not tried.
+- A project root or `HOME` that holds `/usr`, such as `HOME=/`, is refused with exit 2 and its own message before Lean
+  starts, because its cover would hide the system.
 
 An accepted proof leaves only its judgement: `_compare` drops all output of its report. A setting for further folders lost,
 because evidence rules have no settings.
@@ -440,6 +459,38 @@ The README holds the profile. When `resolve_dependencies` fails, the exit-2 mess
 Ubuntu 24.04 needs the profile and points to the README. Asking for `kernel.apparmor_restrict_unprivileged_userns=0` lost,
 because it lifts the restriction for every program on the machine.
 
+### D11
+
+Compile the model file in a sandbox, and run `rule.lean` and `leanexport` in one each. A model file runs commands while it
+compiles. In a folder that later steps use it could replace the text that the judge is shown, put its own `Lean.olean`
+before Lean's, or leave a process that rewrites later results. `bwrap` is needed for the proof anyway. Its arguments, in
+this order, which matters as in [D9](#d9):
+
+```text
+--unshare-all --die-with-parent --new-session
+--ro-bind / / --dev /dev --proc /proc
+--tmpfs </home, /root, /run, /tmp and /var, where they exist> --tmpfs <project root> --tmpfs <HOME>
+--ro-bind <Lean installation> <same> --ro-bind <library> <same> --bind <throwaway folder> <same> --chdir <throwaway folder>
+```
+
+- Earnest reads both files of every proof folder once, before any Lean process. The compile, the judge, the note and the
+  comparator all get these bytes.
+- The five system folders are the ones that the comparator hides. `/run` and `/tmp` hold sockets, such as that of the user's
+  session, through which a program could start another one outside.
+- Only `Model.olean`, and later `Challenge.olean`, is copied from the throwaway folder to the library, and only if it is a
+  regular file and no link. A pipe or a folder in its place counts as missing. The library is read-only inside each sandbox.
+- `Model.olean` stays untrusted, because the model file can write any bytes into it, and Lean maps such a file into memory
+  without checking it. So `rule.lean` and `leanexport` get the same sandbox. It costs one more start of `bwrap` each and no
+  code, since all three share `_boxed`. The comparator still compiles the model file itself and refuses
+  a rule about another `model` or `holds`.
+- `PATH` names only the folder of the installed Lean, because `rule.lean` may ask `lean` for its location, and the `lean` of
+  `elan` lies below the covered `HOME`. `ELAN_HOME` reaches only the first two calls, which find that installation.
+- A message of `bwrap` itself, on stderr beside a failed exit, is exit 2 with the advice of [D10](#d10). A model file can
+  print the same words and so stop its own check, which is no pass.
+- A model file with Lean's `module` header compiles to more than one file. The others are not copied. This was not tried.
+
+Compiling in a fresh folder without a sandbox lost, because a process that stays behind can still find the next folder.
+
 ## Risks
 
 - **The stand-in proves nothing about Lean.** It shows only how Earnest handles an answer. Its report has to copy one that
@@ -447,9 +498,9 @@ because it lifts the restriction for every program on the machine.
   needs a scenario with the real Lean.
 - **Skipped tests as root.** `earnest check` on this repository counts a skipped linked scenario as missing evidence. As root it
   therefore stops before the judge once this change is merged, so the check of this repository needs another user.
-- **A model file is compiled with the user's rights,** as the project's tests run. Only the proof file stays in the sandbox,
-  and it can still [read other files](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12).
-- **A rejected proof can print what it read.** Its error quotes the compiler's output, also in a CI log.
+- **Both files can still read much.** Their sandboxes hide the project and `HOME`, and leave [other
+  files](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12) readable.
+- **A rejected model or proof can print what it read.** Its error quotes the compiler's output, also in a CI log.
 - **A private folder on a disk that forbids programs.** The wrapper cannot start there, and the check ends with exit 2.
 - **The judge can confirm a wrong model.** Task 4.8 tries planted ones with live requests, which a person has to start.
 - **A temporary error.** Between this change and the next, a project gains by a model only the note and the judge's answer.

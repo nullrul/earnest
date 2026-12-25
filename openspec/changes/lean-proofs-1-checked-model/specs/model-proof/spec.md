@@ -11,10 +11,10 @@ requirement, and tell the coding agent, the repo maintainer and the CI pipeline 
 
 `earnest-req-195`
 
-For each requirement in scope with a folder `proofs/<requirement ID>/` where pytest runs, `earnest lint` and
-`earnest check` SHALL report an `earnest/gap` error at the requirement unless the folder holds `Proof.lean` and a
-`Model.lean` that starts with its summary in a plain comment. The error SHALL stop a check before any test, and an open
-task SHALL NOT excuse it. Both commands SHALL exit 2 when `proofs/`, such a folder or one of these files is a symlink.
+If a requirement in scope has a folder `proofs/<requirement ID>/` where pytest runs, lint and check SHALL report an
+`earnest/gap` error at it unless the folder holds `Proof.lean` and a `Model.lean` that starts with a summary comment. The
+error SHALL stop a check before any test, and no open task excuses it. Both SHALL exit 2 when `proofs/`, such a folder or
+one of its files is a symlink. With an unusable `earnest.toml`, which a check refuses, lint SHALL give no such finding.
 
 #### Scenario: A proof folder without its model, proof or summary is an error
 
@@ -40,7 +40,8 @@ task SHALL NOT excuse it. Both commands SHALL exit 2 when `proofs/`, such a fold
 
 `earnest lint` and `earnest check` SHALL report each folder in `proofs/` whose name is the ID of no requirement in the
 main specs or an open change as an `earnest/orphaned` error. A folder of a requirement outside the selected scope SHALL
-give no finding and SHALL NOT be checked.
+give no finding and SHALL NOT be checked. With an unusable `earnest.toml`, which names where `proofs/` is, `earnest lint`
+SHALL give no finding about any proof folder.
 
 #### Scenario: A proof folder under an unknown ID is an error
 
@@ -239,14 +240,62 @@ repeat what an accepted proof printed while it was compiled.
 - **WHEN** the same proof file also fails to compile
 - **THEN** the check exits 1 with an error that quotes the comparator's reason with the word, and neither text is in it
 
+### Requirement: A model file is read only in a sandbox
+
+`earnest-req-206`
+
+`earnest check` SHALL compile each `Model.lean` and read the compiled model only in sandboxes without a network that hide
+the project root and `HOME`, let it write only throwaway folders and end its processes. A later step SHALL get only the
+compiled model, never through a link. The judge, the note and the comparator SHALL get the file as it was before Lean
+started. A sandbox that does not start, or would hide the system itself, SHALL end the check with exit 2.
+
+#### Scenario: A model file that rewrites itself changes nothing that is shown
+
+`earnest-scn-537`
+
+- **GIVEN** the CI pipeline has a proved model that writes another text over its own file while it compiles
+- **WHEN** it runs `earnest check`
+- **THEN** the rule is proved, and the note repeats the summary of the project's file
+- **AND** the question to the judge holds the project's model file
+
+#### Scenario: A model file leaves no library and no process behind
+
+`earnest-scn-538`
+
+- **GIVEN** the CI pipeline has a proved model that writes a file `Lean.olean` and starts a process that outlives its
+  compiler
+- **WHEN** it runs `earnest check`
+- **THEN** the rule is proved with Lean's own library
+- **AND** the process has ended
+
+#### Scenario: A model file cannot read the project or the home folder
+
+`earnest-scn-539`
+
+- **GIVEN** the CI pipeline has a project and a `HOME` in folders that no sandbox hides by itself, a secret text in each,
+  and Lean installed below `HOME`
+- **WHEN** the model file prints both texts and a word of its own and fails to compile, and the pipeline runs
+  `earnest check`
+- **THEN** the check exits 1 with an error that quotes the word, and neither text is in the SARIF log or on stderr
+
+#### Scenario: A model that no sandbox can hold is not compiled
+
+`earnest-scn-540`
+
+- **GIVEN** the CI pipeline has a project with a proved model
+- **WHEN** the system refuses the model's sandbox, or `HOME` is the root folder, one at a time
+- **THEN** each `earnest check` exits 2, reports no rejected model and changes no assessment
+- **AND** stderr names the AppArmor profile for the first, and advises another `HOME` for the second
+
 ### Requirement: The report says what was proved and what was not
 
 `earnest-req-201`
 
 For each accepted proof `earnest check` SHALL report an `earnest/proof` note: Lean proved the rule for every input of the
-model, and the proof says nothing about the project's code. The note SHALL say whether the judge confirmed the model,
-refused it, gave no usable answer or was not asked. It SHALL end with the summary as its author's words, on one line with
-control characters escaped. A later error SHALL NOT remove it. No message SHALL call the code proved.
+model, which says nothing about the project's code. It SHALL say whether the judge confirmed or refused the model,
+gave no usable answer or was not asked, and end with the summary as its author's words on one line. A later error SHALL
+NOT remove it. No message SHALL call the code proved. Text from the summary or Lean SHALL have control characters escaped
+and later lines marked.
 
 #### Scenario: A failed test leaves the proof in the report
 
@@ -265,6 +314,14 @@ control characters escaped. A later error SHALL NOT remove it. No message SHALL 
 - **WHEN** the CI pipeline runs `earnest check`
 - **THEN** the note gives the summary last, in quotes, after the words that name it as its author's description
 - **AND** it stays on one line with the escape sequence written out
+
+#### Scenario: Lean's output cannot pass for Earnest's own words
+
+`earnest-scn-541`
+
+- **GIVEN** the CI pipeline has a model that prints an escape sequence and a line that starts with `::warning::`
+- **WHEN** the model also fails to compile and the pipeline runs `earnest check`
+- **THEN** the error quotes both with the escape sequence written out, and no line on stderr starts with `::`
 
 ### Requirement: The judge confirms each model without seeing the code
 

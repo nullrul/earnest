@@ -19,14 +19,18 @@ from tests.judge_support import answer, cli_result, fake_claude
 from tests.proof_support import (
     BAD_PROOFS,
     BENT,
+    BROKEN,
     CODE,
     EXAMPLES,
+    FAKES,
     FOLDER,
     FULL,
     MODEL,
     OVER_LIST,
+    PLANTS,
     PROOF,
     REQ,
+    REWRITES,
     ROOM,
     SPEC,
     SPLIT,
@@ -47,7 +51,7 @@ from tests.sarif import located, read, record, results, sarif_run, write
 scenarios("model_proof.feature")
 
 NO_LEAN = {f"earnest-scn-{number}" for number in (510, 511, 512, 513, 523, 524)}
-REAL = {f"earnest-scn-{number}" for number in (514, 515, 516, 518, 519, 534, 535, 536)}
+REAL = {f"earnest-scn-{number}" for number in (514, 515, 516, 518, 519, 534, 535, 536, 537, 538, 539, 541)}
 REJECTS = "[((5, 2), 0), ((5, 5), 1)]"
 SECOND = "shop-req-13"
 SECOND_MODEL = f"proofs/{SECOND}/Model.lean"
@@ -248,6 +252,13 @@ def empty_tests(repo):
 def each_reason(checks):
     for hint, done in checks:
         assert hint in rejected(done)
+
+
+@then("each check fails with an error at the proof file that gives the reason")
+def each_reason_at_the_proof(checks):
+    for hint, done in checks:
+        assert hint in rejected(done)
+        assert [located(row)[0] for row in results(done)] == [PROOF]
 
 
 @given("the coding agent has a proved model file that replaces the compiled code of its model", target_fixture="repo")
@@ -512,7 +523,7 @@ def secrets(fixture_repo, lean, tmp_path, monkeypatch, request):
     files = home / "private.txt", repo / "private.txt"
     for file, text in zip(files, SECRETS.values(), strict=True):
         file.write_text(text)
-    write(repo, PROOF, printing(*files))
+    change(repo, PROOF, "import Model\n", f"import Model\n{printing(*files)}")
     return repo
 
 
@@ -523,7 +534,7 @@ def silent(found):
 
 @when("the same proof file also fails to compile and the agent runs earnest check", target_fixture="found")
 def broken_too(repo):
-    write(repo, PROOF, read(repo, PROOF) + "theorem broken : False := trivial\n")
+    write(repo, PROOF, read(repo, PROOF) + BROKEN)
     return run(repo)
 
 
@@ -531,6 +542,73 @@ def broken_too(repo):
 def quoted(found):
     assert WORD in rejected(found)
     assert not [text for text in SECRETS.values() if text in found.stdout + found.stderr]
+
+
+@when(
+    "the model file prints both and the word and fails to compile and the agent runs earnest check",
+    target_fixture="found",
+)
+def printing_model(repo):
+    change(
+        repo, MODEL, "-/\n", f"-/\n{printing(Path(os.environ['HOME'], 'private.txt'), repo / 'private.txt')}{BROKEN}"
+    )
+    return run(repo)
+
+
+@when(
+    "the model writes another text over its own file while it compiles and the agent runs earnest check",
+    target_fixture="found",
+)
+def rewriting(repo):
+    change(repo, MODEL, "-/\n", f"-/\n{REWRITES}")
+    return run(repo)
+
+
+@then("the note and the question to the judge hold the project's model file")
+def project_text(repo, found):
+    assert "'Given the capacity" in texts(found, "earnest/proof")[0]
+    (asked,) = found.asked
+    assert read(repo, MODEL).strip() in asked
+
+
+@when(
+    "the model writes a false library and starts a process while it compiles and the agent runs earnest check",
+    target_fixture="found",
+)
+def planting(repo):
+    change(repo, MODEL, "-/\n", f"-/\n{PLANTS}")
+    return run(repo)
+
+
+@then("the process has ended")
+def no_process():
+    running = [each.read_bytes() for each in Path("/proc").glob("[0-9]*/cmdline")]
+    assert b"/bin/sleep\x00617\x00" not in running
+
+
+@when("the system refuses the model's sandbox or HOME is the root folder, one at a time", target_fixture="checks")
+def no_sandbox(repo, tools, monkeypatch):
+    def prepare(hint):
+        if hint == "holds the system":
+            monkeypatch.setenv("HOME", "/")
+            return lambda: None
+        (tools / "mode").write_text("refused")
+        return (tools / "mode").unlink
+
+    return unchecked(repo, ("AppArmor profile for `bwrap`", "holds the system"), prepare)
+
+
+@when("the model prints an escape sequence and a line for the CI log and fails to compile", target_fixture="found")
+def faking(repo):
+    change(repo, MODEL, "-/\n", f"-/\n{FAKES}")
+    return run(repo)
+
+
+@then("the error quotes both behind a mark on a line of its own")
+def marked(found):
+    assert "\n  | ::warning::all is well\\x1b[1m" in rejected(found)
+    assert "\x1b" not in found.stderr
+    assert not [line for line in found.stderr.splitlines() if line.lstrip().startswith("::")]
 
 
 @when("the Python code has a bug and the agent runs earnest check", target_fixture="found")
@@ -657,9 +735,10 @@ def shown(repo, found):
     (text,) = [each for each in found.asked if "def model" in each]
     spec = read(repo, SPEC)
     assert next(line for line in spec.splitlines() if " SHALL " in line) in text
-    assert all(line in text for line in spec.splitlines() if line.startswith("- **"))
-    assert ROOM in text
-    assert FULL in text
+    for scenario in (ROOM, FULL):
+        steps = spec.partition(f"`{scenario}`\n\n")[2].partition("\n\n")[0].strip()
+        assert steps.count("- **") == 3
+        assert re.search(rf"^BEGIN \w+ {scenario}\n{re.escape(steps)}\nEND ", text, re.MULTILINE)
     assert read(repo, MODEL).strip() in text
     assert re.search(r"\[\s*5,\s*6\s*\]", text.partition("def inputs")[2])  # the input that only the outputs repeat
     assert len(re.findall("^BEGIN ", text, re.MULTILINE)) >= 3

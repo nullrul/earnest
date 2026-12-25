@@ -72,7 +72,6 @@ partial def natOf (env : Environment) (e : Expr) : R Nat := do
   | .app (.const ``Nat.succ _) x => return (← natOf env x) + 1
   | _ => throw "stuck at a Nat"
 
-mutual
 partial def listOf (env : Environment) (e : Expr) : R (List Expr) := do
   let e ← whnf env e
   match e.getAppFn.constName?, e.getAppArgs with
@@ -110,7 +109,6 @@ partial def valOf (env : Environment) : Ty → Expr → R Val
     match e.getAppFn.constName?, e.getAppArgs with
     | some ``Prod.mk, #[_, _, x, y] => return .prod (← valOf env a x) (← valOf env b y)
     | _, _ => throw "stuck at a tuple"
-end
 
 def eq (type a b : Expr) : Expr := mkApp3 (mkConst ``Eq [1]) type a b
 

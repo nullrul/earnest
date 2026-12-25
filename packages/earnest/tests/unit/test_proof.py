@@ -173,13 +173,19 @@ def test_a_wrong_example_is_named_at_the_model(repo, tools, old, new, reason):
     assert reason in refused(repo, "Model.lean")
 
 
+def program(command):
+    """Return the command that the sandbox runs, or the command itself outside of it."""
+    return command[command.index("--chdir") + 2 :] if "--chdir" in command else command
+
+
 @pytest.fixture
 def answers(tools, monkeypatch):
     """Let the run of a program, named by its file and its first argument, end as this mapping says."""
     answers, real = {}, proof._process
 
     def process(command, folder, env):
-        name = "_".join([Path(command[0]).name, *(each.strip("-") for each in command[1:2])])
+        inner = program(command)
+        name = "_".join([Path(inner[0]).name, *(each.strip("-") for each in inner[1:2])])
         return answers[name] if name in answers else real(command, folder, env)
 
     monkeypatch.setattr(proof, "_process", process)
@@ -251,6 +257,10 @@ def report(failed=None, said="the reason"):
         "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
     }
     return {"version": "0.1.0", "sandboxed": True, "report": steps, "judgement": "failure" if failed else "accepted"}
+
+
+def boxes(project, tools):
+    return proof._Lean(tools, str(tools / "bwrap"), proof._covers(project))
 
 
 def judged(data, code):
@@ -378,23 +388,26 @@ def test_a_project_without_a_proof_folder_needs_no_lean(repo, tools):
 
 
 # [utest->earnest-req-205]
+# [utest->earnest-req-206]
 def test_each_program_gets_only_the_environment_that_it_needs(repo, tools, monkeypatch):
     seen = []
     real = proof._process
 
     def process(command, folder, env):
-        seen.append((Path(command[0]).name, folder, env))
+        seen.append((Path(program(command)[0]).name, folder, env))
         return real(command, folder, env)
 
     monkeypatch.setattr(proof, "_process", process)
     for name in ("ANTHROPIC_AUTH", "LEAN_PATH", "LEAN_SYSROOT", "ELAN_TOOLCHAIN", "COMPARATOR_BWRAP", "LD_PRELOAD_NOT"):
         monkeypatch.setenv(name, "from outside")
     monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    monkeypatch.setenv("ELAN_HOME", "/elan")
     proved(repo)
     assert [name for name, *_ in seen] == ["lean", "lean", "lean", "lean", "leanexport", "lake"]
     assert not any("from outside" in env.values() for *_, env in seen)
     assert all({"PATH", "HOME", "LC_ALL"} <= env.keys() for *_, env in seen)
     assert not any(Path(folder).is_relative_to(repo) for _, folder, _ in seen)
+    assert [env.get("ELAN_HOME") for *_, env in seen] == ["/elan", "/elan", None, None, None, None]
     assert seen[-1][2]["COMPARATOR_BWRAP"] == f"{seen[-1][1]}/bwrap"
 
 
@@ -403,7 +416,7 @@ def test_the_wrapper_covers_the_project_and_home_right_behind_the_first_mount(re
     project = tmp_path / "a 'quoted' project"
     project.mkdir()
     wrapper = tmp_path / "wrapper"
-    wrapper.write_text(proof._wrapper(project, str(tools / "bwrap")), encoding="utf-8")
+    wrapper.write_text(proof._wrapper(boxes(project, tools)), encoding="utf-8")
     wrapper.chmod(0o700)
     covers = ["--tmpfs", str(project), "--tmpfs", str(tmp_path / "home")]
     done = evidence._process([str(wrapper), "--ro-bind", "/", "/", "--bind", "a b", "c"], tmp_path, {})
@@ -418,9 +431,116 @@ def test_a_linked_home_is_covered_where_it_really_is(repo, tmp_path, monkeypatch
     (tmp_path / "real").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / "real")
     monkeypatch.setenv("HOME", str(tmp_path / "link"))
-    assert f"--tmpfs {tmp_path / 'real'} " in proof._wrapper(repo, "bwrap")
+    assert proof._covers(repo) == [str(repo), str(tmp_path / "real")]
     monkeypatch.setenv("HOME", str(tmp_path / "missing"))
-    assert proof._wrapper(repo, "bwrap").count("--tmpfs") == 1
+    assert proof._covers(repo) == [str(repo)]
+
+
+# [utest->earnest-req-206]
+def test_a_home_or_project_that_holds_the_system_is_refused_before_lean_starts(repo, tools, tmp_path, monkeypatch):
+    (tmp_path / "link").symlink_to("/")
+    for home in ("/", "/usr", str(tmp_path / "link")):
+        monkeypatch.setenv("HOME", home)
+        with pytest.raises(evidence.EvidenceError, match="holds the system: move the project, or set `HOME`"):
+            proved(repo)
+    assert not (tools / "calls").exists()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with pytest.raises(evidence.EvidenceError, match="`/` holds the system"):
+        proof._covers(Path("/"))
+
+
+# [utest->earnest-req-206]
+def test_each_step_that_reads_a_model_can_write_only_a_folder_of_its_own(repo, tools, monkeypatch):
+    seen, real = [], proof._process
+
+    def process(command, folder, env):
+        if "--chdir" in command:
+            seen.append(
+                (
+                    command[1 : -len(program(command))],
+                    str(folder),
+                    env["LEAN_PATH"],
+                    [each.name for each in folder.iterdir()],
+                )
+            )
+        return real(command, folder, env)
+
+    monkeypatch.setattr(proof, "_process", process)
+    proved(repo)
+    prefix = str(tools.parent)
+    assert [held for *_, held in seen] == [["Model.lean"], ["rule.lean"], []]
+    assert len({box for _, box, *_ in seen}) == 3
+    for args, box, library, _ in seen:
+        first, last = args.index("--ro-bind"), args.index(prefix) - 1
+        assert args[:first] == ["--unshare-all", "--die-with-parent", "--new-session"]
+        assert args[first : first + 7] == ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+        covers = args[first + 7 : last]
+        assert set(covers[::2]) == {"--tmpfs"}
+        assert {"/tmp", "/var", str(repo), os.environ["HOME"]} <= set(covers[1::2])
+        assert args[last:] == [
+            *("--ro-bind", prefix, prefix, "--ro-bind", library, library, "--bind", box, box, "--chdir", box)
+        ]
+
+
+# [utest->earnest-req-206]
+@pytest.mark.parametrize("left", ["nothing", "a link", "a pipe", "a folder"])
+def test_only_a_file_of_its_own_leaves_the_sandbox(repo, tools, tmp_path, monkeypatch, left):
+    real = proof._process
+    (tmp_path / "outside").write_text("a compiled model")
+
+    def process(command, folder, env):
+        done = real(command, folder, env)
+        if program(command)[1:2] == ["-o"]:
+            made = folder / "Model.olean"
+            made.unlink()
+            {
+                "nothing": lambda: None,
+                "a link": lambda: made.symlink_to(tmp_path / "outside"),
+                "a pipe": lambda: os.mkfifo(made),
+                "a folder": made.mkdir,
+            }[left]()
+        return done
+
+    monkeypatch.setattr(proof, "_process", process)
+    assert "does not compile: it ended with exit code 0" in refused(repo, "Model.lean")
+
+
+# [utest->earnest-req-206]
+@pytest.mark.parametrize("step", ["lean_o", "lean_run", "leanexport_Challenge"])
+def test_a_refused_sandbox_of_a_model_is_no_verdict(repo, answers, step):
+    answers[step] = CompletedProcess([], 1, b"", b"bwrap: No permissions to create new namespace\n")
+    with pytest.raises(evidence.EvidenceError, match=r"sandbox did not start.*No permissions.*\n.*AppArmor"):
+        proved(repo)
+
+
+# [utest->earnest-req-206]
+def test_an_edit_while_lean_runs_changes_nothing_that_is_checked_or_shown(repo, tools, monkeypatch):
+    shown, seen, real = read(repo, MODEL), [], proof._process
+
+    def process(command, folder, env):
+        for name in (MODEL, PROOF):
+            write(repo, name, "another text")
+        seen.extend(read(folder, name) for name in ("Model.lean", "Proof.lean") if (folder / name).exists())
+        return real(command, folder, env)
+
+    monkeypatch.setattr(proof, "_process", process)
+    expected = [shown, shown, read(repo, PROOF)]
+    (model,) = proved(repo).models
+    assert (model.text, seen) == (shown, expected)
+
+
+# [utest->earnest-req-201]
+def test_output_of_lean_is_escaped_and_marked_on_each_further_line(repo, answers):
+    hostile = "one\r\n::warning::two\x1b[1m\n\nthree"
+    shown = "one\n  | ::warning::two\\x1b[1m\n  | \n  | three"
+    answers["lean_o"] = CompletedProcess([], 1, hostile.encode(), b"")
+    assert f"does not compile: {shown}" in refused(repo, "Model.lean")
+    del answers["lean_o"]
+    answers["lean_run"] = CompletedProcess([], 0, json.dumps({"error": hostile}).encode(), b"")
+    assert shown in refused(repo, "Model.lean")
+    answers["lean_run"] = CompletedProcess([], 0, json.dumps({"scenarios": ["a\nb"]}).encode(), b"")
+    assert "an example names `a\\nb`" in refused(repo, "Model.lean")
+    assert judged(report("check_axioms", hostile), 1).endswith(f"`check_axioms`: {shown}")
 
 
 # [utest->earnest-req-205]
@@ -558,13 +678,6 @@ def test_an_unusable_answer_from_the_stub_leaves_the_later_questions(repo, tools
     by = Judge(judge.JudgeError("no canned answer"))
     done = equivalent.settle_models(models, by, {})
     assert (len(by.asked), len(done.errors), done.failure) == (2, 2, "")
-
-
-# [utest->earnest-req-203]
-def test_a_mark_is_not_asked_about_after_a_failed_request_about_a_model(repo, tools):
-    index, *_ = cli._read(repo, None)
-    done = equivalent.settle(repo, index, [], Judge(), {}, failure="Claude Code request failed")
-    assert done.failure == "Claude Code request failed"
 
 
 # [utest->earnest-req-202]

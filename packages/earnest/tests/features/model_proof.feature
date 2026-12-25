@@ -75,13 +75,13 @@ Feature: Checked models
   Scenario: A proof that adds an assumption or proves another rule is rejected
     Given the CI pipeline has a project with a proved model
     When the proof adds an axiom, runs native code, proves a weaker rule or lacks the theorem, one at a time
-    Then each check fails with an error that gives the reason
+    Then each check fails with an error at the proof file that gives the reason
 
   @earnest-scn-535
   Scenario: A model file cannot bend the rule that is proved
     Given the CI pipeline has a project with a proved model
     When a wrong model redefines the equals sign or weakens its rule inside the sandbox, one at a time
-    Then each check fails with an error that gives the reason
+    Then each check fails with an error at the proof file that gives the reason
 
   @earnest-scn-520
   Scenario: One report names every failed model
@@ -124,6 +124,39 @@ Feature: Checked models
     And neither secret nor the word is in the report or on stderr
     When the same proof file also fails to compile and the agent runs earnest check
     Then the error quotes the word and holds neither secret
+
+  @earnest-scn-537
+  Scenario: A model file that rewrites itself changes nothing that is shown
+    Given the CI pipeline has a project with a proved model
+    When the model writes another text over its own file while it compiles and the agent runs earnest check
+    Then the note about the proof is in the report
+    And the note and the question to the judge hold the project's model file
+
+  @earnest-scn-538
+  Scenario: A model file leaves no library and no process behind
+    Given the CI pipeline has a project with a proved model
+    When the model writes a false library and starts a process while it compiles and the agent runs earnest check
+    Then the note about the proof is in the report
+    And the process has ended
+
+  @earnest-scn-539
+  Scenario: A model file cannot read the project or the home folder
+    Given the CI pipeline has a secret in the project and in HOME, and a sound proof file that prints both and a word
+    When the model file prints both and the word and fails to compile and the agent runs earnest check
+    Then the error quotes the word and holds neither secret
+
+  @earnest-scn-540
+  Scenario: A model that no sandbox can hold is not compiled
+    Given the CI pipeline has a project with a proved model
+    When the system refuses the model's sandbox or HOME is the root folder, one at a time
+    Then each check exits 2, names the cause and changes nothing
+    And no test runs and the judge is not asked
+
+  @earnest-scn-541
+  Scenario: Lean's output cannot pass for Earnest's own words
+    Given the CI pipeline has a project with a proved model
+    When the model prints an escape sequence and a line for the CI log and fails to compile
+    Then the error quotes both behind a mark on a line of its own
 
   @earnest-scn-525
   Scenario: A failed test leaves the proof in the report

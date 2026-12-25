@@ -580,6 +580,8 @@ example gets an `earnest/unproved` warning.
   }
   ```
 
+- A project and a `HOME` that are not the root folder or `/usr`, because the sandbox hides both.
+
 A project without a proof folder needs none of this.
 
 #### Functions on which the kernel gets stuck
@@ -598,10 +600,10 @@ The kernel cannot evaluate some common functions of the library, and a model tha
 
 #### What the two files can reach
 
-`Model.lean` is compiled with your rights, as your tests run. `Proof.lean` is compiled only in the sandbox, which has no
-network and hides the project and the folder that `HOME` names. It can still read every other file that you can read,
-such as below `/etc`, `/opt`, `/srv`, `/mnt` or `/media`, and reach a Unix socket there. The error of a rejected proof
-quotes the compiler, so what a proof file read can reach a CI log. The report repeats nothing that an accepted proof
+`Model.lean` and `Proof.lean` are compiled only in a sandbox, which has no network and hides the project and the folder that
+`HOME` names. They can still read every other file that you can read, such as below `/etc`, `/opt`, `/srv`, `/mnt` or
+`/media`, and reach a Unix socket there. The error of a rejected file quotes the compiler, so what the file read can reach
+a CI log. The report repeats nothing that an accepted proof
 printed.
 
 ### Preview one open change

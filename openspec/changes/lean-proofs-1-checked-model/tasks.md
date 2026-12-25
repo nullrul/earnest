@@ -18,7 +18,7 @@ real Lean in `test-real-tools`.
 
 ## 2. Behaviour first
 
-- [x] 2.1 Behaviour: add `model_proof.feature` with its 27 scenarios, their steps, `proved-counter` and `lean-stand-in`.
+- [x] 2.1 Behaviour: add `model_proof.feature` with its 32 scenarios, their steps, `proved-counter` and `lean-stand-in`.
   Check: run as an ordinary user, each fails because no proof is checked yet, except
   [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean), which passes today.
 - [x] 2.2 Behaviour: say in the test module which run each scenario needs, as in the [table](#where-each-scenario-runs).
@@ -54,8 +54,11 @@ real Lean in `test-real-tools`.
   read](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12). Put the rules for builders in `CLAUDE.md`. Check:
   `make lint-file` passes on each.
 - [x] 3.12 Count the production lines against the [budget](design.md#structure). Check: at most 470, 190 of them in
-  `rule.lean`, or the reason is written down before the work goes on. Checked: 571 lines, and [the reason](design.md#lines-as-built)
+  `rule.lean`, or the reason is written down before the work goes on. Checked: 635 lines, and [the reason](design.md#lines-as-built)
   is written down.
+- [x] 3.13 Compile the model in [a sandbox](design.md#d11), and escape and mark what Lean prints. Check: with the stand-in,
+  [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words)
+  fail on the code before, and pass now.
 
 ## 4. Definition of done
 
@@ -82,5 +85,5 @@ real Lean in `test-real-tools`.
 | --- | --- | --- | --- |
 | [earnest-scn-510](specs/model-proof/spec.md#scenario-a-proof-folder-without-its-model-proof-or-summary-is-an-error) to [earnest-scn-513](specs/model-proof/spec.md#scenario-a-proof-folder-of-an-open-change-waits-for-that-change) | yes, no Lean is started | yes | not needed |
 | [earnest-scn-523](specs/model-proof/spec.md#scenario-root-cannot-check-a-proof) and [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean) | yes, no Lean is started | yes, with the user ID of root put in its place | not needed |
-| [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected), [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) and [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) to [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused) | skipped | yes | yes, only in `test-real-tools` |
-| [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed), [earnest-scn-520](specs/model-proof/spec.md#scenario-one-report-names-every-failed-model) to [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof) and [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report) to [earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails) | skipped | yes | not needed |
+| [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected), [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) and [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) to [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused), [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-539](specs/model-proof/spec.md#scenario-a-model-file-cannot-read-the-project-or-the-home-folder) and [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words) | skipped | yes | yes, only in `test-real-tools` |
+| [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed), [earnest-scn-520](specs/model-proof/spec.md#scenario-one-report-names-every-failed-model) to [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof) and [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report) to [earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails), and [earnest-scn-540](specs/model-proof/spec.md#scenario-a-model-that-no-sandbox-can-hold-is-not-compiled) | skipped | yes | not needed |

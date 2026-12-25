@@ -68,7 +68,7 @@ flowchart LR
     cli["Earnest command"]
     tree[("Project root")]
     record[("Assessment record")]
-    model["Private folder: compiled model, answers, exported rule"]
+    model["Sandboxes of Earnest: compiled model, answers, exported rule"]
     judge["Private Lean project: model, proof, configuration"]
     sandbox["Lean's sandbox, which also covers the project root and HOME"]
     copies[("Private project copies, one swapped answer each")]
@@ -262,10 +262,10 @@ The summary line on stderr counts the requirements without a proof folder, not t
   `COMPARATOR_BWRAP`. No `LAKE_`, `LEAN_` or `COMPARATOR_` variable of the caller reaches it. `PATH` still selects `lean`,
   `bwrap`, `git`, `env` and `which`, so whoever controls it is trusted.
 - Earnest never downloads Lean, and never passes `--inadvisably-no-sandbox`.
-- The model file is compiled outside the sandbox with the user's rights, and Lean runs the commands in it meanwhile. The
-  project's tests have the same rights, and the same agent writes both. Its functions are never run as compiled code
-  ([D7](#d7)). The proof file is built only inside the comparator's sandbox, and nothing built there is run afterwards.
-- The sandbox hides the project root and the user's home folder from the proof file, and has no network while it builds.
+- The model file is compiled in a sandbox of Earnest's own, since Lean runs the commands in it meanwhile. The two programs
+  that read the compiled model run in one too. Its functions are never run as compiled code ([D7](#d7)). [Change
+  1](/openspec/changes/lean-proofs-1-checked-model/design.md#d11) holds the arguments. The proof file is built only inside the comparator's sandbox, and nothing built there is run afterwards.
+- Both sandboxes hide the project root and the user's home folder, and have no network while they build.
   [Other files stay readable](#d12).
 - Each step stops after the 900 seconds that every Earnest process gets.
 
@@ -570,7 +570,8 @@ What a proof file can still do, which the README has to say:
 - Reach a Unix socket whose file lies in such a folder. The internet, `127.0.0.1` and abstract sockets are closed to it.
 - Put what it read into the error of a rejected proof, and so into a CI log.
 
-The model file has the user's rights in any case, so the covers protect only against the proof file.
+The model file gets the same limits from [a sandbox of its
+own](/openspec/changes/lean-proofs-1-checked-model/design.md#d11).
 
 The sandbox needs nothing on `ubuntu-latest`, which was 26.04 in the trial. On Ubuntu 24.04 `bubblewrap` has to be installed,
 and the system refuses it a user namespace until root has once loaded an AppArmor profile for `/usr/bin/bwrap`. The exit-2

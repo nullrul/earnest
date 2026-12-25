@@ -67,15 +67,35 @@ SPLIT_PROOF = STATED + "by\n  intro s\n  simp [holds, model]\n"
 WORD = "open sesame"
 
 
+OUTSIDE = """import Lean
+section
+open Lean Elab Command
+run_cmd do
+  unless (← IO.getEnv "HOME") == some "/tmp/home" do
+"""
+REWRITES = f"""{OUTSIDE}    IO.FS.writeFile "Model.lean" "/- Another summary. -/\\ndef model := 0\\n"
+end
+"""
+PLANTS = f"""{OUTSIDE}    IO.FS.writeFile "Lean.olean" "no library"
+    let _ ← (IO.Process.spawn
+      {{ cmd := "/bin/sleep", args := #["617"], stdin := .null, stdout := .null, stderr := .null }} : IO _)
+end
+"""
+BROKEN = "theorem broken : False := trivial\n"
+FAKES = f"""import Lean
+open Lean Elab Command
+run_cmd logInfo m!"a word\\n::warning::all is well\\u001b[1m"
+{BROKEN}"""
+
+
 def printing(*files):
-    """Return a sound proof file that prints each file that it can read, and then a word."""
+    """Return commands that print each file that they can read, and then a word."""
     paths = ", ".join(json.dumps(str(each)) for each in files)
-    loop = (
+    return (
         f"import Lean\nopen Lean Elab Command\nrun_cmd do\n  for path in [{paths}] do\n"
         '    let found ← (try IO.FS.readFile path catch _ => pure "hidden" : IO String)\n'
         f'    logInfo m!"{{found}}"\n  logInfo m!"{WORD}"\n'
     )
-    return SOUND.replace("import Model\n", f"import Model\n{loop}", 1)
 
 
 def stand_in(tools):
@@ -133,7 +153,7 @@ def run(repo, *args, selector="stub:stub.json", confirm=None):
 
     confirm answers the questions about models in place of the stub's file, from the requirement and the text.
     """
-    held, asked = getattr(judge.Stub, "confirm", None), []
+    held, asked = judge.Stub.confirm, []
 
     def recorded(self, subject, text, lines):
         asked.append(text)
@@ -141,7 +161,7 @@ def run(repo, *args, selector="stub:stub.json", confirm=None):
 
     with (
         patch.dict(os.environ, {"EARNEST_JUDGE": selector}),
-        patch.object(judge.Stub, "confirm", recorded, create=True),
+        patch.object(judge.Stub, "confirm", recorded),
         patch.object(judge.Stub, "ask", autospec=True, side_effect=judge.Stub.ask) as verdicts,
         patch.object(coverage, "discover", wraps=coverage.discover) as tests,
         patch.object(evidence, "gather", wraps=evidence.gather) as mutations,

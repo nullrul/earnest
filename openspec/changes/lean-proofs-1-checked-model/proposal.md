@@ -17,7 +17,7 @@ judge confirms that the model states the requirement.
 - `earnest check` has Lean's kernel compute the model's answers and compares them with the results that its scenarios state.
   Lean 4.37.0 judges the proof in its sandbox, against a rule that Earnest builds itself. A wrong model or a bad proof stops
   the check before any test runs.
-- The sandbox hides the project and the user's home folder from the proof file.
+- A sandbox hides the project and the user's home folder from the model file and from the proof file.
 - The report says that the rule is proved about the model, repeats the author's summary, and says nothing of the kind about
   the code. A scenario without an example is a warning.
 - The judge gets one question of its own for each model, without the code. A refusal fails the requirement.
