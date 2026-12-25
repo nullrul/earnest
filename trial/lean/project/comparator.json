@@ -1,6 +1,0 @@
-{
-  "challenge_module": "Challenge",
-  "solution_module": "Proof",
-  "theorem_names": ["rule"],
-  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
-}
