@@ -3,24 +3,15 @@
 import contextlib
 import tomllib
 from collections.abc import Callable, Iterator
-from functools import partial
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from earnest.adapters import gherkin, python, typescript
-from earnest.index import Declaration, Line, Source, UnreadTag, has_marks, split_lines
+from earnest.index import Declaration, Source, UnreadTag, has_marks, split_lines
 
-
-_Adapter = tuple[Callable[[str], tuple[Line, ...]], Callable[[str], frozenset[int]]]
 
 SETTINGS = "earnest.toml"  # names where tests run, and nothing that decides what counts as evidence
 TYPESCRIPT = frozenset({".ts", ".tsx", ".mts", ".cts"})
-
-# Each suffix an adapter reads: the scan that gives its comment lines, and the scan that gives the lines that hold code.
-_SCANS: dict[str, _Adapter] = {
-    ".py": (python.scan, python.code_lines),
-    **dict.fromkeys(TYPESCRIPT, (typescript.scan, typescript.code_lines)),
-    ".tsx": (partial(typescript.scan, jsx=True), partial(typescript.code_lines, jsx=True)),
-}
+_CODE = TYPESCRIPT | {".py"}
 
 
 def walk(root: Path, left_out: Callable[[Path], bool]) -> list[str]:
@@ -76,7 +67,7 @@ def source_paths(root: Path, *, exclude: Callable[[Path], bool] | None = None) -
 
     for path in walk(root, skip):
         file = root / path
-        if (file.suffix in _SCANS or file.suffix == ".feature") and not file.is_symlink() and file.is_file():
+        if (file.suffix in _CODE or file.suffix == ".feature") and not file.is_symlink() and file.is_file():
             yield path
 
 
@@ -95,41 +86,32 @@ def scan(root: Path) -> list[Source]:
     sources: list[Source] = []
     for path in source_paths(root):
         file = root / path
-        if (found := _source(path, file.read_bytes(), _SCANS.get(file.suffix))) is not None:
+        if (found := _source(path, file.read_bytes(), file.suffix)) is not None:
             sources.append(found)
     return sources
 
 
-def _source(path: str, data: bytes, adapter: _Adapter | None) -> Source | None:
+def _source(path: str, data: bytes, suffix: str) -> Source | None:
     """Decode a supported file once. Only code adapters use the ID mark filter."""
     if (nul := data.find(b"\0", 0, 8000)) >= 0:
-        return gherkin.binary(path, data[:nul]) if adapter is None else None
+        return gherkin.binary(path, data[:nul]) if suffix == ".feature" else None
     text = data.decode("utf-8-sig", errors="replace")
-    if adapter is None:
+    if suffix == ".feature":
         return gherkin.scan(path, text)
     if not has_marks(text):
         return None
-    scan_lines, code_lines = adapter
+    declared: tuple[tuple[int, int, str], ...] = ()  # Python tests are read from their tagged regions later
+    if suffix == ".py":
+        lines, code, unread = python.scan(text), python.code_lines(text), python.unread(text)
+    else:
+        jsx = suffix == ".tsx"
+        lines, code = typescript.scan(text, jsx=jsx), typescript.code_lines(text, jsx=jsx)
+        unread, declared = typescript.unread(text, jsx=jsx), typescript.declarations(text, jsx=jsx)
     return Source(
         path,
-        scan_lines(text),
-        code_lines(text),
+        lines,
+        code,
         len(split_lines(text)),
-        declarations=_declarations(path, text),
-        unread=_unread(path, text),
+        declarations=tuple(Declaration(path, *place) for place in declared),
+        unread=tuple(UnreadTag(path, line.number, line.text) for line in unread),
     )
-
-
-def _declarations(path: str, text: str) -> tuple[Declaration, ...]:
-    """Locate a TypeScript file's test calls. Python tests are read from their tagged regions later."""
-    suffix = PurePosixPath(path).suffix
-    if suffix not in TYPESCRIPT:
-        return ()
-    return tuple(Declaration(path, *place) for place in typescript.declarations(text, jsx=suffix == ".tsx"))
-
-
-def _unread(path: str, text: str) -> tuple[UnreadTag, ...]:
-    """Locate the tags that a code file holds outside every comment read there."""
-    suffix = PurePosixPath(path).suffix
-    lines = typescript.unread(text, jsx=suffix == ".tsx") if suffix in TYPESCRIPT else python.unread(text)
-    return tuple(UnreadTag(path, line.number, line.text) for line in lines)

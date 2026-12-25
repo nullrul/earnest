@@ -105,6 +105,21 @@ class UnreadTag:
     text: str
 
 
+Rule = Literal[
+    "no-id",
+    "no-statement",
+    "no-scenario",
+    "open-fence",
+    "list-fence",
+    "loose-fence",
+    "hidden-steps",
+    "delta",
+    "bad-feature",
+    "binary-feature",
+    "no-examples",
+]
+
+
 @dataclass(frozen=True)
 class Problem:
     """A requirement, scenario or file that a reader cannot take whole: its rule, its place, its subject and its fix.
@@ -114,19 +129,7 @@ class Problem:
     feature file that is not read is its path.
     """
 
-    rule: Literal[
-        "no-id",
-        "no-statement",
-        "no-scenario",
-        "open-fence",
-        "list-fence",
-        "loose-fence",
-        "hidden-steps",
-        "delta",
-        "bad-feature",
-        "binary-feature",
-        "no-examples",
-    ]
+    rule: Rule
     path: str
     line: int
     subject: str
@@ -168,6 +171,11 @@ class Id:
     def __str__(self) -> str:
         """Return the ID as it is written, `project-kind-number`."""
         return f"{self.project}-{self.kind}-{self.number}"
+
+
+def named(found: Id | None, name: str) -> tuple[str, str]:
+    """Return a problem's subject and the name beside it: an ID with the heading's name, or that name alone."""
+    return (str(found), name) if found else (name, "")
 
 
 def to_id(match: re.Match[str], first: int = 1) -> Id:
@@ -479,37 +487,23 @@ def line_count(data: bytes) -> int:
 
 def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
     """Join the specs' items with the tags of every source, keeping the order of the sources and of their lines."""
-    links: list[Link] = []
-    misses: list[NearMiss] = list(specs.near_misses)
-    regions: list[Region] = []
-    scenarios: list[BddScenario] = []
-    declarations: list[Declaration] = []
-    unread: list[UnreadTag] = []
-    problems = list(specs.problems)
-    for source in sources:
-        scenarios.extend(source.scenarios)
-        declarations.extend(source.declarations)
-        unread.extend(source.unread)
-        problems.extend(source.problems)
-        found_links, found_misses = _tags(source)
-        links.extend(found_links)
-        misses.extend(found_misses)
-        regions.extend(_regions(source, found_links))
+    sources = list(sources)
+    tags = [_tags(source) for source in sources]
     return Index(
         specs.items,
-        tuple(links),
-        tuple(misses),
-        tuple(regions),
-        tuple(problems),
+        tuple(link for links, _ in tags for link in links),
+        (*specs.near_misses, *(miss for _, misses in tags for miss in misses)),
+        tuple(region for source, (links, _) in zip(sources, tags, strict=True) for region in _regions(source, links)),
+        (*specs.problems, *(problem for source in sources for problem in source.problems)),
         specs.project,
         scope=specs.scope,
         affected=specs.affected,
         removed=specs.removed,
         unfinished=specs.unfinished,
         invalid=specs.invalid,
-        scenarios=tuple(scenarios),
-        declarations=tuple(declarations),
-        unread=tuple(unread),
+        scenarios=tuple(scenario for source in sources for scenario in source.scenarios),
+        declarations=tuple(declaration for source in sources for declaration in source.declarations),
+        unread=tuple(tag for source in sources for tag in source.unread),
     )
 
 

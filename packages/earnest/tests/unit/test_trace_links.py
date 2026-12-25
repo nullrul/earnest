@@ -1,11 +1,9 @@
 """Tests for the links between tags and specs: what each broken one reports, where, at which level and with which fix."""
 
-from dataclasses import replace
-
 import pytest
 
 from earnest import specs, structural
-from earnest.index import BddScenario, Id, Item, Line, Link, Source, build_index
+from earnest.index import BddScenario, Id, Item, Line, Source, build_index
 from tests.spec_text import block, spec
 
 
@@ -342,17 +340,15 @@ def test_a_gap_for_tests_that_ran_no_code_names_them_and_the_change_that_fixes_i
         (item("shop-req-1", 9, "Pay"), item("shop-req-2", 20, "Refund")),
         comments("[utest->shop-req-1]", "[utest->shop-req-2]"),
     )
-    ran = replace(index, links=(*index.links, Link("impl", ident("shop-req-1"), "src/pay.py", 1)))
     fix = "ran no implementation code. To fix it, update the tagged test to exercise the implementation."
     nodes = "tests/a.py::test_a, tests/a.py::test_b"
     empty = {ident("shop-req-2"): ("tests/a.py::test_a", "tests/a.py::test_b")}
-    for args, tests in (((), "its tagged tests"), ((empty,), nodes)):
-        levels = structural.traced(ran)
-        found = structural.measured(ran, levels, *args)
-        assert [(f.path, f.line, f.rule, f.level, f.subject, f.message) for f in found] == [
-            (SPEC, 20, "earnest/gap", "error", "shop-req-2", f"`shop-req-2` (Refund): {tests} {fix}")
-        ]
-        assert levels == {"shop-req-1": "traced", "shop-req-2": "untraced"}
+    levels = structural.traced(index)
+    found = structural.measured(index, levels, empty)
+    assert [(f.path, f.line, f.rule, f.level, f.subject, f.message) for f in found] == [
+        (SPEC, 20, "earnest/gap", "error", "shop-req-2", f"`shop-req-2` (Refund): {nodes} {fix}")
+    ]
+    assert levels == {"shop-req-1": "traced", "shop-req-2": "untraced"}
 
 
 # [utest->earnest-req-9]

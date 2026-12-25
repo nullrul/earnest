@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping
 
-from earnest.index import BddIssue, Id, Index, Item, Link, Resolution
+from earnest.index import BddIssue, Id, Index, Item, Link
 from earnest.reporter import Finding, RuleId
 
 
@@ -58,7 +58,8 @@ def check(index: Index) -> list[Finding]:
 
 def resolved_covers(index: Index) -> set[tuple[str, Item]]:
     """Return each cover that resolves to an item, as its artifact type and the item."""
-    return {(kind, resolution.item) for kind, resolution in _covers(index) if resolution.item is not None}
+    found = ((link.type, index.resolutions[link.target].item) for link in index.links)
+    return {(kind, item) for kind, item in found if item is not None}
 
 
 def traced(index: Index) -> dict[str, str]:
@@ -75,33 +76,28 @@ def traced(index: Index) -> dict[str, str]:
     }
 
 
-def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str, ...]] | None = None) -> list[Finding]:
+def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str, ...]]) -> list[Finding]:
     """Locate measured zeroes at the requirement, even when another test reached its code."""
-    covered = resolved_covers(index)  # read only while no measured nodes are given
     findings = []
     for item in index.defined.values():
-        subject = str(item.id)
-        if empty is None:
-            if levels.get(subject) != "traced" or ("impl", item) in covered:
-                continue
-            tests = "its tagged tests"
-        else:
-            nodes = empty.get(item.id)
-            if not nodes:
-                continue
-            tests = ", ".join(nodes)
-        levels[subject] = "untraced"
-        message = (
-            f"{_titled(item.id, item.name)}: {tests} ran no implementation code."
-            " To fix it, update the tagged test to exercise the implementation."
-        )
-        findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
+        if nodes := empty.get(item.id):
+            levels[str(item.id)] = "untraced"
+            message = (
+                f": {', '.join(nodes)} ran no implementation code."
+                " To fix it, update the tagged test to exercise the implementation."
+            )
+            findings.append(_at(item, "earnest/gap", message))
     return findings
 
 
 def _titled(subject: Id | str, name: str) -> str:
     """Return an ID as a message shows it, with the heading beside it, since an ID alone says nothing of its item."""
     return f"`{subject}` ({name})" if name else f"`{subject}`"
+
+
+def _at(item: Item, rule: RuleId, message: str) -> Finding:
+    """Return a finding at the item's heading, whose message starts with the item."""
+    return Finding(item.path, item.line, rule, str(item.id), f"{_titled(item.id, item.name)}{message}")
 
 
 def _problems(index: Index) -> Iterator[Finding]:
@@ -145,21 +141,15 @@ def _duplicates(index: Index) -> Iterator[Finding]:
     for item in index.items:
         first = index.defined[item.id.key]
         if item is not first:
-            message = (
-                f"{_titled(item.id, item.name)} is already defined at {first.path}:{first.line}:"
-                " give one of them another number"
-            )
-            yield Finding(item.path, item.line, "earnest/duplicate", str(item.id), message)
+            message = f" is already defined at {first.path}:{first.line}: give one of them another number"
+            yield _at(item, "earnest/duplicate", message)
 
 
 def _other_projects(index: Index) -> Iterator[Finding]:
     for item in index.defined.values():
         if index.project is not None and item.id.project != index.project:
-            message = (
-                f"{_titled(item.id, item.name)} is not of the project `{index.project}`:"
-                f" write `{item.id.of(index.project)}`"
-            )
-            yield Finding(item.path, item.line, "earnest/other-project", str(item.id), message)
+            message = f" is not of the project `{index.project}`: write `{item.id.of(index.project)}`"
+            yield _at(item, "earnest/other-project", message)
 
 
 def _links(index: Index) -> Iterator[Finding]:
@@ -168,16 +158,17 @@ def _links(index: Index) -> Iterator[Finding]:
         resolution = index.resolutions[link.target]
         subject = str(link.target)
         item = resolution.item
-        if item is None:
-            if index.unfinished and link.target.kind == "req" and link.target in index.removed:
-                message = f"`{subject}` was removed by this change: remove the tag or link it to a current requirement"
-                yield Finding(link.path, link.line, "earnest/pending", subject, message)
+        rule: RuleId = "earnest/orphaned"
+        if item is not None:
+            if link.type in needs(item):
                 continue
-            close = _closest(index, link.target, resolution.closest)
-            yield Finding(link.path, link.line, "earnest/orphaned", subject, f"`{subject}` names no item: {close}")
-            continue
-        if link.type not in needs(item):
-            yield Finding(link.path, link.line, "earnest/unwanted", subject, _unwanted(item, link))
+            rule, message = "earnest/unwanted", _unwanted(item, link)
+        elif index.unfinished and link.target.kind == "req" and link.target in index.removed:
+            rule = "earnest/pending"
+            message = f"`{subject}` was removed by this change: remove the tag or link it to a current requirement"
+        else:
+            message = f"`{subject}` names no item: {_closest(index, link.target, resolution.closest)}"
+        yield Finding(link.path, link.line, rule, subject, message)
 
 
 def _unwanted(item: Item, link: Link) -> str:
@@ -213,23 +204,21 @@ def _gap_rule(index: Index, item: Item) -> RuleId:
 
 def _gaps(index: Index) -> Iterator[Finding]:
     """A need that no cover meets is a gap."""
-    covered = {(kind, resolution.item) for kind, resolution in _covers(index)}
+    covered = resolved_covers(index)
     for item in index.defined.values():
         for kind in needs(item):
             if (kind, item) not in covered:
                 hint = _COVER_HINTS[kind].format(id=item.id.of(index.project))
-                message = f"{_titled(item.id, item.name)} needs a `{kind}` cover and has none: {hint}"
-                yield Finding(item.path, item.line, _gap_rule(index, item), str(item.id), message)
+                yield _at(item, _gap_rule(index, item), f" needs a `{kind}` cover and has none: {hint}")
 
 
 def _bdd_links(index: Index) -> Iterator[Finding]:
     """Locate missing matches on spec headings and rejected feature claims at their tags or headings."""
     for item in index.pairing.missing:
         message = (
-            f"{_titled(item.id, item.name)} has no matching BDD scenario: "
-            f"put `@{item.id}` directly above one feature scenario with the same title"
+            f" has no matching BDD scenario: put `@{item.id}` directly above one feature scenario with the same title"
         )
-        yield Finding(item.path, item.line, _gap_rule(index, item), str(item.id), message)
+        yield _at(item, _gap_rule(index, item), message)
 
     retired = {str(target) for target in index.removed if target.kind == "scn"} if index.unfinished else set()
     for issue in index.pairing.issues:
@@ -258,8 +247,3 @@ def _bdd_repair(issue: BddIssue, project: str | None, *, removed: bool) -> tuple
     rule, problem = _BDD_TAG_ERRORS[issue.reason]
     target = str(issue.scenario.id) if issue.scenario else f"{project or '<project>'}-scn-<number>"
     return rule, f"{problem}: write `@{target}` directly above the BDD heading"
-
-
-def _covers(index: Index) -> set[tuple[str, Resolution]]:
-    """Return each cover as its artifact type and the resolution of the ID it names."""
-    return {(link.type, index.resolutions[link.target]) for link in index.links}

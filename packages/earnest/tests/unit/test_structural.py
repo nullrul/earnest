@@ -10,6 +10,7 @@ SPEC = "openspec/specs/orders/spec.md"
 REQ = Id("shop", "req", 2)
 ITEM = Item(REQ, SPEC, 9)
 UTEST = Link("utest", REQ, "tests/test_a.py", 3)
+NO_CODE = {REQ: ("tests/test_a.py::test_a",)}
 
 
 def index(*links, items=(ITEM,), misses=(), problems=(), project="shop"):
@@ -37,16 +38,10 @@ def test_a_requirement_whose_needs_resolve_is_traced():
 def test_check_requires_measured_code_after_static_lint_passes():
     linked = index(UTEST)
     levels = structural.traced(linked)
-    assert located("earnest/gap", structural.measured(linked, levels)) == [(SPEC, 9)]
-    assert levels == {"shop-req-2": "untraced"}
-    assert structural.measured(linked, levels) == []
-
-
-def test_check_accepts_implementation_coverage_for_the_requirement():
-    measured = index(UTEST, Link("impl", REQ, "src/a.py", 4))
-    levels = structural.traced(measured)
-    assert structural.measured(measured, levels) == []
+    assert structural.measured(linked, levels, {}) == []
     assert levels == {"shop-req-2": "traced"}
+    assert located("earnest/gap", structural.measured(linked, levels, NO_CODE)) == [(SPEC, 9)]
+    assert levels == {"shop-req-2": "untraced"}
 
 
 def test_a_need_with_no_cover_is_a_gap_at_the_heading():
@@ -349,7 +344,7 @@ def test_each_seeded_trace_finding_suggests_an_edit_for_its_rule(fixture_repo):
 
 def test_a_no_code_gap_tells_the_author_how_to_fix_the_tagged_test():
     linked = index(UTEST)
-    (finding,) = structural.measured(linked, structural.traced(linked))
+    (finding,) = structural.measured(linked, structural.traced(linked), NO_CODE)
     assert finding.rule == "earnest/gap"
     assert "ran no implementation code" in finding.message
     assert "update the tagged test to exercise the implementation" in finding.message

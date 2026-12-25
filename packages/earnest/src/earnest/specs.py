@@ -24,8 +24,10 @@ from earnest.index import (
     NearMiss,
     Override,
     Problem,
+    Rule,
     has_marks,
     id_fix,
+    named,
     split_lines,
     to_id,
 )
@@ -92,9 +94,11 @@ _ACTED_ON = re.compile(
     r"(?i:#{2,6}\s+\S|#\s+Requirements\b|###Requirement:|####Scenario:)"
     rf"|(?:{_RENAME.pattern}|{_REMOVAL.pattern}|{_KEY_LINE.pattern})$"
 )
-_OVERRIDE = re.compile(ID_ENTRY.pattern + r" (implemented|tested) at ([0-9a-f]{12}),\s*(\S.*)")
-_MARK = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{32}),\s*(\S.*)")
-_UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at ([0-9a-f]{12}),\s*(\S.*)")
+_OVERRIDE = re.compile(
+    ID_ENTRY.pattern + r" (?P<kind>implemented|tested) at (?P<print>[0-9a-f]{12}),\s*(?P<reason>\S.*)"
+)
+_MARK = re.compile(ID_ENTRY.pattern + r" at (?P<print>[0-9a-f]{32}),\s*(?P<reason>\S.*)")
+_UNMUTABLE = re.compile(ID_ENTRY.pattern + r" at (?P<print>[0-9a-f]{12}),\s*(?P<reason>\S.*)")
 _NO_REASON = re.compile(r"<reason>|<!--.*?(?:--!?>|$)|[\W_]", re.IGNORECASE)  # what alone gives no reason
 _KEY_FIX = "write the key exactly as `{}: `, with a capital, no {}formatting and one space after the colon"
 _TYPE_LIST = ", ".join(f"`{kind}`" for kind in TYPES[:-1]) + f" and `{TYPES[-1]}`"
@@ -205,6 +209,15 @@ class _File:
     items: list[Item] = field(default_factory=list)
     misses: list[NearMiss] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+
+    def problem(self, rule: Rule, number: int, subject: str, fix: str, name: str = "") -> None:
+        self.problems.append(Problem(rule, self.path, number, subject, fix, name))
+
+    def delta(self, number: int, subject: str, fix: str) -> None:
+        self.problem("delta", number, subject, fix)
+
+    def miss(self, number: int, text: str, fix: str) -> None:
+        self.misses.append(NearMiss(self.path, number, text, fix))
 
 
 def main_paths(root: Path) -> list[str]:
@@ -358,7 +371,7 @@ def _check_owners(
                     invalid = True  # Structural checks locate the duplicate or wrong project.
                 elif number in retired:  # An ID can only leave its owner by an edit that retires it there.
                     fix = "keep this ID with its original requirement and use a new number here"
-                    file.problems.append(Problem("delta", file.path, bundle.id_line(item), str(item.id), fix))
+                    file.delta(bundle.id_line(item), str(item.id), fix)
     return invalid, retained
 
 
@@ -448,17 +461,14 @@ def _spec_path(path: str) -> tuple[str, str] | None:
 
 
 def history_paths(path: str, scope: str) -> tuple[str, ...]:
-    """Derive prior bodies only from the current capability and the requested scope."""
+    """Derive prior bodies only from the current capability and the requested scope, one that `read` accepted."""
     parsed = _spec_path(path)
     if parsed is None or parsed[0] not in {"main", scope}:
         return ()
     if scope == "main":
         return (path,)
-    name = scope.removeprefix("change:")
-    if not scope.startswith("change:") or not valid_change_name(name):
-        return ()
     tail = parsed[1]
-    return f"openspec/specs/{tail}", f"openspec/changes/{name}/specs/{tail}"
+    return f"openspec/specs/{tail}", f"openspec/changes/{scope.removeprefix('change:')}/specs/{tail}"
 
 
 def _blobs(root: Path, names: Sequence[str]) -> list[bytes | None]:
@@ -745,13 +755,12 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
     file = _File(path, lines, fenced, _visible_lines(lines, fenced), shown, project)
     if opening is not None:  # what it hides is unknown, so report it wherever it stands
         text = lines[opening - 1].text
-        if _FENCE.fullmatch(text):
-            file.problems.append(Problem("open-fence", path, opening, text.strip(), _FENCE_FIX))
-        else:
-            file.problems.append(Problem("list-fence", path, opening, text.strip(), _LIST_FENCE_FIX))
+        rule: Rule
+        rule, fix = ("open-fence", _FENCE_FIX) if _FENCE.fullmatch(text) else ("list-fence", _LIST_FENCE_FIX)
+        file.problem(rule, opening, text.strip(), fix)
     elif hidden := next((n for n in doubted if n.number in fenced and _ACTED_ON.match(n.text)), None):
         fix = _LOOSE_FENCE_FIX.format(doubt)
-        file.problems.append(Problem("loose-fence", path, hidden.number, hidden.text.strip(), fix))
+        file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
     return file
 
 
@@ -827,7 +836,7 @@ def _delta(file: _File) -> list[Edit]:
             lines = [line for line in file.lines[heads[start].number : end] if line.number not in file.fenced]
             edits.extend(_renames(file, lines) if title == "renamed requirements" else _removals(file, lines))
         elif title.startswith("scenario:"):
-            file.problems.append(Problem("delta", file.path, heads[start].number, heads[start].title, _SCENARIO_FIX))
+            file.delta(heads[start].number, heads[start].title, _SCENARIO_FIX)
         elif re.search(r"\brequirements?$", title):
             fix = f"replace `{heads[start].title}` with ADDED, MODIFIED, REMOVED or RENAMED Requirements"
             orphans.extend(
@@ -851,13 +860,13 @@ def _body_edits(file: _File, heads: Sequence[_Heading], indices: range, kind: Li
             edits.append(Edit(kind, bundle.block.name, file.path, head.number, bundle))
         elif head.level == _REQUIREMENT_LEVEL:
             fix = "write a requirement heading as `### Requirement: <name>`"
-            file.problems.append(Problem("delta", file.path, head.number, head.title, fix))
+            file.delta(head.number, head.title, fix)
         elif head.level == 1 and edits:
             fix = "move the top-level heading above the delta sections or fence it as an example"
-            file.problems.append(Problem("delta", file.path, head.number, head.title, fix))
+            file.delta(head.number, head.title, fix)
         elif head.level == _SCENARIO_LEVEL or re.match(r"(?i:scenario)\b", head.title):
             if head.number not in filled:
-                file.problems.append(Problem("delta", file.path, head.number, head.title, _SCENARIO_FIX))
+                file.delta(head.number, head.title, _SCENARIO_FIX)
     return edits
 
 
@@ -868,7 +877,7 @@ def _removals(file: _File, lines: Sequence[Line]) -> list[Edit]:
             edits.append(Edit("remove", _trim(match[1]), file.path, line.number))
         elif re.match(r"\s*(?:[-*+]\s*)?`?###\s", line.text):
             fix = "remove a requirement by its `### Requirement: <name>` heading"
-            file.problems.append(Problem("delta", file.path, line.number, line.text.strip(), fix))
+            file.delta(line.number, line.text.strip(), fix)
     return edits
 
 
@@ -880,20 +889,20 @@ def _renames(file: _File, lines: Sequence[Line]) -> list[Edit]:
         match = _RENAME.fullmatch(line.text)
         if not match:
             if re.match(r"\s*[-*+]?\s*(?i:from|to)\b", line.text):
-                file.problems.append(Problem("delta", file.path, line.number, line.text.strip(), fix))
+                file.delta(line.number, line.text.strip(), fix)
             continue
         name = _trim(match[2])
         if match[1] == "FROM":
             if pending:
-                file.problems.append(Problem("delta", file.path, pending.number, pending.text, fix))
+                file.delta(pending.number, pending.text, fix)
             pending = Line(line.number, name)
         elif pending:
             edits.append(Edit("rename", pending.text, file.path, pending.number, to=name, to_line=line.number))
             pending = None
         else:
-            file.problems.append(Problem("delta", file.path, line.number, name, fix))
+            file.delta(line.number, name, fix)
     if pending:
-        file.problems.append(Problem("delta", file.path, pending.number, pending.text, fix))
+        file.delta(pending.number, pending.text, fix)
     return edits
 
 
@@ -937,13 +946,13 @@ def _requirement(file: _File, heads: Sequence[_Heading], index: int) -> Block:
         for child in _children(heads, index)
         if heads[child].level == _SCENARIO_LEVEL and _has_scenario(file, heads, child)
     ]
-    subject, beside = (str(found), name) if found else (name, "")
+    subject, beside = named(found, name)
     if not shall:
         commented = any(_SHALL.search(line.text) for line in kept if line.number not in file.fenced)
         fix = _NO_STATEMENT_FIX + (" outside any HTML comment" if commented else "")
-        file.problems.append(Problem("no-statement", file.path, head.number, subject, fix, beside))
+        file.problem("no-statement", head.number, subject, fix, beside)
     if not scenarios:
-        file.problems.append(Problem("no-scenario", file.path, head.number, subject, _NO_SCENARIO_FIX, beside))
+        file.problem("no-scenario", head.number, subject, _NO_SCENARIO_FIX, beside)
     slot = len(file.items)  # the requirement's item goes in before its scenarios' items, once it has their steps
     blocks = tuple(_scenario(file, heads, child, stated=shall) for child in scenarios)
     if found is not None:
@@ -978,14 +987,14 @@ def _scenario(file: _File, heads: Sequence[_Heading], index: int, *, stated: boo
     found, rest = _identify(file, "scn", head, _body(file, heads, index), name)
     for line in rest:
         if _key_match(file, line):
-            file.misses.append(NearMiss(file.path, line.number, line.text.rstrip(), _MISPLACED_FIX))
+            file.miss(line.number, line.text.rstrip(), _MISPLACED_FIX)
     if found is not None:
         file.items.append(Item(found, file.path, head.number, name=name))
     steps = tuple(line.text for line in rest if line.text.strip())
     shown = tuple(text for text in _shown(file, rest) if text.strip())
     if stated and steps and not shown:
-        subject, beside = (str(found), name) if found else (name, "")
-        file.problems.append(Problem("hidden-steps", file.path, head.number, subject, _HIDDEN_STEPS_FIX, beside))
+        subject, beside = named(found, name)
+        file.problem("hidden-steps", head.number, subject, _HIDDEN_STEPS_FIX, beside)
     return Block("scn", name, file.path, head.number, found, steps=steps, shown_steps=shown)
 
 
@@ -1017,13 +1026,13 @@ def _identify(
     first = next((line for line in body if line.text.strip()), None)
     token = _token(file, first) if first is not None else None
     if first is None or token is None:
-        file.problems.append(Problem("no-id", file.path, head.number, name, _move_id_fix(file, kind, body)))
+        file.problem("no-id", head.number, name, _move_id_fix(file, kind, body))
         return None, body
     rest = body[body.index(first) + 1 :]
     strict = ID_ENTRY.fullmatch(token)
     if strict and (found := to_id(strict)).kind == kind:
         return found, rest
-    file.misses.append(NearMiss(file.path, first.number, token, _KIND_FIX if strict else id_fix(token)))
+    file.miss(first.number, token, _KIND_FIX if strict else id_fix(token))
     return None, rest
 
 
@@ -1107,28 +1116,20 @@ def _key(file: _File, owner: Id | None, line: Line, key: re.Match[str]) -> tuple
     if hidden or exact is None:
         name = key.group(1).capitalize()
         fix = _KEY_FIX.format(name, "") if name == "Needs" else _KEY_FIX.format(f"**{name}**: ` or `{name}", "other ")
-        file.misses.append(NearMiss(file.path, line.number, text, _HIDDEN_NEEDS_FIX if hidden else fix))
+        file.miss(line.number, text, _HIDDEN_NEEDS_FIX if hidden else fix)
         return None
     name, value = exact.group(1).replace("*", ""), exact.group(2) or ""
     if name == "Needs":
         types = _needs(value)
         if types is None:
-            file.misses.append(NearMiss(file.path, line.number, text, _NEEDS_FIX))
+            file.miss(line.number, text, _NEEDS_FIX)
         return types
     if owner is None:  # the block has no ID yet, and the line has nothing to stand under
         return None
     if fix := _obscured(file, line.number):
-        file.misses.append(NearMiss(file.path, line.number, text, fix))
+        file.miss(line.number, text, fix)
         return None
-    read: Override | Mark | NearMiss
-    if name == "Override":
-        read = _override(file, line.number, owner, value or text)
-    else:
-        read = _mark(file, line.number, owner, value or text, unmutable=name == "Unmutable")
-    if isinstance(read, NearMiss):
-        file.misses.append(read)
-        return None
-    return read
+    return _claim(file, owner, line.number, name, value or text)
 
 
 def _needs(value: str) -> tuple[str, ...] | None:
@@ -1137,29 +1138,25 @@ def _needs(value: str) -> tuple[str, ...] | None:
     return tuple(entries) if all(entry in TYPES for entry in entries) else None
 
 
-def _override(file: _File, number: int, owner: Id, value: str) -> Override | NearMiss:
-    """Read an `Override:` value under owner: an override of owner, or a near-miss."""
-    parsed = _OVERRIDE.fullmatch(value)
-    if parsed is None:
-        return NearMiss(file.path, number, value, _OVERRIDE_FIX)
-    target = to_id(parsed)
-    if fix := _misplaced(file, owner, target, "override"):
-        return NearMiss(file.path, number, value, fix)
-    kind, fingerprint, reason = parsed.group(4, 5, 6)
-    return Override(target, kind, fingerprint, reason.strip(), file.path, number)
-
-
-def _mark(file: _File, number: int, owner: Id, value: str, *, unmutable: bool) -> Mark | NearMiss:
-    """Read an `Equivalent:` or `Unmutable:` value under owner: a mark of owner, or a near-miss."""
-    pattern, fix = (_UNMUTABLE, _UNMUTABLE_FIX) if unmutable else (_MARK, _MARK_FIX)
+def _claim(file: _File, owner: Id, number: int, name: str, value: str) -> Override | Mark | None:
+    """Read an `Override:`, `Equivalent:` or `Unmutable:` value under owner: one of owner, or None after a near-miss."""
+    pattern, fix = {
+        "Override": (_OVERRIDE, _OVERRIDE_FIX),
+        "Equivalent": (_MARK, _MARK_FIX),
+        "Unmutable": (_UNMUTABLE, _UNMUTABLE_FIX),
+    }[name]
     parsed = pattern.fullmatch(value)
-    if parsed is None or not _NO_REASON.sub("", parsed.group(5)):
-        return NearMiss(file.path, number, value, fix)
-    target = to_id(parsed)
-    if fix := _misplaced(file, owner, target, "mark"):
-        return NearMiss(file.path, number, value, fix)
-    fingerprint, reason = parsed.group(4, 5)
-    return Mark(target, fingerprint, reason.strip(), file.path, number, unmutable)
+    # An override may give any reason. A mark's reason must hold a word of its own.
+    if parsed and (name == "Override" or _NO_REASON.sub("", parsed["reason"])):
+        target = to_id(parsed)
+        fix = _misplaced(file, owner, target, "override" if name == "Override" else "mark")
+        if not fix:
+            fingerprint, reason = parsed["print"], parsed["reason"].strip()
+            if name == "Override":
+                return Override(target, parsed["kind"], fingerprint, reason, file.path, number)
+            return Mark(target, fingerprint, reason, file.path, number, unmutable=name == "Unmutable")
+    file.miss(number, value, fix)
+    return None
 
 
 def _misplaced(file: _File, owner: Id, target: Id, what: str) -> str:

@@ -300,8 +300,6 @@ def test_git_that_answers_too_late_gives_no_old_text(repo, tmp_path, monkeypatch
     [
         (delta("other"), f"change:{CHANGE}"),
         (PATH, "main"),
-        (MAIN, CHANGE),
-        (MAIN, "change:.hidden"),
         ("openspec/specs/.hidden/spec.md", "main"),
         ("openspec/specs//spec.md", "main"),
         ("openspec/specs/a\nb/spec.md", "main"),

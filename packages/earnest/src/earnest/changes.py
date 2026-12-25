@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from earnest.index import Id, Item, NearMiss, Problem
+from earnest.index import Id, Item, NearMiss, Problem, named
 
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ def _rename(bundle: Bundle, name: str) -> Bundle:
     items = tuple(replace(item, name=name) if item.id.kind == "req" else item for item in bundle.items)
     _, newline, body = bundle.raw.partition("\n")
     raw = f"### Requirement: {name}{newline}{body}"
-    subject, beside = (str(bundle.block.id), name) if bundle.block.id else (name, "")
+    subject, beside = named(bundle.block.id, name)
     problems = tuple(
         replace(p, subject=subject, name=beside) if p.line == bundle.block.line else p for p in bundle.problems
     )
