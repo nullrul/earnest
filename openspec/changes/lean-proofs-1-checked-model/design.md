@@ -7,8 +7,8 @@ surface, spec reader, proof gate (new), judge and reporter. Modules and their bu
 [structure](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget). The answer check, the answers file and
 the evidence key belong to the next change.
 
-The code on main was compared with the design on 2026-12-25, at commit `c57ef5b`. Every helper that the design names still exists. These
-points are new or differ from it:
+The code on main was compared with the design on 2026-12-25, at commit `c57ef5b`. Every helper that the design names still
+exists. These points are new or differ from it:
 
 - The design passes a failed request on to `settle`. That function takes no failure today, only `settle_unmutable` does.
   `settle` and `cli._settled` gain one, with an empty default, because `scripts/guard.py` calls `cli._settled` too.
@@ -20,21 +20,27 @@ points are new or differ from it:
 - A supervised attempt in which only the model is refused ends Incomplete, not Failed, because the supervisor reads the exit
   code and no fact about models. It never ends Complete.
 
-### Open until the trial
+### Results of the trial
 
-The first task tries the real Lean 4.37.0 in CI. It started on 2026-12-25 beside this design, and its result is not in yet.
-Nothing below states these points as facts:
+The real Lean 4.37.0 ran in CI on 2026-12-25. The design [lists the
+runs](/openspec/changes/lean-proofs-0-design/design/architecture.md#facts-and-their-sources), and the files are in the
+history at commit `0067c34`, below `trial/lean/`.
 
-| Open point | What depends on it | If it fails |
+| Question | Result | Run |
 | --- | --- | --- |
-| The generated Lean text for the theorem, the run of the model and the kernel checks, for each permitted type | `proof._answers` (new), `proof._compare` (new) | Stop. [Without a kernel check](/openspec/changes/lean-proofs-0-design/design/architecture.md#d7) the design goes back to the owner |
-| Whether a hostile model file can bend that text | Terms or parsed text, as the [design](/openspec/changes/lean-proofs-0-design/design/architecture.md#d4) says | Stop and report |
-| The names of the report's steps, its fields and the exit codes | How a rejected proof is told from a check that could not run | Exit 2 for every unknown step |
-| The Lake manifest and configuration that the comparator accepts | `proof._compare` | Stop and report |
-| What the sandbox needs on the CI runner | The install step in `ci.yml` | Stop and report |
-| What a proof file can read or send from the sandbox, and whether `elan` can fetch a toolchain | The limits in the README, and which `lean` Earnest calls | Name the limit, and ask the owner if a proof can reach the network |
-| Whether Earnest as root can start the comparator as another user | Nothing here: root is refused | Refusal stays |
-| The sha256 of the release file | The install step in `ci.yml` | No download without it |
+| Does the kernel give the answers for each permitted type? | Yes, for every type. Some library functions [get stuck](/openspec/changes/lean-proofs-0-design/design/architecture.md#d7), and such a model is refused | [51816623935](https://github.com/nullrul/earnest/actions/runs/51816623935) |
+| Can a hostile model file bend the rule? | It bends generated text, in six of the files tried. It does not bend the [exported term](/openspec/changes/lean-proofs-0-design/design/architecture.md#d4) | [51816210382](https://github.com/nullrul/earnest/actions/runs/51816210382) |
+| What does the report say, and with which exit code? | As the design expected. [`skipped`](/openspec/changes/lean-proofs-0-design/design/architecture.md#d6) is right for the two challenge steps. A build that never ends gives no report | [51814829555](https://github.com/nullrul/earnest/actions/runs/51814829555), [51816210382](https://github.com/nullrul/earnest/actions/runs/51816210382) |
+| Which manifest and configuration does the comparator accept? | A hand-written manifest of version 1.1.0, in `trial/lean/project/` | [51814829555](https://github.com/nullrul/earnest/actions/runs/51814829555) |
+| What does the sandbox need? | Nothing on `ubuntu-latest`, today 26.04. On Ubuntu 24.04 `bubblewrap` and [a profile](#d10) | [51814829555](https://github.com/nullrul/earnest/actions/runs/51814829555), [51815423715](https://github.com/nullrul/earnest/actions/runs/51815423715) |
+| What can a proof file read or send? | Every file outside some fixed folders, and a Unix socket there. No network. Earnest [covers more](#d9) | [51815812968](https://github.com/nullrul/earnest/actions/runs/51815812968), [51816623935](https://github.com/nullrul/earnest/actions/runs/51816623935) |
+| Can Earnest as root start the comparator as another user? | Yes, with `setpriv` or `runuser`. Root stays [refused](#d3) for now | [51815423715](https://github.com/nullrul/earnest/actions/runs/51815423715) |
+| Which release file? | The one in [the CI download](#d8), with its sha256 | [51814463428](https://github.com/nullrul/earnest/actions/runs/51814463428) |
+| How long does it take? | 5 to 7 seconds for each tiny model on four cores, with a peak of 2.4 GB of memory | [51815423715](https://github.com/nullrul/earnest/actions/runs/51815423715) |
+
+The condition for stopping, a kernel that cannot confirm the answers of ordinary models, was judged not met by Claude. The
+[design](/openspec/changes/lean-proofs-0-design/design/architecture.md#open-questions) gives the reason. Not tried: `elan`,
+and the sandbox in a container.
 
 ## Structure
 
@@ -42,7 +48,8 @@ Paths start at `packages/earnest/`, unless they name a file at the root.
 
 | File | Change | Lines, at most |
 | --- | --- | --- |
-| `src/earnest/proof.py` (new) | Proof folders, both Lean runs, the note and the error of a missing comparison | 155 |
+| `src/earnest/rule.lean` (new) | The Lean program: the rule as a term, the kernel's answers, the compiled statement | 190 |
+| `src/earnest/proof.py` (new) | Proof folders, the Lean runs, the sandbox's wrapper, the report, the note and the error of a missing comparison | 170 |
 | `src/earnest/judge/equivalent.py` | The question about a model, its saved answers and refusals | 50 |
 | `src/earnest/judge/claude_code.py`, `src/earnest/judge/__init__.py` | The request, the stub's answer under the key `model` | 25 |
 | `src/earnest/judge/model.txt` (new) | The prompt | about 25 lines of text |
@@ -50,28 +57,43 @@ Paths start at `packages/earnest/`, unless they name a file at the root.
 | `src/earnest/cli.py`, `src/earnest/reporter.py` | The order of the steps, `earnest/proof` and `earnest/unproved` | 25 |
 | `tests/features/model_proof.feature`, `tests/steps/test_model_proof.py`, `tests/unit/test_proof.py` (all new) | Behaviour and unit tests | 350 with the fixtures |
 | `tests/fixtures/proved-counter/`, `tests/fixtures/lean-stand-in/` (both new) | One Python project with a model, and programs that answer like `lean`, `lake` and `bwrap` | in the 350 |
-| `/.github/workflows/ci.yml` | Lean 4.37.0, `bubblewrap` and one more test step in `test-real-tools` | none |
+| `/.github/workflows/ci.yml` | Lean 4.37.0 and one more test step in `test-real-tools` | none |
 | `/README.md`, `/CLAUDE.md` | What a model gives today, its limits, and the rules for builders | none |
 
-That is 265 lines of production code, the design's budget. A build that needs more stops and says why.
+That is 470 lines of production code, 190 of them Lean, which is the design's [revised
+budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget). A build that needs more stops and says why.
 
 | Operation | Home | Input | Output | Reads or writes |
 | --- | --- | --- | --- | --- |
 | Give the known requirement IDs | `specs.read` | Spec tokens of main and the open changes | `Specs.declared` (new) | Reads specs, as today |
 | Check the proof folders | `proof.folder_findings` (new) | Root, specs, index | `gap` and `orphaned` findings, or `OSError` for a link | Reads `proofs/` |
-| Check every model in scope | `proof.prove` (new) | Root, index | `proof.Proved` (new): accepted models with their outputs, errors and warnings | Runs the two steps below |
+| Check every model in scope | `proof.prove` (new) | Root, index | `proof.Proved` (new): accepted models with their outputs, errors and warnings | Runs the steps below |
 | Find and pin Lean | `proof._tools` (new) | `PATH`, user ID | Absolute paths, or `EvidenceError` | Starts `lean` in an empty private folder |
-| Run the model | `proof._answers` (new) | Model file | Confirmed outputs, or a reason | Runs Lean in a private folder |
-| Judge the proof | `proof._compare` (new) | Both files | Accepted, a reason, or `EvidenceError` | Runs `lake comparator` in a second private folder |
+| Compute the answers | `proof._answers` (new) | Model file | Outputs and the exported rule, or a reason | Runs `lean` and `leanexport` in a private folder |
+| Build the rule | `main` in `rule.lean` (new) | Compiled model | One JSON object with the outputs or a reason, and the module `Challenge.olean` | Started by `proof._answers` |
+| Cover the project | `proof._wrapper` (new) | Project root, `HOME`, path of `bwrap` | An executable file for `COMPARATOR_BWRAP` | Writes it in the second private folder |
+| Judge the proof | `proof._compare` (new) | Both files, the exported rule | Accepted, a reason, or `EvidenceError` | Runs `lake comparator` in a second private folder |
 | Render the question | `equivalent.model_text` (new) | Item, model file, outputs | Text for the judge | None |
 | Settle the models | `equivalent.settle_models` (new) | Index, accepted models, judge, saved answers | `equivalent.Settled` | At most one request for each model |
 | Ask the judge | `confirm` (new) on `judge.Model`, `judge.Stub` and `claude_code.ClaudeCode` | Requirement, text, a `Region` over the model file | A verdict that cites a line of it | One request |
 | Say what was proved | `proof.notes` (new) | Accepted models, settled answers | `earnest/proof` notes | None |
 | Say what is missing | `proof.uncompared` (new) | Accepted models | One error for each | None |
 
-`ClaudeCode.confirm` is the request of `ClaudeCode.unmutable` under a second name, since that already validates a verdict against
-any regions. `settle_models` reuses `_answer`, `saved`, `_refuse`, `_refusal` and `rejections`. `prove` reuses `_process`,
-`PrivateFolder`, `_failed` and `test_folder` of `evidence.py`.
+`ClaudeCode.confirm` is the request of `ClaudeCode.unmutable` under a second name, since that already validates a verdict
+against any regions. `settle_models` reuses `_answer`, `saved`, `_refuse`, `_refusal` and `rejections`. `prove` reuses
+`_process`, `PrivateFolder`, `_failed` and `test_folder` of `evidence.py`.
+
+The command lines of one model, each started through `evidence._process` with only `PATH`, `HOME`, the locale and the
+variables shown. `$L` is the folder of the installed Lean, `$P` the package, `$A` and `$B` are the two private folders:
+
+```bash
+# in $A, with the model file
+$L/bin/lean -o Model.olean Model.lean
+LEAN_PATH=$A $L/bin/lean --run $P/rule.lean
+LEAN_PATH=$A $L/bin/leanexport Challenge -- <the fixed list of names>   # stdout goes to challenge.ndjson
+# in $B, with the model file, the proof file, lakefile.toml, lake-manifest.json and comparator.json
+COMPARATOR_BWRAP=$B/bwrap $L/bin/lake comparator --paranoid --json --challenge-from-export=$A/challenge.ndjson
+```
 
 The assessment gains one part in the `judge` slot of the scope, only when a model was confirmed:
 
@@ -140,14 +162,17 @@ sequenceDiagram
 
 [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement),
 [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement),
-[earnest-scn-516](specs/model-proof/spec.md#scenario-a-replaced-lean-function-cannot-change-an-answer-unseen),
+[earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model),
+[earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused),
 [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed),
 [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected),
 [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected),
+[earnest-scn-535](specs/model-proof/spec.md#scenario-a-model-file-cannot-bend-the-rule-that-is-proved),
 [earnest-scn-520](specs/model-proof/spec.md#scenario-one-report-names-every-failed-model),
 [earnest-scn-521](specs/model-proof/spec.md#scenario-a-missing-tool-or-another-lean-version-stops-the-check),
 [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof),
 [earnest-scn-523](specs/model-proof/spec.md#scenario-root-cannot-check-a-proof),
+[earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder),
 [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean) and
 [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report).
 
@@ -171,14 +196,23 @@ sequenceDiagram
         loop Each complete folder in scope
             P->>P: _answers
             P->>E: PrivateFolder, _process
-            E->>L: run the model, then confirm its outputs in the kernel
-            alt An example, a reject or an output does not hold
+            E->>L: lean -o Model.olean
+            E->>L: lean --run rule.lean, whose kernel computes each output
+            alt No compiled model, a stuck output, or an example or reject that does not hold
                 P->>E: _failed
             else
-                P->>P: _compare
+                P->>E: _process
+                E->>L: leanexport of the rule
+                P->>P: _compare, _wrapper
                 P->>E: PrivateFolder, _process
-                E->>L: lake comparator --paranoid --json
-                Note over P: accepted, a reason for _failed, or EvidenceError
+                E->>L: lake comparator with the exported rule and the wrapper
+                alt Every step succeeded, two are skipped
+                    Note over P: accepted, and its build output is dropped
+                else First failed step is build_solution or later
+                    P->>E: _failed with the comparator's reason
+                else The sandbox did not start, no report, or the time limit
+                    P-->>C: EvidenceError, exit 2
+                end
             end
         end
         P-->>C: Proved
@@ -201,8 +235,8 @@ sequenceDiagram
 [earnest-scn-530](specs/model-proof/spec.md#scenario-only-a-changed-question-asks-about-a-model-again),
 [earnest-scn-531](specs/model-proof/spec.md#scenario-a-refused-model-wins-no-second-answer),
 [earnest-scn-532](specs/model-proof/spec.md#scenario-a-failed-request-ends-the-questions-about-models-and-marks) and
-[earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails). The two scenarios of the
-changed `judge-check` requirements that reach this path are
+[earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails). The two scenarios
+of the changed `judge-check` requirements that reach this path are
 [earnest-scn-35](specs/judge-check/spec.md#scenario-earnest-check-reports-the-findings-of-the-lint-step-the-judge-and-the-evidence)
 and [earnest-scn-370](specs/judge-check/spec.md#scenario-a-file-that-holds-no-answer-to-a-question-stops-the-check).
 [earnest-scn-36](specs/judge-check/spec.md#scenario-earnest-check-without-a-model-says-what-to-set) ends in
@@ -241,13 +275,16 @@ sequenceDiagram
 ## Layer review
 
 Accepted by Claude to proceed on 2026-12-25, under the owner's standing instruction of 2026-12-23 ("You shouldn't wait on
-me to review. Just land MRs and we'll review."). The owner has not reviewed it.
+me to review. Just land MRs and we'll review."). The owner has not reviewed it. The rows about `rule.lean` and
+the wrapper were added after the trial on the same day.
 
 | Path | Layer crossed | What it adds |
 | --- | --- | --- |
 | Folders | `_read` to `folder_findings` | The one decision which folders count, for lint and check alike, and the refusal of a link |
 | Models | `_check` to `prove` | The one decision whether the check may go on, over all models of the scope |
-| Models | `prove` to `_answers` and `_compare` | Two untrusted files with different rights: the model runs with the user's rights, the proof only in the sandbox |
+| Models | `prove` to `_answers` and `_compare` | Two untrusted files with different rights: the model file is compiled with the user's rights, the proof file only in the sandbox |
+| Models | `_answers` to `rule.lean` | The rule and the answers come from Lean's own terms and kernel, which Python cannot reach |
+| Models | `_compare` to the wrapper | The two covers that the comparator has no option for |
 | Models | `_answers` and `_compare` to `evidence._process` | The process boundary, the time limit and the end of all child processes |
 | Question | `_check` to `settle_models` | Reuse, refusals and the failure that ends later questions |
 | Question | `settle_models` to `confirm` | The boundary to the judge, and the refusal of an answer that cites nothing |
@@ -265,25 +302,32 @@ time and sends the coding agent through one failure after another.
 
 A model that Lean cannot finish within the 900 seconds of `evidence._process` fails its requirement, because its author can
 simplify it. A comparator run that reaches the limit gives no report, so it ends with exit 2. Neither is a pass. Reading a
-timeout as a rejected proof lost, because a slow machine would then call a sound proof wrong.
+timeout as a rejected proof lost, because a slow machine would then call a sound proof wrong. A Lean process that runs out of
+memory while it computes the answers fails the requirement too. The error says that Lean gave no answer, not that the answer
+is wrong.
 
 ### D3
 
 `earnest check` refuses root before it starts Lean, also when the tests use the stand-in. An exception for tests would be a
 way around the refusal in the product. The scenarios that reach Lean therefore skip as root and say so. A unit test calls the
-functions behind the refusal and runs everywhere.
+functions behind the refusal and runs everywhere. The trial showed that root can start the comparator as an unprivileged
+user. That stays a [future direction](/openspec/changes/lean-proofs-0-design/proposal.md#future-directions), because the
+private folder and the Lean installation must then belong to or be open to that user.
 
 ### D4
 
-Accept every output that Lean gives as JSON. The limits on numbers and types belong to the answers file of the next change,
-whose readers need them. Until then no model can support a pass. Refusing them now lost, because no scenario of this
-change could show why.
+`rule.lean` refuses a type outside the [permitted
+ones](/openspec/changes/lean-proofs-0-design/design/architecture.md#answers-file), such as `Float`, because it reads each
+value out of the kernel's term. The limits on large whole numbers and on nested optional values belong to the answers file of
+the next change, whose readers need them. Until then no model can support a pass. Refusing those now lost, because no
+scenario of this change could show why.
 
 ### D5
 
 The errors about a refused, unanswered or uncompared model do not use `evidence_message`, whose text says that the
-requirement is not evidenced. Its level speaks of tests and code only and can be evidenced beside such an error.
-Lowering the level lost against the [design](/openspec/changes/lean-proofs-0-design/design/architecture.md#exit-codes-levels-and-the-record).
+requirement is not evidenced. Its level speaks of tests and code only and can be evidenced beside such an error. Lowering the
+level lost against the
+[design](/openspec/changes/lean-proofs-0-design/design/architecture.md#exit-codes-levels-and-the-record).
 
 ### D6
 
@@ -295,10 +339,10 @@ the exit codes of existing projects stay.
 
 Save a refusal with the rest of the assessment, at the end of a completed check, as for marks. Saving it at once lost for
 now, though the design recommends it. It would write the assessment in a check that later fails, against
-[earnest-req-37](/openspec/specs/judge-check/spec.md#requirement-claude-code-failures-leave-the-previous-assessment-intact) and the
-stated limit of
-[earnest-req-179](/openspec/specs/judge-check/spec.md#requirement-a-rejected-question-wins-no-second-answer). It would
-change marks as well as models, so it needs a change of its own.
+[earnest-req-37](/openspec/specs/judge-check/spec.md#requirement-claude-code-failures-leave-the-previous-assessment-intact)
+and the stated limit of
+[earnest-req-179](/openspec/specs/judge-check/spec.md#requirement-a-rejected-question-wins-no-second-answer). It would change
+marks as well as models, so it needs a change of its own.
 
 ### D8
 
@@ -306,13 +350,70 @@ Keep Lean 4.19.0 for the capacity counter and add 4.37.0 beside it. Only the new
 One release for both lost, because it changes the reviewed proof of the counter, which `lean-proofs-4-capacity-example`
 retires anyway.
 
+The job `test-real-tools` downloads this file, and `sha256sum --check` passes before it is unpacked:
+
+| Property | Value |
+| --- | --- |
+| URL | `https://github.com/leanprover/lean4/releases/download/v4.37.0/lean-4.37.0-linux.tar.zst` |
+| sha256 | `7b808df6098591a7f3ce1d473e7a6d55043683fc9fb35242db744ce871f25a43` |
+| Size | 661,249,391 bytes, 3.3 GB unpacked |
+
+The digest was computed from what GitHub served and matched in every later run. It was not compared with a value that the
+Lean project publishes. The runner needs no sandbox step: `ubuntu-latest` brings `bwrap` and its profile.
+
+### D9
+
+Cover the project root and `HOME` with a wrapper around `bwrap`, as the
+[design](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12) decides. The comparator starts it in place of
+`bwrap`, so the sandbox starts with this command line:
+
+```text
+<path of bwrap> --ro-bind / / --tmpfs <project root> --tmpfs <HOME> <the comparator's other arguments>
+```
+
+- The comparator's arguments always start with `--ro-bind / /`. The covers go right behind these three. Put before them, the
+  whole system would be mounted over the covers. Put last, they would hide a toolchain below `HOME`. The wrapper ends with an
+  error if the first three arguments differ.
+- The later arguments of the comparator bind the private Lean project and the folder of the Lean installation back, by their
+  full paths.
+- Both folders are given with links resolved and quoted for the shell. A `HOME` that does not exist gets no cover, because
+  `bwrap` cannot make a folder on the read-only system.
+- The comparator starts the wrapper with an empty environment. It therefore names `/bin/sh` and the full path of `bwrap`.
+- If a cover hides something that Lean itself needs, such as with `HOME=/`, the first step should fail, which is exit 2 and
+  no pass. This was not tried.
+
+An accepted proof leaves only its judgement: `_compare` drops all output of its report. A setting for further folders lost,
+because evidence rules have no settings.
+
+### D10
+
+On Ubuntu 24.04 the sandbox needs `bubblewrap` and this AppArmor profile in `/etc/apparmor.d/bwrap`, loaded once by root with
+`apparmor_parser -r /etc/apparmor.d/bwrap`. The trial ran with exactly this text:
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+```
+
+The README holds the profile. When `resolve_dependencies` fails, the exit-2 message repeats the text of `bwrap`, says that
+Ubuntu 24.04 needs the profile and points to the README. Asking for `kernel.apparmor_restrict_unprivileged_userns=0` lost,
+because it lifts the restriction for every program on the machine.
+
 ## Risks
 
-- **The stand-in proves nothing about Lean.** It shows only how Earnest handles an answer. Its report has to copy one that the
-  trial recorded, or the tests agree with an invention.
+- **The stand-in proves nothing about Lean.** It shows only how Earnest handles an answer. Its report has to copy one that
+  the trial recorded, or the tests agree with an invention. It also never runs `rule.lean`. Every rule that this file decides
+  needs a scenario with the real Lean.
 - **Skipped tests as root.** `earnest check` on this repository counts a skipped linked scenario as missing evidence. As root it
   therefore stops before the judge once this change is merged, so the check of this repository needs another user.
-- **A model runs with the user's rights,** as the project's tests do. Only the proof file stays in the sandbox.
+- **A model file is compiled with the user's rights,** as the project's tests run. Only the proof file stays in the sandbox,
+  and it can still [read other files](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12).
+- **A rejected proof can print what it read.** Its error quotes the compiler's output, also in a CI log.
+- **A private folder on a disk that forbids programs.** The wrapper cannot start there, and the check ends with exit 2.
 - **The judge can confirm a wrong model.** Task 4.8 tries planted ones with live requests, which a person has to start.
 - **A temporary error.** Between this change and the next, a project gains by a model only the note and the judge's answer.
-- **Time and size.** Two Lean runs for each model in every check, and a large download in CI. The real run measures both.
+- **Time and size.** Four Lean commands for each model in every check, 5 to 7 seconds for a tiny one, and a [large
+  download](#d8) in CI.

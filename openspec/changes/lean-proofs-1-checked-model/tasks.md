@@ -6,17 +6,19 @@ real Lean in `test-real-tools`.
 
 ## 1. Trial with the real Lean, before any other code
 
-- [ ] 1.1 Run Lean 4.37.0 in CI and answer each [open point](design.md#open-until-the-trial): the generated text and the
-  kernel check for each permitted type, hostile model files, the report of an accepted and a rejected proof, the refused
-  sandbox, what a proof can reach, and root. Check: the table holds each answer with the link to its CI run.
-- [ ] 1.2 Compute the sha256 of the release file from the official download. Check: `sha256sum --check` passes in CI.
-- [ ] 1.3 Correct the design where the trial proved it wrong, here and in `lean-proofs-0-design`. Check: no open point is
-  left. If the kernel cannot confirm ordinary models, stop and bring
-  [that decision](/openspec/changes/lean-proofs-0-design/design/architecture.md#d7) back to the owner.
+- [x] 1.1 Run Lean 4.37.0 in CI and answer each open question: the rule and the kernel's answers for each permitted type,
+  hostile model files, the report of an accepted and a rejected proof, the refused sandbox, what a proof can reach, and root.
+  Checked: the [results](design.md#results-of-the-trial) hold each answer with the link to its CI run.
+- [x] 1.2 Compute the sha256 of the release file from the official download. Checked: `sha256sum -c` passed in every run after
+  the first, on [the recorded file](design.md#d8).
+- [x] 1.3 Correct the design where the trial proved it wrong, here and in `lean-proofs-0-design`. Checked: no point of the
+  trial is open. Claude judged that the condition for stopping is not met: every permitted type confirms, and a model on
+  which the kernel gets stuck is refused, a cost that [the design
+  accepts](/openspec/changes/lean-proofs-0-design/design/architecture.md#d7).
 
 ## 2. Behaviour first
 
-- [ ] 2.1 Behaviour: add `model_proof.feature` with its 24 scenarios, their steps, `proved-counter` and `lean-stand-in`.
+- [ ] 2.1 Behaviour: add `model_proof.feature` with its 27 scenarios, their steps, `proved-counter` and `lean-stand-in`.
   Check: run as an ordinary user, each fails because no proof is checked yet, except
   [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean), which passes today.
 - [ ] 2.2 Behaviour: say in the test module which run each scenario needs, as in the [table](#where-each-scenario-runs).
@@ -27,23 +29,32 @@ real Lean in `test-real-tools`.
 - [ ] 3.1 Unit: proof folders, summaries, links, unknown IDs, IDs of open and archived changes. Check: they fail.
 - [ ] 3.2 Give `Specs.declared` and add `proof.folder_findings`, called by `cli._read`. Check: 3.1 passes, and the unit tests
   of the guard stay green.
-- [ ] 3.3 Unit: the pinned tools, root, the environment of each process, examples, rejects, timeouts and each kind of
-  report from 1.1. Check: they fail.
-- [ ] 3.4 Add `proof.prove` and stop `cli._check` on its errors. Check: 3.3 passes.
-- [ ] 3.5 Unit: the question's text and its digest, reuse, refusals, a wrong citation, the failed request that ends later
+- [ ] 3.3 Unit: the pinned tools, root, the environment of each process, examples, rejects, timeouts, the wrapper's command line
+  and each kind of report from 1.1, with the two skipped steps and the order of the steps. Check: they fail.
+- [ ] 3.4 Add `rule.lean` from the trial's `trial/lean/Earnest.lean` at commit `0067c34`, cut to what the [layout
+  decision](/openspec/changes/lean-proofs-0-design/design/structure.md#l2) keeps. Check: the built wheel holds it. Only 3.10
+  runs it.
+- [ ] 3.5 Add `proof.prove` and stop `cli._check` on its errors. Check: 3.3 passes.
+- [ ] 3.6 Unit: the question's text and its digest, reuse, refusals, a wrong citation, the failed request that ends later
   questions, and the stub's `model` key. Check: they fail.
-- [ ] 3.6 Add `model.txt`, `confirm` and `settle_models`, and let `settle` and `cli._settled` take an earlier failure.
-  Check: 3.5 passes, and the tests of marks and of the guard stay green.
-- [ ] 3.7 Unit: the note with each state of the judge, an escaped summary, the warning and the error of a missing
+- [ ] 3.7 Add `model.txt`, `confirm` and `settle_models`, and let `settle` and `cli._settled` take an earlier failure.
+  Check: 3.6 passes, and the tests of marks and of the guard stay green.
+- [ ] 3.8 Unit: the note with each state of the judge, an escaped summary, the warning and the error of a missing
   comparison. Check: they fail.
-- [ ] 3.8 Add both rules to `reporter.py`, and `proof.notes` and `proof.uncompared`. Check: 3.7 and 2.1 pass.
-- [ ] 3.9 Install Lean 4.37.0 and `bubblewrap` in `test-real-tools` and run `test_model_proof.py` there with
-  `EARNEST_TEST_REAL_LEAN=1`. Check: the log shows the real scenarios as passed, not skipped, and the capacity step still
-  finds Lean 4.19.0.
-- [ ] 3.10 Describe the model file, what the note does and does not say, Linux without root, the rights of a model file and the
-  missing comparison in `README.md`, and the rules for builders in `CLAUDE.md`. Check: `make lint-file` passes on each.
-- [ ] 3.11 Count the production lines against the [budget](design.md#structure). Check: at most 265, or the reason is
-  written down before the work goes on.
+- [ ] 3.9 Add both rules to `reporter.py`, and `proof.notes` and `proof.uncompared`. Check: 3.8 and 2.1 pass.
+- [ ] 3.10 Download Lean 4.37.0 in `test-real-tools` from the [recorded URL and digest](design.md#d8) and run
+  `test_model_proof.py` there with `EARNEST_TEST_REAL_LEAN=1`. Keep the project and `HOME` of
+  [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) in a folder
+  below `/opt`, because the comparator hides `/tmp` and `/home` by itself. Check: the log shows the real scenarios as passed,
+  not skipped, that scenario fails without the wrapper, and the capacity step still finds Lean 4.19.0.
+- [ ] 3.11 Describe in `README.md` the model file, what the note does and does not say and the missing comparison. Give Linux
+  without root, the [profile for Ubuntu 24.04](design.md#d10) as a one-time step for root, the [functions on which the kernel
+  gets stuck](/openspec/changes/lean-proofs-0-design/design/architecture.md#d7) with the advice to work on `s.toList`, the
+  rights of a model file and [what a proof file can still
+  read](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12). Put the rules for builders in `CLAUDE.md`. Check:
+  `make lint-file` passes on each.
+- [ ] 3.12 Count the production lines against the [budget](design.md#structure). Check: at most 470, 190 of them in
+  `rule.lean`, or the reason is written down before the work goes on.
 
 ## 4. Definition of done
 
@@ -54,7 +65,8 @@ real Lean in `test-real-tools`.
 - [ ] 4.4 Review the diff for defects and simplify it. Fix every finding.
 - [ ] 4.5 Run `openspec-verify-change` on the final diff, and compare the call paths with [Runtime](design.md#runtime).
 - [ ] 4.6 Record recurring lessons, or record none.
-- [ ] 4.7 Record the time of both Lean runs from the CI log. Check: the numbers stand here for the README of the next change.
+- [ ] 4.7 Record the time of the Lean commands from the CI log, beside the [trial's times](design.md#results-of-the-trial).
+  Check: the numbers stand here for the README of the next change.
 - [ ] 4.8 (needs user approval) Try the judge with live requests on planted wrong models: too narrow, repeating a bug of the
   code, with a false summary, and with a rule that says nothing. A person has to start them. Check: it refuses each one,
   or the limit is written into the README. This change is not archived before.
@@ -67,5 +79,5 @@ real Lean in `test-real-tools`.
 | --- | --- | --- | --- |
 | [earnest-scn-510](specs/model-proof/spec.md#scenario-a-proof-folder-without-its-model-proof-or-summary-is-an-error) to [earnest-scn-513](specs/model-proof/spec.md#scenario-a-proof-folder-of-an-open-change-waits-for-that-change) | yes, no Lean is started | yes | not needed |
 | [earnest-scn-523](specs/model-proof/spec.md#scenario-root-cannot-check-a-proof) and [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean) | yes, no Lean is started | yes, with the user ID of root put in its place | not needed |
-| [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-replaced-lean-function-cannot-change-an-answer-unseen), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected) and [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) | skipped | yes | yes, only in `test-real-tools` |
+| [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected), [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) and [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) to [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused) | skipped | yes | yes, only in `test-real-tools` |
 | [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed), [earnest-scn-520](specs/model-proof/spec.md#scenario-one-report-names-every-failed-model) to [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof) and [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report) to [earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails) | skipped | yes | not needed |

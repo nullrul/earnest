@@ -13,11 +13,13 @@ own tests compare the real code with the model's answers.
 ## What Changes
 
 - Proof is part of the check of every requirement. Nobody has to ask for it, and no setting turns it off.
-- The coding agent writes the model, its proof and its examples, as it writes the tests. Each model starts with a summary
-  in plain words, which the report repeats as its author's words, so that a person can inspect it without knowing the proof language.
+- The coding agent writes the model, its proof and its examples, as it writes the tests. Each model starts with a summary in
+  plain words, which the report repeats as its author's words, so that a person can inspect it without knowing the proof
+  language.
 - A requirement without a model passes with a warning that says it was not proved. Some requirements cannot be proved.
-- A model that exists is checked in full. The proof checker judges the proof, in isolation from the project and the user's
-  own files. The project's judge then confirms that the model states the requirement and its scenarios. It is not shown the code.
+- A model that exists is checked in full. The proof checker judges the proof, in a sandbox that hides the project and the
+  user's home folder. The project's judge then confirms that the model states the requirement and its scenarios. It is not
+  shown the code.
 - Earnest saves the model's answer to each input. The project's ordinary tests compare the real code with these answers.
 - Earnest changes one answer at a time and runs the tests again. A test that still passes did not compare that answer,
   so the requirement fails.
@@ -41,8 +43,9 @@ on the same day ([approvals](design/architecture.md#open-approvals)).
 
 ### SC1
 
-A sound proof is accepted, and the report says that the rule is proved about the model. It repeats the model's summary as its author's words and says whether the judge confirmed them. A
-proof that skips a step, adds an assumption or proves another rule fails its requirement. So does a model without a proof.
+A sound proof is accepted, and the report says that the rule is proved about the model. It repeats the model's summary as its
+author's words and says whether the judge confirmed them. A proof that skips a step, adds an assumption or proves another
+rule fails its requirement. So does a model without a proof.
 
 ### SC2
 
@@ -76,9 +79,9 @@ A missing, outdated or hand-edited answers file cannot support a pass.
 
 ### SC8
 
-A model counts only when the judge confirms that it states the requirement and its scenarios, without having been shown the code. A
-model that the judge refuses fails its requirement. A change to the requirement, a scenario or the model asks again. Once a
-completed check has saved a refusal, no later check asks that judge the unchanged question again in that scope.
+A model counts only when the judge confirms that it states the requirement and its scenarios, without having been shown the
+code. A model that the judge refuses fails its requirement. A change to the requirement, a scenario or the model asks again.
+Once a completed check has saved a refusal, no later check asks that judge the unchanged question again in that scope.
 
 ### SC9
 
@@ -97,6 +100,8 @@ Earnest's own code is then smaller than before the feature.
 ## Future directions
 
 - macOS, once a stable release of the proof checker isolates a proof there.
+- Checking a model when Earnest runs as an administrator, as in containers and cloud sessions, by starting the proof checker
+  as an unprivileged user. Until then this is refused.
 - Shared model files, models with state, and third-party proof libraries.
 - Random inputs beside the fixed list.
 - Translating a function into the proof language, or generating the code from it.
@@ -108,7 +113,8 @@ This change plans the feature and holds its design. The build changes that follo
 ## Impact
 
 - **Users**: each requirement without a model gains a warning. Exit codes and levels of existing projects stay as they
-  are. Writing the first model makes Lean necessary on every machine that runs `earnest check` for that project.
+  are. Writing the first model makes Lean necessary on every machine that runs `earnest check` for that project. On
+  Ubuntu 24.04 an administrator also has to allow its sandbox once.
 - **Reports**: one new kind of note and one new kind of warning. The exit codes keep their meaning.
 - **Saved results**: the judge's answers about models are saved beside its other answers. The evidence of a requirement with
   a model is also bound to its answers file. All other entries stay the same.

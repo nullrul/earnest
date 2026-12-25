@@ -22,8 +22,8 @@ task SHALL NOT excuse it. Both commands SHALL exit 2 when `proofs/`, such a fold
 
 - **GIVEN** the coding agent has an open change with an unticked task and a tested requirement with a proof folder
 - **WHEN** the folder lacks its model file, lacks its proof file or holds a model file without a summary, one at a time
-- **THEN** `earnest lint` and `earnest check` with the change selected each exit 1 with an `earnest/gap` error at the requirement that names what
-  to add
+- **THEN** `earnest lint` and `earnest check` with the change selected each exit 1 with an `earnest/gap` error at the
+  requirement that names what to add
 - **AND** no test runs and the judge is not asked
 
 #### Scenario: A linked proof folder is refused
@@ -65,10 +65,10 @@ give no finding and SHALL NOT be checked.
 
 `earnest-req-197`
 
-`earnest check` SHALL run each model on its examples, rejects and inputs before any test. It SHALL report an
-`earnest/evidence-failed` error if the model does not compile, gives another output than an example or has a rule that
-accepts a reject, if there is no example or no reject, or if one is computed or names a scenario of another requirement.
-Lean's kernel SHALL confirm each output, and an output that it does not confirm SHALL be such an error too.
+Before any test, `earnest check` SHALL have Lean's kernel compute each model's outputs from its definition, never from
+compiled code. It SHALL report an `earnest/evidence-failed` error if the model does not compile, the kernel cannot compute
+an output, an output differs from its example or the rule accepts a reject. It SHALL do so too if there is no example or no
+reject, or if one is computed or names a scenario of another requirement.
 
 #### Scenario: A model that contradicts a scenario example fails its requirement
 
@@ -88,14 +88,26 @@ Lean's kernel SHALL confirm each output, and an output that it does not confirm 
   names a scenario of another requirement, one at a time
 - **THEN** each `earnest check` exits 1 with an `earnest/evidence-failed` error that says what to change
 
-#### Scenario: A replaced Lean function cannot change an answer unseen
+#### Scenario: A compiled replacement changes no answer of the model
 
 `earnest-scn-516`
 
-- **GIVEN** the coding agent has a model file that replaces the compiled code of its model, so that running it gives
-  another output than its definition
+- **GIVEN** the coding agent has a proved model file that replaces the compiled code of its model, so that running it
+  gives another output than its definition
+- **WHEN** an example states the output of the definition and the coding agent runs `earnest check`
+- **THEN** the example holds and the note about the proof is in the report
+- **WHEN** the example states the output of the replacement instead
+- **THEN** the check exits 1 with an `earnest/evidence-failed` error that gives the output of the definition as the model's
+  result
+
+#### Scenario: A model that Lean's kernel cannot evaluate is refused
+
+`earnest-scn-536`
+
+- **GIVEN** the coding agent has a model that splits a text with `String.splitOn`, on which Lean's kernel gets stuck
 - **WHEN** the coding agent runs `earnest check`
-- **THEN** the check exits 1 with an `earnest/evidence-failed` error for the output that Lean's kernel does not confirm
+- **THEN** the check exits 1 with an `earnest/evidence-failed` error that names the input and advises to work on `s.toList`
+- **AND** the same model written over `s.toList` gives its answers
 
 ### Requirement: A scenario without an example is a warning
 
@@ -118,9 +130,9 @@ For each scenario of a requirement with an accepted proof that no example names,
 `earnest-req-199`
 
 If a model's examples hold, `earnest check` SHALL have the sandboxed comparator of Lean 4.37.0 judge `Proof.lean` against
-the theorem that Earnest writes: the model's rule holds for every input. A proof that skips a step, adds an assumption or
-proves another rule SHALL be an `earnest/evidence-failed` error. An error of a model or a proof SHALL stop the check
-before any test runs, once every model in scope was checked.
+the rule that Earnest builds itself: `holds` is true for every input. Nothing in the model file SHALL change what that rule
+says. A proof that skips a step, adds an assumption or proves another rule SHALL be an `earnest/evidence-failed` error. An
+error of a model or a proof SHALL stop the check before any test, once every model in scope was checked.
 
 #### Scenario: A sound proof is accepted and a skipped one is rejected
 
@@ -144,6 +156,15 @@ before any test runs, once every model in scope was checked.
   theorem, one at a time
 - **THEN** each `earnest check` exits 1 with an `earnest/evidence-failed` error that gives the comparator's reason
 
+#### Scenario: A model file cannot bend the rule that is proved
+
+`earnest-scn-535`
+
+- **GIVEN** the coding agent has a wrong model, and a proof of a rule that only looks like the expected one
+- **WHEN** the model file redefines `=`, or reads its environment while it compiles and weakens its rule only inside the
+  sandbox, one at a time
+- **THEN** each `earnest check` exits 1 with an `earnest/evidence-failed` error for the proof and no note about it
+
 #### Scenario: One report names every failed model
 
 `earnest-scn-520`
@@ -159,8 +180,8 @@ before any test runs, once every model in scope was checked.
 
 With a complete proof folder in scope, `earnest check` SHALL exit 2 before any test and name the cause if Earnest runs as
 root, if Lean 4.37.0, its comparator, `git` or `bwrap` is missing, if Lean has another version, if the sandbox does not
-start or if the comparator gives no usable report. The result SHALL be neither a rejected proof nor a pass. Without such
-a folder `earnest check` SHALL NOT look for Lean.
+start or if the comparator gives no usable report in time. The result SHALL be neither a rejected proof nor a pass. Without
+such a folder `earnest check` SHALL NOT look for Lean.
 
 #### Scenario: A missing tool or another Lean version stops the check
 
@@ -176,8 +197,10 @@ a folder `earnest check` SHALL NOT look for Lean.
 `earnest-scn-522`
 
 - **GIVEN** the CI pipeline has a proved model and a system that refuses the sandbox its namespace
-- **WHEN** the comparator ends with the exit code of a rejected proof, or without a readable report
-- **THEN** `earnest check` exits 2, says that the proof was not checked and reports no rejected proof
+- **WHEN** the comparator ends with the exit code of a rejected proof, without a readable report or at the time limit, one
+  at a time
+- **THEN** each `earnest check` exits 2, says that the proof was not checked and reports no rejected proof
+- **AND** for the refused namespace stderr says that Ubuntu 24.04 needs an AppArmor profile for `bwrap`, which root loads once
 
 #### Scenario: Root cannot check a proof
 
@@ -195,6 +218,26 @@ a folder `earnest check` SHALL NOT look for Lean.
 - **GIVEN** the repo maintainer has a tested project without a proof folder and no Lean on `PATH`
 - **WHEN** the repo maintainer runs `earnest check`, also as root
 - **THEN** the check completes with exit 0 and its report does not mention Lean
+
+### Requirement: A proof file cannot read the project
+
+`earnest-req-205`
+
+`earnest check` SHALL have each `Proof.lean` compiled in a sandbox without a network that hides the project root and the
+folder that `HOME` names, and in which only the proof's own build folder can be written. Lean SHALL stay usable when it is
+installed below that folder. Other files that the user can read stay readable to the proof. The report and stderr SHALL NOT
+repeat what an accepted proof printed while it was compiled.
+
+#### Scenario: A proof file cannot read the project or the home folder
+
+`earnest-scn-534`
+
+- **GIVEN** the CI pipeline has a project and a `HOME` in folders that the comparator's sandbox does not hide by itself, a
+  secret text in each, Lean installed below `HOME`, and a sound proof file that prints both texts and a word of its own
+- **WHEN** it runs `earnest check`
+- **THEN** the note says that the rule is proved, and neither text nor the word is in the SARIF log or on stderr
+- **WHEN** the same proof file also fails to compile
+- **THEN** the check exits 1 with an error that quotes the comparator's reason with the word, and neither text is in it
 
 ### Requirement: The report says what was proved and what was not
 
@@ -229,7 +272,7 @@ control characters escaped. A later error SHALL NOT remove it. No message SHALL 
 
 After the verdicts and before the mutation checks, `earnest check` SHALL ask the judge about each accepted model, in a
 request of its own, whether it states its requirement. The request SHALL hold the statement, the steps of each scenario
-under its ID, the model file and its confirmed outputs, and SHALL NOT hold the code, the tests or the proof. A refusal or
+under its ID, the model file and its computed outputs, and SHALL NOT hold the code, the tests or the proof. A refusal or
 an unusable answer SHALL be an `earnest/evidence-failed` error for that requirement and SHALL NOT stop the check.
 
 #### Scenario: A model that the judge refuses fails only its own requirement
