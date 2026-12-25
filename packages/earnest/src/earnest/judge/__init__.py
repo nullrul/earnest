@@ -457,10 +457,10 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     standing, found = overrides(index)
     completed = completed_pairs.get()
     observations: list[dict[str, object]] = []
-    satisfied: dict[str, int] = {}
+    judged: set[str] = set()
     requirements: dict[str, object] = {}
     for plan in plans:
-        before = _item_at(old, plan.commit, plan, plan.entry) if plan.needs_history else None
+        before = _item_at(old, plan.commit, plan, plan.entry)
         try:
             full = _in_full(plan, before, model)
             cases = [(q, fingerprint(root, q.regions), standing.get((q.subject, q.kind))) for q in plan.questions]
@@ -484,9 +484,10 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
                 if verdict.result != "satisfied":
                     found.append(not_satisfied(question, verdict, now, observed))
             pair.append(observed)
-            satisfied[question.subject] = satisfied.get(question.subject, 0) + (observed["result"] == "satisfied")
         observations.extend(pair)
-        if completed is not None and len(pair) == len(QUESTIONS):
+        if all(observed["result"] == "satisfied" for observed in pair):
+            judged.add(str(plan.item.id))
+        if completed is not None:
             completed.extend([{key: row[key] for key in ("subject", "question", "result", "author")} for row in pair])
         current_text = {"text": text_digest(plan.item), "scenario_ids": list(plan.item.scenario_ids)}
         requirements[str(plan.item.id)] = {
@@ -500,7 +501,7 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
             "regions": [asdict(part) for part in plan.parts],
             "verdicts": {kind: _saved(verdict) for kind, verdict in verdicts.items()},
         }
-    levels = {req: "judged" if satisfied.get(req) == len(QUESTIONS) else level for req, level in levels.items()}
+    levels = {req: "judged" if req in judged else level for req, level in levels.items()}
     observations.sort(key=lambda each: str(each["subject"]))  # stable, so `implemented` stays before `tested`
     return Judgement(found, observations, levels, {"requirements": requirements})
 
