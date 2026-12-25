@@ -22,8 +22,8 @@ _PASS = (
 )
 
 
-def _phase(node, when, outcome, binding=_CURRENT, **fields):
-    return json.dumps({"binding": binding, "node": node, "when": when, "outcome": outcome, **fields}) + "\n"
+def _phase(node, when, outcome, location="test_slots.py"):
+    return json.dumps([node, when, outcome, location]) + "\n"
 
 
 def test_outcomes_keep_full_node_ids_and_individual_phase_results(tmp_path):
@@ -37,12 +37,12 @@ def test_outcomes_keep_full_node_ids_and_individual_phase_results(tmp_path):
         encoding="utf-8",
     )
 
-    assert pytest_runner.read_outcomes(report, _CURRENT) == (
-        evidence.Phase(_WITH_PIPE, "setup", "passed"),
-        evidence.Phase(_WITH_PIPE, "call", "passed"),
-        evidence.Phase(_WITH_PIPE, "teardown", "failed"),
-        evidence.Phase(_NODE, "setup", "skipped"),
-        evidence.Phase(_NODE, "teardown", "passed"),
+    assert pytest_runner.read_outcomes(report) == (
+        evidence.Phase(_WITH_PIPE, "setup", "passed", "test_slots.py"),
+        evidence.Phase(_WITH_PIPE, "call", "passed", "test_slots.py"),
+        evidence.Phase(_WITH_PIPE, "teardown", "failed", "test_slots.py"),
+        evidence.Phase(_NODE, "setup", "skipped", "test_slots.py"),
+        evidence.Phase(_NODE, "teardown", "passed", "test_slots.py"),
     )
 
 
@@ -53,9 +53,9 @@ def test_the_coverage_report_does_not_repeat_the_contexts_for_each_function_and_
     )
     reports, read = [], pytest_runner.read_contexts
 
-    def keep(path, binding):
+    def keep(path, *context):
         reports.append(json.loads(path.read_text(encoding="utf-8"))["files"]["slots.py"])
-        return read(path, binding)
+        return read(path, *context)
 
     monkeypatch.setattr(pytest_runner, "read_contexts", keep)
     found = pytest_runner.run(tmp_path, [], _CURRENT)
@@ -64,26 +64,12 @@ def test_the_coverage_report_does_not_repeat_the_contexts_for_each_function_and_
     assert found.files["slots.py"].contexts["3"] == ["test_slots.py::test_free|run"]
 
 
-# [utest->earnest-req-33]
-def test_a_passing_call_from_an_earlier_attempt_cannot_complete_the_same_case(tmp_path):
-    report = tmp_path / "outcomes.jsonl"
-    report.write_text(
-        _phase(_NODE, "setup", "passed")
-        + _phase(_NODE, "call", "passed", _EARLIER)
-        + _phase(_NODE, "teardown", "passed"),
-        encoding="utf-8",
-    )
-
-    with pytest.raises(evidence.EvidenceError):
-        pytest_runner.read_outcomes(report, _CURRENT)
-
-
 @pytest.mark.parametrize("bad_line", ['{"binding":', "{}", _phase(_NODE, "call", None), _phase(_NODE, "run", "passed")])
 def test_invalid_phase_records_cannot_be_ignored_after_a_valid_one(tmp_path, bad_line):
     report = tmp_path / "outcomes.jsonl"
     report.write_text(_phase(_NODE, "setup", "passed") + bad_line, encoding="utf-8")
     with pytest.raises(evidence.EvidenceError):
-        pytest_runner.read_outcomes(report, _CURRENT)
+        pytest_runner.read_outcomes(report)
 
 
 def test_contexts_keep_pytest_cov_phase_names_and_the_whole_node_between_delimiters(tmp_path):
@@ -139,13 +125,14 @@ def _run_root_test(tmp_path, monkeypatch, junit, status=0, *, call="passed", cal
             report = next(arg.partition("=")[2] for arg in command if arg.startswith("--junitxml="))
             Path(report).write_text(junit, encoding="utf-8")
             phases = (
-                _phase(_ROOT_NODE, "setup", "passed", location="test_slots.py")
-                + _phase(_ROOT_NODE, "call", call, location=call_file)
-                + _phase(_ROOT_NODE, "teardown", "passed", location="test_slots.py")
+                _phase(_ROOT_NODE, "setup", "passed")
+                + _phase(_ROOT_NODE, "call", call, call_file)
+                + _phase(_ROOT_NODE, "teardown", "passed")
             )
-            Path(env["PYTEST_EARNEST_OUTCOMES"]).write_text(phases, encoding="utf-8")
-            row = {"binding": _CURRENT, "node": _ROOT_NODE, "names": ["test_full"], "places": [], "inherited": False}
-            Path(env["PYTEST_EARNEST_COLLECTED"]).write_text(json.dumps(row), encoding="utf-8")
+            folder = Path(env["PYTEST_EARNEST_FOLDER"])
+            (folder / "outcomes.jsonl").write_text(phases, encoding="utf-8")
+            row = {"node": _ROOT_NODE, "names": ["test_full"], "places": [], "inherited": False}
+            (folder / "collected.jsonl").write_text(json.dumps(row), encoding="utf-8")
             return CompletedProcess(command, status, b"", b"")
         assert command[2:4] == [pytest_runner._REPORT, "json"]
         lines = {"executed_lines": [2], "missing_lines": [], "contexts": {"2": [f"{_CURRENT}|{_ROOT_NODE}|run"]}}
@@ -179,6 +166,14 @@ def test_a_bound_pass_requires_a_readable_junit_report_naming_its_file(tmp_path,
 def test_pytest_failure_exit_with_only_passes_is_not_valid_evidence(tmp_path, monkeypatch):
     with pytest.raises(evidence.EvidenceError):
         _run_root_test(tmp_path, monkeypatch, _PASS, status=pytest.ExitCode.TESTS_FAILED)
+
+
+# [utest->earnest-req-33]
+def test_the_reports_of_an_earlier_run_cannot_answer_for_the_next_one(tmp_path, monkeypatch):
+    _run_root_test(tmp_path, monkeypatch, _PASS)
+    monkeypatch.setattr(evidence, "_process", lambda command, *_: CompletedProcess(command, 0, b"", b""))
+    with pytest.raises(evidence.EvidenceError, match=r"cannot read pytest outcomes: .*No such file"):
+        pytest_runner.run(tmp_path, [], _CURRENT)
 
 
 # [utest->earnest-req-33]

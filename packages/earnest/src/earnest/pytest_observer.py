@@ -12,13 +12,13 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from types import FunctionType
 
     from pytest_bdd.parser import Feature, Scenario, Step
@@ -54,6 +54,13 @@ _ALLOWED_HOOKS = frozenset(
 # Read once, when the plugin loads: a test may replace or clear os.environ.
 _SETTINGS = {name: value for name, value in os.environ.items() if name.startswith("PYTEST_EARNEST_")}
 _COLLECTED: list[pytest.Item] = []
+_CASE: dict[str, Any] = {}  # the scenario that runs now, as it was before its first step
+
+
+def _write(report: str, rows: Iterable[object]) -> None:
+    """Append rows to one report of this run, in the folder that `pytest_runner` made for it alone."""
+    with Path(_SETTINGS["PYTEST_EARNEST_FOLDER"], report).open("a", encoding="utf-8") as output:
+        output.writelines(json.dumps(row) + "\n" for row in rows)
 
 
 def _relative(source: str | Path | None) -> str | None:
@@ -73,13 +80,11 @@ def _wrapped_callback(function: FunctionType) -> object | None:
     if "__wrapped__" in function.__dict__:
         target: object = function.__dict__["__wrapped__"]
         if not callable(target):
-            msg = "invalid wrapped callback"
-            raise ValueError(msg)
+            raise ValueError  # not callable
         return target
     captured = {id(value): value for cell in function.__closure__ or () if callable(value := cell.cell_contents)}
     if len(captured) > 1:
-        msg = "ambiguous wrapped callback"
-        raise ValueError(msg)
+        raise ValueError  # ambiguous
     return next(iter(captured.values()), None)
 
 
@@ -113,16 +118,9 @@ def _callback_sources(function: object, *, scenario: bool = False) -> list[str] 
         function = wrapped
 
 
-def _bdd_event(
-    event: str,
-    request: pytest.FixtureRequest,
-    feature: Feature,
-    scenario: Scenario,
-    step: tuple[Step, Callable[..., object]] | None = None,
-) -> None:
-    row: dict[str, object] = {
-        "binding": _SETTINGS["PYTEST_EARNEST_BINDING"],
-        "event": event,
+def _started(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> dict[str, Any]:
+    """Describe the full rendered scenario, with its Background steps. Undecorated, so that mutmut mutates it."""
+    return {
         "node": request.node.nodeid,
         "source": _relative(request.node.path),
         "callbacks": _callback_sources(getattr(request, "function", None), scenario=True),
@@ -130,43 +128,35 @@ def _bdd_event(
         "line": scenario.line_number,
         "title": scenario.name,
         "tags": sorted(scenario.tags),
+        "expected": [[step.line_number, step.name] for step in scenario.steps],
+        "helpers": [],
+        "passed": [],
     }
-    if step is None:
-        row["expected"] = [(s.line_number, s.name) for s in scenario.steps]
-    else:
-        item, function = step
-        row["step"] = (item.line_number, item.name)
-        row["helpers"] = _callback_sources(function)
-    with Path(_SETTINGS["PYTEST_EARNEST_BDD"]).open("a", encoding="utf-8") as output:
-        output.write(json.dumps(row) + "\n")
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_bdd_before_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> None:
-    """Start an execution with the full rendered scenario, including Background steps."""
-    _bdd_event("start", request, feature, scenario)
+    """Note the scenario before a step can change it."""
+    _CASE.clear()
+    _CASE.update(_started(request, feature, scenario))
 
 
 @pytest.hookimpl(optionalhook=True)
-def pytest_bdd_before_step(
-    request: pytest.FixtureRequest, feature: Feature, scenario: Scenario, step: Step, step_func: Callable[..., object]
-) -> None:
+def pytest_bdd_before_step(step_func: Callable[..., object]) -> None:
     """Keep all helper paths even if this step skips or fails."""
-    _bdd_event("attempt", request, feature, scenario, (step, step_func))
+    _CASE["helpers"].append(_callback_sources(step_func))
 
 
 @pytest.hookimpl(optionalhook=True)
-def pytest_bdd_after_step(
-    request: pytest.FixtureRequest, feature: Feature, scenario: Scenario, step: Step, step_func: Callable[..., object]
-) -> None:
+def pytest_bdd_after_step(step: Step) -> None:
     """Only this callback records a successful step."""
-    _bdd_event("passed", request, feature, scenario, (step, step_func))
+    _CASE["passed"].append([step.line_number, step.name])
 
 
-@pytest.hookimpl(optionalhook=True)
-def pytest_bdd_after_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> None:
-    """Close the execution, including a scenario whose steps did not finish."""
-    _bdd_event("end", request, feature, scenario)
+@pytest.hookimpl(optionalhook=True, tryfirst=True)  # first, so that another plugin's hook that raises drops no row
+def pytest_bdd_after_scenario() -> None:
+    """Record the execution, including one whose steps did not finish. pytest-bdd calls this in a `finally`."""
+    _write("bdd.jsonl", [_CASE])
 
 
 def _installed(source: str) -> bool:
@@ -194,16 +184,15 @@ def pytest_plugin_registered(plugin: object, manager: pytest.PytestPluginManager
     """Record each hook of the project that runs outside collection. pytest calls this for every plugin, early or late."""
     if plugin is sys.modules[__name__]:
         return
-    with Path(_SETTINGS["PYTEST_EARNEST_HOOKS"]).open("a", encoding="utf-8") as output:
-        for caller in manager.get_hookcallers(plugin) or ():
-            if caller.name in _ALLOWED_HOOKS:
+    for caller in manager.get_hookcallers(plugin) or ():
+        if caller.name in _ALLOWED_HOOKS:
+            continue
+        for implementation in caller.get_hookimpls():
+            if implementation.plugin is not plugin:
                 continue
-            for implementation in caller.get_hookimpls():
-                if implementation.plugin is not plugin:
-                    continue
-                own = [s for s in _hook_sources(plugin, implementation.function) if not _installed(s)]
-                if own:
-                    output.write(json.dumps([_relative(own[0]) or own[0], caller.name]) + "\n")
+            own = [s for s in _hook_sources(plugin, implementation.function) if not _installed(s)]
+            if own:
+                _write("hooks.jsonl", [[_relative(own[0]) or own[0], caller.name]])
 
 
 def pytest_itemcollected(item: pytest.Item) -> None:
@@ -217,7 +206,7 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 
 def _collected(item: pytest.Item) -> dict[str, object]:
     """Describe a case by its classes and function, and by where its code starts, for `collection.Collected`."""
-    row: dict[str, object] = {"binding": _SETTINGS["PYTEST_EARNEST_BINDING"], "node": item.nodeid}
+    row: dict[str, object] = {"node": item.nodeid}
     function = getattr(item, "function", None)
     if not isinstance(item, pytest.Function) or function is None:
         file, line, _ = item.location
@@ -244,18 +233,9 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     known = set(map(id, _COLLECTED))
     items = [*_COLLECTED, *(item for item in session.items if id(item) not in known)]
     _COLLECTED.clear()
-    with Path(_SETTINGS["PYTEST_EARNEST_COLLECTED"]).open("a", encoding="utf-8") as output:
-        output.writelines(json.dumps(_collected(item)) + "\n" for item in items)
+    _write("collected.jsonl", map(_collected, items))
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """Record each phase in the pytest process, including skips and failed teardowns."""
-    record = {
-        "binding": _SETTINGS["PYTEST_EARNEST_BINDING"],
-        "node": report.nodeid,
-        "location": report.location[0],
-        "when": report.when,
-        "outcome": report.outcome,
-    }
-    with Path(_SETTINGS["PYTEST_EARNEST_OUTCOMES"]).open("a", encoding="utf-8") as output:
-        output.write(json.dumps(record) + "\n")
+    _write("outcomes.jsonl", [[report.nodeid, report.when, report.outcome, report.location[0]]])

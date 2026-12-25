@@ -11,6 +11,7 @@ import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -23,7 +24,7 @@ from earnest.collection import Collected
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 
 _OBSERVER = Path(__file__).with_name("pytest_observer.py")
@@ -81,174 +82,68 @@ def _at(folder: str, name: str) -> str:
     return posixpath.normpath(f"{folder}/{path}") + separator + case
 
 
-def _text(value: object) -> str:
-    if not isinstance(value, str) or not value.strip() or "\0" in value:
-        msg = "missing or invalid BDD text"
+def _read(path: Path, what: str, decode: Callable[[Any], Any]) -> tuple[Any, ...]:
+    """Decode each row of one report of the observer. An absent report, or a row cut short, stops the check."""
+    try:
+        with path.open(encoding="utf-8") as stream:
+            return tuple(decode(json.loads(line)) for line in stream)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        msg = f"coverage: cannot read {what}: {error}"
+        raise evidence.EvidenceError(msg) from error
+
+
+def _execution(row: dict[str, Any], folder: str) -> BddExecution:
+    """Require the scenario, its binding and its steps to be files of the project."""
+    node = _at(folder, row["node"])
+    if None in (row["path"], row["source"], row["callbacks"]) or not all(row["helpers"]):
+        msg = f"missing or external source of {node}"
         raise ValueError(msg)
-    return value
-
-
-def _line(value: object) -> int:
-    if type(value) is not int or value <= 0:
-        msg = "invalid BDD line"
+    if not node.startswith(row["source"] + "::"):
+        msg = f"{node} is not bound in {row['source']}"
         raise ValueError(msg)
-    return value
-
-
-def _path(value: object, suffix: str) -> str:
-    if value is None:
-        msg = f"missing or external {suffix} source"
-        raise ValueError(msg)
-    name = _text(value)
-    path = Path(name)
-    if path.is_absolute() or ".." in path.parts or path.as_posix() != name or path.suffix != suffix:
-        msg = "invalid project-relative BDD path"
-        raise ValueError(msg)
-    return name
-
-
-def _identity(row: dict[str, object]) -> tuple[str, str, int, tuple[str, ...], str, tuple[str, ...]]:
-    """Return the node, feature, line, tags, title and sources that every row of one scenario must repeat."""
-    tags = row["tags"]
-    node = _text(row["node"])
-    source = _path(row["source"], ".py")
-    if not isinstance(tags, list) or not node.startswith(source + "::"):
-        msg = "invalid BDD tags or binding"
-        raise ValueError(msg)
-    return (
+    expected, passed = row["expected"], row["passed"]
+    return BddExecution(
         node,
-        _path(row["path"], ".feature"),
-        _line(row["line"]),
-        tuple(map(_text, tags)),
-        _text(row["title"]),
-        tuple(sorted({source, *_sources(row["callbacks"], allow_generated=True)})),
+        row["path"],
+        row["line"],
+        tuple(row["tags"]),
+        row["title"],
+        tuple(name for _, name in expected),
+        tuple(sorted({row["source"], *row["callbacks"], *(path for paths in row["helpers"] for path in paths)})),
+        # Each step was attempted and then passed, all in the order of the scenario.
+        bool(expected) and passed == expected and len(row["helpers"]) == len(expected),
     )
 
 
-def _step(value: object) -> tuple[int, str]:
-    if not isinstance(value, list):
-        msg = "invalid BDD step"
-        raise TypeError(msg)
-    line, name = value
-    return _line(line), _text(name)
+def read_bdd(path: Path, folder: str = ".") -> tuple[BddExecution, ...]:
+    """Require one execution per full node ID."""
+    executions = _read(path, "pytest-bdd executions", partial(_execution, folder=folder))
+    if len({each.node for each in executions}) < len(executions):
+        msg = "coverage: cannot read pytest-bdd executions: repeated execution of one case"
+        raise evidence.EvidenceError(msg)
+    return executions
 
 
-def _expected(row: dict[str, object]) -> list[tuple[int, str]]:
-    steps = row["expected"]
-    if not isinstance(steps, list):
-        msg = "invalid BDD scenario steps"
-        raise TypeError(msg)
-    return [_step(step) for step in steps]
-
-
-def _sources(value: object, *, allow_generated: bool = False) -> tuple[str, ...]:
-    if not isinstance(value, list) or (not value and not allow_generated):
-        msg = "missing or external BDD callback source"
-        raise ValueError(msg)
-    paths = [_path(path, ".py") for path in value]
-    if paths != sorted(set(paths)):
-        msg = "inconsistent BDD callback sources"
-        raise ValueError(msg)
-    return tuple(paths)
-
-
-def _execution(rows: list[dict[str, object]]) -> BddExecution:
-    first, last = rows[0], rows[-1]
-    if first["event"] != "start" or last["event"] != "end":
-        msg = "missing BDD scenario start or end"
-        raise ValueError(msg)
-    case = _identity(first)
-    expected = _expected(first)
-    if _expected(last) != expected or any(_identity(row) != case for row in rows[1:]):
-        msg = "inconsistent BDD scenario identity"
-        raise ValueError(msg)
-    node, path, line, tags, title, sources = case
-    paths = set(sources)
-    events = []
-    for row in rows[1:-1]:
-        event = _text(row["event"])
-        if event not in {"attempt", "passed"}:
-            msg = "unexpected BDD event or repeated execution"
-            raise ValueError(msg)
-        helpers = _sources(row["helpers"])
-        paths.update(helpers)
-        events.append((event, _step(row["step"]), helpers))
-    results = events[1::2]  # each step is one attempt and then its success, by the same functions
-    paired = [(kind, step, helpers) for _, step, helpers in results for kind in ("attempt", "passed")]
-    complete = bool(expected) and events == paired and [step for _, step, _ in results] == expected
-    steps = tuple(name for _, name in expected)
-    return BddExecution(node, path, line, tags, title, steps, tuple(sorted(paths)), complete)
-
-
-def _bound_event(line: str, binding: str) -> dict[str, object]:
-    row = json.loads(line)
-    if not isinstance(row, dict) or _text(row["binding"]) != binding:
-        msg = "invalid event or event from another attempt"
-        raise ValueError(msg)
-    return row
-
-
-def read_bdd(path: Path, binding: str, folder: str = ".") -> tuple[BddExecution, ...]:
-    """Require one consistent lifecycle per full node ID, bound to this measurement."""
-    grouped: dict[str, list[dict[str, object]]] = {}
-    try:
-        with path.open(encoding="utf-8") as stream:
-            for line in stream:
-                row = _bound_event(line, binding)
-                node = row["node"] = _at(folder, _text(row["node"]))
-                grouped.setdefault(node, []).append(row)
-        return tuple(_execution(rows) for rows in grouped.values())
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        msg = f"coverage: cannot read pytest-bdd executions: {error}"
-        raise evidence.EvidenceError(msg) from error
-
-
-def _phase(line: str, binding: str) -> evidence.Phase:
-    row = json.loads(line)
-    if row["binding"] != binding:
-        msg = "phase belongs to another attempt"
-        raise ValueError(msg)
-    node, when, outcome = row["node"], row["when"], row["outcome"]
-    location = row.get("location")
-    if (
-        not isinstance(node, str)
-        or not node
-        or ("location" in row and (not isinstance(location, str) or not location))
-        or when not in ("setup", "call", "teardown")
-        or outcome not in ("passed", "failed", "skipped")
-    ):
+def _phase(row: list[Any]) -> evidence.Phase:
+    phase = evidence.Phase(*row)
+    if phase.when not in ("setup", "call", "teardown") or phase.outcome not in ("passed", "failed", "skipped"):
         msg = "invalid pytest phase"
         raise ValueError(msg)
-    return evidence.Phase(node, when, outcome, location)
+    return phase
 
 
-def read_outcomes(path: Path, binding: str) -> tuple[evidence.Phase, ...]:
-    """Read complete pytest phase records for this attempt without combining cases."""
-    try:
-        with path.open(encoding="utf-8") as stream:
-            return tuple(_phase(line, binding) for line in stream)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        msg = f"coverage: cannot read pytest outcomes: {error}"
-        raise evidence.EvidenceError(msg) from error
+def read_outcomes(path: Path) -> tuple[evidence.Phase, ...]:
+    """Read complete pytest phase records without combining cases."""
+    return _read(path, "pytest outcomes", _phase)
 
 
 def _collected(row: dict[str, Any], folder: str) -> Collected:
-    return Collected(
-        _at(folder, _text(row["node"])),
-        tuple(map(_text, row["names"])),
-        tuple((_text(file), _line(line)) for file, line in row["places"]),
-        row["inherited"] is True,
-    )
+    return Collected(_at(folder, row["node"]), tuple(row["names"]), tuple(map(tuple, row["places"])), row["inherited"])
 
 
-def read_collected(path: Path, binding: str, folder: str = ".") -> tuple[Collected, ...]:
-    """Read every case that pytest collected in this attempt. A place already starts at the root of the copy."""
-    try:
-        with path.open(encoding="utf-8") as stream:
-            return tuple(_collected(_bound_event(line, binding), folder) for line in stream)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        msg = f"coverage: cannot read which tests pytest collected: {error}"
-        raise evidence.EvidenceError(msg) from error
+def read_collected(path: Path, folder: str = ".") -> tuple[Collected, ...]:
+    """Read every case that pytest collected. A place already starts at the root of the copy."""
+    return _read(path, "which tests pytest collected", partial(_collected, folder=folder))
 
 
 def _require_collected(collected: tuple[Collected, ...], phases: tuple[evidence.Phase, ...]) -> None:
@@ -265,7 +160,7 @@ def _line_numbers(value: object) -> set[int]:
     return set(value)
 
 
-def _context(name: str, binding: str) -> str:
+def _context(name: str, binding: str, folder: str) -> str:
     """Strip only the static prefix. A pytest node ID can itself contain a pipe."""
     if name == binding:
         return ""  # Static context alone may identify an import, never a case.
@@ -274,10 +169,10 @@ def _context(name: str, binding: str) -> str:
     if attempt != binding or not node or phase not in ("setup", "run", "teardown"):
         msg = "invalid test context or mismatched attempt"
         raise ValueError(msg)
-    return label
+    return _at(folder, label)
 
 
-def _contexts(value: object, binding: str) -> dict[str, list[str]]:
+def _contexts(value: object, binding: str, folder: str) -> dict[str, list[str]]:
     if not isinstance(value, dict):
         msg = "missing per-line test contexts"
         raise TypeError(msg)
@@ -286,11 +181,11 @@ def _contexts(value: object, binding: str) -> dict[str, list[str]]:
         if not number.isdecimal() or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
             msg = "invalid per-line test contexts"
             raise ValueError(msg)
-        contexts[number] = [_context(name, binding) for name in names]
+        contexts[number] = [_context(name, binding, folder) for name in names]
     return contexts
 
 
-def read_contexts(path: Path, binding: str) -> dict[str, FileCoverage]:
+def read_contexts(path: Path, binding: str, folder: str = ".") -> dict[str, FileCoverage]:
     """Verify every context, including those in test files, before attributing production hits."""
     files: dict[str, FileCoverage] = {}
     try:
@@ -302,7 +197,7 @@ def read_contexts(path: Path, binding: str) -> dict[str, FileCoverage]:
                 msg = f"coverage: inconsistent coverage report for {name}: same line executed and missing"
                 raise evidence.EvidenceError(msg)
             files[name] = FileCoverage(
-                tuple(sorted(executed | missing)), frozenset(executed), _contexts(data["contexts"], binding)
+                tuple(sorted(executed | missing)), frozenset(executed), _contexts(data["contexts"], binding, folder)
             )
     except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
         msg = f"coverage: cannot read coverage report: {error}"
@@ -364,17 +259,9 @@ def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = No
     return files | {phase.node.partition("::")[0] for phase in phases or ()}
 
 
-def _from_root(folder: str, files: dict[str, FileCoverage]) -> dict[str, FileCoverage]:
-    """Name each case of the line contexts from the project root. The files are already named that way."""
-    return {
-        name: replace(
-            data,
-            contexts={
-                line: [label and _at(folder, label) for label in labels] for line, labels in data.contexts.items()
-            },
-        )
-        for name, data in files.items()
-    }
+def _hook(row: list[str]) -> tuple[str, str]:
+    file, hook = row
+    return file, hook
 
 
 def _refuse_hooks(path: Path) -> None:
@@ -382,13 +269,9 @@ def _refuse_hooks(path: Path) -> None:
 
     Its lines would count as hits of the current test, and its failure would count as detecting a mutation.
     """
-    try:
-        rows = {(file, hook) for file, hook in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
-    except (OSError, ValueError, TypeError) as error:
-        msg = f"coverage: cannot read the project's pytest hooks: {error}"
-        raise evidence.EvidenceError(msg) from error
+    rows = _read(path, "the project's pytest hooks", _hook)
     if rows:
-        found = ", ".join(f"{hook} in {file}" for file, hook in sorted(rows))
+        found = ", ".join(f"{hook} in {file}" for file, hook in sorted(set(rows)))
         msg = (
             f"coverage: the project defines pytest hooks that can earn credit for a test that checks nothing: {found}."
             " Move their work into fixtures or the tests, or use an installed plugin."
@@ -442,7 +325,6 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         bdd.touch()  # A project without pytest-bdd has no callbacks.
         hooks = directory / "hooks.jsonl"
         hooks.touch()
-        collected = directory / "collected.jsonl"
         report = directory / "coverage.json"
         config = directory / "coverage.ini"
         # Nothing is excluded here, so all code that the tests run is mutated. coverage's default patterns also match
@@ -455,11 +337,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             "PYTHONPATH": os.pathsep.join((temporary, *evidence.python_path(project or copy, copy))),
             "COVERAGE_FILE": str(directory / "coverage.db"),
             "PYTEST_DEBUG_TEMPROOT": temporary,  # not the folder that every pytest run of the user cleans up
-            "PYTEST_EARNEST_BINDING": binding,
-            "PYTEST_EARNEST_OUTCOMES": str(outcomes),
-            "PYTEST_EARNEST_BDD": str(bdd),
-            "PYTEST_EARNEST_HOOKS": str(hooks),
-            "PYTEST_EARNEST_COLLECTED": str(collected),
+            "PYTEST_EARNEST_FOLDER": temporary,
             "PYTEST_EARNEST_ROOT": str(copy),
         }
         command = [
@@ -496,13 +374,13 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         if done.returncode not in (0, 1):
             msg = f"coverage: pytest exited {done.returncode}: {(done.stdout + done.stderr).decode(errors='replace')[-1000:]}"
             raise evidence.EvidenceError(msg)
-        phases = read_outcomes(outcomes, binding)
+        phases = read_outcomes(outcomes)
         tests = {_at(folder, path) for path in _collected_files(junit, phases)}
         phases = tuple(
             replace(phase, node=_at(folder, phase.node), location=phase.location and _at(folder, phase.location))
             for phase in phases
         )
-        cases = read_collected(collected, binding, folder)
+        cases = read_collected(directory / "collected.jsonl", folder)
         _require_collected(cases, phases)
         failing = tuple(sorted({evidence.test_name(phase.node) for phase in phases if phase.outcome == "failed"}))
         if bool(failing) != (done.returncode == pytest.ExitCode.TESTS_FAILED):
@@ -512,7 +390,7 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         if evidence._run(command, copy, env) != 0:
             msg = "coverage: could not read test contexts for the coverage report"
             raise evidence.EvidenceError(msg)
-        executions = read_bdd(bdd, binding, folder)
+        executions = read_bdd(bdd, folder)
         tests.update(path for execution in executions for path in execution.paths)
-        files = _from_root(folder, read_contexts(report, binding))
+        files = read_contexts(report, binding, folder)
         return RunnerResult(phases, files, failing, tests, executions, cases)

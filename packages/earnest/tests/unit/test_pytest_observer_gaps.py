@@ -10,16 +10,12 @@ from earnest.collection import Collected
 from tests.sarif import write
 
 
-BINDING_ID = "sha256:" + "a" * 64
-
-
 @pytest.fixture
 def report(tmp_path, monkeypatch):
     """Point the observer at a project in tmp_path, and return the file that receives the collected cases."""
     path = tmp_path / "collected.jsonl"
-    settings = {"BINDING": BINDING_ID, "COLLECTED": path, "HOOKS": tmp_path / "hooks.jsonl", "ROOT": tmp_path}
-    for name, value in settings.items():
-        monkeypatch.setitem(pytest_observer._SETTINGS, f"PYTEST_EARNEST_{name}", str(value))
+    for name in ("FOLDER", "ROOT"):
+        monkeypatch.setitem(pytest_observer._SETTINGS, f"PYTEST_EARNEST_{name}", str(tmp_path))
     monkeypatch.setattr(pytest_observer, "_COLLECTED", [])
     return path
 
@@ -86,7 +82,7 @@ def test_a_python_test_is_recorded_by_its_names_and_another_item_by_its_line(tmp
         for module in ("conftest", "test_observed_cart"):
             sys.modules.pop(module, None)
     assert code == pytest.ExitCode.OK
-    found = {case.node: case for case in pytest_runner.read_collected(report, BINDING_ID)}
+    found = {case.node: case for case in pytest_runner.read_collected(report)}
     size = found["test_observed_cart.py::test_size[1]"]
     assert (size.names, size.places) == (("test_size",), (("test_observed_cart.py", 4),))
     add = found["test_observed_cart.py::TestCart::test_add"]
@@ -109,5 +105,5 @@ def test_an_item_that_is_no_python_test_is_placed_at_the_line_it_reports(tmp_pat
         config=SimpleNamespace(rootpath=tmp_path),
     )
     pytest_observer.pytest_collection_finish(SimpleNamespace(items=[item]))
-    (case,) = pytest_runner.read_collected(report, BINDING_ID)
+    (case,) = pytest_runner.read_collected(report)
     assert case == Collected("shop.rules::check", (), places)

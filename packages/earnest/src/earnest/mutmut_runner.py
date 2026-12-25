@@ -24,6 +24,11 @@ _NO_TESTS = 33  # mutmut's own code of a mutant that no test reaches
 _SEARCH_WALL = 600
 
 
+def _size(file: Path) -> int:
+    """Say how much a file holds that grows as the runs write to it, and nothing before the first write."""
+    return file.stat().st_size if file.exists() else 0
+
+
 class _Checked:
     """Run the tests of the mutants also on the unchanged code: right before and right after those with the same tests.
 
@@ -51,29 +56,29 @@ class _Checked:
             self._tests, self._tried = tests, 0
         return fault
 
-    def attempt(self, name: str, tests: tuple[str, ...]) -> tuple[int, float, bool]:
+    def attempt(self, name: str, tests: tuple[str, ...]) -> tuple[int, bool]:
         """Try a mutant with tests that pass on the unchanged code.
 
-        Return the exit code, the seconds and whether the plugin saw a test fail in this very run.
+        Return the exit code and whether the plugin saw a test fail in this very run.
         """
         if fault := self.fault(tests):
             sys.exit(fault)
         self._tried += 1
         result, rows = self._watch(name, tests, "failures")
-        return result.exit_code, result.duration, f"{self._folder.name} {name}" in rows
+        return result.exit_code, f"{self._folder.name} {name}" in rows
 
-    def search(self, name: str, tests: tuple[str, ...]) -> tuple[int, float, str]:
+    def search(self, name: str, tests: tuple[str, ...]) -> tuple[int, str]:
         """Run tests on a mutant once, only to learn which one to try alone, or that the mutant survives them all.
 
-        Return the exit code, the seconds and the test that failed, if the plugin saw one in this very run.
+        Return the exit code and the test that failed, if the plugin saw one in this very run.
         """
         self.finish()  # no other run comes between the last mutant of the earlier tests and their check
         result, rows = self._watch(name, tests, "failed_tests", _SEARCH_WALL)
         (self._folder / "finished").touch()  # progress for `evidence`, also when the limit stopped it inside a test
         failed = next((test for mutant, test in map(json.loads, filter(None, rows)) if mutant == name), "")
-        return result.exit_code, result.duration, failed
+        return result.exit_code, failed
 
-    def alone(self, names: Sequence[str], test: str) -> dict[str, tuple[int, float, bool]]:
+    def alone(self, names: Sequence[str], test: str) -> dict[str, tuple[int, bool]]:
         """Try mutants with one test, as one unit between runs on the unchanged code.
 
         Return what `attempt` does for each, or nothing at all if the test does not pass there before or after them.
@@ -111,7 +116,7 @@ class _Checked:
         Return mutmut's result with the rows that the plugin added to a file in this very run.
         """
         file = self._folder / log
-        before = file.stat().st_size if file.exists() else 0
+        before = _size(file)
         limits = self._mutmut.config()
         # mutmut allows (estimate + constant) * multiplier seconds of wall time, and here twice that of CPU time
         seconds = min(self.seconds(tests), wall / limits.timeout_multiplier - limits.timeout_constant)
@@ -132,9 +137,9 @@ class _Checked:
         detects nothing. Return why they did not pass, or nothing.
         """
         passes = self._folder / "unchanged"
-        before = passes.stat().st_size if passes.exists() else 0
+        before = _size(passes)
         result, rows = self._watch("", tests, "failures")
-        if passes.exists() and passes.stat().st_size > before:
+        if _size(passes) > before:
             return ""
         # A run without a mutant leaves the name of each test that failed.
         failed = next(
@@ -178,7 +183,7 @@ class _Campaign:
         """Try the mutants that the same tests reach. The fastest requirement goes first, on all of them."""
         if not groups:
             for file, name in waiting:
-                self._save(file, name, _NO_TESTS, 0.0)
+                self._save(file, name, _NO_TESTS)
         everything = tuple(sorted({test for each, _ in groups for test in each}))
         searched = len(everything) > 1
         if searched:
@@ -189,11 +194,11 @@ class _Campaign:
                 # A search gives no result, so no mutant that it ran is left out: each still gets one.
                 if not searched and self._left_out(name):
                     continue
-                code, seconds = self._try(name, tests, reqs)
+                code = self._try(name, tests, reqs)
                 if code in self._order["surviving"] and at < len(groups):
                     left.append((file, name))
                 else:
-                    self._save(file, name, code, seconds)
+                    self._save(file, name, code)
             waiting = left
 
     def _search(
@@ -211,36 +216,36 @@ class _Campaign:
         for file, name in waiting:
             if self._left_out(name):
                 continue
-            code, seconds, test = self._find(name, tests, reqs)
+            code, test = self._find(name, tests, reqs)
             if code in self._order["surviving"]:
-                self._save(file, name, code, seconds)
+                self._save(file, name, code)
             else:
                 found.setdefault(test, {})[name] = file
         left = []
         for test, mutants in found.items():
             caught = self._confirm(list(mutants), test)
-            for name, result in caught.items():
-                self._save(mutants[name], name, *result)
+            for name, code in caught.items():
+                self._save(mutants[name], name, code)
             left += [(file, name) for name, file in mutants.items() if name not in caught]
         return left
 
-    def _find(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, float, str]:
+    def _find(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, str]:
         """Search the tests of these requirements on a mutant, and note a survivor as tried by each of them.
 
-        Return the exit code, the seconds and the failed test of a run that ended as a detection.
+        Return the exit code and the failed test of a run that ended as a detection.
         """
-        code, seconds, test = self._checked.search(name, tests)
+        code, test = self._checked.search(name, tests)
         if code in self._order["surviving"]:
             self._record(name, reqs, code)
-        return code, seconds, test if code in self._order["killed"] and test in tests else ""
+        return code, test if code in self._order["killed"] and test in tests else ""
 
-    def _confirm(self, names: Sequence[str], test: str) -> dict[str, tuple[int, float]]:
+    def _confirm(self, names: Sequence[str], test: str) -> dict[str, int]:
         """Try mutants with the one test that a search found for them, if any. Note and return only the detections."""
         caught = {}
-        for name, (code, seconds, failed) in (self._checked.alone(names, test) if test else {}).items():
+        for name, (code, failed) in (self._checked.alone(names, test) if test else {}).items():
             if failed and code in self._order["killed"]:
                 self._record(name, self._requirements(test), code)
-                caught[name] = code, seconds
+                caught[name] = code
         return caught
 
     def _own(self, req: str) -> None:
@@ -262,18 +267,18 @@ class _Campaign:
                 self._log(name, reqs, _NO_TESTS)
                 continue
             if len(tests) > 1:
-                code, _, test = self._find(name, tests, reqs)
+                code, test = self._find(name, tests, reqs)
                 if code in self._order["surviving"] or self._confirm([name], test):
                     continue
             self._try(name, tests, reqs)
 
-    def _try(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, float]:
+    def _try(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> int:
         """Run the tests of these requirements on a mutant. Exit 1 without a failed test proves nothing."""
-        code, seconds, failed = self._checked.attempt(name, tests)
+        code, failed = self._checked.attempt(name, tests)
         if code in self._order["killed"]:
             code = code if failed else self._order["unproven"]
         self._record(name, reqs, code)
-        return code, seconds
+        return code
 
     def _record(self, name: str, reqs: Sequence[str], code: int) -> None:
         """Note that the tests of these requirements have tried a mutant, and how that ended."""
@@ -282,9 +287,9 @@ class _Campaign:
         if code in self._order["killed"]:
             self._note(self._shared / "caught", [req for req in reqs if req in self._order["lines"][name]])
 
-    def _save(self, file: Any, name: str, code: int, seconds: float) -> None:  # noqa: ANN401 - mutmut's own
+    def _save(self, file: Any, name: str, code: int) -> None:  # noqa: ANN401 - mutmut's own
         """Give mutmut the final result of a mutant, which it writes at once, and count a survivor for all workers."""
-        result = SimpleNamespace(mutant_name=name, exit_code=code, duration=seconds)
+        result = SimpleNamespace(mutant_name=name, exit_code=code, duration=0)  # mutmut needs one, nobody reads it
         self._mutmut._register_mutant_result(result, {name: file})
         if code in self._order["surviving"]:
             self._note(self._shared / "survivors", self._order["counts"][name])
