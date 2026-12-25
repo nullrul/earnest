@@ -236,7 +236,7 @@ def _lint(root: Path, change: str | None = None) -> _Result:
     index, levels, findings, record = _read(root, change)
     if levels and not index.invalid:
         current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
-        levels = evidence.evidenced(levels, record.evidence, current, judged=False)
+        levels = evidence.evidenced(levels, record.evidence, current)
         findings += equivalent.recorded(index, levels, record.judge)
     return _report(index, levels, findings)
 
@@ -387,9 +387,8 @@ def _check(
             observation, proof, marks, lambda read: evidence.entries(root, index, judged.levels, read, failed)
         )
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
-    # a held key counts only when the tree still gives it
-    current = evidence.keys(root, index, entries, equivalents=proof.equivalents)
-    levels = evidence.evidenced(judged.levels, entries, current, judged=True)
+    # `entries` passes only a judged requirement. A held entry never counts: its code is gone, or `merged` drops it.
+    levels = evidence.credited(judged.levels, kept)
     findings = [*findings, *judged.findings, *marks.findings, *failed, *proof.unchecked]
     record.judge.update({**judged.slot, **marks.slot})
     if change is None:

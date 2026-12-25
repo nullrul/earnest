@@ -456,11 +456,10 @@ class Instrumenter {
     }
     const [line, column] = this.at(token.start);
     const { operator } = node;
-    const site = { line, column, operator, replacement: operators[operator] };
-    const id = this.unit("operator", token, ctx.unit, { site });
+    const id = this.unit("operator", token, ctx.unit, { site: { line, column, operator } });
     const wanted = this.mutation;
     if (wanted?.line === line && wanted.column === column && wanted.operator === operator) {
-      node.operator = wanted.replacement;
+      node.operator = operators[operator];
       this.mutation = null;
       run.mutated = true;
     }

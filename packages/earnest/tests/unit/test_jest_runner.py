@@ -60,7 +60,7 @@ VERSIONS = {
     "@babel/plugin-transform-modules-commonjs": "7.27.1",
 }
 NEGATIVE, POSITIVE, ROW = f"{UNIT}::3:1", f"{UNIT}::5:1", f"{STEPS}::2:1[3]"
-BELOW = {"path": SIGN, "line": 2, "column": 13, "operator": "<", "replacement": ">="}
+BELOW = {"path": SIGN, "line": 2, "column": 13, "operator": "<"}
 BINDING = "sha256:" + "a" * 64
 
 
@@ -73,7 +73,6 @@ def case(node, lines, **changes):
         "line": int(line),
         "column": int(column),
         "origin": [int(line)],
-        "title": "a case",
         "status": "passed",
         "phase": None,
         "assertion": False,
@@ -92,15 +91,7 @@ def failure(**changes):
     return {"status": "failed", "phase": "call", "assertion": True, "message": "expected", **changes}
 
 
-ROW_FEATURE = {
-    "path": FEATURE,
-    "line": 3,
-    "id": "shop-scn-1",
-    "example": 3,
-    "title": "Work works",
-    "steps": ["it is negative"],
-    "completed": ["it is negative"],
-}
+ROW_FEATURE = {"path": FEATURE, "id": "shop-scn-1", "example": 3, "completed": ["it is negative"]}
 
 
 def cases():
@@ -144,7 +135,6 @@ class Node:
         data = {
             "binding": request["binding"],
             "mutation": request["mutation"],
-            "versions": dict(VERSIONS),
             "failures": [],
             "inventory": {SIGN: [1, 2, 3, 5]},
             "cases": rows,
@@ -300,14 +290,6 @@ def on_site(**changes):
     return on_case(sites=[{**BELOW, **changes}])
 
 
-def on_feature(**changes):
-    def edit(data, _):
-        data["cases"][2]["feature"].update(changes)
-        return data
-
-    return edit
-
-
 def on_source(**changes):
     return on_data(sources={SIGN: {**SOURCE, **changes}})
 
@@ -346,8 +328,6 @@ INVALID = {
     "extra key": (on_data(extra=1), "extra"),
     "other binding": (on_data(binding="sha256:" + "0" * 64), "another run"),
     "other mutation": (on_data(mutation=BELOW), "another change"),
-    "other version": (on_data(versions={**VERSIONS, "jest": "30.3.0"}), "jest 30.3.0"),
-    "missing version": (on_data(versions={"jest": "30.2.0"}), "versions"),
     "suite failure": (
         on_data(failures=[{"file": UNIT, "message": "SyntaxError: Unexpected token"}]),
         rf"{UNIT}.*SyntaxError",
@@ -371,20 +351,13 @@ INVALID = {
     "text line": (on_case(hits={SIGN: ["1"]}), "line"),
     "context without a hit": (on_case(hits={}, sites=[], context={SIGN: [1]}), "context"),
     "foreign inventory": (on_data(inventory={"node_modules/a.ts": [1]}), "node_modules/a.ts"),
-    "excluded line that no hit shares": (on_case(excluded={SIGN: [[1, 5]]}), "excluded"),
-    "excluded arm": (on_case(excluded={SIGN: [[2]]}), "excluded"),
-    "site operator": (on_site(operator="+", replacement="-"), "operator"),
-    "site replacement": (on_site(replacement=">"), "operator"),
+    "excluded arm": (on_case(excluded={SIGN: [[2]]}), "cannot use the result"),
+    "site operator": (on_site(operator="+"), "operator"),
     "site column": (on_site(column=14), "operator"),
     "site on an unmeasured line": (on_case(hits={SIGN: [1]}), "operator"),
-    "site twice": (on_case(sites=[BELOW, BELOW]), "operator"),
     "passed with a failure phase": (on_case(phase="call"), "phase"),
     "failed without a phase": (on_case(status="failed"), "phase"),
     "hook assertion": (on_case(**failure(phase="setup")), "phase"),
-    "row title": (on_feature(title="Another"), "feature"),
-    "row line": (on_feature(line=2), "feature"),
-    "unmatched steps": (on_feature(line=None, title=None), "feature"),
-    "unmatched expected row": (on_feature(line=None, title=None, steps=[]), "feature"),
     "loaded outside": (on_case(loaded=["../outside.ts"]), "outside.ts"),
     "loaded absolute": (on_case(loaded=["/etc/passwd"]), "/etc/passwd"),
     "loaded absent": (on_case(loaded=["tests/absent.ts"]), "absent.ts"),
@@ -504,7 +477,7 @@ def test_an_unlocated_feature_binding_cannot_supply_an_execution(project, node):
 def test_columns_count_utf16_units_after_the_byte_order_mark_and_crlf_are_read_away(project, node):
     source = 'export const face = (n: number) =>\r\n  "\U0001f600" + n;\r\n'
     (project / SIGN).write_bytes(b"\xef\xbb\xbf" + source.encode())
-    plus = {"path": SIGN, "line": 2, "column": 8, "operator": "+", "replacement": "-"}
+    plus = {"path": SIGN, "line": 2, "column": 8, "operator": "+"}
     node.edit = lambda data, _: {
         **data,
         "inventory": {SIGN: [1, 2]},

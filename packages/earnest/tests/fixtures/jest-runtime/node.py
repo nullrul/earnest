@@ -26,7 +26,7 @@ def matches(when, request):
 
 
 def feature(case, rows):
-    """Join a binding to the request's rendered row. An unknown row stays registered with no title or steps."""
+    """Run the steps of the request's rendered row. An unknown row stays registered and completes none."""
     binding = case["binding"]
     if binding is None:
         return None
@@ -35,9 +35,6 @@ def feature(case, rows):
     steps = row["steps"] if row else []
     return {
         **{key: binding[key] for key in keys},
-        "line": row["line"] if row else None,
-        "title": row["title"] if row else None,
-        "steps": steps,
         "completed": [step for step in steps if step not in binding["omit"]],
     }
 
@@ -69,7 +66,6 @@ def result(script, request):
     data = {
         "binding": request["binding"],
         "mutation": request["mutation"],
-        "versions": script["versions"],
         "failures": [],
         "inventory": script["inventory"],
         "cases": cases,
@@ -104,8 +100,6 @@ def spoil(kind, data, request):
         data.update(cases=[], inventory={}, failures=[{"file": request["tests"][0], "message": message}])
     elif kind == "binding":
         data["binding"] = "sha256:" + "0" * 64
-    elif kind == "versions":
-        data["versions"] = {**data["versions"], "jest": "30.99.0"}
     elif kind == "omitted":
         data["cases"] = []
     elif kind in {"skipped", "unrecognized"}:

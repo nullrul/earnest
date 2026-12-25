@@ -184,8 +184,8 @@ def three_changes(root, fake, survives):
     """Give both owners the same three changes on one line. survives says which ones their cases miss."""
     write(root, JEST_SIGN, SOURCE.replace("value < 0", TEXT))
     sites = [
-        {**CHANGE, "operator": operator, "replacement": other, "column": column}
-        for (operator, other), column in zip([("-", "+"), ("<", ">="), ("-", "+")], COLUMNS, strict=True)
+        {**CHANGE, "operator": operator, "column": column}
+        for operator, column in zip(["-", "<", "-"], COLUMNS, strict=True)
     ]
     for each in fake.original:
         each["sites"] = sites

@@ -199,7 +199,7 @@ def test_a_bridge_that_fails_on_a_change_explains_itself(project, node, stderr, 
 # [utest->earnest-req-4]
 def test_a_campaign_tries_every_operator_unless_asked_to_end_at_the_first_detection(project, node):
     write(project, SIGN, FILES[SIGN].replace("value < 0", "value < 0 || value > 9"))
-    above = {**BELOW, "column": 26, "operator": ">", "replacement": "<="}
+    above = {**BELOW, "column": 26, "operator": ">"}
     node.original[0]["sites"] = [dict(BELOW), above]
     node.changed = lambda row, _: {**row, **failure()}
     result = execute(project)
@@ -283,7 +283,6 @@ def test_an_unfinished_case_without_a_phase_or_message_is_still_explained(projec
 def test_packages_that_change_after_the_original_run_end_the_campaign(project, node):
     result = execute(project)
     install(project, NEWER)
-    node.edit = lambda data, _: {**data, "versions": NEWER}
     message = f"{ALONE}the installed packages changed after the original run"
     with pytest.raises(evidence.EvidenceError, match=exactly(message)):
         jest_runner.campaign(result, "shop-req-1", [NEGATIVE])

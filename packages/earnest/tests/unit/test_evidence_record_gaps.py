@@ -465,7 +465,6 @@ def test_a_result_is_bound_to_each_confirmed_mark_and_to_its_whole_file(files_re
     digest = "sha256:" + hashlib.sha256((repo / CORE).read_bytes()).hexdigest()
     assert held[REQ]["key"]["equivalents"] == [{"mark": MARK, "path": CORE, "digest": digest}]
     assert "equivalents" not in held[REQ_2]["key"]
-    assert evidence.keys(repo, index, held, equivalents=proof.equivalents)[REQ] == held[REQ]["key"]
 
 
 # [utest->earnest-req-62]
@@ -485,7 +484,7 @@ def test_lint_counts_a_malformed_list_of_marks_for_nothing(binding_history, rows
     held, lint = binding_history
     altered = {**held, REQ: {"result": "passed", "key": {**held[REQ]["key"], "equivalents": rows}}}
     traced = dict.fromkeys(held, "traced")
-    levels = evidence.evidenced(traced, altered, lint(altered), judged=False)
+    levels = evidence.evidenced(traced, altered, lint(altered))
     assert levels == {**traced, REQ_2: "evidenced"}
 
 
@@ -532,12 +531,13 @@ def test_lint_drops_a_result_whose_test_was_deleted_under_it(files_repo, monkeyp
     repo = files_repo(EVIDENCE)
     index = scanned(repo)
     region = {"type": "impl", "path": CORE, "first": 3, "last": 3, "text": "    return 1"}
-    recorded = {"requirements": {REQ: {"prompt": judge.PROMPT_HASH, "regions": [region]}}}
+    entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "regions": [region]}
+    recorded = {"requirements": {REQ: entry}}
     monkeypatch.setattr(evidence, "tool", lambda: TOOL)
     held = {REQ: {"result": "passed", "key": {"pool": {"files": []}}}}
-    assert set(evidence.keys(repo, index, held, recorded=recorded)) == {REQ}
+    assert set(evidence.keys(repo, index, held, recorded=recorded, version=3)) == {REQ}
     (repo / "tests/test_core.py").unlink()
-    assert evidence.keys(repo, index, held, recorded=recorded) == {}
+    assert evidence.keys(repo, index, held, recorded=recorded, version=3) == {}
 
 
 # [utest->earnest-req-5]

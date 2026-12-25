@@ -270,7 +270,7 @@ def test_a_multiline_operator_is_challenged_at_its_own_line(tmp_path, capsys):
     assert (check.result.code, check.result.levels) == (0, {FIRST: "evidenced"}), check.result.err
     assert check.outcomes(1) == {(FIRST, SOURCE, 8)}
     (request,) = check.changes
-    assert request["mutation"] == {"path": SOURCE, "line": 8, "column": 16, "operator": "+", "replacement": "-"}
+    assert request["mutation"] == {"path": SOURCE, "line": 8, "column": 16, "operator": "+"}
 
 
 @real_only
@@ -412,7 +412,7 @@ def test_a_source_that_does_not_parse_is_a_tool_error(tmp_path, capsys):
 
 
 # Only the scripted node can finish a run without a usable result.
-@pytest.mark.parametrize("kind", ["missing", "exit", "unreadable", "unrecognized", "versions"])
+@pytest.mark.parametrize("kind", ["missing", "exit", "unreadable", "unrecognized"])
 def test_an_unusable_original_result_is_a_tool_error(tmp_path, capsys, kind):
     project = done_project(tmp_path)
     previous = project.check(capsys).result.after
@@ -423,7 +423,7 @@ def test_an_unusable_original_result_is_a_tool_error(tmp_path, capsys, kind):
     assert len(check.originals) == 1
 
 
-@pytest.mark.parametrize("kind", ["binding", "versions", "aggregate", "location"])
+@pytest.mark.parametrize("kind", ["binding", "aggregate", "location"])
 def test_a_foreign_or_impossible_mutation_result_is_incomplete(tmp_path, capsys, kind):
     project = sign_project(tmp_path)
     previous = project.check(capsys).result.after

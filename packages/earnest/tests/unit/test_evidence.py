@@ -925,31 +925,10 @@ PASSED = {"key": {}, "result": "passed"}
 FAILED = {"key": {}, "result": "failed"}
 
 
-def test_with_a_model_a_judged_requirement_with_a_passed_entry_is_evidenced():
-    levels = {
-        "shop-req-1": "judged",
-        "shop-req-3": "judged",
-        "shop-req-4": "traced",
-        "shop-req-6": "untraced",
-    }
-    entries = {
-        "shop-req-1": PASSED,
-        "shop-req-3": FAILED,
-        "shop-req-4": PASSED,
-        "shop-req-6": PASSED,
-    }
-    assert evidence.evidenced(levels, entries, {req: {} for req in entries}, judged=True) == {
-        "shop-req-1": "evidenced",
-        "shop-req-3": "judged",
-        "shop-req-4": "traced",
-        "shop-req-6": "untraced",
-    }
-
-
-def test_with_no_model_a_traced_requirement_with_a_passed_entry_is_evidenced():
+def test_a_traced_requirement_with_a_passed_entry_is_evidenced():
     levels = {"shop-req-1": "traced", "shop-req-3": "traced", "shop-req-6": "untraced"}
     entries = {"shop-req-1": PASSED, "shop-req-3": FAILED, "shop-req-6": PASSED}
-    assert evidence.evidenced(levels, entries, {req: {} for req in entries}, judged=False) == {
+    assert evidence.evidenced(levels, entries, {req: {} for req in entries}) == {
         "shop-req-1": "evidenced",
         "shop-req-3": "traced",
         "shop-req-6": "untraced",
@@ -957,8 +936,8 @@ def test_with_no_model_a_traced_requirement_with_a_passed_entry_is_evidenced():
 
 
 def test_each_requirement_keeps_exactly_one_level():
-    levels = {"shop-req-1": "judged", "shop-req-3": "traced", "shop-req-4": "untraced"}
-    raised = evidence.evidenced(levels, dict.fromkeys(levels, PASSED), {req: {} for req in levels}, judged=True)
+    levels = {"shop-req-1": "traced", "shop-req-3": "judged", "shop-req-4": "untraced"}
+    raised = evidence.evidenced(levels, dict.fromkeys(levels, PASSED), {req: {} for req in levels})
     assert list(raised) == list(levels)
     assert all(level in reporter.LEVELS for level in raised.values())
 
@@ -1026,12 +1005,12 @@ def test_legacy_pass_matches_the_files_but_cannot_prove_test_detection(files_rep
     req = "shop-req-1"
     held = entries(repo, {req: "judged"}, proven(*KILLED))
     current = {req: held[req]["key"].copy()}
-    assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "evidenced"}
+    assert evidence.evidenced({req: "traced"}, held, current) == {req: "evidenced"}
     for legacy in ("test-failure-v1", *(f"linked-test-failure-v{number}" for number in range(1, 8))):
         held[req]["key"]["detection"] = legacy
-        assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
+        assert evidence.evidenced({req: "traced"}, held, current) == {req: "traced"}
     held[req]["key"].pop("detection", None)
-    assert evidence.evidenced({req: "traced"}, held, current, judged=False) == {req: "traced"}
+    assert evidence.evidenced({req: "traced"}, held, current) == {req: "traced"}
 
 
 STALE = {
@@ -1042,21 +1021,27 @@ STALE = {
 }
 
 
-@pytest.mark.parametrize("judged", [True, False], ids=["model", "no model"])
+MEASURED = (("src/pkg/core.py", 3), ("web/a.ts", 1))  # as `scanned` measures shop-req-1
+
+
+def rebuilt(repo, held, *places, index=None):
+    """Return the keys that lint rebuilds, with the first requirement measured at these saved lines."""
+    regions = [{"type": "impl", "path": path, "first": line, "last": line, "text": ""} for path, line in places]
+    entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "schema": judge.SCHEMA_HASH, "scope": "main"}
+    recorded = {"requirements": {"shop-req-1": {**entry, "scenario_ids": ["shop-scn-1"], "regions": regions}}}
+    return evidence.keys(repo, index or scanned(repo), held, recorded=recorded, version=reporter.VERSION)
+
+
 @pytest.mark.parametrize("stale", list(STALE))
 def test_an_entry_counts_only_under_the_key_of_the_current_work_tree_and_the_installed_mutmut(
-    files_repo, monkeypatch, stale, judged
+    files_repo, monkeypatch, stale
 ):
     repo = files_repo(EVIDENCE)
-    floor = "judged" if judged else "traced"
     held = entries(repo, {"shop-req-1": "judged"}, proven(*KILLED))
     assert held["shop-req-1"]["result"] == "passed"
 
     def level():
-        found = scanned(repo)
-        return evidence.evidenced({"shop-req-1": floor}, held, evidence.keys(repo, found, held), judged=judged)[
-            "shop-req-1"
-        ]
+        return evidence.evidenced({"shop-req-1": "traced"}, held, rebuilt(repo, held, *MEASURED))["shop-req-1"]
 
     monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
     assert level() == "evidenced"  # the key the run wrote matches the tree it ran on
@@ -1064,20 +1049,17 @@ def test_an_entry_counts_only_under_the_key_of_the_current_work_tree_and_the_ins
     text = (repo / path).read_text(encoding="utf-8")
     (repo / path).write_text(text.replace(old, new, 1) if old else text, encoding="utf-8")
     monkeypatch.setattr(evidence, "tool", lambda: name)
-    assert level() == floor
+    assert level() == "traced"
 
 
 def test_lint_rehashes_only_measured_ranges_and_current_tagged_tests(files_repo, monkeypatch):
     repo = files_repo(EVIDENCE)
     found = build_index(specs.read(repo), adapters.scan(repo))
-    region = {"type": "impl", "path": "src/pkg/core.py", "first": 3, "last": 3, "text": "    return 1"}
-    entry = {"prompt": judge.PROMPT_HASH, "regions": [region]}
     held = {"shop-req-1": {"result": "passed", "key": {"pool": {"files": []}}}}
-    recorded = {"requirements": {"shop-req-1": entry}}
     monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
 
     def keys():
-        return evidence.keys(repo, found, held, recorded=recorded)
+        return rebuilt(repo, held, ("src/pkg/core.py", 3), index=found)
 
     before = keys()
     assert before["shop-req-1"]["regions"] == evidence.region_hash(
@@ -1257,7 +1239,7 @@ def test_file_only_rehash_invalidates_every_requirement_after_an_edit_of_a_bindi
     repo, found = bound_cases
     held, lint = binding_history
     traced = dict.fromkeys(held, "traced")
-    assert evidence.evidenced(traced, held, lint(held), judged=False) == dict.fromkeys(held, "evidenced")
+    assert evidence.evidenced(traced, held, lint(held)) == dict.fromkeys(held, "evidenced")
     path = repo / source
     path.write_text(path.read_text() + "\n# edit\n")
     fresh = evidence._KeyInputs(repo, found, "mutmut 3.8.0").key(requirement(found, "shop-req-1"))
@@ -1267,7 +1249,7 @@ def test_file_only_rehash_invalidates_every_requirement_after_an_edit_of_a_bindi
     assert {**fresh, "bdd": old["bdd"], "pool": old["pool"]} == old
     now = lint(held)
     assert {**now["shop-req-2"], "pool": None} == {**held["shop-req-2"]["key"], "pool": None}
-    assert evidence.evidenced(traced, held, now, judged=False) == traced
+    assert evidence.evidenced(traced, held, now) == traced
 
 
 OTHER_TEST = "tests/test_other.py"
@@ -1298,7 +1280,7 @@ def test_a_change_to_any_linked_test_takes_the_evidence_of_every_requirement(bou
     text = (repo / path).read_text()
     assert old in text
     (repo / path).write_text(text.replace(old, new, 1))
-    levels = evidence.evidenced({own: "traced"}, held, lint(held, rescan=True), judged=False)
+    levels = evidence.evidenced({own: "traced"}, held, lint(held, rescan=True))
     assert levels == {own: "traced"}
 
 
@@ -1350,7 +1332,7 @@ def test_a_record_without_the_right_linked_tests_is_not_credited(bound_cases, bi
     ]
     for bad in forged:
         altered = {**held, owner: {"result": "passed", "key": bad}}
-        levels = evidence.evidenced({owner: "traced"}, altered, lint(altered), judged=False)
+        levels = evidence.evidenced({owner: "traced"}, altered, lint(altered))
         assert levels == {owner: "traced"}, bad
     fresh = {owner: held[owner]}
     malformed = {**held[owner], "key": {**key, "pool": []}}
@@ -1439,7 +1421,7 @@ def test_lint_never_opens_saved_paths_outside_the_current_python_inputs(
         # A step file that any entry names must be readable, since each result can rest on it.
         others = {"shop-req-2": held["shop-req-2"]["key"]} if source == "implementation" else {}
         assert keys == others, path
-        assert evidence.evidenced(dict.fromkeys(held, "traced"), altered, keys, judged=False) == {
+        assert evidence.evidenced(dict.fromkeys(held, "traced"), altered, keys) == {
             "shop-req-1": "traced",
             "shop-req-2": "evidenced" if others else "traced",
         }

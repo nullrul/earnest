@@ -14,7 +14,6 @@ from tests.jest_support import (
     BELOW_ZERO,
     CART,
     CART_CASES,
-    CHANGES,
     IMPORT_HELPER,
     IMPORT_SIGN,
     JEST_TEST,
@@ -140,7 +139,6 @@ def cart_detections(project, checked):
             "line": line,
             "column": site.column(project.root),
             "operator": site.operator,
-            "replacement": CHANGES[site.operator],
         }
 
 

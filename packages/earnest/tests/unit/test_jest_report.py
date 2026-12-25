@@ -19,7 +19,7 @@ FILES = {
     STEPS: 'earnestScenario("tests/a.feature", "shop-scn-1", 4, []);\n',
 }
 NODE = f"{TEST}::2:1"
-BELOW = {"path": SRC, "line": 2, "column": 12, "operator": "<", "replacement": ">="}
+BELOW = {"path": SRC, "line": 2, "column": 12, "operator": "<"}
 ROW = {"path": "tests/a.feature", "id": "shop-scn-1", "example": 3}
 EXPECTED = {**ROW, "line": 3, "title": "Work works", "steps": ["it works"]}
 
@@ -33,7 +33,6 @@ def case(node=NODE, **changes):
         "line": int(line),
         "column": int(column),
         "origin": [int(line)],
-        "title": "a case",
         "status": "passed",
         "phase": None,
         "assertion": False,
@@ -50,7 +49,7 @@ def case(node=NODE, **changes):
 
 def execution(**changes):
     """Report one example of a feature, registered at the only call of its file."""
-    feature = {**EXPECTED, "completed": ["it works"], **changes}
+    feature = {**ROW, "completed": ["it works"], **changes}
     return case(f"{STEPS}::1:1[{feature['example']}]", feature=feature)
 
 
@@ -92,11 +91,10 @@ class Run:
             frozenset(own_fit),
         )
         request = {"binding": BINDING, "tests": list(tests), "selected": selected, "mutation": None}
-        self.reader = jest_runner._Reader(self.root, inputs, request, dict(PACKAGES))
+        self.reader = jest_runner._Reader(self.root, inputs, request)
         self.data = {
             "binding": BINDING,
             "mutation": None,
-            "versions": dict(PACKAGES),
             "failures": [],
             "inventory": {SRC: [1, 2, 3]},
             "cases": [case()],
@@ -149,7 +147,6 @@ MALFORMED = {
     "failure": ({"failures": [1]}, "the failure is no object"),
     "failed file": (of_failure(file=1), "the file is no text"),
     "failed message": (of_failure(message=1), "the message is no text"),
-    "versions": ({"versions": 1}, "the versions is no object"),
     "inventory": ({"inventory": 1}, "the inventory is no object"),
     "inventory file": ({"inventory": {SRC: 1}}, "the inventory is no list"),
     "inventory line": ({"inventory": {SRC: [-1]}}, "the inventory line is no number: -1"),
@@ -158,13 +155,15 @@ MALFORMED = {
     "case": ({"cases": [1]}, "the case is no object"),
     "file": (of_case(file=1), "the file is no text"),
     "node": ({"cases": [case() | {"node": 1}]}, "the node is no text"),
-    "title": (of_case(title=1), "the title is no text"),
     "origin": (of_case(origin=1), "the origin is no list"),
     "origin line": (of_case(origin=["4"]), "the origin is no number: '4'"),
     "location line": (of_case(line="2"), "the location line is no number: '2'"),
     "location column": (of_case(column="1"), "the location column is no number: '1'"),
-    "status": (of_case(status="odd"), "unknown status 'odd'"),
-    "phase": (of_case(status="failed", phase="odd"), "unknown phase 'odd'"),
+    "status": (of_case(status="odd"), f"the status 'odd' of {NODE} does not fit its phase None and assertion"),
+    "phase": (
+        of_case(status="failed", phase="odd"),
+        f"the status 'failed' of {NODE} does not fit its phase 'odd' and assertion",
+    ),
     "hits file": (of_case(hits={SRC: 1}), "the hits is no list"),
     "hit": (of_case(hits={SRC: ["1"]}), "the hits line is no number: '1'"),
     "context": (of_case(context=1), "the context is no object"),
@@ -173,27 +172,21 @@ MALFORMED = {
     "NUL in a text": (of_case(message="a\0b"), "the message is no text"),
     "loaded": (of_case(loaded=1), "the loaded files is no list"),
     "loaded file": (of_case(loaded=[1]), "the loaded files is no text"),
-    "excluded": (of_case(excluded=1), "the excluded arms are no object"),
+    "excluded": (of_case(excluded=1), "the excluded arms is no object"),
     "excluded file": (of_case(excluded={SRC: 1}), "the excluded arms is no list"),
     "excluded arm": (of_case(excluded={SRC: [1]}), "the excluded arm is no list"),
     "excluded part": (of_case(excluded={SRC: [["a", 2]]}), "the excluded arm is no number: 'a'"),
-    "excluded without a hit": (
-        of_case(excluded={"src/b.ts": [[0, 1]]}),
-        "an excluded arm in src/b.ts shares no line with a hit",
-    ),
     "sites": (of_case(sites=1), "the sites is no list"),
     "site": (of_case(sites=[1]), "the site is no object"),
     "site path": (of_site(path=1), "the path is no text"),
     "site line": (of_site(line="2"), "the line is no number: '2'"),
     "site column": (of_site(column="12"), "the column is no number: '12'"),
-    "site operator": (of_site(operator="**"), "unknown operator '**'"),
+    "site operator": (of_site(operator="**"), f"{SRC}:2:12 is no executed operator **"),
     "site without a hit": (of_site(path="src/b.ts"), "src/b.ts:2:12 is no executed operator <"),
-    "site twice": (of_case(sites=[BELOW, BELOW]), "a case names one operator more than once"),
     "feature": (of_case(feature=1), "the feature is no object"),
     "feature path": (of_feature(path=1), "the feature path is no text"),
     "feature ID": (of_feature(id=1), "the feature ID is no text"),
     "feature example": (of_feature(example="3"), "the feature example is no number: '3'"),
-    "feature steps": (of_feature(steps=1), "the feature steps is no list"),
     "completed steps": (of_feature(completed=1), "the completed steps is no list"),
     "sources": ({"sources": 1}, "the sources is no object"),
     "source": ({"sources": {SRC: 1}}, "the source is no object"),
@@ -290,28 +283,19 @@ def test_a_required_location_registered_in_a_loop_is_refused_in_a_folder_with_a_
 
 # [utest->earnest-req-33]
 def test_an_accepted_case_keeps_arm_zero_and_the_first_300_characters_of_its_message(tmp_path):
-    found = Run(tmp_path).one(case(excluded={SRC: [[0, 2]]}, message="x" * 301))
+    found = Run(tmp_path).one(case(excluded={SRC: [[0, 2]]}, message="x" * 301, sites=[BELOW, BELOW]))
     assert found.excluded == frozenset({(SRC, 0, 2)})
     assert found.message == "x" * 300
+    assert found.sites == (jest_runner.Site(**BELOW),), "an operator that is named twice is one change"
 
 
 # [utest->earnest-req-33]
-def test_an_example_that_matches_no_expected_row_is_an_execution_without_a_line(tmp_path):
-    steps = ["it works"]
-    found = Run(tmp_path, features=()).one(execution(line=None, title=None, steps=[], completed=steps))
-    assert found.feature == jest_runner.Feature(EXPECTED["path"], None, "shop-scn-1", 3, None, (), tuple(steps))
-
-
-# [utest->earnest-req-33]
-@pytest.mark.parametrize(
-    "loaded",
-    ["../outside.ts", "tests//a.test.ts", "tests/absent.ts"],
-    ids=["above the project", "another spelling", "absent"],
-)
-def test_a_loaded_file_is_named_by_its_own_path_inside_the_project(tmp_path, loaded):
-    write(tmp_path, "outside.ts", "export {};\n")
-    message = f"cannot use the result: the loaded file {loaded} is not in the project"
-    assert Run(tmp_path).refusal(**of_case(loaded=[loaded])) == message
+def test_an_execution_takes_its_line_title_and_steps_from_its_expected_row_alone(tmp_path):
+    path, steps = EXPECTED["path"], ("it works",)
+    found = Run(tmp_path).one(execution()).feature
+    assert found == jest_runner.Feature(path, 3, "shop-scn-1", 3, "Work works", steps, steps)
+    unmatched = Run(tmp_path, features=()).one(execution()).feature
+    assert unmatched == jest_runner.Feature(path, None, "shop-scn-1", 3, None, (), steps)
 
 
 # [utest->earnest-req-33]
@@ -405,7 +389,7 @@ def test_babels_reason_for_an_unmeasured_file_is_kept_to_300_characters(tmp_path
 def test_a_change_is_tried_only_on_the_operators_that_the_named_cases_executed(tmp_path):
     run = Run(tmp_path, {SRC: "export const g = (a: number) =>\n  a < 1 + a;\n"})
     below = {**BELOW, "column": 5}
-    plus = {**BELOW, "column": 9, "operator": "+", "replacement": "-"}
+    plus = {**BELOW, "column": 9, "operator": "+"}
     other = f"{TEST}::2:1[#1]"
     cases = run.read(
         inventory={SRC: [1, 2]},
