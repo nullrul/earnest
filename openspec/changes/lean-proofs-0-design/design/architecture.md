@@ -386,8 +386,9 @@ of forbidden words misses the next one, such as `csimp`, and a macro can hide an
 ### D8
 
 For each answer Earnest makes a private copy of the project, replaces that one output with the next different output of the same
-file, and runs only the requirement's own linked cases. At least one of them must fail in its body because an assertion
-failed. If pytest and Jest both hold linked cases, this must happen in each, or a compared Python function could hide an
+file, and runs only the requirement's own linked cases. It picks them, and reads their results, by test function in pytest and by
+file and position in Jest, never by case name, because a name built from the file changes with the swapped answer. At least
+one of them must fail in its body because an assertion failed. If pytest and Jest both hold linked cases, this must happen in each, or a compared Python function could hide an
 uncompared TypeScript one. The same cases also run with the untouched file before the first and after the last swap, and must pass both
 times. So a list of N inputs costs N + 2 runs in each of the two that is used.
 
