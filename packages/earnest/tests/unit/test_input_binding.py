@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from earnest import evidence
+from earnest import evidence, judge, reporter
 from tests.judge_support import REQ_ID, TAGGED, files_index
 from tests.sarif import write
 from tests.spec_text import HEAD, SPEC, requirement
@@ -149,25 +149,30 @@ def test_the_specs_of_the_selected_change_bind_its_run_even_in_a_folder_named_bu
 
 
 def saved(root: Path):
-    """Return the index of a small project, and a passed result under each requirement's current key."""
+    """Return the index of a small project, a passed result under its current key, and lint's rebuild of that key."""
     index = files_index(root, TAGGED)
-    current = evidence.keys(root, index, {REQ: {}})
-    return index, {REQ: {"result": "passed", "key": current[REQ]}}
+    region = {"type": "impl", "path": "src/a.py", "first": 4, "last": 5, "text": ""}
+    entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "schema": judge.SCHEMA_HASH, "scope": "main"}
+    recorded = {"requirements": {REQ: {**entry, "scenario_ids": ["shop-scn-1"], "regions": [region]}}}
+
+    def current(held):
+        return evidence.keys(root, index, held, recorded=recorded, version=reporter.VERSION)
+
+    first = current({REQ: {"key": {"pool": {"files": []}}}})
+    return {REQ: {"result": "passed", "key": first[REQ]}}, current
 
 
 # [utest->earnest-req-5]
 def test_a_passed_result_counts_until_the_code_that_it_covers_changes(tmp_path):
-    index, held = saved(tmp_path)
-    levels = {REQ: "judged"}
-    assert evidence.evidenced(levels, held, evidence.keys(tmp_path, index, held), judged=True) == {REQ: "evidenced"}
+    held, current = saved(tmp_path)
+    levels = {REQ: "traced"}
+    assert evidence.evidenced(levels, held, current(held)) == {REQ: "evidenced"}
     write(tmp_path, "src/a.py", TAGGED["src/a.py"].replace("return 1", "return 3"))
-    assert evidence.evidenced(levels, held, evidence.keys(tmp_path, index, held), judged=True) == levels
+    assert evidence.evidenced(levels, held, current(held)) == levels
 
 
 # [utest->earnest-req-5]
-@pytest.mark.parametrize("judged", [True, False], ids=["check", "lint"])
-def test_only_a_passed_result_under_the_current_key_raises_a_requirement_at_the_level_it_needs(judged):
-    floor, other = ("judged", "traced") if judged else ("traced", "judged")
+def test_only_a_passed_result_under_the_current_key_raises_a_traced_requirement():
     passed = {"result": "passed", "key": {"code": "now"}}
     held = {
         "shop-req-1": passed,
@@ -176,6 +181,6 @@ def test_only_a_passed_result_under_the_current_key_raises_a_requirement_at_the_
         "shop-req-4": passed,
         "shop-req-5": passed,
     }
-    levels = dict.fromkeys(held, floor) | {"shop-req-4": other, "shop-req-6": floor}
+    levels = dict.fromkeys(held, "traced") | {"shop-req-4": "judged", "shop-req-6": "traced"}
     current = {req: {"code": "now"} for req in levels if req != "shop-req-5"}
-    assert evidence.evidenced(levels, held, current, judged=judged) == levels | {"shop-req-1": "evidenced"}
+    assert evidence.evidenced(levels, held, current) == levels | {"shop-req-1": "evidenced"}

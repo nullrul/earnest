@@ -202,7 +202,7 @@ def test_lint_requires_the_active_scope_on_both_history_slots(previews):
         assert keys == ({REQ: fresh[REQ]["key"]} if scope == FIRST else {})
         for key in (fresh[REQ]["key"], main_key, {**main_key, "scope": SECOND}):
             history = {REQ: {"result": "passed", "key": key}}
-            levels = evidence.evidenced(structural.traced(found), history, keys, judged=False)
+            levels = evidence.evidenced(structural.traced(found), history, keys)
             assert levels[REQ] == ("evidenced" if scope == FIRST and key == fresh[REQ]["key"] else "traced")
     legacy = {key: value for key, value in entry.items() if key not in {"scope", "schema", "scenario_ids"}}
     for version in (None, 3):

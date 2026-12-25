@@ -2156,19 +2156,18 @@ def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int |
     return code
 
 
-def keys(  # noqa: PLR0913 - what the record or the check adds is optional and passed by name
+def keys(
     root: Path,
     index: Index,
     held: Mapping[str, Any],
     *,
-    recorded: Mapping[str, Any] | None = None,
+    recorded: Mapping[str, Any],
     version: int | None = None,
-    equivalents: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, dict[str, object]]:
-    """Rehash current files at measured locations. Only a raw version 3 slot can omit the record version.
+    """Rehash current files at the measured locations of the saved evidence, for lint.
 
-    A check gives the equivalents that it confirmed. For lint, with `recorded`, held is the saved evidence, and a
-    recorded mark stands while its mark and answer do.
+    recorded is the judge's slot, and only a raw version 3 slot can omit the record version. A recorded mark stands
+    while its mark and answer do.
     """
     if not held:
         return {}
@@ -2178,10 +2177,6 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
     for item in index.defined.values():
         req = str(item.id)
         if req not in held:
-            continue
-        if recorded is None:
-            if source.name is not None or _owned_jest_nodes(index, item):
-                current[req] = source.marked(source.key(item), (equivalents or {}).get(req, {}))
             continue
         # A stale or malformed claim affects this owner only. Never fall back to a live measurement in lint.
         try:  # only reads saved data: a bug in computing the key must not pass as a stale claim
@@ -2262,22 +2257,17 @@ def evidenced(
     levels: Mapping[str, str],
     held: Mapping[str, Mapping[str, object]],
     current: Mapping[str, Mapping[str, object]],
-    *,
-    judged: bool,
 ) -> dict[str, str]:
-    """Return the levels with each requirement raised to evidenced whose entry is `passed` under its current key.
+    """Return lint's levels with each traced requirement raised to evidenced whose entry passed under its current key.
 
     current gives each requirement's key in the work tree, as `keys` does; an entry under any other key is stale.
-    With `judged`, as in `earnest check`, a requirement must be judged; without it, as in `earnest lint`, traced.
-    Only a judged requirement gets a `passed` entry.
     """
-    floor = "judged" if judged else "traced"
 
     def counts(req: str) -> bool:
         entry = held.get(req, {})
         return entry.get("result") == "passed" and req in current and entry.get("key") == current[req]
 
-    return {req: "evidenced" if level == floor and counts(req) else level for req, level in levels.items()}
+    return {req: "evidenced" if level == "traced" and counts(req) else level for req, level in levels.items()}
 
 
 def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
