@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -42,6 +43,7 @@ _PROJECT = {
 }
 _STEPS = ("resolve_dependencies", "build_solution", "export_solution", "compare_statements", "check_axioms")
 _SKIPPED = ("build_challenge", "export_challenge")  # the rule comes from the export
+_HIDDEN = ("/home", "/root", "/run", "/tmp", "/var")  # noqa: S108 - hidden from a model
 _KERNELS = ("Lean default", "Lean paranoid", "lean4lean", "nanoda", "con-ron", "con-leche")
 
 
@@ -60,6 +62,12 @@ class Proved(NamedTuple):
     models: list[Model]
     findings: list[Finding]
     stopped: bool
+
+
+class _Lean(NamedTuple):
+    bin: Path
+    bwrap: str
+    covers: list[str]
 
 
 class _Rejected(Exception):  # noqa: N818 - a verdict and no fault of the check
@@ -113,19 +121,22 @@ def prove(root: Path, index: Index) -> Proved:
     """Have Lean compute the answers of each model in scope and judge its proof. Without a proof folder, start nothing."""
     folders = _folders(root, (Path(test_folder(root)) / "proofs").as_posix(), index)
     complete = {folder: item for folder, item in folders.items() if not _missing(root / folder)}
-    tools = _tools() if complete else {}
-    models, findings = [], []
+    models: list[Model] = []
+    findings: list[Finding] = []
+    if not complete:
+        return Proved(models, findings, stopped=bool(folders))
+    files = {folder: {name: (root / folder / name).read_bytes() for name in (MODEL, PROOF)} for folder in complete}
+    lean = _lean(root)
     for folder, item in complete.items():
         try:
-            with PrivateFolder("proof-") as private, PrivateFolder("proof-") as project:
-                found = _answers(tools, root / folder, Path(private), item)
-                text = _text(Path(private))  # the text that Lean read, not a later edit
-                _compare(tools, root, root / folder, Path(private), Path(project))
+            with PrivateFolder("proof-") as library, PrivateFolder("proof-") as project:
+                found = _answers(lean, files[folder][MODEL], Path(library).resolve(), item)
+                _compare(lean, files[folder], Path(library), Path(project))
         except _Rejected as rejected:
             name, reason = rejected.args
             findings.append(_failed(f"{folder}/{name}", 1, str(item.id), reason))
             continue
-        models.append(Model(item, f"{folder}/{MODEL}", text, found["answers"]))
+        models.append(Model(item, f"{folder}/{MODEL}", files[folder][MODEL].decode(errors="replace"), found["answers"]))
         unnamed = set(item.scenario_ids) - set(found["scenarios"])
         advice = f" has no example in {folder}/{MODEL}: add an example with this ID, its input and its result"
         scenarios = [each for each in index.defined.values() if str(each.id) in unnamed]
@@ -158,15 +169,39 @@ def _run(command: list[str], folder: Path, **extra: str) -> CompletedProcess[byt
     return _process(command, folder, kept | extra)
 
 
+def _quoted(text: str) -> str:
+    return "\n  | ".join(escaped(line) for line in text.strip().splitlines())
+
+
 def _said(done: CompletedProcess[bytes] | None) -> str:
     if done is None:
         return f"it did not finish within {RUN_TIMEOUT} seconds"
-    return (done.stdout + done.stderr).decode(errors="replace").strip() or f"it ended with exit code {done.returncode}"
+    return _quoted((done.stdout + done.stderr).decode(errors="replace")) or f"it ended with exit code {done.returncode}"
 
 
-def _tools() -> dict[str, str]:
+def _blocked(said: str) -> EvidenceError:
+    return EvidenceError(
+        f"proof: Lean's sandbox did not start, so the proof was not checked: {said}\nUbuntu 24.04 needs an AppArmor"
+        " profile for `bwrap`, which root loads once: see the README"
+    )
+
+
+def _covers(root: Path) -> list[str]:
+    home = Path(os.environ.get("HOME") or root)
+    covers = [str(each.resolve()) for each in (root, home) if each.is_dir()]
+    for cover in covers:
+        if Path("/usr").is_relative_to(cover):
+            raise EvidenceError(
+                f"proof: the sandbox hides the project root and the folder that `HOME` names, but `{cover}` holds the"
+                " system: move the project, or set `HOME` to another folder"
+            )
+    return covers
+
+
+def _lean(root: Path) -> _Lean:
     if os.geteuid() == 0:
         raise EvidenceError("proof: root cannot check a proof: run `earnest check` as another user")
+    covers = _covers(root)
     tools = {}
     for name in ("lean", "git", "bwrap"):
         if (path := shutil.which(name)) is None:
@@ -174,60 +209,93 @@ def _tools() -> dict[str, str]:
                 f"proof: a proof folder needs Lean {VERSION}, `git` and `bwrap`: `{name}` is not on PATH"
             )
         tools[name] = str(Path(path).absolute())
+    elan = {name: value for name, value in os.environ.items() if name == "ELAN_HOME"}
     with PrivateFolder("proof-") as empty:  # where no `lean-toolchain` file selects another release
-        version, prefix = (_run([tools["lean"], flag], Path(empty)) for flag in ("--version", "--print-prefix"))
+        version, prefix = (_run([tools["lean"], flag], Path(empty), **elan) for flag in ("--version", "--print-prefix"))
     if not _said(version).startswith(f"Lean (version {VERSION},"):
         raise EvidenceError(f"proof: a proof folder needs Lean {VERSION}, and `lean --version` says: {_said(version)}")
+    lean = _Lean(Path(_said(prefix)).resolve() / "bin", tools["bwrap"], covers)
     for name in ("lean", "leanexport", "lake"):
-        tools[name] = f"{_said(prefix)}/bin/{name}"
-        if not Path(tools[name]).is_file():
-            raise EvidenceError(f"proof: this Lean has no comparator, because {tools[name]} is missing")
-    return tools
+        if not (lean.bin / name).is_file():
+            raise EvidenceError(f"proof: this Lean has no comparator, because {lean.bin / name} is missing")
+    return lean
 
 
-def _answers(tools: Mapping[str, str], source: Path, private: Path, item: Item) -> dict[str, Any]:
-    """Return what `rule.lean` printed, and leave the exported rule in `private`."""
-    shutil.copyfile(source / MODEL, private / MODEL)
-    built = _run([tools["lean"], "-o", "Model.olean", MODEL], private)
-    if built is None or built.returncode:
+def _own_file(path: Path) -> bytes | None:
+    try:
+        with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
+            return file.read() if stat.S_ISREG(os.fstat(file.fileno()).st_mode) else None
+    except OSError:
+        return None
+
+
+def _boxed(
+    lean: _Lean, library: Path, command: list[str], files: Mapping[str, bytes], keep: str = ""
+) -> CompletedProcess[bytes] | None:
+    """Run a program of Lean where it can write only a throwaway folder, and copy the file to keep into the library."""
+    with PrivateFolder("proof-") as private:
+        box = Path(private).resolve()
+        for name, data in files.items():
+            (box / name).write_bytes(data)
+        hidden = [str(Path(each).resolve()) for each in _HIDDEN if Path(each).is_dir()]
+        prefix = str(lean.bin.parent)
+        sandbox = [
+            *(lean.bwrap, "--unshare-all", "--die-with-parent", "--new-session"),
+            *("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"),
+            *(each for cover in (*hidden, *lean.covers) for each in ("--tmpfs", cover)),
+            *("--ro-bind", prefix, prefix, "--ro-bind", str(library), str(library)),
+            *("--bind", str(box), str(box), "--chdir", str(box)),
+        ]
+        program = [str(lean.bin / command[0]), *command[1:]]
+        done = _run([*sandbox, *program], box, PATH=str(lean.bin), LEAN_PATH=str(library))
+        if done and done.returncode and done.stderr.startswith(b"bwrap: "):
+            raise _blocked(_said(done))
+        if keep and done and not done.returncode and (kept := _own_file(box / keep)) is not None:
+            (library / keep).write_bytes(kept)
+    return done
+
+
+def _answers(lean: _Lean, model: bytes, library: Path, item: Item) -> dict[str, Any]:
+    """Return what `rule.lean` printed, and leave the exported rule in `library`."""
+    built = _boxed(lean, library, ["lean", "-o", "Model.olean", MODEL], {MODEL: model}, "Model.olean")
+    if not (library / "Model.olean").exists():
         raise _Rejected(MODEL, f"its model does not compile: {_said(built)}")
-    rule = str(Path(__file__).with_name("rule.lean"))
-    done = _run([tools["lean"], "--run", rule], private, LEAN_PATH=str(private))
+    rule = {"rule.lean": Path(__file__).with_name("rule.lean").read_bytes()}
+    done = _boxed(lean, library, ["lean", "--run", "rule.lean"], rule, "Challenge.olean")
     try:  # `json` also refuses a number of more than 4300 digits
         found: dict[str, Any] = json.loads(done.stdout if done and not done.returncode else b"")
     except ValueError:
         raise _Rejected(MODEL, f"Lean gave no usable answer for its model, so simplify it: {_said(done)}") from None
     if "error" in found:
-        raise _Rejected(MODEL, found["error"])
+        raise _Rejected(MODEL, _quoted(found["error"]))
     if foreign := sorted(set(found["scenarios"]) - set(item.scenario_ids)):
-        raise _Rejected(MODEL, f"an example names `{foreign[0]}`: name a scenario of `{item.id}`")
-    exported = _run([tools["leanexport"], "Challenge", "--", *_EXPORTED.split()], private, LEAN_PATH=str(private))
+        raise _Rejected(MODEL, f"an example names `{escaped(foreign[0])}`: name a scenario of `{item.id}`")
+    exported = _boxed(lean, library, ["leanexport", "Challenge", "--", *_EXPORTED.split()], {})
     if exported is None or exported.returncode:
         raise EvidenceError(f"proof: the rule of `{item.id}` was not exported, so not checked: {_said(exported)}")
-    (private / "challenge.ndjson").write_bytes(exported.stdout)
+    (library / "challenge.ndjson").write_bytes(exported.stdout)
     return found
 
 
-def _wrapper(root: Path, bwrap: str) -> str:
+def _wrapper(lean: _Lean) -> str:
     """Return a `bwrap` that also covers the project and `HOME`."""
     # Right behind the comparator's first mount, of the whole system: its later mounts still lie on top
-    home = Path(os.environ.get("HOME") or root)
-    covers = [f"--tmpfs {shlex.quote(str(each.resolve()))}" for each in (root, home) if each.is_dir()]
+    covers = " ".join(f"--tmpfs {shlex.quote(cover)}" for cover in lean.covers)
     return (
         '#!/bin/sh\nif [ "$1 $2 $3" != "--ro-bind / /" ]; then\n'
         '  echo "bwrap: Earnest cannot cover the project, because the arguments differ" >&2\n  exit 1\nfi\n'
-        f'shift 3\nexec {shlex.quote(bwrap)} --ro-bind / / {" ".join(covers)} "$@"\n'
+        f'shift 3\nexec {shlex.quote(lean.bwrap)} --ro-bind / / {covers} "$@"\n'
     )
 
 
-def _compare(tools: Mapping[str, str], root: Path, source: Path, private: Path, project: Path) -> None:
-    for name in (MODEL, PROOF):
-        shutil.copyfile(source / name, project / name)
-    for name, text in {**_PROJECT, "bwrap": _wrapper(root, tools["bwrap"])}.items():
+def _compare(lean: _Lean, files: Mapping[str, bytes], library: Path, project: Path) -> None:
+    for name, data in files.items():
+        (project / name).write_bytes(data)
+    for name, text in {**_PROJECT, "bwrap": _wrapper(lean)}.items():
         (project / name).write_text(text, encoding="utf-8")
     (project / "bwrap").chmod(0o700)
-    rule = f"--challenge-from-export={private / 'challenge.ndjson'}"
-    command = [tools["lake"], "comparator", "--paranoid", "--json", rule]
+    rule = f"--challenge-from-export={library / 'challenge.ndjson'}"
+    command = [str(lean.bin / "lake"), "comparator", "--paranoid", "--json", rule]
     if reason := _rejection(_run(command, project, COMPARATOR_BWRAP=str(project / "bwrap"))):
         raise _Rejected(PROOF, reason)
 
@@ -249,14 +317,12 @@ def _rejection(done: CompletedProcess[bytes] | None) -> str:
         if verdict == (0, "accepted") and not failed:
             return ""
         if verdict == (1, "failure") and steps[failed[0]]["judgement"] == "failure":
-            said = "\n".join(text for part in steps[failed[0]]["output"].values() for text in part.values()).strip()
+            output = "\n".join(text for part in steps[failed[0]]["output"].values() for text in part.values())
+            said = _quoted(output)
             # only the first step has the network, so a system can also refuse the sandbox of a later one
             if failed[0] != _STEPS[0] and not said.startswith("bwrap: "):
                 return f"Lean's comparator rejected the proof at the step `{failed[0]}`: {said}"
-            raise EvidenceError(
-                f"proof: Lean's sandbox did not start, so the proof was not checked: {said}\nUbuntu 24.04 needs an AppArmor"
-                " profile for `bwrap`, which root loads once: see the README"
-            )
+            raise _blocked(said)
     except (ValueError, LookupError, TypeError, AttributeError):
         pass
     raise EvidenceError(f"proof: Lean's comparator gave no usable report, so the proof was not checked: {_said(done)}")
