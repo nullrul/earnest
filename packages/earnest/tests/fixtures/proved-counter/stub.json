@@ -1,0 +1,19 @@
+{
+  "shop-req-12": {
+    "implemented": {
+      "result": "satisfied",
+      "reasoning": "It subtracts and stops at zero.",
+      "location": { "file": "src/counter.py", "line": 2 }
+    },
+    "tested": {
+      "result": "satisfied",
+      "reasoning": "It asserts both scenarios.",
+      "location": { "file": "tests/test_counter.py", "line": 6 }
+    },
+    "model": {
+      "result": "satisfied",
+      "reasoning": "The rule states both scenarios.",
+      "location": { "file": "proofs/shop-req-12/Model.lean", "line": 6 }
+    }
+  }
+}
