@@ -280,14 +280,16 @@ def _refuse_symlink(root: Path) -> None:
             raise OSError(msg)
 
 
-def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            msg = "duplicate JSON key"
-            raise ValueError(msg)
-        result[key] = value
-    return result
+def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Return a JSON object of pairs. A repeated key, of which json.loads keeps the last, raises ValueError.
+
+    The message names no key, because the keys of a saved record can be private.
+    """
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        message = "an object names a key more than once"
+        raise ValueError(message)
+    return found
 
 
 def read_record(root: Path, scope: str = "main") -> Record:
@@ -305,7 +307,7 @@ def read_record(root: Path, scope: str = "main") -> Record:
 def _history(root: Path) -> dict[str, Record]:
     _refuse_symlink(root)
     try:
-        return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=_unique_object))
+        return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=unique))
     except FileNotFoundError:
         return {"main": Record()}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError

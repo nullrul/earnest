@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Never
 
-from earnest.index import unique
+from earnest.reporter import unique
 
 
 if TYPE_CHECKING:

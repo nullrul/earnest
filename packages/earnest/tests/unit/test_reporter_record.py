@@ -98,7 +98,7 @@ def test_reading_without_a_selection_gives_main_and_nothing_of_a_change(tmp_path
     [
         pytest.param(
             '{"version": 4, "judge": {}, "evidence": {"shop-req-1": {}, "shop-req-1": {}}}',
-            "ValueError: duplicate JSON key",
+            "ValueError: an object names a key more than once",
             id="a key written twice",
         ),
         pytest.param([], f"TypeError: {NOT_A_RECORD}", id="no object"),
