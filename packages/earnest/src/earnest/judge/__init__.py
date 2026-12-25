@@ -150,12 +150,10 @@ class Stub:
         found: object = self.answers.get(subject, {})
         for key in question:
             if not isinstance(found, dict) or key not in found:
-                msg = f"the stub model's file holds no answer to `{subject}` {' '.join(question)}"
-                raise JudgeError(msg)
+                raise JudgeError(f"the stub model's file holds no answer to `{subject}` {' '.join(question)}")
             found = found[key]
         if (answer := read(found)) is None:
-            msg = f"the stub model's file holds a malformed answer to `{subject}` {' '.join(question)}"
-            raise JudgeError(msg)
+            raise JudgeError(f"the stub model's file holds a malformed answer to `{subject}` {' '.join(question)}")
         return answer
 
 
@@ -197,8 +195,7 @@ def load_model(value: str | None) -> _Judge:
     kind, _, path = (value or "").partition(":")
     if kind == "stub" and path:
         return _read_stub(Path(path))
-    msg = "set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>"
-    raise JudgeError(msg)
+    raise JudgeError("set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>")
 
 
 _LEGACY_VERSION = 3
@@ -268,42 +265,37 @@ def _read_stub(path: Path) -> Stub:
         data = path.read_bytes()
         return Stub("stub:" + digest(data), _answers(json.loads(data, object_pairs_hook=_unique)))
     except OSError as error:
-        msg = f"the stub model's file cannot be read: {error}"
-        raise JudgeError(msg) from error
+        raise JudgeError(f"the stub model's file cannot be read: {error}") from error
     except (ValueError, TypeError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
-        msg = f"the stub model's file {path} is not an object of canned verdicts: {error}"
-        raise JudgeError(msg) from error
+        raise JudgeError(f"the stub model's file {path} is not an object of canned verdicts: {error}") from error
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     """Return the object of pairs; a key named twice raises, as json.loads would keep only the last."""
     if twice := sorted(key for key, count in Counter(key for key, _ in pairs).items() if count > 1):
-        msg = f"it names {', '.join(map(escaped, twice))} more than once"
-        raise ValueError(msg)
+        raise ValueError(f"it names {', '.join(map(escaped, twice))} more than once")
     return dict(pairs)
 
 
 def _answers(data: object) -> dict[str, dict[str, object]]:
     """Return the file's object, once its shape and each verdict and change answer in it are checked."""
     if not isinstance(data, dict):
-        msg = "the file is not a JSON object"
-        raise TypeError(msg)
+        raise TypeError("the file is not a JSON object")
     for asked in data.values():
         if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable"}:
             names = ", ".join(QUESTIONS)
-            msg = f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
-            raise TypeError(msg)
+            raise TypeError(
+                f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
+            )
         for kind in QUESTIONS:
             if kind in asked and claude_code.validated_verdict(asked[kind], None) is None:
                 msg = f"an answer has a result of {' or '.join(claude_code.RESULTS)}, a reasoning and a location of"
                 msg += f" a file and a line from 1, not {asked[kind]!r}"
                 raise TypeError(msg)
         if asked.get("change", "yes") not in ("yes", "no"):
-            msg = f"the answer to the change question is yes or no, not {asked['change']!r}"
-            raise TypeError(msg)
+            raise TypeError(f"the answer to the change question is yes or no, not {asked['change']!r}")
         if not isinstance(asked.get("equivalent", {}), dict):
-            msg = f"equivalent maps fingerprints to answers, not {asked['equivalent']!r}"
-            raise TypeError(msg)
+            raise TypeError(f"equivalent maps fingerprints to answers, not {asked['equivalent']!r}")
     return data
 
 

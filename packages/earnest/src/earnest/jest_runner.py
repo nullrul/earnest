@@ -9,7 +9,7 @@ import tempfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from earnest import adapters, evidence  # evidence imports this module too, so neither may use the other on import
@@ -135,11 +135,6 @@ class Result:
     sources: Mapping[str, evidence.Source]  # every production file, from the original run alone
 
 
-def _stop(message: str) -> NoReturn:
-    msg = f"jest: {message}"
-    raise evidence.EvidenceError(msg)
-
-
 def identity(project: Path) -> dict[str, str]:
     """Read the installed version of each package from its manifest, starting no process.
 
@@ -152,15 +147,15 @@ def identity(project: Path) -> dict[str, str]:
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            _stop(f"{name} is not installed in the project's node_modules")
+            raise evidence.EvidenceError(f"jest: {name} is not installed in the project's node_modules")  # noqa: B904
         except (OSError, ValueError, RecursionError) as error:
-            _stop(f"cannot read {name}'s package.json: {error}")
+            raise evidence.EvidenceError(f"jest: cannot read {name}'s package.json: {error}")  # noqa: B904
         found = data.get("version") if isinstance(data, dict) and data.get("name") == name else None
         match = _VERSION.fullmatch(found) if isinstance(found, str) else None
         if match is None:
-            _stop(f"cannot read the name and version in {name}'s package.json")
+            raise evidence.EvidenceError(f"jest: cannot read the name and version in {name}'s package.json")
         if int(match[1]) != major:
-            _stop(f"{name} {match[0]} is not {name} {major}, which Earnest supports")
+            raise evidence.EvidenceError(f"jest: {name} {match[0]} is not {name} {major}, which Earnest supports")
         versions[name] = match[0]
     return versions
 
@@ -168,7 +163,7 @@ def identity(project: Path) -> dict[str, str]:
 def _node() -> str:
     found = shutil.which("node")
     if found is None:
-        _stop("node is not installed, and the TypeScript tests need it")
+        raise evidence.EvidenceError("jest: node is not installed, and the TypeScript tests need it")
     return found
 
 
@@ -298,7 +293,7 @@ def run(
         _launch([program, str(_BRIDGE), str(file)], copy.resolve())
         cases = reader.read(output)
     if identity(inputs.project) != versions:
-        _stop("the installed packages changed during the run")
+        raise evidence.EvidenceError("jest: the installed packages changed during the run")
     return Result(inputs, versions, cases, reader.sources)
 
 
@@ -306,12 +301,12 @@ def _launch(command: list[str], root: Path) -> None:
     try:
         done = evidence._process(command, root, _environment())
     except OSError as error:
-        _stop(f"cannot start node: {error}")
+        raise evidence.EvidenceError(f"jest: cannot start node: {error}")  # noqa: B904
     if done is None:
-        _stop(f"the run timed out after {evidence.RUN_TIMEOUT} s")
+        raise evidence.EvidenceError(f"jest: the run timed out after {evidence.RUN_TIMEOUT} s")
     if done.returncode != 0:
         reason = done.stderr.decode(errors="replace").strip()[-1000:]
-        _stop(f"the bridge exited {done.returncode}: {reason or 'it gave no reason'}")
+        raise evidence.EvidenceError(f"jest: the bridge exited {done.returncode}: {reason or 'it gave no reason'}")
 
 
 _RESULT = frozenset({"binding", "mutation", "failures", "inventory", "cases"})
@@ -328,25 +323,21 @@ _UNMEASURED = "the result has no individual measurements, and suite totals canno
 
 def _object(value: object, what: str, keys: frozenset[str] | None = None) -> dict[str, Any]:
     if not isinstance(value, dict):
-        msg = f"the {what} is no object"
-        raise ValueError(msg)  # noqa: TRY004 - read() reports every malformed value alike
+        raise ValueError(f"the {what} is no object")  # noqa: TRY004 - read() reports every malformed value alike
     if keys is not None and value.keys() != keys:
-        msg = f"the {what} has missing or unknown keys: {', '.join(sorted(value.keys() ^ keys))}"
-        raise ValueError(msg)
+        raise ValueError(f"the {what} has missing or unknown keys: {', '.join(sorted(value.keys() ^ keys))}")
     return value
 
 
 def _list(value: object, what: str) -> list[object]:
     if not isinstance(value, list):
-        msg = f"the {what} is no list"
-        raise ValueError(msg)  # noqa: TRY004
+        raise ValueError(f"the {what} is no list")  # noqa: TRY004
     return value
 
 
 def _text(value: object, what: str) -> str:
     if not isinstance(value, str) or "\0" in value:
-        msg = f"the {what} is no text"
-        raise ValueError(msg)
+        raise ValueError(f"the {what} is no text")
     return value
 
 
@@ -356,8 +347,7 @@ def _texts(value: object, what: str) -> tuple[str, ...]:
 
 def _number(value: object, what: str) -> int:
     if type(value) is not int or value < 0:
-        msg = f"the {what} is no number: {value!r:.40}"
-        raise ValueError(msg)
+        raise ValueError(f"the {what} is no number: {value!r:.40}")
     return value
 
 
@@ -381,31 +371,33 @@ class _Reader:
             text = output.read_text(encoding="utf-8")
             data = json.loads(text, object_pairs_hook=unique)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
-            _stop(f"the bridge wrote no readable result: {type(error).__name__}")
+            raise evidence.EvidenceError(f"jest: the bridge wrote no readable result: {type(error).__name__}")  # noqa: B904
         except ValueError as error:
-            _stop(f"cannot read the result: {error}")
+            raise evidence.EvidenceError(f"jest: cannot read the result: {error}")  # noqa: B904
         try:
             return self.result(data)
         except ValueError as error:
-            _stop(f"cannot use the result: {error}")
+            raise evidence.EvidenceError(f"jest: cannot use the result: {error}")  # noqa: B904
 
     def result(self, data: object) -> tuple[Case, ...]:
         """Check whose result it is before what it says, so that a stale one is named as such."""
         if isinstance(data, dict):
             if data.get("binding") != self.request["binding"]:
-                _stop("the result belongs to another run")
+                raise evidence.EvidenceError("jest: the result belongs to another run")
             rows = data.get("cases")
             if not isinstance(rows, list) or any(
                 isinstance(row, dict) and not isinstance(row.get("hits"), dict) for row in rows
             ):
-                _stop(_UNMEASURED)
+                raise evidence.EvidenceError(f"jest: {_UNMEASURED}")
         original = self.request["selected"] is None and self.request["mutation"] is None
         found = _object(data, "result", _RESULT | {"sources"} if original else _RESULT)
         if found["mutation"] != self.request["mutation"]:
-            _stop("the result belongs to another change")
+            raise evidence.EvidenceError("jest: the result belongs to another change")
         for failure in _list(found["failures"], "failures"):
             row = _object(failure, "failure", frozenset({"file", "message"}))
-            _stop(f"{_text(row['file'], 'file')} did not run: {_text(row['message'], 'message')[:1000]}")
+            raise evidence.EvidenceError(
+                f"jest: {_text(row['file'], 'file')} did not run: {_text(row['message'], 'message')[:1000]}"
+            )
         self.inventory = self.measured(found["inventory"], "inventory")
         cases = tuple(self.case(row) for row in _list(found["cases"], "cases"))
         self.registrations(cases)
@@ -420,18 +412,17 @@ class _Reader:
         for name, count in names.items():
             base = re.sub(r"\[#\d+\]\Z", "", name)  # only the last suffix, for a path can hold "[#" too
             if count > 1 or (base != name and base in self.inputs.required):
-                _stop(f"{base} is registered more than once, so its evidence is ambiguous")
+                raise evidence.EvidenceError(f"jest: {base} is registered more than once, so its evidence is ambiguous")
         selected = self.request["selected"]
         if selected is not None and (extra := names.keys() - set(selected)):
-            _stop(f"the result has the test {min(extra)}, which this run did not select")
+            raise evidence.EvidenceError(f"jest: the result has the test {min(extra)}, which this run did not select")
 
     def place(self, path: str, line: int, column: int) -> str:
         """Return the original text from a position to the end of its line, which must exist."""
         lines = self.lines[path]
         text = lines[line - 1][2 * (column - 1) :] if 0 < line <= len(lines) and column > 0 else b""
         if not text:
-            msg = f"{path}:{line}:{column} lies outside the original file"
-            raise ValueError(msg)
+            raise ValueError(f"{path}:{line}:{column} lies outside the original file")
         return text.decode("utf-16-le", errors="replace")
 
     def measured(self, value: object, what: str) -> dict[str, frozenset[int]]:
@@ -439,12 +430,10 @@ class _Reader:
         found = {}
         for path, numbers in _object(value, what).items():
             if path not in self.inputs.production:
-                msg = f"the {what} names {path}, which is no production file"
-                raise ValueError(msg)
+                raise ValueError(f"the {what} names {path}, which is no production file")
             lines = frozenset(_number(number, f"{what} line") for number in _list(numbers, what))
             if lines and not (min(lines) > 0 and max(lines) <= len(self.lines[path])):
-                msg = f"the {what} has a line outside {path}: {min(lines)} to {max(lines)}"
-                raise ValueError(msg)
+                raise ValueError(f"the {what} has a line outside {path}: {min(lines)} to {max(lines)}")
             found[path] = lines
         return found
 
@@ -463,16 +452,14 @@ class _Reader:
         lines, mixed = (self.measured({path: row[key]}, "source")[path] for key in ("lines", "mixed"))
         known = (ran or frozenset()) | (measured or frozenset()) | mixed
         if (ran is None) != (measured is None) or not known <= lines:
-            msg = f"the source {path} does not fit the inventory"
-            raise ValueError(msg)
+            raise ValueError(f"the source {path} does not fit the inventory")
         return evidence.Source(lines, ran or frozenset(), mixed)
 
     def case(self, value: object) -> Case:
         row = _object(value, "case", _CASE)
         file = _text(row["file"], "file")
         if file not in self.request["tests"]:
-            msg = f"{file} is no test file of this run"
-            raise ValueError(msg)
+            raise ValueError(f"{file} is no test file of this run")
         feature = self.feature(row["feature"])
         node = self.name(row, file, feature)
         status, phase, assertion = row["status"], row["phase"], row["assertion"]
@@ -484,17 +471,14 @@ class _Reader:
             or (status == "failed") != (phase is not None)
             or (assertion and phase != "call")
         ):
-            msg = f"the status {status!r:.80} of {node} does not fit its phase {phase!r:.80} and assertion"
-            raise ValueError(msg)
+            raise ValueError(f"the status {status!r:.80} of {node} does not fit its phase {phase!r:.80} and assertion")
         hits = self.measured(row["hits"], "hits")
         context = self.measured(row["context"], "context")
         for path, lines in hits.items():
             if not lines <= self.inventory.get(path, frozenset()):
-                msg = f"a hit of {node} in {path} is not in the inventory"
-                raise ValueError(msg)
+                raise ValueError(f"a hit of {node} in {path} is not in the inventory")
         if any(lines and not hits.get(path) for path, lines in context.items()):
-            msg = f"the context of {node} is in a file that it did not run"
-            raise ValueError(msg)
+            raise ValueError(f"the context of {node} is in a file that it did not run")
         # An arm on a line that no case ran stops the check in coverage.
         excluded = frozenset(
             (path, _number(arm, "excluded arm"), _number(line, "excluded arm"))
@@ -531,20 +515,17 @@ class _Reader:
             if not re.match(rf"(?:{calls})\b", self.place(file, line, column)) or (
                 declared is not None and (line, column) not in declared
             ):
-                msg = f"{base} is no test location in the original file"
-                raise ValueError(msg)
+                raise ValueError(f"{base} is no test location in the original file")
             suffix = rf"\[{feature.example}\]" if feature else rf"(?:{suffix})?"
             # A test at its own place below a tag is bound to it, wherever a helper was called from.
             if not feature and not any(first <= line <= last for first, last in self.inputs.tagged.get(file, ())):
                 self.unlocated(file, origin)
         elif feature is not None:
-            msg = f"{file} registers {feature.id} through another name, so its binding has no location"
-            raise ValueError(msg)
+            raise ValueError(f"{file} registers {feature.id} through another name, so its binding has no location")
         else:
             self.unlocated(file, origin)
         if not re.fullmatch(re.escape(base) + suffix, node):
-            msg = f"the node {node:.200} does not name the location {base}"
-            raise ValueError(msg)
+            raise ValueError(f"the node {node:.200} does not name the location {base}")
         return node
 
     def unlocated(self, file: str, origin: Sequence[int]) -> None:
@@ -555,8 +536,8 @@ class _Reader:
         spans = self.inputs.tagged.get(file, ())
         line = next((each for each in origin if any(first <= each <= last for first, last in spans)), None)
         if spans and (line is not None or not origin):
-            _stop(
-                f"{file}:{line or '?'} registers a test below a tag through another name or a helper: call `test` or"
+            raise evidence.EvidenceError(
+                f"jest: {file}:{line or '?'} registers a test below a tag through another name or a helper: call `test` or"
                 " `it` there, or move it above the first tag or to a file without tags"
             )
 
@@ -576,8 +557,7 @@ class _Reader:
                 or _operator(self.place(path, line, column)) != operator
                 or operator not in _REPLACEMENTS
             ):
-                msg = f"{path}:{line}:{column} is no executed operator {operator!s:.40}"
-                raise ValueError(msg)
+                raise ValueError(f"{path}:{line}:{column} is no executed operator {operator!s:.40}")
             found.add(Site(path, line, column, operator))
         return tuple(sorted(found))
 
@@ -602,8 +582,7 @@ class _Reader:
     def loaded(self, name: str) -> str:
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or str(path) != name or not (self.copy / name).is_file():
-            msg = f"the loaded file {name:.200} is not in the project"
-            raise ValueError(msg)
+            raise ValueError(f"the loaded file {name:.200} is not in the project")
         return name
 
 
@@ -660,11 +639,13 @@ def campaign(
         unchanged = _alone(original, selected)
     except evidence.EvidenceError as error:
         reason = str(error).removeprefix("jest: ")
-        _stop(f"the tests of {owner} did not finish on their own, before any change: {reason}")
+        raise evidence.EvidenceError(  # noqa: B904
+            f"jest: the tests of {owner} did not finish on their own, before any change: {reason}"
+        )
     for case in unchanged:
         if case.status != "passed":
-            _stop(
-                f"the tests of {owner} pass only together with other tests: {case.node} {case.status} without them"
+            raise evidence.EvidenceError(
+                f"jest: the tests of {owner} pass only together with other tests: {case.node} {case.status} without them"
                 f" ({case.message or 'no message'}), so give it all that it needs"
             )
     for site in changes:
@@ -672,7 +653,9 @@ def campaign(
             detected = _challenge(original, selected, site)
         except evidence.EvidenceError as error:
             reason = str(error).removeprefix("jest: ")
-            _stop(f"the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}")
+            raise evidence.EvidenceError(  # noqa: B904
+                f"jest: the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}"
+            )
         change = _change(original.inputs.project, site)
         found.append(evidence.Mutant(site.path, site.line, site.key, int(detected), owner, change=change))
         if first and detected:
@@ -710,11 +693,11 @@ def _alone(original: Result, selected: Sequence[str], mutation: Site | None = No
     """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
     result = in_copy(original.inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
     if result.versions != original.versions:
-        _stop("the installed packages changed after the original run")
+        raise evidence.EvidenceError("jest: the installed packages changed after the original run")
     cases = {case.node: case for case in result.cases}
     for node in selected:
         if node not in cases:
-            _stop(f"{node} gave no result")
+            raise evidence.EvidenceError(f"jest: {node} gave no result")
     return [cases[node] for node in selected]
 
 
@@ -723,5 +706,7 @@ def _challenge(original: Result, selected: Sequence[str], site: Site) -> bool:
     # Settle every case before counting a detection: one unfinished case leaves the whole change open.
     for case in cases:
         if case.status != "passed" and not case.assertion:
-            _stop(f"{case.node} {case.status} in {case.phase or 'setup'}: {case.message or 'no assertion ran'}")
+            raise evidence.EvidenceError(
+                f"jest: {case.node} {case.status} in {case.phase or 'setup'}: {case.message or 'no assertion ran'}"
+            )
     return any(case.assertion and site in case.sites for case in cases)

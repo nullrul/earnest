@@ -231,34 +231,28 @@ def main_paths(root: Path) -> list[str]:
 def change_paths(root: Path, change: str) -> list[str]:
     """Enumerate the exact selected delta and task inputs afresh, without following links."""
     if not valid_change_name(change):
-        msg = f"invalid change name {change!r}: select one open change by name"
-        raise SpecsError(msg)
+        raise SpecsError(f"invalid change name {change!r}: select one open change by name")
     parent = root / "openspec/changes"
     selected = parent / change
     folder = selected / "specs"
     if any(p.is_symlink() or not p.is_dir() for p in (parent.parent, parent, selected, folder)) or not any(
         p.name == change for p in parent.iterdir()
     ):
-        msg = f"cannot select change {change!r}: expected a visible directory at {folder.relative_to(root)}"
-        raise SpecsError(msg)
+        raise SpecsError(f"cannot select change {change!r}: expected a visible directory at {folder.relative_to(root)}")
     paths = []
     for path in _walk(folder):
         source = folder / path
         if path == "spec.md":
-            msg = f"{source.relative_to(root)} has no capability: place the delta under specs/<capability>/"
-            raise SpecsError(msg)
+            raise SpecsError(f"{source.relative_to(root)} has no capability: place the delta under specs/<capability>/")
         if source.is_symlink() or (path.endswith("/spec.md") and not source.is_file()):
-            msg = f"cannot read selected change input {source.relative_to(root)}: expected an unlinked file"
-            raise SpecsError(msg)
+            raise SpecsError(f"cannot read selected change input {source.relative_to(root)}: expected an unlinked file")
         if path.endswith("/spec.md"):
             paths.append(source.relative_to(root).as_posix())
     if not paths:
-        msg = f"change {change!r} has no specs/<capability>/spec.md"
-        raise SpecsError(msg)
+        raise SpecsError(f"change {change!r} has no specs/<capability>/spec.md")
     tasks = selected / "tasks.md"
     if tasks.is_symlink() or (tasks.exists() and not tasks.is_file()):
-        msg = f"cannot read selected change input {tasks.relative_to(root)}: expected an unlinked file"
-        raise SpecsError(msg)
+        raise SpecsError(f"cannot read selected change input {tasks.relative_to(root)}: expected an unlinked file")
     if tasks.is_file():
         paths.append(tasks.relative_to(root).as_posix())
     return paths
@@ -396,8 +390,7 @@ def _check_boundaries(main: _Main, file: _File, bundles: Sequence[Bundle]) -> No
 def _apply(main: _Main, file: _File) -> changes.Resolved:
     edits = _delta(file)
     if not edits and not file.problems:
-        msg = f"{file.path} has no delta operations: add, modify, remove or rename a requirement"
-        raise SpecsError(msg)
+        raise SpecsError(f"{file.path} has no delta operations: add, modify, remove or rename a requirement")
     update = changes.resolve(main.bundles, edits)
     _check_boundaries(main, file, update.bundles)
     file.problems.extend(update.problems)

@@ -97,8 +97,7 @@ class _Observed:
 def _validate(job: Attempt) -> None:
     for name in (job.run, job.attempt, job.worker):
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
-            message = "Expected a safe run, attempt and worker identity"
-            raise ValueError(message)
+            raise ValueError("Expected a safe run, attempt and worker identity")
     _validate_launch(job)
     outputs.validate_outputs(job.outputs)
 
@@ -106,16 +105,13 @@ def _validate(job: Attempt) -> None:
 def _validate_launch(job: Attempt) -> None:
     """Check what a caller supplies to every kind of attempt."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
-        message = "Expected a finite absolute deadline"
-        raise ValueError(message)
+        raise ValueError("Expected a finite absolute deadline")
     if not outputs.runnable(job.command):
-        message = "Expected worker arguments with an absolute executable"
-        raise ValueError(message)
+        raise ValueError("Expected worker arguments with an absolute executable")
     if not isinstance(job.inputs, tuple) or not all(
         isinstance(path, Path) and path.is_absolute() for path in job.inputs
     ):
-        message = "Expected absolute declared input paths"
-        raise ValueError(message)
+        raise ValueError("Expected absolute declared input paths")
 
 
 def _publish(path: Path, data: dict[str, object]) -> None:
@@ -186,8 +182,7 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
     end = time.monotonic() + (job.deadline - time.time())
     run = records / job.run
     if not records.is_dir() or run.is_relative_to(project) or run.is_symlink():
-        message = "Expected an independent records directory outside the project"
-        raise ValueError(message)
+        raise ValueError("Expected an independent records directory outside the project")
     expected = cli.plan_check(project, change)
     folder = run / job.attempt
     run.mkdir(exist_ok=True)
@@ -683,12 +678,10 @@ def supervise_counter(  # noqa: PLR0913
     """Check one counter proof and its declared executions in a fresh external attempt directory."""
     project = project.resolve()
     if folder.is_symlink() or folder.resolve().is_relative_to(project):
-        message = "Expected a new independent directory outside the counter project"
-        raise ValueError(message)
+        raise ValueError("Expected a new independent directory outside the counter project")
     folder = folder.resolve()
     if inputs.keys() != outputs.COUNTER_INPUTS or not command:
-        message = "Expected the counter inputs and trusted command"
-        raise ValueError(message)
+        raise ValueError("Expected the counter inputs and trusted command")
     plan_path = folder / "plan.json"
     proof = outputs.Output("Proof.lean", (*command, "check", str(plan_path)))
     paths = tuple(inputs.values())

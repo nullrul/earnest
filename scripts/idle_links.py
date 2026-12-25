@@ -43,8 +43,7 @@ def idle(root: Path, data: Path) -> list[str]:
         for name in names
     } - {""}  # a line that ran on import, under no test
     if not ran:
-        message = f"{data} holds no test contexts: run the whole suite with --cov --cov-context=test first"
-        raise evidence.EvidenceError(message)
+        raise evidence.EvidenceError(f"{data} holds no test contexts: run the whole suite with --cov --cov-context=test first")
 
     files = sorted({node.partition("::")[0] for node in linked})
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *files]
@@ -57,8 +56,7 @@ def idle(root: Path, data: Path) -> list[str]:
         check=False,
     )
     if collected.returncode != 0:
-        message = f"pytest could not collect the linked tests:\n{collected.stdout}{collected.stderr}"
-        raise evidence.EvidenceError(message)
+        raise evidence.EvidenceError(f"pytest could not collect the linked tests:\n{collected.stdout}{collected.stderr}")
     cases = [line for line in collected.stdout.splitlines() if ".py::" in line]
     idle_cases = [node for node in cases if evidence.test_name(node) in linked and node not in ran]
     return idle_cases + sorted(linked - {evidence.test_name(node) for node in cases})

@@ -19,8 +19,7 @@ def uncaught(root: Path, path: str) -> tuple[int, list[evidence.Mutant]]:
     index, _, _, _ = cli._read(root)
     measured = coverage.discover(root, index)
     if measured.failing:
-        message = f"these tests fail without a mutant: {', '.join(measured.failing)}"
-        raise evidence.EvidenceError(message)
+        raise evidence.EvidenceError(f"these tests fail without a mutant: {', '.join(measured.failing)}")
     index = measured.index
     source = evidence._KeyInputs(root, index, evidence._tool())
     found = evidence.measured_code(index, structural.traced(index), {Path(path).suffix})
@@ -30,8 +29,7 @@ def uncaught(root: Path, path: str) -> tuple[int, list[evidence.Mutant]]:
         if (here := [region for region in code if region.path == path])
     }
     if not selected:
-        message = f"no linked test runs {path}"
-        raise evidence.EvidenceError(message)
+        raise evidence.EvidenceError(f"no linked test runs {path}")
     inputs = {req: source.key(item) for req, (item, _) in selected.items()}
     found = evidence._python_campaign(source, selected, inputs, every=True).mutants
     left = {mutant.key: mutant for mutant in evidence._surviving(found)}

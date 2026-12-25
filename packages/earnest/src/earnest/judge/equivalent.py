@@ -62,8 +62,7 @@ def question_text(root: Path, mutant: Mutant) -> str:
     """Render the file as it is, then the original and the mutated code. The maintainer's reason stays out of it."""
     change = mutant.change
     if change is None:
-        msg = f"{mutant.key} holds no code to compare"
-        raise ValueError(msg)
+        raise ValueError(f"{mutant.key} holds no code to compare")
     path = judge.escaped(mutant.path)
     lines = [
         "",

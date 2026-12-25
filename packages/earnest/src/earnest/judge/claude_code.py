@@ -184,11 +184,9 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
             check=False,
         )
     except subprocess.TimeoutExpired:
-        msg = "Claude Code login check timed out" if status else "Claude Code request timed out"
-        raise CLIError(msg) from None
+        raise CLIError("Claude Code login check timed out" if status else "Claude Code request timed out") from None
     if process.returncode:
-        msg = f"{_LOGIN_ERROR}, or does not support --safe-mode" if status else "Claude Code request failed"
-        raise CLIError(msg)
+        raise CLIError(f"{_LOGIN_ERROR}, or does not support --safe-mode" if status else "Claude Code request failed")
     invalid = _LOGIN_ERROR if status else _INVALID
     try:
         result = json.loads(process.stdout.decode(), object_pairs_hook=unique, parse_constant=_invalid_constant)
@@ -201,8 +199,7 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
 
 def _structured(reply: dict[str, object]) -> dict[str, object]:
     if reply.get("stop_reason") == "refusal":
-        msg = "Claude Code refused the request"
-        raise CLIError(msg)
+        raise CLIError("Claude Code refused the request")
     data = reply.get("structured_output")
     if (
         reply.get("type") != "result"
@@ -225,8 +222,7 @@ def _request(model: str, text: str, schema: dict[str, object]) -> dict[str, obje
         # OpenSSL reads SSL_CERT_DIR as a list of folders and skips the empty entries.
         parts = filter(None, env[name].split(os.pathsep)) if name == "SSL_CERT_DIR" else (env[name],)
         if not all(Path(part).is_absolute() for part in parts):
-            msg = f"Claude Code configuration requires an absolute {name}"
-            raise CLIError(msg)
+            raise CLIError(f"Claude Code configuration requires an absolute {name}")
     try:
         found = shutil.which("claude")
         if found is None:

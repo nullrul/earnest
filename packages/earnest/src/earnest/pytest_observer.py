@@ -199,8 +199,7 @@ def pytest_itemcollected(item: pytest.Item) -> None:
     """Refuse a case outside the test folder, which pytest can name as if it lay inside."""
     if not item.path.is_relative_to(item.config.rootpath):
         file = os.path.relpath(item.path, _SETTINGS["PYTEST_EARNEST_ROOT"])
-        msg = f"{file} lies outside the folder in which pytest runs"
-        raise pytest.UsageError(msg)
+        raise pytest.UsageError(f"{file} lies outside the folder in which pytest runs")
     _COLLECTED.append(item)
 
 

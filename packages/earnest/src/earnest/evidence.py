@@ -153,12 +153,8 @@ class PrivateFolder:
             self._folder.cleanup()
 
 
-def _stop(message: str) -> NoReturn:
-    raise EvidenceError(message)
-
-
 def _refuse_setting(reason: str) -> NoReturn:
-    _stop(f"evidence: {adapters.SETTINGS}: {reason}")
+    raise EvidenceError(f"evidence: {adapters.SETTINGS}: {reason}")
 
 
 class Settings(NamedTuple):
@@ -232,7 +228,9 @@ def within(folder: str, name: str) -> str:
         return name
     local = name.removeprefix(f"{folder}/")
     if local == name:
-        _stop(f"evidence: {name} lies outside {folder}, the folder in {adapters.SETTINGS}, so mutmut cannot use it")
+        raise EvidenceError(
+            f"evidence: {name} lies outside {folder}, the folder in {adapters.SETTINGS}, so mutmut cannot use it"
+        )
     return local
 
 
@@ -353,7 +351,7 @@ def _declared_ids(index: Index, link: Link, last: int) -> list[str]:
         if call.path != link.path or not link.line <= call.line <= last or call.form == "scenario":
             continue
         if call.form != "test":
-            _stop(
+            raise EvidenceError(
                 f"jest: {call.path}:{call.line} registers tests for {link.target} through `{call.form}`, which cannot"
                 " be bound to one place: write each required case as its own `test` or `it` call"
             )
@@ -686,7 +684,7 @@ def validate(
 ) -> Validation:
     """Require a current pass with individual production hits for every obligation."""
     if measured.index.scope != scope:
-        _stop("evidence: the measurement belongs to a different scope")
+        raise EvidenceError("evidence: the measurement belongs to a different scope")
     verify_inputs(root, version, scope)
     phases: dict[str, list[Phase]] = {}
     for phase in measured.phases:
@@ -885,7 +883,9 @@ def gather(  # noqa: PLR0913 - the options are passed by name
         untagged = sorted(set(failing).difference(tagged_tests(root, index, _req_keys(index)), jest_nodes(index)))
         if untagged:
             stopped = "the mutations cannot run" if any(map(jest_runner.is_node, untagged)) else "mutmut cannot run"
-            _stop(f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so {stopped}")
+            raise EvidenceError(
+                f"evidence: the untagged test {', '.join(untagged)} fails on the unmutated code, so {stopped}"
+            )
         return Evidence(name, tuple(failing), ())
 
     # Both languages must finish before a survivor in either one counts for its owner.
@@ -1006,7 +1006,9 @@ def _jest_campaign(
     if not owners:
         return _Found()
     if jest is None:
-        _stop(f"jest: the original run of {min(owners)}'s TypeScript tests is missing, so no change can be checked")
+        raise EvidenceError(
+            f"jest: the original run of {min(owners)}'s TypeScript tests is missing, so no change can be checked"
+        )
     outcomes: dict[jest_runner.Site, Mutant] = {}
     tried: dict[str, set[jest_runner.Site]] = {}
     caught: dict[str, set[jest_runner.Site]] = {}
@@ -1055,7 +1057,9 @@ def _jest_outcomes(
     if first and found and found[-1].code in _KILLED:
         expected = expected[: len(found)]
     if [(each.path, each.line, each.key, each.subject) for each in found] != expected:
-        _stop(f"jest: the changes for {req} do not match the operators its tests ran, so its campaign is incomplete")
+        raise EvidenceError(
+            f"jest: the changes for {req} do not match the operators its tests ran, so its campaign is incomplete"
+        )
     return dict(zip(sites, found, strict=False))
 
 
@@ -1068,7 +1072,7 @@ def _owned_jest_nodes(index: Index, item: Item) -> list[str]:
 def verify_tools(root: Path, measured: Measurement) -> None:
     """Reject a package change since the original Jest run, as verify_inputs does for the project's files."""
     if measured.jest is not None and jest_runner.identity(root) != measured.jest.versions:
-        _stop("jest: the installed packages changed during the check")
+        raise EvidenceError("jest: the installed packages changed during the check")
 
 
 class _Effort(NamedTuple):
@@ -1120,7 +1124,7 @@ def _hidden(
                 spans = (range(each.first, each.last + 1) for each in regions if each.path == path)
                 files[path] = [sorted({line for span in spans for line in span}), excluded, source, unmarked, bare]
     except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
-        _stop(f"evidence: cannot look for code that mutmut leaves out: {error}")
+        raise EvidenceError(f"evidence: cannot look for code that mutmut leaves out: {error}")  # noqa: B904
     if not files:
         return [], {}
     with tempfile.TemporaryDirectory(prefix="earnest-evidence-") as temporary:
@@ -1129,7 +1133,7 @@ def _hidden(
         (Path(temporary) / "setup.cfg").write_bytes(b"[mutmut]\nsource_paths = .\n")
         done = _process([sys.executable, "-I", "-c", _HIDDEN], Path(temporary), _environment())
     if done is None or done.returncode != 0:
-        _stop(f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}")
+        raise EvidenceError(f"evidence: mutmut could not tell what it leaves out of {', '.join(files)}")
     pragmas: list[tuple[str, int, str]] = []
     decorated: dict[tuple[str, int], tuple[str, list[int]]] = {}
     for path, (marked, excluded, undecorated) in json.loads(done.stdout).items():
@@ -1262,7 +1266,7 @@ def _targets(copy: Path, req: str, files: Sequence[str]) -> dict[str, tuple[str,
             data = json.loads(done.stdout)
             if data.keys() == set(files):
                 return {path: (text, _variants(copy, path, text, names, req)) for path, (text, names) in data.items()}
-    _stop(f"evidence: mutmut could not confirm mutation targets for {req}, so its run is incomplete")
+    raise EvidenceError(f"evidence: mutmut could not confirm mutation targets for {req}, so its run is incomplete")
 
 
 def _inside(mutant: Mutant, regions: Iterable[Region]) -> bool:
@@ -1364,7 +1368,7 @@ def _require_reasons(found: Sequence[Mutant], held: _Lines, limit: int) -> None:
         reqs = held.lines[mutant.key]
         failed = bool(limit) and held.counts[mutant.key] == reqs and all(survivors[req] >= limit for req in reqs)
         if mutant.code == _UNTRIED and not failed:
-            _stop(
+            raise EvidenceError(
                 f"evidence: the mutation run left out {mutant.key} at {mutant.path}:{mutant.line} although"
                 f" {_named(reqs)} had not failed yet, so its run is incomplete"
             )
@@ -1391,7 +1395,9 @@ def _own(found: Sequence[Mutant], tries: Sequence[_Try], held: _Lines) -> dict[s
     _surviving(replace(mutants[each.name], code=each.code) for each in tries)
     killed = {key for key, mutant in mutants.items() if mutant.code in _KILLED}
     if {each.name for each in tries if each.code in _KILLED} != killed:
-        _stop("evidence: the runs of the mutants do not fit mutmut's results, so the mutation run is incomplete")
+        raise EvidenceError(
+            "evidence: the runs of the mutants do not fit mutmut's results, so the mutation run is incomplete"
+        )
     caught: set[str] = set()
     seen: set[tuple[str, str]] = set()
     for each in tries:
@@ -1405,7 +1411,9 @@ def _own(found: Sequence[Mutant], tries: Sequence[_Try], held: _Lines) -> dict[s
             if req in caught or survivors[req]:
                 continue
             if (key, req) not in seen:
-                _stop(f"evidence: the own tests of {req} did not run on {key}, so the mutation run is incomplete")
+                raise EvidenceError(
+                    f"evidence: the own tests of {req} did not run on {key}, so the mutation run is incomplete"
+                )
             own[req] = False
     return own
 
@@ -1582,24 +1590,23 @@ def _check_campaign(copy: Path, req: str, tests: Sequence[str], *, exact: frozen
                 return
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    _stop(f"evidence: mutmut did not confirm the linked test scope for {req}, so its run is incomplete")
+    raise EvidenceError(f"evidence: mutmut did not confirm the linked test scope for {req}, so its run is incomplete")
 
 
 def _tool() -> str:
     try:
         own = version("mutmut")
     except PackageNotFoundError:
-        msg = "evidence: mutmut is not installed"
-        raise EvidenceError(msg) from None
+        raise EvidenceError("evidence: mutmut is not installed") from None
     if own.split(".")[0] != MUTMUT_MAJOR:
-        _stop(f"evidence: mutmut {own} is not mutmut {MUTMUT_MAJOR}, whose results Earnest reads")
+        raise EvidenceError(f"evidence: mutmut {own} is not mutmut {MUTMUT_MAJOR}, whose results Earnest reads")
     try:
         done = _process([sys.executable, "-I", "-c", _VERSION], None, _environment())
     except OSError:
         done = None
     there = done.stdout.decode(errors="replace").strip() if done is not None and done.returncode == 0 else "missing"
     if there != own:
-        _stop(f"evidence: mutmut under {sys.executable} is {there}, not the {own} that Earnest reads")
+        raise EvidenceError(f"evidence: mutmut under {sys.executable} is {there}, not the {own} that Earnest reads")
     return f"mutmut {own}"
 
 
@@ -1622,7 +1629,7 @@ def _project_paths(root: Path, *, inputs_only: bool = False, scope: str = "main"
     active = set(specs.main_paths(root))
     if scope != "main":
         if not scope.startswith("change:"):
-            _stop(f"evidence: invalid scope {scope!r}")
+            raise EvidenceError(f"evidence: invalid scope {scope!r}")
         active.update(specs.change_paths(root, scope.removeprefix("change:")))
     paths = adapters.walk(root, left_out)
     if inputs_only:
@@ -1654,7 +1661,7 @@ def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
             reason = "to no `.md` file"
         else:
             reason = "to a file that is not a bound input"
-    _stop(f"evidence: cannot verify linked input {path}: the link leads {reason}")
+    raise EvidenceError(f"evidence: cannot verify linked input {path}: the link leads {reason}")
 
 
 def _input(path: Path, *, fixtures: bool = False) -> bool:
@@ -1703,8 +1710,7 @@ def verify_inputs(root: Path, version: str, scope: str = "main") -> None:
     try:
         current = input_version(root, scope)
     except specs.SpecsError as error:
-        detail = f"{msg}: {error}"
-        raise EvidenceError(detail) from error
+        raise EvidenceError(f"{msg}: {error}") from error
     if current != version:
         raise EvidenceError(msg)
 
@@ -1735,24 +1741,28 @@ def _configure(copy: Path, files: Sequence[str], tests: Sequence[str], options: 
     except (OSError, tomllib.TOMLDecodeError):
         tool = {}
     except UnicodeDecodeError as error:
-        _stop(f"evidence: pyproject.toml is not UTF-8, so [tool.mutmut] cannot be looked for ({error})")
+        raise EvidenceError(f"evidence: pyproject.toml is not UTF-8, so [tool.mutmut] cannot be looked for ({error})")  # noqa: B904
     if not isinstance(tool, dict):
-        _stop("evidence: pyproject.toml's tool is not a table, so [tool.mutmut] cannot be looked for")
+        raise EvidenceError("evidence: pyproject.toml's tool is not a table, so [tool.mutmut] cannot be looked for")
     own = "mutmut" in tool
     if own:
-        _stop("evidence: pyproject.toml has its own [tool.mutmut], which mutmut would read instead of Earnest's")
+        raise EvidenceError(
+            "evidence: pyproject.toml has its own [tool.mutmut], which mutmut would read instead of Earnest's"
+        )
     config = _CaseConfig(interpolation=None)
     try:
         config.read(copy / "setup.cfg", encoding="utf-8")
     except (configparser.Error, UnicodeDecodeError) as error:
-        _stop(f"evidence: setup.cfg cannot be read, so mutmut's section cannot be merged into it ({error})")
+        raise EvidenceError(  # noqa: B904
+            f"evidence: setup.cfg cannot be read, so mutmut's section cannot be merged into it ({error})"
+        )
     if config.has_section("mutmut"):
-        _stop("evidence: setup.cfg has its own [mutmut], which Earnest's section would replace")
+        raise EvidenceError("evidence: setup.cfg has its own [mutmut], which Earnest's section would replace")
     # every top-level entry, so the tests find what they need beside `src/` and `tests/`, such as a `pytest.ini`.
     # A `setup.cfg` that only the section below creates is not one yet: mutmut always copies that file.
     entries = sorted(path.name for path in copy.iterdir())
     if any("\n" in value or "\r" in value for value in (*files, *entries, *tests)):
-        _stop("evidence: mutmut cannot represent a path containing a line break")
+        raise EvidenceError("evidence: mutmut cannot represent a path containing a line break")
     # mutmut reads lists one line at a time with interpolation enabled. Give pytest literal file paths.
     config["mutmut"] = {
         "source_paths": ("\n" + "\n".join(files)).replace("%", "%%"),
@@ -1769,11 +1779,11 @@ def junit_suite(report: Path) -> ET.Element:
     try:
         suite = ET.parse(report).getroot()  # noqa: S314 - Earnest's own temporary output
     except (OSError, ET.ParseError, ValueError, LookupError) as error:
-        _stop(f"evidence: cannot read collected test paths from JUnit report ({error})")
+        raise EvidenceError(f"evidence: cannot read collected test paths from JUnit report ({error})")  # noqa: B904
     if suite.tag == "testsuites" and len(suite) == 1:
         suite = suite[0]
     if suite.tag != "testsuite" or any(child.tag not in {"testcase", "properties"} for child in suite):
-        _stop("evidence: cannot read collected test paths from JUnit report: expected one pytest suite")
+        raise EvidenceError("evidence: cannot read collected test paths from JUnit report: expected one pytest suite")
     return suite
 
 
@@ -1789,7 +1799,9 @@ def _variants(copy: Path, path: str, text: str, keys: Sequence[str], req: str) -
         if name not in original and re.search(r"__mutmut_\d+$", node.name)
     ]
     if sorted(keys) != sorted(generated):
-        _stop(f"evidence: mutmut's names for {path} do not match the generated variants, so its run is incomplete")
+        raise EvidenceError(
+            f"evidence: mutmut's names for {path} do not match the generated variants, so its run is incomplete"
+        )
     found = []
     for key in keys:
         change = _change(original, variants, lines, key)
@@ -1811,10 +1823,12 @@ def _tried(part: _Part, targets: Mapping[str, tuple[str, Sequence[Mutant]]]) -> 
             codes = {key: _code(code) for key, code in results["exit_code_by_key"].items()}
             generated = (part.copy / "mutants" / path).read_text(encoding="utf-8")
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            _stop(f"evidence: mutmut gave no readable result for {path}")
+            raise EvidenceError(f"evidence: mutmut gave no readable result for {path}")  # noqa: B904
         others = [key for key, code in codes.items() if (key not in part.names or key in left) and code is not None]
         if generated != text or codes.keys() != {mutant.key for mutant in mutants} or others:
-            _stop(f"evidence: mutmut results for {path} do not match the expected variants, so its run is incomplete")
+            raise EvidenceError(
+                f"evidence: mutmut results for {path} do not match the expected variants, so its run is incomplete"
+            )
         found += [
             replace(mutant, code=_UNTRIED if mutant.key in left else codes[mutant.key])
             for mutant in mutants
@@ -1935,7 +1949,9 @@ def _verified_key(source: "_KeyInputs", item: Item, expected: Mapping[str, objec
     with contextlib.suppress(FileNotFoundError):
         if source.key(item) == expected:
             return
-    _stop(f"evidence: the code or tests for {item.id} changed during the mutation run, so its run is incomplete")
+    raise EvidenceError(
+        f"evidence: the code or tests for {item.id} changed during the mutation run, so its run is incomplete"
+    )
 
 
 def region_hash(root: Path, found: Sequence[Region]) -> str:
@@ -2120,7 +2136,7 @@ class _KeyInputs:
         if jest is not None and not any(region.path.endswith(".py") for region in code):
             name = f"jest {self._packages['jest']}"
         if name is None:
-            _stop(f"evidence: mutmut is not installed, and the Python code of {item.id} needs it")
+            raise EvidenceError(f"evidence: mutmut is not installed, and the Python code of {item.id} needs it")
         result: dict[str, object] = {
             "regions": region_hash(self.root, code),
             "tests": region_hash(self.root, judge.regions(self.index, item, judge.KINDS["tested"])),
@@ -2278,7 +2294,7 @@ def _surviving(mutants: Iterable[Mutant]) -> list[Mutant]:
             kept.append(mutant)
         elif mutant.code not in _KILLED | {_UNTRIED}:
             status = _INCOMPLETE.get(mutant.code, f"the exit code {mutant.code}, which mutmut does not list")
-            _stop(
+            raise EvidenceError(
                 f"evidence: mutmut left {mutant.key} at {mutant.path}:{mutant.line} {status}, so its run is incomplete"
             )
     return kept

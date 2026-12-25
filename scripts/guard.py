@@ -161,8 +161,7 @@ def compared(
 def _git(*args: str) -> str:
     done = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
     if done.returncode != 0:
-        message = f"git {' '.join(args)} failed: {done.stderr.strip()}"
-        raise GuardError(message)
+        raise GuardError(f"git {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
 
 
@@ -296,15 +295,13 @@ def collected(copy: Path, options: list[str], folder: str, root: Path) -> list[s
     command += ["--collect-only", "--verbosity=-1"]
     done = evidence._process(command, copy / folder, env)
     if done is None:
-        message = "pytest timed out while it collected the tests"
-        raise GuardError(message)
+        raise GuardError("pytest timed out while it collected the tests")
     out = done.stdout.decode(errors="replace")
     if done.returncode not in _COLLECTED:
         rest = (out + done.stderr.decode(errors="replace"))[-1000:]
-        message = (
+        raise GuardError(
             f"pytest cannot collect the tests, exit code {done.returncode}: {rest}"
         )
-        raise GuardError(message)
     return [line for line in out.splitlines() if "::" in line]
 
 
@@ -339,20 +336,17 @@ def make_plan(root: Path, reqs: tuple[str, ...]) -> Plan:
     index, levels, _, _ = cli._read(root)
     required = evidence.required_cases(root, index)
     if index.invalid or not levels:
-        message = "the specs cannot be checked: see `earnest lint`"
-        raise GuardError(message)
+        raise GuardError("the specs cannot be checked: see `earnest lint`")
     if untraced := [req for req in reqs if levels.get(req) != "traced"]:
-        message = (
+        raise GuardError(
             f"{', '.join(untraced)} lacks a linked test or scenario: see `earnest lint`"
         )
-        raise GuardError(message)
     tests = linked(root, required)
     print(f"running {len(tests)} linked tests and files of BDD bindings", flush=True)
     with mock.patch.object(pytest_runner, "run", run_only(tests)):
         measured = coverage.discover(root, index, required, version=version)
     if measured.jest is not None:
-        message = "a linked test runs under Jest, which this guard cannot split"
-        raise GuardError(message)
+        raise GuardError("a linked test runs under Jest, which this guard cannot split")
     validation = evidence.validate(root, version, required, measured)
     gaps = structural.measured(measured.index, levels, validation.empty)
     unmet = sorted({*validation.findings, *gaps})
@@ -361,8 +355,7 @@ def make_plan(root: Path, reqs: tuple[str, ...]) -> Plan:
         for each in unmet
         if each.subject in reqs
     ]:
-        message = "\n".join(["a guarded requirement has an unmet test:", *rows])
-        raise GuardError(message)
+        raise GuardError("\n".join(["a guarded requirement has an unmet test:", *rows]))
     left_out = frozenset(each.subject for each in unmet)
     if left_out:
         names = ", ".join(sorted(left_out))
@@ -436,12 +429,12 @@ def run_shard(root: Path, plan: Plan, digest: str, number: int) -> Result:
 def joined(plan: Plan, digest: str, results: Sequence[Result]) -> evidence._Found:
     """Put the shards together, and refuse anything but one result of this plan for each."""
     if any(result.plan != digest for result in results):
-        message = "a shard's result belongs to another plan"
-        raise GuardError(message)
+        raise GuardError("a shard's result belongs to another plan")
     numbers = sorted(result.shard for result in results)
     if numbers != list(range(len(plan.shards))):
-        message = f"expected one result for each of the {len(plan.shards)} shards, and found {numbers}"
-        raise GuardError(message)
+        raise GuardError(
+            f"expected one result for each of the {len(plan.shards)} shards, and found {numbers}"
+        )
     return evidence.joined(result.found for result in results)
 
 
@@ -492,11 +485,9 @@ def _load[T](path: Path, kind: type[T]) -> T:
     try:
         loaded = pickle.loads(path.read_bytes())  # an artifact of this very run
     except (OSError, EOFError, pickle.UnpicklingError) as error:
-        message = f"cannot read {path}: {error}"
-        raise GuardError(message) from error
+        raise GuardError(f"cannot read {path}: {error}") from error
     if not isinstance(loaded, kind):
-        message = f"{path} holds no {kind.__name__.lower()}"
-        raise GuardError(message)
+        raise GuardError(f"{path} holds no {kind.__name__.lower()}")
     return loaded
 
 
@@ -554,8 +545,7 @@ def _run(root: Path, args: argparse.Namespace) -> None:
         )
         return
     if plan.guarded != guarded(root):
-        message = "the plan is for another list"
-        raise GuardError(message)
+        raise GuardError("the plan is for another list")
     results = [_load(path, Result) for path in sorted(args.results.glob("**/*.pkl"))]
     if rows := judged(root, plan, joined(plan, digest, results)):
         raise GuardError("\n".join(rows))
