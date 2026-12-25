@@ -1486,36 +1486,28 @@ def _verify_link(root: Path, path: str, active: set[str] | None = None) -> None:
     raise EvidenceError(f"evidence: cannot verify linked input {path}: the link leads {reason}")
 
 
-def _ignored(path: Path) -> bool:
-    folders = {"build", "dist", ".earnest", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
-    return not folders.isdisjoint(path.parts[:-1]) or path.name.startswith(".env")
-
-
-def is_source(path: Path) -> bool:
-    """Accept the code and the test settings of a project by their names."""
-    return not _ignored(path) and (
-        path.suffix in {".py", ".ts", ".tsx", ".mts", ".cts", ".feature"}
-        or path.name
-        in {
-            ".coveragerc",
-            "pyproject.toml",
-            "pytest.ini",
-            ".pytest.ini",
-            "pytest.toml",
-            ".pytest.toml",
-            "setup.cfg",
-            "tox.ini",
-        }
-    )
-
-
-def _input(path: Path, *, fixtures: bool) -> bool:
-    return is_source(path) or (
+def _input(path: Path, *, fixtures: bool = False) -> bool:
+    folders = path.parts[:-1]
+    if {"build", "dist", ".earnest", ".pytest_cache", ".ruff_cache", ".mypy_cache"}.intersection(folders):
+        return False
+    if path.name.startswith(".env"):
+        return False
+    if path.suffix in {".py", ".ts", ".tsx", ".mts", ".cts", ".feature"} or path.name in {
+        ".coveragerc",
+        "pyproject.toml",
+        "pytest.ini",
+        ".pytest.ini",
+        "pytest.toml",
+        ".pytest.toml",
+        "setup.cfg",
+        "tox.ini",
+    }:
+        return True
+    return (
         fixtures
-        and not _ignored(path)
         and not path.name.startswith(".")
         and all(not parent.name.startswith(".") or "fixtures" in parent.parent.parts for parent in path.parents)
-        and not {"reports", "coverage", "htmlcov", "secrets"}.intersection(path.parts[:-1])
+        and not {"reports", "coverage", "htmlcov", "secrets"}.intersection(folders)
         and path.name not in {"coverage.json", "coverage.xml", "junit.xml", "outcomes.jsonl"}
         and path.stem.casefold() not in {"credentials", "secret", "secrets", "token", "id_rsa", "id_ed25519"}
         and path.suffix.casefold() not in {".pyc", ".pyo", ".log", ".sarif", ".key", ".pem", ".p12", ".pfx"}
@@ -1848,7 +1840,7 @@ class _KeyInputs:
         def excluded(folder: Path) -> bool:
             return folder.name == "__pycache__" or (folder / ".git").exists() or (folder / "CACHEDIR.TAG").is_file()
 
-        return frozenset(path for path in adapters.source_paths(self.root, exclude=excluded) if is_source(Path(path)))
+        return frozenset(path for path in adapters.source_paths(self.root, exclude=excluded) if _input(Path(path)))
 
     @cached_property
     def _linked_tests_digest(self) -> str:

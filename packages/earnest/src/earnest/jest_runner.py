@@ -229,7 +229,7 @@ def _tests_and_production(root: Path, bound: Collection[str]) -> tuple[tuple[str
     tests, production = [], []
     for name in adapters.source_paths(root):
         path = PurePosixPath(name)
-        if path.suffix not in adapters.TYPESCRIPT or path.stem.endswith(".d") or not evidence.is_source(Path(name)):
+        if path.suffix not in adapters.TYPESCRIPT or path.stem.endswith(".d") or not evidence._input(Path(name)):
             continue
         if name in bound or _TEST_FILE.fullmatch(path.name) or "__tests__" in path.parts[:-1]:
             tests.append(name)
