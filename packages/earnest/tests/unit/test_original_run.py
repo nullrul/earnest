@@ -1,8 +1,3 @@
-"""The limits of the original pytest run, and the process call that enforces them.
-
-A tag covers every test down to the next one.
-"""
-
 import subprocess
 import sys
 import time
@@ -50,7 +45,8 @@ def test_a_call_without_a_limit_of_its_own_waits_once_for_the_whole_total(tmp_pa
 # [utest->earnest-req-167]
 def test_a_run_within_its_limits_keeps_all_output_across_the_looks(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "_POLL", 0.02)
-    monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.01)  # the total of the other runs does not apply
+    inapplicable_total = 0.01
+    monkeypatch.setattr(evidence, "RUN_TIMEOUT", inapplicable_total)
     looks = []
 
     def within():
@@ -94,7 +90,8 @@ def test_an_interrupted_look_at_the_limits_ends_the_run(tmp_path, monkeypatch):
 
 
 def test_the_idle_limit_is_passed_only_after_its_seconds(tmp_path, clock):
-    limits = pytest_runner._Limits(tmp_path / "outcomes")  # which no phase has written yet
+    unwritten_outcomes = tmp_path / "outcomes"
+    limits = pytest_runner._Limits(unwritten_outcomes)
     clock.at = 1900.0
     assert not limits.over()
     assert limits.passed == ""
@@ -169,4 +166,4 @@ def test_a_suite_over_its_total_is_ended_although_its_tests_still_finish(tmp_pat
     with pytest.raises(evidence.EvidenceError) as error:
         pytest_runner.run(tmp_path, [], BINDING)
     assert str(error.value) == "coverage: pytest timed out: it took more than 3 s in total"
-    assert time.monotonic() - started < 30  # the whole suite takes a minute
+    assert time.monotonic() - started < 30

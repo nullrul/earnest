@@ -10,21 +10,21 @@ from earnest.index import Line
 TAG = "// [utest->shop-req-1]"
 
 
-# Guards on speed, which no requirement states.
 def test_a_long_line_of_unclosed_slashes_is_read_in_linear_time(monkeypatch):
-    monkeypatch.setattr(tests.conftest, "_TURNS", 1_000_000)  # for a text this long
+    turns_for_so_long_a_text = 1_000_000
+    monkeypatch.setattr(tests.conftest, "_MAX_TURNS_PER_CALL", turns_for_so_long_a_text)
     started = time.perf_counter()
     assert typescript.scan("(/a[" * 200_000 + f"\n{TAG}\n") == (Line(2, TAG),)
     assert time.perf_counter() - started < 20
 
 
 def test_in_a_tsx_file_elements_that_never_close_are_read_as_code(monkeypatch):
-    monkeypatch.setattr(tests.conftest, "_TURNS", 1_000_000)
+    monkeypatch.setattr(tests.conftest, "_MAX_TURNS_PER_CALL", 1_000_000)
     text = "x = <a>{" * 20_000 + f"\n{TAG}\n"
     assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
 
 
-# TypeScript rejects these inputs, and no requirement says how the broken line itself is read.
+# TypeScript rejects these inputs.
 def test_a_closing_tag_in_a_file_read_without_jsx_opens_no_regular_expression():
     assert typescript.scan(f"return <p>Loading</p>; {TAG}\n") == (Line(1, TAG),)
 
@@ -37,7 +37,6 @@ def test_an_html_like_comment_reads_as_code():
     assert typescript.scan(f"let x = a\n--> `\n{TAG}\n`\n// `\n") == (Line(5, "// `"),)
 
 
-# The lines that hold code decide which tags share the tests below them.
 # [utest->earnest-req-143]
 def test_code_lines_skip_comments_and_blank_lines():
     text = "// [utest->shop-req-1]\nlet x = 1; // trailing\n\n/* block\n comment */\nlet y = 2;\n"
@@ -66,8 +65,6 @@ def test_code_lines_keep_their_numbers_after_a_bom_crlf_and_a_lone_cr():
     assert typescript.code_lines(text) == frozenset({1, 2})
 
 
-# Each test below reads the comment lines that test tags are read from, at their own lines: a tag that is
-# missed, or read from a literal, is a broken link reported wrongly or not at all.
 # [utest->earnest-req-144]
 def test_line_and_block_comments_are_read_line_by_line():
     lines = typescript.scan("// [utest->shop-req-1]\nconst x = 1; /* one\n[utest->shop-req-2] */\n")
@@ -305,7 +302,6 @@ def test_in_a_tsx_file_type_arguments_right_after_a_name_keep_the_element_open()
 
 
 def test_in_a_tsx_file_a_default_member_of_a_type_argument_starts_no_case():
-    # The division stands as deep as the type literal, where a `case` left waiting would be taken up.
     text = "const a = <Foo<{ default; }>/>;\n{ { { x = c ? d : {} / 2; " + TAG + "\n} } }\n"
     assert typescript.scan(text, jsx=True) == (Line(2, TAG),)
 
@@ -385,7 +381,6 @@ def test_jsx_text_and_tag_names_declare_no_case():
     assert typescript.declarations(text, jsx=True) == ((2, 15, "test"),)
 
 
-# Each test below tells Jest's own `fit`, which registers a case, from a function of the project.
 # [utest->earnest-req-146]
 def test_a_function_named_fit_inside_a_test_is_the_code_under_test():
     text = 'test("a", () => { expect(fit(box)).toBe(1); fit.each(x); });\nfit("b", f);\n'

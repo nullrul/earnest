@@ -111,7 +111,6 @@ def _identity(inputs: Inputs) -> dict[str, object]:
 def validate(inputs: Inputs, expected: dict[str, bool], decisions: list[list[bool]]) -> dict[str, object]:
     """Require both counterexamples and exact candidate agreement, preserving the independent case order."""
     matrix = _matrix(decisions, len(expected))
-    # _matrix fixed both sizes, so rows and columns are read by position.
     rows = {name: matrix[number] for number, name in enumerate(_TRANSLATIONS)}
     rejected = {
         name: [case for number, (case, permitted) in enumerate(expected.items()) if row[number] is not permitted]
@@ -217,8 +216,7 @@ def _isolated(
         raise CheckerUnavailableError(message) from error
 
 
-# Restrict definitive failures to complete source diagnostics. Import and tool
-# errors can carry the same file/line prefix without saying anything about the proof.
+# Lean's import and tool errors carry the same file and line prefix as errors in the proof.
 _SOURCE_ERROR = re.compile(
     rb"^(?:Counter\.lean|Proof\.lean|Witness\.lean|<stdin>):\d+:\d+: error: "
     rb"(?:(?:application )?type mismatch|unsolved goals|declaration uses 'sorry'|tactic '[^'\n]+' failed|"

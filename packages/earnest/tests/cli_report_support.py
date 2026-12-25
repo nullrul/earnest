@@ -2,8 +2,7 @@ import json
 import sys
 
 
-# A file name with a byte that is not UTF-8, and its artifact uri. APFS refuses one, so macOS gets a plain non-ASCII
-# name: the tests still run there, because a skipped tagged test would leave its requirement without evidence.
+# APFS refuses a file name that is not UTF-8.
 ODD, ODD_URI = ("caf\u00e9", "caf%C3%A9") if sys.platform == "darwin" else ("caf\udce9", "caf%E9")
 EMPTY_SUMMARY = "traced 0%, judged 0%, evidenced 0%; requirements: 0\nfindings: 0, errors: 0\n"
 
@@ -33,5 +32,5 @@ def assert_log(stdout, levels, traced, results, **selected):
         "version": "2.1.0",
         "runs": [run],
     }
-    # one line, keys in order and no padding: equal logs are then equal bytes
-    assert stdout == json.dumps(json.loads(stdout), sort_keys=True, separators=(",", ":")) + "\n"
+    canonical = json.dumps(json.loads(stdout), sort_keys=True, separators=(",", ":"))
+    assert stdout == canonical + "\n"

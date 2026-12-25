@@ -7,7 +7,7 @@ from tests.sarif import run_earnest, write
 
 scenarios("original_run.feature")
 
-LIMIT = 6  # seconds: a slow runner has them to start pytest, and each slow test ends well inside them
+RUN_TIMEOUT_SECONDS = 6
 
 
 @given(
@@ -16,16 +16,14 @@ LIMIT = 6  # seconds: a slow runner has them to start pytest, and each slow test
 )
 def slow(tmp_path):
     root = small_package(tmp_path / "project")
-    # No link names these tests, so no mutation run repeats their waits.
-    tests = "".join(f"def test_slow_{n}():\n    time.sleep({LIMIT / 3})\n\n\n" for n in range(4))
-    write(root, f"{FOLDER}/tests/test_slow.py", f"import time\n\n\n{tests}")
+    unlinked_tests = "".join(f"def test_slow_{n}():\n    time.sleep({RUN_TIMEOUT_SECONDS / 3})\n\n\n" for n in range(4))
+    write(root, f"{FOLDER}/tests/test_slow.py", f"import time\n\n\n{unlinked_tests}")
     return root
 
 
 @given("the maintainer has a linked test that never finishes", target_fixture="repo")
 def stuck(tmp_path):
     root = small_package(tmp_path / "project")
-    # A minute is never for this run, and ends the test of a check that has no limit.
     write(
         root,
         f"{FOLDER}/tests/test_unit.py",
@@ -40,8 +38,8 @@ def check(repo, monkeypatch):
     original = pytest_runner.run
 
     def limited(*args):
-        with monkeypatch.context() as patch:  # the later runs keep their own limit
-            patch.setattr(evidence, "RUN_TIMEOUT", LIMIT)
+        with monkeypatch.context() as during_this_run_only:
+            during_this_run_only.setattr(evidence, "RUN_TIMEOUT", RUN_TIMEOUT_SECONDS)
             return original(*args)
 
     monkeypatch.setattr(pytest_runner, "run", limited)
@@ -57,5 +55,5 @@ def completed(run, repo):
 @then("the check names the limit that was passed, saves nothing and exits 2")
 def stopped(run, repo):
     assert run.returncode == 2, run.stderr
-    assert f"coverage: pytest timed out: it finished no test phase for {LIMIT} s\n" in run.stderr
+    assert f"coverage: pytest timed out: it finished no test phase for {RUN_TIMEOUT_SECONDS} s\n" in run.stderr
     assert not (repo / ".earnest").exists()

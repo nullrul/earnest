@@ -4,13 +4,13 @@ import re
 import tokenize
 from collections.abc import Iterator
 
-from earnest.index import TAG_TEXT, Line, has_marks, split_lines
+from earnest.index import LOOSE_TAG_TEXT, Line, has_marks, split_lines
 
 
 def scan(text: str) -> tuple[Line, ...]:
     """Return the file's comments, each with its line number.
 
-    A file that stops tokenizing, such as one an agent is halfway through editing, keeps what came before the error.
+    A file that stops tokenizing keeps what came before the error.
     """
     return tuple(Line(token.start[0], token.string) for token in _tokens(text) if token.type == tokenize.COMMENT)
 
@@ -30,22 +30,17 @@ def code_lines(text: str) -> frozenset[int]:
 
 
 def unread(text: str) -> tuple[Line, ...]:
-    """Return each tag below a `#` that `scan` leaves out because Python cannot split the file into tokens.
-
-    After the error nothing is read. A quote that is never closed can also end at the opening quotes of a later string,
-    so that the lines between look like a string before the error. So a string that spans lines hides no tag here, and a
-    string that closes on its line does. A file without such an error has all its comments read.
-    """
+    """Return each tag below a `#` that `scan` leaves out because Python cannot split the file into tokens."""
     tokens = list(_tokens(text))
     row, column = tokens[-1].end if tokens else (1, 0)
     if not "\n".join(text.split("\n")[row - 1 :])[column:].strip():
         return ()
-    read = [(token.start, token.end) for token in tokens if token.start[0] == token.end[0]]
+    single_line_tokens = [(token.start, token.end) for token in tokens if token.start[0] == token.end[0]]
     found = []
     for line in split_lines(text):
-        for tag in TAG_TEXT.finditer(line.text.partition("#")[2]):
+        for tag in LOOSE_TAG_TEXT.finditer(line.text.partition("#")[2]):
             at = line.number, line.text.index("#") + 1 + tag.start()
-            if has_marks(tag.group()) and not any(start <= at < end for start, end in read):
+            if has_marks(tag.group()) and not any(start <= at < end for start, end in single_line_tokens):
                 found.append(Line(line.number, tag.group()))
     return tuple(found)
 

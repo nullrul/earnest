@@ -64,7 +64,6 @@ def detected(each, _):
 
 
 def measured_lines(data, _):
-    """State the lines of SOURCE, which only an original run also gives as the file's executable lines."""
     lines = [2, 3, 4, 6]
     sources = {"sources": {SIGN: {**data["sources"][SIGN], "lines": lines}}} if "sources" in data else {}
     return {**data, "inventory": {SIGN: lines}, **sources}
@@ -72,7 +71,6 @@ def measured_lines(data, _):
 
 @pytest.fixture
 def node(monkeypatch):
-    """Answer the bridge alone. pytest and mutmut stay real processes."""
     fake, real = Node(), evidence._process
     fake.original = cases()
     fake.changed = detected
@@ -180,7 +178,7 @@ def test_each_owner_gets_its_own_branch_the_shared_lines_and_the_declarations(pr
     assert measured.hits[NEGATIVE] == {(SIGN, 2), (SIGN, 3), (SIGN, 4)}
     assert {each.node for each in measured.index.bdd_nodes} == {FIRST, SECOND}
     assert [outcome["status"] for outcome in result.outcomes] == ["passed"] * 4
-    assert len(node.programs) == 1  # a project without Python starts no pytest
+    assert len(node.programs) == 1
 
 
 # [utest->earnest-req-33]
@@ -275,11 +273,11 @@ def test_an_arm_on_a_line_that_no_case_ran_is_refused(project, node):
 # [utest->earnest-req-33]
 def test_a_line_with_an_arm_that_no_case_of_the_owner_ran_is_refused(project, node):
     node.original[0]["excluded"] = {SIGN: [[7, 3]]}
-    gate(project)  # the owner's feature case ran the arm
+    gate(project)
     node.original[2]["excluded"] = {SIGN: [[7, 3], [8, 3]]}
     with pytest.raises(evidence.EvidenceError, match=rf"jest: {SIGN}:3 .*{REQ}.*separate lines"):
         gate(project)
-    node.original[3].update(failure())  # an unmet case elsewhere is a finding, which comes first
+    node.original[3].update(failure())
     _, result = gate(project)
     assert result.blocked
     assert result.findings
@@ -322,7 +320,8 @@ def test_a_check_changes_each_owners_operators_and_lint_reuses_the_result_from_f
     assert entry["result"] == "passed"
     assert entry["key"].keys() == {"regions", "tests", "tool", "detection", "pool", "bdd", "jest"}
     assert entry["key"]["tool"] == "jest 30.2.0"
-    assert entry["key"]["jest"] == {"rule": jest_runner.RULE, "versions": VERSIONS, "tests": sorted([NEGATIVE, FIRST])}
+    expected = {"rule": jest_runner.DETECTION_RULE_VERSION, "versions": VERSIONS, "tests": sorted([NEGATIVE, FIRST])}
+    assert entry["key"]["jest"] == expected
     assert [part["node"] for part in entry["key"]["bdd"]] == [FIRST]
     repeat = invoke(project, capsys, "check")
     assert repeat.code == 0
@@ -424,10 +423,10 @@ def test_a_typescript_survivor_is_marked_confirmed_and_shown_like_a_python_one(p
     assert SOURCE in question
     assert SOURCE.replace("value < 0", "value >= 0").rstrip() in question
     assert run.code == 0, run.err
-    (note,) = run.results  # one change, although both requirements mark it
-    assert note["ruleId"] == "earnest/equivalent"
-    assert f"{SIGN}:3" in note["message"]["text"]
-    assert run.levels == {REQ: "judged", REST: "judged"}  # no test detected any change
+    (note_for_both_marks,) = run.results
+    assert note_for_both_marks["ruleId"] == "earnest/equivalent"
+    assert f"{SIGN}:3" in note_for_both_marks["message"]["text"]
+    assert run.levels == {REQ: "judged", REST: "judged"}
     write(project, SIGN, SOURCE + "// edited\n")
     run = invoke(project, capsys, "check")
     assert run.code == 1
@@ -448,7 +447,7 @@ def test_an_error_in_the_cases_of_a_later_owner_leaves_a_survivor_open(project, 
         evidence.verified_survivors.reset(token)
     assert run.code == 2
     assert run.after is None
-    assert survivors == {}  # the later cases might have detected the change
+    assert survivors == {}
 
 
 # [utest->earnest-req-5]
@@ -539,7 +538,6 @@ def test_an_unchanged_result_keeps_the_extensions_of_its_entry(project, node, ca
         ({"node": f"{STEPS}::2:1"}, "evidenced"),
         ({"node": f"{STEPS}::2:1[4]"}, "evidenced"),
         ({"node": f"{STEPS}::unlocated[3]"}, "evidenced"),
-        # a well-formed row with a file that the other entry's own list lacks
         ({"paths": [STEPS, "tests/test_a.py"]}, "traced"),
         ({"paths": ["tests/helper.ts"]}, "traced"),
         ({"paths": [STEPS, "node_modules/jest/index.ts"]}, "evidenced"),
@@ -627,7 +625,7 @@ def test_a_mixed_requirement_needs_both_campaigns(project, node, capsys, monkeyp
     assert key["tool"] == evidence.tool()
     assert key["jest"]["tests"] == sorted([NEGATIVE, FIRST])
     places = {located(finding) for finding in run.results if REQ in finding["message"]["text"]}
-    assert len(run.results) == (2 if python and not typescript else len(places))  # the other owner's line too
+    assert len(run.results) == (2 if python and not typescript else len(places))
     assert places == (set() if passed else {(SIGN, 3) if python else ("src/pkg/limit.py", 2)})
 
 
@@ -672,7 +670,6 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
     assert not [command for command in node.programs if "node" in Path(command[0]).name]
     entry = saved(root)[LIMIT]
     item = measured.index.defined["req", 3]
-    # The literal key of this project. Another value would discard every saved Python detection.
     assert entry["key"] == {
         "regions": "sha256:8b4b80e14dbff1c9f1c24ebc7f6eef70d96828b2adea8be3dabd9a684a0777e9",
         "tests": "sha256:d77aaf14e4d347dabd07901fa3320ed1767367e03ce9fbf19a6bb791cc60cf59",

@@ -27,7 +27,6 @@ def test_edits_follow_openspec_order_keep_positions_and_take_whole_bodies_from_t
     revised = item(3, "Accepted", title="Count 3 works", statement="The counter SHALL return 2.").replace(
         "result is 1", "result is 2"
     )
-    # The first addition would collide with Count 2 before removal. The modification needs the rename.
     change = (
         section("ADDED", item(5, "COUNT 2"), item(4))
         + section("MODIFIED", revised)
@@ -183,7 +182,7 @@ PLAIN_TWO = item(2).replace("### Requirement: Count 2", "### Count 2")
         (REMOVE, "Count 1", PLAIN_TWO),
         (MODIFY, "Count 1", PLAIN_TWO),
         (RENAME + MODIFY.replace(FIRST, "### Requirement: Accepted"), "Accepted", PLAIN_TWO),
-        # Without a fourth-level heading the archive's scenario check cannot detect this lost suffix.
+        # OpenSpec's archive scenario check cannot detect a suffix lost without a fourth-level heading.
         (section("MODIFIED", item(1)), "Count 1", PLAIN_TWO.split("#### Scenario:")[0]),
         (section("ADDED", item(1)), "Count 1", PLAIN_TWO),
     ],

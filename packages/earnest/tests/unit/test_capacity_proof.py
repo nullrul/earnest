@@ -271,7 +271,7 @@ def test_every_step_of_a_check_sees_only_the_selected_compiler_and_its_own_fresh
             assert (Path(kwargs["cwd"]) / kwargs["env"]["LEAN_PATH"]).resolve() == folder
             assert kwargs["env"] == {"LANG": "C.UTF-8", "LEAN_PATH": "."}, "the caller's settings have no bound version"
         step = next(arg for arg in argv if arg in ("--version", "--stdin") or arg.endswith(".lean"))
-        # Without an input of its own, a step would read whatever the caller's standard input holds.
+        # `subprocess.run` without `input=` inherits the caller's standard input.
         steps.append((step, kwargs["input"]))
         return run(argv, **kwargs)
 
@@ -285,7 +285,6 @@ def test_every_step_of_a_check_sees_only_the_selected_compiler_and_its_own_fresh
 
 # [utest->earnest-req-48]
 def test_the_approved_review_still_names_its_validation_in_any_key_order():
-    """The saved fingerprint, not a computed one, shows that the version of unchanged evidence never moves."""
     saved = json.loads((_SOURCE / "frozen-v1/validation.json").read_bytes())
     evidence = dict(reversed(saved["evidence"].items()))
     assert lean.fingerprint(evidence) == saved["reviewed"]
@@ -312,9 +311,10 @@ def test_a_toolchain_that_does_not_cleanly_identify_itself_is_bound_to_nothing(t
     elif problem == "hanging":
         _hang(monkeypatch, "--version")
     else:
-        # Lean's own banner is correct in both cases.
-        extra = "raise SystemExit(3)" if problem == "failing" else "print('incompatible library', file=sys.stderr)"
-        executable.write_text(executable.read_text() + f"    {extra}\n")
+        after_banner = (
+            "raise SystemExit(3)" if problem == "failing" else "print('incompatible library', file=sys.stderr)"
+        )
+        executable.write_text(executable.read_text() + f"    {after_banner}\n")
     with pytest.raises(lean.CheckerUnavailableError) as error:
         lean.check_proof(executable, folder, COUNTER, CANDIDATE)
     assert str(error.value) == reason
@@ -339,7 +339,6 @@ def test_a_toolchain_that_does_not_cleanly_identify_itself_is_bound_to_nothing(t
     ids=["error-at-exit-zero", "error-on-stderr", "wrong-witness", "silent-failure", "noise"],
 )
 def test_only_a_build_that_lean_finishes_and_accepts_has_versions_to_bind(tmp_path, step, answer, error, reason):
-    """The compiler leaves every module that a passing build leaves, so only its answer can withhold the record."""
     executable, folder = _compiler(tmp_path)
     code, stdout, stderr = answer
     with executable.open("a") as script:
@@ -368,7 +367,6 @@ def test_a_build_that_never_finishes_has_no_versions_to_bind(tmp_path, monkeypat
 @pytest.mark.parametrize("step", ["--version", "-o", "--stdin"])
 @pytest.mark.parametrize(("seconds", "bound"), [(30, True), (30.5, False)])
 def test_a_lean_step_over_30_seconds_binds_nothing(tmp_path, monkeypatch, step, seconds, bound):
-    """The step takes no real time: the double only says whether it would have ended within the limit it was given."""
     executable, folder = _compiler(tmp_path)
     run = subprocess.run
 
@@ -483,7 +481,7 @@ def test_a_file_that_changes_while_it_is_read_has_no_version(tmp_path, monkeypat
 
 # [utest->earnest-req-48]
 def test_a_link_that_replaces_a_file_is_refused_before_its_target_is_opened(tmp_path, monkeypatch):
-    """Opening alone can act, as on a pipe or a device, so a later look at the opened file is too late."""
+    """Opening alone can act on a pipe or a device."""
     path, target = tmp_path / "Counter.lean", tmp_path / "target"
     path.write_bytes(COUNTER)
     target.write_bytes(COUNTER)
@@ -520,7 +518,7 @@ def test_every_source_module_and_the_compiler_must_still_match_the_checked_build
             return run(argv, **kwargs)
         assert when == "during", "a changed artifact must stop invocation"
         result = run(argv, **kwargs)
-        assert (result.returncode, result.stdout) == (0, b"7\n")  # only the change can spoil this answer
+        assert (result.returncode, result.stdout) == (0, b"7\n")
         target.write_bytes(changed)
         return result
 
@@ -611,7 +609,6 @@ def test_nonzero_driver_exit_still_fails_the_case_with_unreadable_stdout(tmp_pat
     assert not gaps
 
 
-# The bound theorem speaks only of natural numbers, so its evidence covers no other input.
 # [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("values", [(-1, 0), (5, -1), (5.0, 2), (5, True), ("5", 2)])
@@ -624,7 +621,7 @@ def test_only_natural_numbers_reach_the_checked_counter(tmp_path, monkeypatch, v
 
 
 def _fingerprinted(monkeypatch):
-    """Record the path of each file whose version is read, as written. A disk may ignore the letter case of a name."""
+    """A disk may ignore the letter case of a name, so each path stays as written."""
     real, paths = outputs.fingerprint, []
 
     def observe(path):
@@ -1001,8 +998,7 @@ def test_current_failure_and_missing_other_case_are_both_retained(evidence, kind
     assert "capacity-scn-3" in " ".join(gaps)
 
 
-def _review(**contract_inputs):
-    """Return the fingerprint and the frozen record of a review, built without Earnest's own code."""
+def _independent_review(**contract_inputs):
 
     def text(data):
         return (json.dumps(data, sort_keys=True, indent=2) + "\n").encode()
@@ -1011,7 +1007,7 @@ def _review(**contract_inputs):
     return digest(text(evidence)), text({"evidence": evidence, "reviewed": digest(text(evidence))})
 
 
-REVIEWED, RECORD = _review(spec=b"spec", cases=b"challenges", contract=b"contract")
+REVIEWED, RECORD = _independent_review(spec=b"spec", cases=b"challenges", contract=b"contract")
 CONTENT = {key: key.encode() for key in INPUTS} | {"review": RECORD}
 
 
@@ -1072,7 +1068,7 @@ def test_the_plan_and_the_receipt_bind_every_input_and_command_by_its_exact_vers
     candidate = tmp_path / "Submitted.lean" if submitted else None
     if candidate:
         candidate.write_bytes(CANDIDATE)
-    # The receipts are staged beside their final place, so that no reader finds a partial one on any file system.
+    # A rename is atomic only within one file system.
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "absent"))
     result = _answered(
         tmp_path, monkeypatch, {"validation": VALIDATED, "proof": {"status": "missing"}}, submitted=candidate
@@ -1106,7 +1102,6 @@ def test_the_plan_and_the_receipt_bind_every_input_and_command_by_its_exact_vers
     assert result["versions"] == {**versions, "validation": VALIDATED["fingerprint"], **dict.fromkeys(PROOF_FIELDS)}
 
 
-# The checker answers without a build, so that only the contract and the files of the attempt are at stake.
 UNCHECKED = {"proof": {"status": "unavailable"}, "behavior": {}}
 
 
@@ -1130,7 +1125,7 @@ def test_a_contract_change_needs_a_new_validation_and_review_whatever_the_genera
     tmp_path, monkeypatch, key, bound
 ):
     before = {"spec": b"spec", "cases": b"challenges", "contract": b"contract"}
-    fingerprint, record = _review(**{**before, bound: b"changed"})
+    fingerprint, record = _independent_review(**{**before, bound: b"changed"})
 
     def attempt(name, claimed, **edits):
         folder = tmp_path / name
@@ -1157,7 +1152,7 @@ def test_a_contract_change_needs_a_new_validation_and_review_whatever_the_genera
         pytest.param(b"", id="empty"),
         pytest.param(RECORD + b"\n", id="edited"),
         pytest.param(RECORD.replace(REVIEWED.encode(), digest(b"other").encode()), id="other-review"),
-        pytest.param(_review(spec=b"spec", cases=b"challenges")[1], id="no-contract"),
+        pytest.param(_independent_review(spec=b"spec", cases=b"challenges")[1], id="no-contract"),
         pytest.param(b"{}\n", id="no-evidence"),
         pytest.param(b"[]\n", id="no-record"),
         pytest.param(b"[" * 100_000, id="too-deep"),
@@ -1186,7 +1181,6 @@ def test_a_review_that_cannot_be_read_safely_approves_no_contract(tmp_path):
 
 # [utest->earnest-req-48]
 def test_a_record_that_is_not_the_reviewed_version_of_the_plan_approves_no_contract(tmp_path):
-    """Another writer can replace the file after its version entered the plan and before this read."""
     versions = {key: digest(CONTENT[key]) for key in INPUTS}
     path = tmp_path / "review"
     path.write_bytes(RECORD)
@@ -1252,13 +1246,13 @@ def test_a_fresh_check_refuses_a_changed_contract_until_its_new_validation_and_r
         assert reason in " ".join(result["reasons"])
         assert result["proof"] == {"status": "unavailable"}
         assert not (example.record(name) / "out/Proof.lean").exists()
-        assert _snapshot(frozen) == before  # a check never adopts the change by itself
+        assert _snapshot(frozen) == before
 
-    # The new relation has the same meaning and proof, so nothing but the missing approval stands against it.
-    old = "if occupied < capacity then result + occupied = capacity else result = 0"
+    approved_relation = "if occupied < capacity then result + occupied = capacity else result = 0"
     source = translator.read_text()
-    assert source.count(old) == 1
-    source = source.replace(old, "if capacity > occupied then result + occupied = capacity else result = 0")
+    assert source.count(approved_relation) == 1
+    equivalent_relation = "if capacity > occupied then result + occupied = capacity else result = 0"
+    source = source.replace(approved_relation, equivalent_relation)
     translator.write_text(source)
     refused("changed", "Frozen contract differs from the current translation")
     prepared = json.loads(command("prepare").stdout)
@@ -1342,7 +1336,7 @@ def test_a_reply_that_is_not_one_exact_record_of_this_attempt_binds_nothing(tmp_
 # [utest->earnest-req-48]
 @pytest.mark.parametrize("status", ["checked", "rejected"])
 def test_a_reply_too_deep_for_a_receipt_binds_nothing_and_still_gets_a_receipt(tmp_path, monkeypatch, status):
-    """Python parses nesting that it cannot write again, so only an answer that a receipt can hold may count."""
+    """Python parses nesting that it cannot write again."""
 
     def check(reply):
         proof = {**GENERATED, "status": status}
@@ -1441,7 +1435,6 @@ def test_a_reported_proof_without_its_file_is_never_checked(tmp_path, monkeypatc
 
     result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, check, artifact=None)
     assert result["status"] == "Incomplete"
-    # The missing file itself stops the attempt, before the comparison of all versions for the receipt finds it too.
     assert result["reasons"] == [
         "Changed or unavailable proof artifact",
         "Changed or unavailable versions: Proof.lean",
@@ -1463,12 +1456,11 @@ def test_a_reported_proof_without_its_file_is_never_checked(tmp_path, monkeypatc
     ids=["verdict", "no-verdict"],
 )
 def test_a_verdict_does_not_carry_over_to_a_file_that_replaced_the_checked_one(tmp_path, monkeypatch, status, reasons):
-    """The new file has the same text, so only a verdict on the old one can be lost. An untouched rejection is Failed."""
 
     def check(reply):
-        copy = tmp_path / "copy.lean"
-        copy.write_bytes(CANDIDATE)
-        copy.replace(tmp_path / "attempt/out/Proof.lean")
+        same_text_copy = tmp_path / "copy.lean"
+        same_text_copy.write_bytes(CANDIDATE)
+        same_text_copy.replace(tmp_path / "attempt/out/Proof.lean")
         return 0, json.dumps(reply | {"proof": {**GENERATED, "status": status}, "behavior": {}}).encode()
 
     result = _answered(tmp_path, monkeypatch, {"validation": VALIDATED, "proof": GENERATED}, check)
@@ -1608,7 +1600,8 @@ def test_either_clock_can_expire_a_checked_attempt_before_its_receipt(tmp_path, 
 )
 def test_an_attempt_that_stops_during_generation_stays_incomplete(tmp_path, monkeypatch, event, reason):
     clock = Mock(wraps=time)
-    clock.time.return_value = time.time()  # a stopped wall clock cannot extend the attempt
+    stopped_wall_clock = time.time()
+    clock.time.return_value = stopped_wall_clock
     clock.monotonic.return_value = time.monotonic()
     monkeypatch.setattr(supervisor, "time", clock)
 
@@ -1633,7 +1626,7 @@ def test_an_attempt_that_stops_during_generation_stays_incomplete(tmp_path, monk
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
 def test_a_signal_that_would_end_the_supervisor_leaves_a_receipt_that_binds_no_proof(tmp_path, monkeypatch, sig):
     def generate(_reply):
-        # Checked first: an unhandled signal would end the test run itself.
+        # The default action of this signal would end the test run itself.
         assert signal.getsignal(sig) is signal.default_int_handler
         signal.raise_signal(sig)
         pytest.fail("went on after the signal")
@@ -1651,7 +1644,7 @@ def test_a_signal_that_would_end_the_supervisor_leaves_a_receipt_that_binds_no_p
 # [utest->earnest-req-48]
 # [utest->earnest-req-50]
 def test_an_attempt_on_another_thread_leaves_the_signals_alone_and_gets_its_receipt(tmp_path, monkeypatch):
-    """Python sets signal handlers on the main thread only, so an attempt that tried would end without a receipt."""
+    """Python sets signal handlers on the main thread only."""
     previous = signal.signal(signal.SIGTERM, signal.SIG_DFL)
     try:
         with ThreadPoolExecutor(1) as pool:
@@ -1662,7 +1655,6 @@ def test_an_attempt_on_another_thread_leaves_the_signals_alone_and_gets_its_rece
     assert (result["status"], result["validation"]) == ("Failed", {"status": "failed"})
 
 
-# A receipt inside the project, or in the folder of another run, could change a bound input or an earlier receipt.
 # [utest->earnest-req-48]
 # [utest->earnest-req-49]
 @pytest.mark.parametrize("place", ["inside", "alias"])
@@ -1713,8 +1705,6 @@ def _supervised(tmp_path, monkeypatch, *, missing=False, wrong=False, other_comp
     return result
 
 
-# The plan names no environment, terminal or standard input, so a command that saw them could depend on something that
-# no version binds. Its own messages must not mix with the receipt either.
 def test_a_launched_command_sees_nothing_of_the_caller_that_the_plan_does_not_bind(tmp_path, monkeypatch, capfd):
     project, inputs, command = _declared(tmp_path)
     inputs["generator"].write_text("""import json, os, sys
@@ -1738,8 +1728,8 @@ print("a message of the generator", file=sys.stderr)
         os.close(saved)
     assert result["reasons"] == ["Missing or invalid validation response"]
     seen = json.loads((tmp_path / "attempt/out/seen.json").read_bytes())
-    for added in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING"):  # by Python or macOS at the start of a process
-        seen["env"].pop(added, None)
+    for added_by_python_or_macos in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING"):
+        seen["env"].pop(added_by_python_or_macos, None)
     assert seen == {
         "env": {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
         "stdin": "",
@@ -1760,7 +1750,7 @@ print("a message of the generator", file=sys.stderr)
     ids=["in-time", "silent", "expired-before", "expired-after"],
 )
 def test_a_reply_counts_only_before_the_deadline(tmp_path, monkeypatch, *, before, after, data, result):
-    # No process stands behind this one. A mock's own pid counts as 1, and a stop would signal the group of init.
+    # A mock's own pid counts as 1, and a stop would signal the group of init.
     process = MagicMock(returncode=0, pid=None)
     monkeypatch.setattr(supervisor, "_stop", Mock(side_effect=AssertionError("must not signal a process")))
     process.communicate.return_value = (data, None)

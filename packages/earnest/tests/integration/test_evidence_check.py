@@ -124,7 +124,7 @@ def campaigns(monkeypatch):
     ids=["subprocess", "signature", "never-awaited", "unused"],
 )
 def test_a_default_counts_even_when_no_call_of_its_function_is_seen(files_repo, source, use):
-    """A linked test can use a default without a call that mutmut sees, so a survivor there is never left out."""
+    """A test can use a default without a call that mutmut sees."""
     repo = files_repo(
         {
             SPEC: HEAD + requirement(),
@@ -145,7 +145,6 @@ def test_a_default_counts_even_when_no_call_of_its_function_is_seen(files_repo, 
 
 
 def test_only_requirements_with_mutable_lines_hold_mutants_of_the_one_run(fixture_repo, campaigns):
-    """The three requirements share one file. Only the message has a mutation target."""
     repo = fixture_repo("seeded-change")
     measured = coverage.discover(repo, build_index(specs.read(repo), adapters.scan(repo)))
     assert not measured.failing
@@ -166,7 +165,6 @@ def test_only_requirements_with_mutable_lines_hold_mutants_of_the_one_run(fixtur
 
 
 def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixture_repo, campaigns):
-    """A pin, green from the start: `checkout-req-1` is evidenced by five killed mutants, not by a skipped run."""
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
     index = build_index(specs.read(repo), adapters.scan(repo))
     measured = coverage.discover(repo, index)
@@ -185,15 +183,16 @@ def test_pin_the_run_kills_the_five_mutants_of_the_rate_limit_requirement(fixtur
     ]
     assert {(mutant.path, mutant.line) for mutant in region} == {("src/checkout/auth.py", 10)}
     assert all(mutant.code in evidence._KILLED for mutant in region)
-    shared = [mutant for mutant in found.mutants if mutant.subject == "checkout-req-3" and mutant.line == 10]
-    assert [mutant.key for mutant in shared] == [mutant.key for mutant in region]
-    assert all(mutant.code in evidence._KILLED for mutant in shared)  # the audit tests miss them, the limit's do not
+    also_held_by_audit = [
+        mutant for mutant in found.mutants if mutant.subject == "checkout-req-3" and mutant.line == 10
+    ]
+    assert [mutant.key for mutant in also_held_by_audit] == [mutant.key for mutant in region]
+    assert all(mutant.code in evidence._KILLED for mutant in also_held_by_audit)
     assert not [item for item in evidence.evidence_failed(repo, index, found) if item.line == 10]
     assert found.own["checkout-req-1"]
 
 
 def test_notice_questions_use_the_measured_production_and_linked_test_bodies(fixture_repo, monkeypatch, capsys):
-    """Observe the inputs at the judge boundary because canned verdicts alone cannot prove attribution."""
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
     monkeypatch.chdir(repo)
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file('seeded-change', 'evidence-verdicts.json')}")
@@ -236,7 +235,7 @@ def test_tests_that_need_their_order_pass_mutmuts_own_clean_run_but_prove_no_det
         f"    assert seen == list(range({at + 1}))\n    assert value() == 1\n"
         for at in range(8)
     )
-    cases = cases.replace("seen[:] =", "time.sleep(0.1); seen[:] =")  # so that mutmut starts with another one
+    cases = cases.replace("seen[:] =", "time.sleep(0.1); seen[:] =")  # mutmut runs the fastest test first
     write(root, path, f"import time\nfrom pkg.value import value\nseen = []\n{cases}")
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     run = run_earnest(root, "check")

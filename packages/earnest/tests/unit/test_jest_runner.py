@@ -1,5 +1,3 @@
-"""The Jest runner trusts nothing in a result that the request, the project and the manifests do not confirm."""
-
 import json
 import os
 import signal
@@ -98,7 +96,7 @@ SOURCE = {"loaded": [], "lines": [1, 2, 3, 5], "mixed": []}
 
 class Node:
     def __init__(self):
-        """Report every case as passed until a test edits the report, or the outcome of a change."""
+        """Start with every case passing."""
         self.requests = []
         self.envs = []
         self.commands = []
@@ -433,7 +431,8 @@ def test_an_unlocated_test_stops_the_run_only_when_it_can_belong_to_a_tag(projec
     hidden = {"hits": {}, "sites": [], "status": "skipped", "line": None, "column": None}
     unlocated = case(f"{UNIT}::1:1", [], **hidden) | {"node": f"{UNIT}::unlocated[#1]"}
     located = [case(NEGATIVE.replace("3:1", "5:1"), [1, 2, 3]), case(POSITIVE.replace("5:1", "7:1"), [1, 2, 5])]
-    node.original = [*located, {**unlocated, "origin": [2]}]  # above the first tag
+    above_the_first_tag = {**unlocated, "origin": [2]}
+    node.original = [*located, above_the_first_tag]
     assert execute(project).cases[2].status == "skipped"
     for origin, place in (([8], "8"), ([2, 8], "8"), ([], r"\?")):
         node.original[2] = {**unlocated, "origin": origin}
@@ -519,7 +518,6 @@ def test_python_and_unlinked_typescript_projects_need_no_jest(tmp_path):
 
 
 def real_node(folder, body, monkeypatch):
-    """Put a small real program first on PATH, so that a run starts an actual process group."""
     program = folder / "bin" / "node"
     write(folder, "bin/node", f"#!{sys.executable} -IS\nimport os, subprocess, sys, time\n{body}")
     program.chmod(0o700)
@@ -608,7 +606,7 @@ def test_each_site_runs_once_in_its_own_copy_with_the_owners_cases_only(project,
 # [utest->earnest-req-4]
 def test_a_completed_run_without_a_linked_assertion_on_the_change_is_a_miss(project, node):
     assert [mutant.code for mutant in challenge(project, NEGATIVE, ROW)] == [0]
-    node.changed = lambda row, _: {**row, **failure(), "sites": []}  # it failed, and never reached the changed token
+    node.changed = lambda row, _: {**row, **failure(), "sites": []}
     assert [mutant.code for mutant in challenge(project, NEGATIVE, ROW)] == [0]
 
 

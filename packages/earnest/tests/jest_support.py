@@ -1,11 +1,3 @@
-"""Disposable TypeScript projects, checked with a scripted `node` or, on request, with the real Jest toolchain.
-
-The project files are real TypeScript that behaves as each script states. Ordinary CI has no Node packages, so
-`fixtures/jest-runtime/node.py` reports the scripted cases. With EARNEST_TEST_REAL_JEST=1 the same files run under the
-real Jest packages of EARNEST_TEST_JEST_ROOT, or of the repository root, and an unusable toolchain fails the test.
-The judge is an offline stub in both modes.
-"""
-
 import json
 import os
 import shutil
@@ -39,23 +31,21 @@ PACKAGES = {
     "@babel/preset-typescript": "7.27.1",
     "@babel/plugin-transform-modules-commonjs": "7.27.1",
 }
-SHORT_TIMEOUT = 3  # seconds, enough for the scripted node to answer and far below its simulated hang
+SHORT_TIMEOUT_SECONDS = 3
 real_only = pytest.mark.skipif(not REAL, reason="set EARNEST_TEST_REAL_JEST=1 to run the real Jest packages")
 
 
 def requirement(number: int, name: str, statement: str) -> str:
-    """Return a requirement of 13 lines, so that the headings start at lines 9, 22 and 35 of the spec."""
     return block(name, f"shop-req-{number}", f"shop-scn-{number}", statement=statement)
 
 
 def heading(number: int) -> tuple[str, int]:
-    return SPEC, 9 + 13 * (number - 1)
+    first_heading_line, lines_per_requirement = 9, 13
+    return SPEC, first_heading_line + lines_per_requirement * (number - 1)
 
 
 @dataclass(frozen=True)
 class Site:
-    """The only operator of its kind on one original line."""
-
     path: str
     line: int
     operator: str
@@ -68,8 +58,6 @@ class Site:
 
 @dataclass(frozen=True)
 class Case:
-    """What one registered test does. `call` is the text that starts the call, unique in its file."""
-
     file: str
     call: str
     hits: Mapping[str, tuple[int, ...]]
@@ -86,8 +74,8 @@ class Case:
     example: int = 0
     omit: tuple[str, ...] = ()
     ordinal: int = 0
-    located: bool = True  # False when the test is registered through another name, such as `const check = test`
-    dependent: bool = False  # it passes only after another test of the file
+    located: bool = True
+    dependent: bool = False
 
     def position(self, root: Path) -> tuple[int, int]:
         text = read(root, self.file)
@@ -135,19 +123,12 @@ class Case:
 
 @dataclass(frozen=True)
 class Fault:
-    """A bad outcome of the fake at `any` launch or one kind of it.
-
-    These are the `original` run, an owner's unchanged cases `alone`, any `mutation`, and a site's `path:line:op`.
-    """
-
     kind: str
     when: str = "original"
 
 
 @dataclass(frozen=True)
 class Source:
-    """What the bridge reads in one production file. Without a load `loaded` is None."""
-
     lines: tuple[int, ...] = ()
     loaded: tuple[int, ...] | None = ()
     mixed: tuple[int, ...] = ()
@@ -202,13 +183,11 @@ class Check:
         return lines
 
     def outcomes(self, code: int) -> set[tuple[str, str, int]]:
-        """Return the owner, file and line of each mutation outcome: 1 for a detection and 0 for a survivor."""
         assert self.proof is not None, self.result.err
         return {(m.subject, m.path, m.line) for m in self.proof.mutants if m.code == code}
 
 
 def toolchain() -> Path:
-    """Return the real packages, or fail: with the switch set a missing toolchain is never a skip."""
     modules = Path(os.environ.get("EARNEST_TEST_JEST_ROOT") or REPOSITORY).resolve() / "node_modules"
     missing = [name for name in PACKAGES if not (modules / name / "package.json").is_file()]
     if shutil.which("node") is None:
@@ -220,9 +199,9 @@ def toolchain() -> Path:
 
 class JestProject:
     def __init__(self, folder: Path) -> None:
-        """Install the packages, linked when real and as bare manifests otherwise."""
+        """Set up the project and its packages."""
         self.root, self.tools = folder / "project", folder / "bin"
-        self.path: str | None = None  # the whole search path, for a check without Node
+        self.path_override: str | None = None
         self.cases: tuple[Case, ...] = ()
         self._replaced = 0
         self._original: Path | None = None
@@ -278,7 +257,6 @@ class JestProject:
         fake: bool = False,
         sources: Mapping[str, Source] | None = None,
     ) -> None:
-        """State what the files now do. A fault or `fake` keeps the scripted node, since no real tool gives it."""
         self.cases = cases
         inventory: dict[str, set[int]] = {}
         for case in cases:
@@ -313,7 +291,11 @@ class JestProject:
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
     def search_path(self) -> str:
-        return self.path if self.path is not None else os.pathsep.join([str(self.tools), os.environ.get("PATH", "")])
+        return (
+            self.path_override
+            if self.path_override is not None
+            else os.pathsep.join([str(self.tools), os.environ.get("PATH", "")])
+        )
 
     def run(self, capsys: pytest.CaptureFixture[str], *args: str) -> Check:
         measurements, proofs, programs = [], [], []
@@ -358,7 +340,7 @@ class JestProject:
 
 @contextmanager
 def short_timeout() -> Iterator[None]:
-    with patch.object(evidence, "RUN_TIMEOUT", SHORT_TIMEOUT):
+    with patch.object(evidence, "RUN_TIMEOUT", SHORT_TIMEOUT_SECONDS):
         yield
 
 
@@ -389,7 +371,6 @@ def file_only(check: Check, previous: bytes | None) -> None:
     unsaved(check, previous)
 
 
-# The sign project: two requirements share the declaration and the condition, and each owns one branch.
 SIGN = "src/sign.ts"
 SIGN_SOURCE = """/** Label a number by its sign. */
 export type Sign = "negative" | "positive";
@@ -504,7 +485,6 @@ def sign_project(folder: Path, *, reverse: bool = False) -> JestProject:
     return project
 
 
-# The cart project: two operators, three requirements and one threshold that only the third one tests exactly.
 CART = "src/cart.ts"
 CART_SOURCE = """/** What a member pays for the goods and for their delivery. */
 export type Amount = number;

@@ -365,7 +365,6 @@ def test_mutant_names_that_do_not_fit_the_generated_code_are_an_incomplete_run(t
 
 
 def package(root):
-    """Write a copy of a project with a package, a class and a module that would shadow one the standard library has."""
     write(root, "src/pkg/__init__.py", "# d\u00e9p\u00f4t\ndef start(n):\n    return n + 1\n")
     write(root, CALC, f"{ADD}\n\nclass Box:\n    def size(self):\n        return 2 - 1\n")
     write(root, "json.py", "raise ImportError('the project has a module of this name')\n")
@@ -376,7 +375,7 @@ def package(root):
 def test_mutmut_predicts_each_change_of_the_copy_at_its_line_and_no_other_run_reaches_it(tmp_path, monkeypatch):
     files = package(tmp_path / "copy")
     write(tmp_path, "coverage.rc", f"[run]\ndata_file = {tmp_path / 'leaked'}\n")
-    monkeypatch.setenv("COVERAGE_PROCESS_START", str(tmp_path / "coverage.rc"))  # a coverage run of the caller
+    monkeypatch.setenv("COVERAGE_PROCESS_START", str(tmp_path / "coverage.rc"))
     found = evidence._targets(tmp_path / "copy", REQ, files)
     assert not list(tmp_path.glob("leaked*"))
     mutants = [each for _, listed in found.values() for each in listed]
@@ -389,7 +388,6 @@ def test_mutmut_predicts_each_change_of_the_copy_at_its_line_and_no_other_run_re
 
 # [utest->earnest-req-4]
 def test_the_caller_of_the_mutant_prediction_reads_the_sources_as_utf8_in_any_locale(tmp_path):
-    # Only the reads in the process that calls _targets are checked: its mutmut child is in UTF-8 mode anyway.
     files = package(tmp_path)
     code = "import sys; from pathlib import Path; from earnest import evidence as e; "
     code += "print(len(e._targets(Path(sys.argv[1]), 'shop-req-1', sys.argv[2:])))"

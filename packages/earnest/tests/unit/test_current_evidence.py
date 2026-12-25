@@ -348,7 +348,7 @@ def test_only_retiring_the_scenario_removes_its_obligation_during_authoring(tmp_
         assert result == evidence.Validation(False, (), {})
     else:
         assert absent == [evidence.RequiredCase(index.defined[REQ.key], "bdd", None, None)]
-        assert result == evidence.Validation(True, (), {})  # Structural checks already locate the missing link.
+        assert result == evidence.Validation(True, (), {})
     expected = "earnest/gap" if state == "mismatched" else "earnest/pending"
     assert any(f.rule == expected and f.subject == "shop-scn-2" for f in structural.check(index))
 

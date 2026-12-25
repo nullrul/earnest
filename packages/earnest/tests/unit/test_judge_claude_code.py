@@ -1,5 +1,3 @@
-"""Claude Code transport and prompt contracts, using only the isolated offline executable."""
-
 import json
 import math
 import os
@@ -159,8 +157,8 @@ def tag(text):
     return judge.digest(text.encode())[7:23]
 
 
-CODE = judge.digest(b"line 1\nline 2\nline 3\nline 4\nline 5")[7:23]  # each fence's tag, from its region's lines
-TESTS = judge.digest(b"line 1\nline 2\nline 3\nline 4")[7:23]
+CODE = tag("line 1\nline 2\nline 3\nline 4\nline 5")
+TESTS = tag("line 1\nline 2\nline 3\nline 4")
 REGIONS = (
     "Code regions:\n"
     f"BEGIN {CODE} src/a.py:1-5\n"
@@ -472,7 +470,7 @@ def test_process_failure_has_one_fixed_diagnostic_across_different_raw_errors(pr
 
 
 def duplicate(payload, key):
-    """Repeat one field, leaving the last value valid for a permissive JSON reader."""
+    # A permissive JSON reader keeps the last value of a repeated field.
     text = json.dumps(payload)
     marker = f'"{key}": '
     assert marker in text

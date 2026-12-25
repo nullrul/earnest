@@ -22,9 +22,12 @@ SPEC = "openspec/specs/shop/spec.md"
 
 
 def requirement(statement="The system SHALL greet.", *steps, ids=()):
-    # an ID follows its steps, so a scenario that only moves keeps it
-    named = ids or tuple(f"{'/'.join(each)}#{steps[:place].count(each)}" for place, each in enumerate(steps))
-    return Item(Id("shop", "req", 1), SPEC, 3, statement=statement, steps=tuple(steps), scenario_ids=named)
+    ids_following_steps = ids or tuple(
+        f"{'/'.join(each)}#{steps[:place].count(each)}" for place, each in enumerate(steps)
+    )
+    return Item(
+        Id("shop", "req", 1), SPEC, 3, statement=statement, steps=tuple(steps), scenario_ids=ids_following_steps
+    )
 
 
 def entry(item, parts=(), **changes):

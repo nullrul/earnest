@@ -4,7 +4,7 @@ from earnest.specs import Specs
 from tests.sarif import write
 
 
-# Line 5 holds a stray carriage return, which Git does not count as a line break and which is no code.
+# Line 5: Git does not count a stray carriage return as a line break.
 TESTS = '''import sys
 
 # [utest->shop-req-1]

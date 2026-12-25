@@ -98,7 +98,6 @@ def test_a_rejection_is_not_asked_again_in_the_text_of_another_requirement(tmp_p
 
 
 def disagreeing(tmp_path, first, second):
-    """Return an old record in which each requirement got an answer of its own, whatever it said."""
     rows = {}
     for req, given in ((REQ, first), (PROSE, second)):
         slot = equivalent.settle(tmp_path, marked(tmp_path, IN_FIRST), [MUTANT], Model({REQ: given}), {}).slot
@@ -216,7 +215,6 @@ LAST = evidence.Mutant(
 # [utest->earnest-req-103]
 @pytest.mark.parametrize("marks", [True, False], ids=["marked", "unmarked"])
 def test_a_run_never_leaves_out_a_mutant_that_only_another_requirement_marks(files_repo, monkeypatch, marks):
-    """Only the second requirement runs `far`, and it has failed before the last change there is due."""
     monkeypatch.setattr(evidence, "SURVIVOR_LIMIT", 1)
     root = shared_limit(files_repo, EXACT, "assert (limit(3), far(1) is None) == (3, False)", FAR)
     if marks:

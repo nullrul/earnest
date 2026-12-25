@@ -14,7 +14,6 @@ CASE = "tests/steps/test_work.py::test_work_works"
 OBSERVER = "src/earnest/pytest_observer.py"
 EMPTY = "assert 1 + 1 == 2"
 CALL = "from earnest import pytest_observer\n    assert pytest_observer._relative(None) is None"
-# As in this repository: settings that hold only from the package's own folder.
 SETTINGS = """[tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

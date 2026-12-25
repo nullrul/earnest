@@ -10,7 +10,6 @@ FIRST, SECOND = "shop-req-1", "shop-req-2"
 
 
 def counts(files_repo, body, cases, *, names="count", lines=(2, 2)):
-    """Give each case, a name, a statement and the text of a unit test and a BDD case, a requirement of its own."""
     imports = f"from pkg.counts import {names}"
     requirements, files, answers = [], {}, {}
     for number, ((name, statement, unit, _), line) in enumerate(zip(cases, lines, strict=False), 1):

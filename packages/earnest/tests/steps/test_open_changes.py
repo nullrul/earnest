@@ -595,7 +595,6 @@ def retired_scenario(tmp_path):
     write(tmp_path, MAIN, main(item(1) + "#### Scenario: " + second.replace("one order", "one accepted order")))
     write(tmp_path, delta("revise"), section("MODIFIED", item(1)))
     write(tmp_path, tasks("revise"), OPEN)
-    # Distinct bodies make it possible to spot credit borrowed from the removed case.
     write(
         tmp_path,
         "src/pkg/value.py",

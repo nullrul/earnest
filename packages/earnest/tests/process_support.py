@@ -1,5 +1,3 @@
-"""Processes of the tests: whether one has ended, and children of Earnest that never outlive their test."""
-
 import os
 import signal
 import subprocess
@@ -41,16 +39,12 @@ def running(script, *args, **options):
 
 
 @contextmanager
-def checking(folder, first="", **options):
-    """Yield an `earnest check` child that only runs a `grandchild`, once that has written its number to folder / "pid".
-
-    first is source that the check runs before it starts the command. A grandchild left behind is killed on the way out.
-    """
+def checking(folder, before_command="", **options):
     pid = folder / "pid"
     script = (
         "import sys\n"
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda *_, **_options: ({first}evidence._process({grandchild(pid)!r}, None, {{}}))\n"
+        f"cli._check = lambda *_, **_options: ({before_command}evidence._process({grandchild(pid)!r}, None, {{}}))\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     number = None

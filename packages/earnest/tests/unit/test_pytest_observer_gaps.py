@@ -29,8 +29,7 @@ class TestCart:
     def test_add(self):
         pass
 """
-# An item of a plugin that keeps the function it checks, which makes it no Python test.
-_CHECKER = """import pytest
+_PLUGIN_ITEM_WITH_A_FUNCTION = """import pytest
 
 
 class Check(pytest.Item):
@@ -56,10 +55,10 @@ def pytest_collect_file(file_path, parent):
 
 # [utest->earnest-req-183]
 def test_a_python_test_is_recorded_by_its_names_and_another_item_by_its_line(tmp_path, report, monkeypatch):
-    for inherited in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"):  # of a run by hand, which must not steer the inner one
+    for inherited in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
         monkeypatch.delenv(inherited, raising=False)
     write(tmp_path, "test_observed_cart.py", _CART)
-    write(tmp_path, "conftest.py", _CHECKER)
+    write(tmp_path, "conftest.py", _PLUGIN_ITEM_WITH_A_FUNCTION)
     write(tmp_path, "shop.rules", "total\n")
     write(tmp_path, "pytest.ini", "[pytest]\n")
     options = [

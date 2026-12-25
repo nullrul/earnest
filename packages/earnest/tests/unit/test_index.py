@@ -140,7 +140,7 @@ def test_each_written_id_resolves_once_by_kind_and_number():
     assert {str(target): (found.item, found.closest) for target, found in index.resolutions.items()} == {
         "shop-req-1": (first, None),
         "shop-req-9": (None, None),
-        "shop-req-2": (None, other),  # the number is another project's: it names no item of this one
+        "shop-req-2": (None, other),
         "other-req-2": (other, None),
     }
 
@@ -177,8 +177,8 @@ def test_region_of_the_last_tag_ends_at_the_end_of_the_file():
 def test_stacked_tags_share_the_region_that_follows():
     stacked = source([(1, "shop-req-1"), (2, "shop-req-2")], {3, 4}, 5)
     assert regions(stacked) == (Region(A, "src/a.py", 1, 5), Region(B, "src/a.py", 1, 5))
-    on_code = source([(1, "shop-req-1"), (2, "shop-req-2")], {1, 3, 4}, 5)  # a code line on the tag's own line
-    assert regions(on_code) == (Region(A, "src/a.py", 1, 1), Region(B, "src/a.py", 2, 5))
+    tag_on_code_line = source([(1, "shop-req-1"), (2, "shop-req-2")], {1, 3, 4}, 5)
+    assert regions(tag_on_code_line) == (Region(A, "src/a.py", 1, 1), Region(B, "src/a.py", 2, 5))
 
 
 def test_a_tag_of_the_same_id_ends_the_region_like_any_other():

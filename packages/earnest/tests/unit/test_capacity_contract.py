@@ -114,7 +114,6 @@ def test_only_a_complete_boolean_matrix_from_a_clean_run_counts(process, failure
 # [utest->earnest-req-31]
 # [utest->earnest-req-32]
 def test_a_run_over_no_cases_supplies_no_fresh_decisions(process):
-    """A run over no cases compares nothing, so three empty rows are not an observation."""
     process.side_effect = [_result(VERSION), _result("[[],[],[]]")]
     with pytest.raises(lean.CheckerUnavailableError):
         lean.run_lean(PROGRAM, 0)
@@ -128,7 +127,8 @@ def test_all_disagreements_are_listed_in_case_order(inputs, decisions):
 
 # [utest->earnest-req-31]
 def test_failure_lists_all_disagreements_by_translation(inputs, decisions):
-    decisions[2][0] = False  # The candidate wrongly excludes C01.
+    candidate_row, c01 = 2, 0
+    decisions[candidate_row][c01] = False
     with pytest.raises(lean.ValidationError) as failure:
         lean.validate(inputs, EXPECTED, decisions)
 

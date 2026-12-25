@@ -90,7 +90,6 @@ def test_missing_scenario_witness_is_reported_before_lean(counter, tmp_path, rem
     data = json.loads(path.read_text())
     witnesses = {c["id"]: c for c in data["cases"] if c["scenario"] == "capacity-scn-4"}
     assert {key: c["permitted"] for key, c in witnesses.items()} == {"C08": True, "C09": False}
-    # Keep every case ID and expectation. Unrelated examples cannot cover zero capacity.
     for key in removed:
         case = witnesses[key]
         case.update(
@@ -107,10 +106,9 @@ def programs():
 
 @pytest.fixture
 def invoke(counter, tmp_path, monkeypatch, capsys, programs):
-    """Replace only Lean discovery and its responses. Decisions never use the independent permit flags."""
     cases = json.loads((counter / CASES).read_text())["cases"]
     triples = [(case["capacity"], case["occupied"], case["result"]) for case in cases]
-    matrix = [
+    answers_from_the_numbers_alone = [
         [r <= c for c, _, r in triples],
         [r > 0 if c == n else r == max(c - n, 0) for c, n, r in triples],
         [r == max(c - n, 0) for c, n, r in triples],
@@ -127,7 +125,7 @@ def invoke(counter, tmp_path, monkeypatch, capsys, programs):
                 programs.append(kwargs["input"])
                 if edit_during_run:
                     edit_during_run.write_bytes(edit_during_run.read_bytes() + b"\n")
-                out = json.dumps(matrix)
+                out = json.dumps(answers_from_the_numbers_alone)
             text = kwargs.get("text") or kwargs.get("encoding")
             return subprocess.CompletedProcess(argv, 0, out if text else out.encode(), "" if text else b"")
 
@@ -159,7 +157,6 @@ def test_a_changed_expectation_reports_the_disagreement_and_blocks_freezing(coun
     before = _snapshot(tmp_path)
     assert "c26" in _refusal(invoke("prepare"))
     assert "c26" in _refusal(invoke("freeze", "--reviewed", pin))
-    # Changing the answer key must leave Lean's question alone.
     assert len(programs) == 3
     assert programs[0] == programs[1] == programs[2]
     questions = re.findall(r"\bdecide\s*\(\s*(\w+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\)", programs[0])

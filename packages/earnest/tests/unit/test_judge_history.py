@@ -150,7 +150,7 @@ def test_a_saved_citation_that_its_region_cannot_hold_is_asked_again(tmp_path, h
     entry_of(first.slot)["verdicts"]["implemented"] = answer(line=9)
     model = Counting(stub(tmp_path, {REQ: GREET}))
     run(tmp_path, model, first.slot)
-    assert model.asked == [(REQ, "implemented"), (REQ, "tested")]  # the region's lines belie its text: unusable entry
+    assert model.asked == [(REQ, "implemented"), (REQ, "tested")]
 
 
 def changed_with(tmp_path, spoil):

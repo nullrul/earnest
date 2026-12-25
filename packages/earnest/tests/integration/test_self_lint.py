@@ -103,7 +103,7 @@ def test_a_broken_block_on_main_fails_though_an_open_change_replaces_it(project,
     line = swap(project, MAIN, old, new)
     done = make_lint(project)
     assert done.returncode != 0, done.stderr
-    assert cli.main(["lint", "--change=revise"]) == 0  # the applied change hides the fault
+    assert cli.main(["lint", "--change=revise"]) == 0
     same_summary(capsys.readouterr().err, done)
     assert cli.main(["lint"]) == 1
     (finding,) = re.findall(rf"^{MAIN}:\d+: error earnest/{rule}:.*$", capsys.readouterr().err, re.MULTILINE)

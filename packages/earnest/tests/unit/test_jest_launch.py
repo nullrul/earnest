@@ -27,7 +27,7 @@ from tests.unit.test_jest_runner import (
 )
 
 
-__all__ = ["node", "project"]  # fixtures of the runner's module
+__all__ = ["node", "project"]
 
 ONE = {SPEC: HEAD + requirement(), SIGN: FILES[SIGN]}
 TAGGED = 'import { sign } from "../src/sign";\n// [utest->shop-req-1]\ntest("negative", () => {});\n'
@@ -64,12 +64,12 @@ def exactly(message):
 def test_a_pytest_case_stays_one_when_its_parameter_looks_like_a_jest_node():
     assert jest_runner.is_node("tests/sign.test.ts::3:1")
     assert not jest_runner.is_node("tests/test_names.py::test_name[src/sign.ts::1]")
-    lookalike = "tests/test_names.py::TestName::test_name[src/sign.ts::3:1[4]"  # the parameter ends before the last "]"
+    lookalike = "tests/test_names.py::TestName::test_name[src/sign.ts::3:1[4]"
     assert not jest_runner.is_node(lookalike)
     assert evidence.test_name(lookalike) == "tests/test_names.py::TestName::test_name"
-    in_folder = "tests/a::b/test_names.py::test_name[src/sign.ts::3:1[4]"  # the folder holds the separator too
-    assert not jest_runner.is_node(in_folder)
-    assert evidence.test_name(in_folder) == "tests/a::b/test_names.py::test_name"
+    folder_with_separator = "tests/a::b/test_names.py::test_name[src/sign.ts::3:1[4]"
+    assert not jest_runner.is_node(folder_with_separator)
+    assert evidence.test_name(folder_with_separator) == "tests/a::b/test_names.py::test_name"
 
 
 # [utest->earnest-req-33]
@@ -277,7 +277,6 @@ def test_packages_that_change_after_the_original_run_end_the_campaign(project, n
 # [utest->earnest-req-42]
 def test_a_change_of_a_selected_scope_runs_in_a_copy_that_holds_that_scope(project, node):
     added = "## ADDED Requirements\n\n" + requirement("shop-req-3", "shop-scn-3", name="Built")
-    # A copy leaves out `node_modules` folders, but never the specs of the selected change.
     write(project, "openspec/changes/first/specs/node_modules/spec.md", added)
     result = execute(project, change="first")
     assert result.inputs.scope == "change:first"

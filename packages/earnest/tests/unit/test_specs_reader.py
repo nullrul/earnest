@@ -15,8 +15,7 @@ MOVE_UP = "move `{}` up to the first line under the heading"
 WRITE = "write `{}` on the first line under the heading"
 NO_STATEMENT = "write what the system does with the word SHALL or MUST"
 NO_SCENARIO = "add a `#### Scenario:` with an ID line"
-# YAML front matter whose block scalar holds a heading-like fence that never closes, and an ID on its last line.
-FRONT = "---\nnote: |\n  ```\n  `shop-req-96`\n---\n"
+DECOY_FRONT_MATTER = "---\nnote: |\n  ```\n  `shop-req-96`\n---\n"
 
 
 def bare(kind, *blocks):
@@ -81,7 +80,6 @@ def test_the_files_in_subfolders_are_read_and_those_in_hidden_folders_are_left_o
         (delta(CHANGE, "billing/fees"), "shop-req-3"),
         ("openspec/specs/billing/refunds/spec.md", "shop-req-1"),
     ]
-    # Every spec.md below a change takes numbers, the archive's too, and no hidden folder or other file does.
     assert [p.fix for p in found.problems if p.rule == "no-id"] == [WRITE.format("shop-req-8")]
 
 
@@ -211,18 +209,23 @@ def test_the_named_change_alone_is_applied_to_the_main_specs(tmp_path):
         + section("REMOVED", "### Requirement: Count 3")
         + section("ADDED", item(4))
     )
-    write(tmp_path, ORDERS, FRONT + text)
+    write(tmp_path, ORDERS, DECOY_FRONT_MATTER + text)
     returns = delta(CHANGE, "returns")
-    write(tmp_path, returns, FRONT.replace("  ```\n", "") + bare("ADDED", tight(5, "Returned")))
+    write(tmp_path, returns, DECOY_FRONT_MATTER.replace("  ```\n", "") + bare("ADDED", tight(5, "Returned")))
     write(tmp_path, delta("other"), section("ADDED", item(8)))
     write(tmp_path, ARCHIVED, section("REMOVED", "### Requirement: Count 2"))
 
     found = specs.read(tmp_path, CHANGE)
-    line = FRONT.count("\n") + text.split("\n").index("### Requirement: Count 2") + 1
+    line = DECOY_FRONT_MATTER.count("\n") + text.split("\n").index("### Requirement: Count 2") + 1
     assert places(found) == [
         ("Placed", "shop-req-1", MAIN, 9),
         ("Count 2", "shop-req-2", ORDERS, line),
-        ("Count 4", "shop-req-4", ORDERS, FRONT.count("\n") + text.split("\n").index("### Requirement: Count 4") + 1),
+        (
+            "Count 4",
+            "shop-req-4",
+            ORDERS,
+            DECOY_FRONT_MATTER.count("\n") + text.split("\n").index("### Requirement: Count 4") + 1,
+        ),
         ("Returned", "shop-req-5", returns, 6),
     ]
     assert [i.statement for i in found.items if i.id.kind == "req"][1] == revised
@@ -321,22 +324,22 @@ def test_a_selection_of_no_open_change_with_specs_is_rejected_and_main_is_not_re
 # In a main spec a heading glued to its hashes is text, and any fourth-level heading with text under it is a scenario.
 WEAK_AND_WHOLE = (
     "## Requirements\n"
-    + tight(1, "Tight")  # line 2
-    + tight(2, "Weak", statement="The system counts.").replace("Weak works", "Weak SHALL work")  # line 8
-    + tight(3, "Alone", scenario=False)  # line 14
+    + tight(1, "Tight")
+    + tight(2, "Weak", statement="The system counts.").replace("Weak works", "Weak SHALL work")
+    + tight(3, "Alone", scenario=False)
     + "#### Scenario: Nothing under it\n\n"
-    + tight(4, "Keyed", statement="The system counts.\nneeds: it MUST")  # line 19
-    + "### Requirement: Unnumbered\nIt SHALL.\n#### Scenario: Unnumbered works\n- **THEN** one\n"  # line 26
-    + "### Requirement: Closed ###\nIt SHALL.\n"  # line 30
-    + "### requirement: Lower\n`shop-req-5`\nThe system SHALL count\nand report.\n"  # line 32
-    + "### Requirement: Noted\n`shop-req-6`\nThe system counts.\n###Requirement: glued\nIt SHALL.\n"  # line 36
+    + tight(4, "Keyed", statement="The system counts.\nneeds: it MUST")
+    + "### Requirement: Unnumbered\nIt SHALL.\n#### Scenario: Unnumbered works\n- **THEN** one\n"
+    + "### Requirement: Closed ###\nIt SHALL.\n"
+    + "### requirement: Lower\n`shop-req-5`\nThe system SHALL count\nand report.\n"
+    + "### Requirement: Noted\n`shop-req-6`\nThe system counts.\n###Requirement: glued\nIt SHALL.\n"
     + "#### A plain heading\ntext\n"
-    + "### Requirement: Empty\n"  # line 43
-    + tight(7, "Fenced word", statement="The system counts.\n```\nSHALL\n```")  # line 44
-    + tight(8, "Tilde", statement="The system counts.\n~~~ x`y\nSHALL\n~~~")  # line 53
-    + tight(9, "After no fence", statement="``` a`b\nThe system SHALL count.")  # line 62
-    + "### Requirement: Loose\nIt counts.\n"  # line 69
-    + "### Requirement: Open\n`shop-req-10`\nThe system counts.\n```\nSHALL\n"  # line 71
+    + "### Requirement: Empty\n"
+    + tight(7, "Fenced word", statement="The system counts.\n```\nSHALL\n```")
+    + tight(8, "Tilde", statement="The system counts.\n~~~ x`y\nSHALL\n~~~")
+    + tight(9, "After no fence", statement="``` a`b\nThe system SHALL count.")
+    + "### Requirement: Loose\nIt counts.\n"
+    + "### Requirement: Open\n`shop-req-10`\nThe system counts.\n```\nSHALL\n"
     + "#### Scenario: Hidden\n`shop-scn-10`\n- **THEN** one\n"
 )
 
@@ -378,7 +381,7 @@ def test_each_main_requirement_needs_shall_or_must_and_a_scenario(tmp_path):
     ]
     assert requirements[4].statement == "The system SHALL count\nand report."
     assert [(p.path, p.line) for p in found.problems if p.rule == "open-fence"] == [(SPEC, 74)]
-    assert found.invalid  # what the open fence hides is unknown
+    assert found.invalid
 
 
 # [utest->earnest-req-13]
@@ -387,14 +390,14 @@ def test_each_requirement_that_the_named_change_adds_needs_shall_or_must_and_a_s
     text = (
         "## ADDED Requirements\n"
         + tight(1, "Tight")
-        + tight(2, "Weak", statement=weak)  # line 12 of the file
+        + tight(2, "Weak", statement=weak)
         + "###Requirement: glued\nIt SHALL.\n"
-        + tight(3, "Faint", statement=weak)  # line 20
+        + tight(3, "Faint", statement=weak)
         + "####Scenario: glued\nIt SHALL.\n"
-        + tight(4, "Alone", scenario=False)  # line 28
+        + tight(4, "Alone", scenario=False)
         + "#### A plain heading\ntext\n"
     )
-    write(tmp_path, ORDERS, FRONT + text)
+    write(tmp_path, ORDERS, DECOY_FRONT_MATTER + text)
     write(tmp_path, delta("other"), section("ADDED", item(9, statement=weak)))
     found = specs.read(tmp_path, CHANGE)
     assert unmet(found) == [
@@ -407,7 +410,7 @@ def test_each_requirement_that_the_named_change_adds_needs_shall_or_must_and_a_s
 
 # [utest->earnest-req-13]
 def test_a_change_whose_requirements_are_whole_has_no_finding(tmp_path):
-    write(tmp_path, ORDERS, FRONT + bare("ADDED", tight(1, "First")))
+    write(tmp_path, ORDERS, DECOY_FRONT_MATTER + bare("ADDED", tight(1, "First")))
     found = specs.read(tmp_path, CHANGE)
     assert (found.problems, found.near_misses, found.invalid) == ((), (), False)
 
@@ -428,14 +431,14 @@ def test_a_modification_that_drops_shall_on_the_last_line_is_reported_where_it_i
 # [utest->earnest-req-15]
 BROKEN_IDS = (
     "## Requirements\n"
-    "### Requirement: Moved ###\nIt SHALL.\n`shop-req-2`\n#### Scenario: A\n`shop-scn-1`\ntext\n"  # line 2
-    "### requirement: Late\nIt SHALL.\n###Requirement: glued\n  ### Requirement: indented\n"  # line 8
-    "##### Detail\ntext\n#### A plain heading\ntext\n#### Scenario: B\n`shop-scn-2`\ntext\n"  # line 12
-    "### Requirement: Wrong kind\n`shop-scn-3`\nIt SHALL.\n#### Scenario: C\n`shop-scn-4`\ntext\n"  # line 19
-    "### Requirement: Weak\nIt does.\n#### Scenario: D\ntext\n"  # line 25
-    "```text\n### Requirement: in a fence\n```\n~~~\n### Requirement: in another\n~~~\n"  # lines 29 to 34
-    "### Requirement: Example\nIt SHALL.\n```\n`shop-req-50`\n```\n"  # line 35
-    "### Requirement: Mistyped\n`shop-req-x`\nIt SHALL.\n"  # line 40
+    "### Requirement: Moved ###\nIt SHALL.\n`shop-req-2`\n#### Scenario: A\n`shop-scn-1`\ntext\n"
+    "### requirement: Late\nIt SHALL.\n###Requirement: glued\n  ### Requirement: indented\n"
+    "##### Detail\ntext\n#### A plain heading\ntext\n#### Scenario: B\n`shop-scn-2`\ntext\n"
+    "### Requirement: Wrong kind\n`shop-scn-3`\nIt SHALL.\n#### Scenario: C\n`shop-scn-4`\ntext\n"
+    "### Requirement: Weak\nIt does.\n#### Scenario: D\ntext\n"
+    "```text\n### Requirement: in a fence\n```\n~~~\n### Requirement: in another\n~~~\n"
+    "### Requirement: Example\nIt SHALL.\n```\n`shop-req-50`\n```\n"
+    "### Requirement: Mistyped\n`shop-req-x`\nIt SHALL.\n"
     "## Notes\n### Requirement: after the section\n"
 )
 
@@ -444,7 +447,11 @@ def test_each_broken_id_is_reported_at_its_line_and_each_new_number_follows_the_
     write(tmp_path, BILLING, "")
     (tmp_path / BILLING).write_bytes(b"\xef\xbb\xbf" + BROKEN_IDS.encode().replace(b"\n", b"\r\n") + b"\xff")
     write(tmp_path, "openspec/specs/notes/spec.md", "# Notes\n\n## Purpose\n\nNo requirement.\n")
-    write(tmp_path, delta("other"), FRONT.replace("---\n", "--- \n", 1) + "## ADDED Requirements\n" + tight(7, "Other"))
+    write(
+        tmp_path,
+        delta("other"),
+        DECOY_FRONT_MATTER.replace("---\n", "--- \n", 1) + "## ADDED Requirements\n" + tight(7, "Other"),
+    )
     write(tmp_path, delta(".draft"), section("ADDED", item(90)))
     write(tmp_path, ARCHIVED, section("ADDED", item(1).replace("shop-scn-1", "shop-scn-8")))
     write(tmp_path, delta("archive/2026-01-02-empty"), "")
@@ -476,8 +483,8 @@ def test_each_broken_id_is_reported_at_its_line_and_each_new_number_follows_the_
 def test_a_missing_id_in_the_named_change_takes_the_number_after_every_spec_file(tmp_path):
     write(tmp_path, MAIN, HEAD + tight(1, "First"))
     unnumbered = "### Requirement: New\nIt SHALL.\n#### Scenario: New works\n- **THEN** one\n"
-    write(tmp_path, ORDERS, FRONT + bare("ADDED", unnumbered))
-    write(tmp_path, delta("other"), FRONT.replace("---\n", "--- \n", 1) + section("ADDED", item(2)))
+    write(tmp_path, ORDERS, DECOY_FRONT_MATTER + bare("ADDED", unnumbered))
+    write(tmp_path, delta("other"), DECOY_FRONT_MATTER.replace("---\n", "--- \n", 1) + section("ADDED", item(2)))
     write(tmp_path, "openspec/changes/other/proposal.md", "`shop-req-90`\n")
     found = specs.read(tmp_path, CHANGE)
     assert [(p.path, p.line, p.fix) for p in found.problems] == [
@@ -508,11 +515,11 @@ def test_a_lost_or_changed_id_and_a_rejected_addition_each_say_what_to_write(tmp
         ORDERS,
         bare(
             "MODIFIED",
-            tight(5, "First").replace("shop-scn-5", "shop-scn-1"),  # lines 2 to 7: another ID under the heading
-            tight(2, "Second").replace("`shop-scn-2`\n", ""),  # lines 8 to 12: the scenario's ID is gone
-            item(4).replace(scenario, scenario.replace("`shop-scn-4`", "`shop-scn-9`")),  # line 13
+            tight(5, "First").replace("shop-scn-5", "shop-scn-1"),
+            tight(2, "Second").replace("`shop-scn-2`\n", ""),
+            item(4).replace(scenario, scenario.replace("`shop-scn-4`", "`shop-scn-9`")),
         )
-        + "## ADDED Requirements\n### Requirement: Count 3\nIt SHALL.\n",  # line 28
+        + "## ADDED Requirements\n### Requirement: Count 3\nIt SHALL.\n",
     )
     found = specs.read(tmp_path, CHANGE)
     restore = "restore the original ID `{}` on the first line under the heading"
@@ -534,7 +541,7 @@ def test_while_main_has_no_id_the_named_change_says_which_project_name_is_wrong(
     write(tmp_path, ORDERS, text)
     write(tmp_path, delta("other"), section("ADDED", *(item(n) for n in range(4, 9))).replace("shop-", "desk-"))
     assert not specs.read(tmp_path, CHANGE).invalid
-    assert specs.read(tmp_path).project == "desk"  # by default the change is one of the open changes
+    assert specs.read(tmp_path).project == "desk"
     write(tmp_path, ORDERS, text.replace("shop-req-3", "zz-req-3"))
     found = specs.read(tmp_path, CHANGE)
     assert found.invalid
@@ -604,7 +611,7 @@ def test_a_broken_key_line_says_what_to_write_at_its_line(tmp_path, line, text, 
 def test_an_edit_that_archiving_would_hide_or_expose_says_how_to_keep_it_visible(tmp_path, tail, line, fix):
     write(tmp_path, MAIN, main(item(1)) + tail)
     edit = section("ADDED", item(2))
-    if "Kept" in tail:  # replacing the last requirement drops the boundary that keeps `Kept` out of sight
+    if "Kept" in tail:
         edit = section("MODIFIED", item(1, statement="The counter SHALL show one."))
     write(tmp_path, ORDERS, edit)
     found = specs.read(tmp_path, CHANGE)
@@ -675,7 +682,7 @@ def test_a_tag_is_judged_against_the_specs_as_the_named_change_leaves_them(tmp_p
         + section("MODIFIED", item(3, statement="The counter SHALL show three."))
         + section("ADDED", item(4))
     )
-    write(tmp_path, ORDERS, FRONT + text)
+    write(tmp_path, ORDERS, DECOY_FRONT_MATTER + text)
     write(tmp_path, tasks(CHANGE), "- [x] Count\n" if finished else "- [ ] Count\n")
     write(tmp_path, "tests/test_tags.py", code("utest", *(f"shop-req-{n}" for n in range(1, 5))))
     removed = ("earnest/orphaned", "error") if finished else ("earnest/pending", "note")
@@ -688,7 +695,7 @@ def test_a_tag_is_judged_against_the_specs_as_the_named_change_leaves_them(tmp_p
 
 # [utest->earnest-req-1]
 def test_a_first_change_with_no_main_spec_defines_what_its_tags_name(tmp_path):
-    write(tmp_path, ORDERS, FRONT + bare("ADDED", tight(1, "First")))
+    write(tmp_path, ORDERS, DECOY_FRONT_MATTER + bare("ADDED", tight(1, "First")))
     write(tmp_path, delta("other"), section("ADDED", item(2), item(3)).replace("shop-", "desk-"))
     write(tmp_path, "tests/test_tags.py", code("utest", "shop-req-1", "shop-req-2"))
     assert links(tmp_path, CHANGE) == orphaned((6, 2))

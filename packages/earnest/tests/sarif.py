@@ -44,11 +44,6 @@ def rows(datatable):
 
 
 def run_earnest(repo, *args):
-    """Run `earnest` with args in repo and return what a finished process holds.
-
-    The command runs in this process: Earnest's own check sees only the lines that run in the pytest process, of the
-    copy that the tests import. A child process would run the installed package, and earn no requirement any code.
-    """
     out, err = StringIO(), StringIO()
     with chdir(repo), redirect_stdout(out), redirect_stderr(err):
         code = cli.main(list(args))
@@ -56,7 +51,6 @@ def run_earnest(repo, *args):
 
 
 def child_env(**extra):
-    """Return an environment in which a child process imports the copy of earnest that the tests import."""
     env = dict(os.environ, PYTHONPATH=str(Path(cli.__file__).parents[1]), **extra)
     if env.get("MUTANT_UNDER_TEST") == "stats":  # mutmut's list of the functions used cannot be kept in a child
         del env["MUTANT_UNDER_TEST"]
@@ -64,11 +58,7 @@ def child_env(**extra):
 
 
 def run_earnest_apart(repo, *args):
-    """Run `earnest` in a child process of its own, with another hash seed, from the copy that the tests import.
-
-    Two runs in one process share a seed, so only a child shows output that follows the order of a set.
-    """
-    seed = "2" if os.environ.get("PYTHONHASHSEED") == "1" else "1"
+    seed = "2" if os.environ.get("PYTHONHASHSEED") == "1" else "1"  # Python fixes the seed per process
     command = [sys.executable, "-c", "import sys; from earnest.cli import main; sys.exit(main())", *args]
     return subprocess.run(
         command, cwd=repo, env=child_env(PYTHONHASHSEED=seed), capture_output=True, text=True, check=False

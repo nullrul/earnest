@@ -1,5 +1,3 @@
-"""A disposable project whose tests kill every mutant but one, and that one behaves exactly like the original."""
-
 import io
 import json
 import re
@@ -16,7 +14,7 @@ from tests.spec_text import HEAD, SPEC, requirement
 
 REQ = "shop-req-1"
 CODE = "src/pkg/limit.py"
-LINE = 2  # the comparison: at exactly 10 both branches return 10, so `>=` changes nothing
+LINE = 2
 SOURCE = "def limit(n: int) -> int:\n    if n > 10:\n        return 10\n    return n\n"
 UNIT = "tests/test_limit.py"
 STATEMENT = "The system SHALL cap a count at ten."
@@ -42,10 +40,9 @@ def limited(root):
 
 
 def answers(root, **equivalent):
-    """Write the canned file, whose equivalence answers go by fingerprint without its first letter `m`."""
     found = {"implemented": answer(file=CODE, line=2), "tested": answer(file=UNIT, line=5)}
     if equivalent:
-        found["equivalent"] = {name.removeprefix("m"): given for name, given in equivalent.items()}
+        found["equivalent"] = {m_fingerprint.removeprefix("m"): given for m_fingerprint, given in equivalent.items()}
     write(root, "stub.json", json.dumps({REQ: found}))
 
 
@@ -81,7 +78,7 @@ def mark(root, reason=REASON):
     return fingerprint
 
 
-MARK_LINE = 15  # below the statement at line 13
+MARK_LINE = 15
 
 
 def confirmed(root):

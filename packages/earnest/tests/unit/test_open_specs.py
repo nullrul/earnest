@@ -329,7 +329,7 @@ def test_recognized_operations_in_html_comments_apply_but_fenced_directives_do_n
     )
     write(tmp_path, PATH, text)
     found = specs.read(tmp_path, CHANGE)
-    # The edits apply as archive applies them, but a reader sees no statement of the two requirements in comments.
+    # As in OpenSpec's archive, edits apply inside HTML comments, which hide the statement from a reader.
     assert [(p.rule, p.subject) for p in found.problems] == [
         ("no-statement", "shop-req-4"),
         ("no-statement", "shop-req-5"),
@@ -612,7 +612,6 @@ def test_a_new_sibling_cannot_take_a_retained_scenarios_id_or_tag(tmp_path, titl
     body, steps = original.split("#### Scenario: Original")
     edited = body + "".join(f"#### Scenario: {title}{steps}" for title in titles)
     write(tmp_path, PATH, section("MODIFIED", edited))
-    # Exercise tag resolution only. A unit tag on a scenario does not cover its parent.
     write(tmp_path, "tests/test_orders.py", code("utest", "shop-scn-1"))
     found = specs.read(tmp_path, CHANGE)
     assert found.invalid is (duplicate is not None)

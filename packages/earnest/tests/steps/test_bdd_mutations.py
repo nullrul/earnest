@@ -32,7 +32,7 @@ def branches(files_repo):
     )
 
 
-NEXT = "def count(n):\n    return n + 1\n"  # two mutants: `n - 1` and `n + 2`
+NEXT = "def count(n):\n    return n + 1\n"  # mutmut's mutants: `n - 1` and `n + 2`
 EXACT, HALF, NOTHING = "assert count(1) == 2", "assert count(1) > 1", "assert count(1) is not None"
 
 

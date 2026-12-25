@@ -154,9 +154,8 @@ def test_a_heading_inside_a_code_fence_is_text_and_so_is_the_word_shall(files_re
 def test_the_fences_of_markdown_hide_the_word_shall(files_repo, fence):
     body = f"### Requirement: Work\n\n`shop-req-1`\n\nThe system does it.\n\n{fence}\n\n#### Scenario: Seen\n\n`shop-scn-1`\n\ntext\n"
     found = read(files_repo, body)
-    # A fence that would open inside another also leaves the outer one unclosed.
-    unclosed = ["open-fence"] if "``` text" in fence else []
-    assert [problem.rule for problem in found.problems] == [*unclosed, "no-statement"]
+    nested_fence_error = ["open-fence"] if "``` text" in fence else []
+    assert [problem.rule for problem in found.problems] == [*nested_fence_error, "no-statement"]
 
 
 def test_backticks_in_the_info_string_of_a_backtick_fence_open_no_fence(files_repo):
@@ -247,7 +246,7 @@ def test_a_malformed_id_line_is_a_near_miss_at_the_line_and_no_item(files_repo, 
     assert (miss.line, miss.text) == (11, line.strip("`"))
     assert fix in miss.fix
     assert [item.id for item in found.items] == [Id("shop", "scn", 1)]
-    assert found.problems == ()  # the ID line is the one finding for the block's ID
+    assert found.problems == ()
 
 
 def test_an_id_that_stands_further_down_is_to_be_moved_up_in_place_of_a_new_number(files_repo):
@@ -345,7 +344,6 @@ def test_an_id_line_that_fails_its_grammar_still_takes_its_number(files_repo, li
 def test_an_upper_case_id_line_still_takes_its_number(files_repo):
     missing = "### Requirement: Missing\n\ntext SHALL be\n\n"
     body = requirement().replace("`shop-req-1`", "`SHOP-REQ-1`") + missing
-    # `-REQ-` is no mark of an ID, so the line is no ID of its requirement, yet no fix may hand out its number
     assert to_write(read(files_repo, body)) == [
         "write `shop-req-2` on the first line under the heading",
         "write `shop-req-3` on the first line under the heading",
@@ -532,7 +530,7 @@ MARK = f"Equivalent: shop-req-1 at {FINGERPRINT}, both branches return ten"
 
 
 def bold(line):
-    """Write the key as OpenSpec's metadata, `**Key**: value`, which its limit on a requirement's text leaves out."""
+    """OpenSpec leaves a `**Key**: value` metadata line out of its limit on a requirement's text."""
     return re.sub(r"^(\w+):", r"**\1**:", line)
 
 
@@ -764,7 +762,7 @@ def test_crlf_line_ends_read_like_newlines(files_repo):
     text = HEAD + keyed("Needs: utest")
     found = specs.read(files_repo({SPEC: text.replace("\n", "\r\n")}))
     assert found == read(files_repo, keyed("Needs: utest"))
-    assert found.items[0].statement == "The system SHALL work."  # the statement is no part of an item's equality
+    assert found.items[0].statement == "The system SHALL work."
 
 
 def test_a_byte_order_mark_and_bytes_that_are_not_utf_8_move_no_line(files_repo):

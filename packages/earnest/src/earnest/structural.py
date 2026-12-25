@@ -84,7 +84,6 @@ def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str,
 
 
 def _titled(subject: Id | str, name: str) -> str:
-    """Return an ID as a message shows it, with the heading beside it, since an ID alone says nothing of its item."""
     return f"`{subject}` ({name})" if name else f"`{subject}`"
 
 
@@ -105,7 +104,6 @@ def _near_misses(index: Index) -> Iterator[Finding]:
 
 
 def _unread(index: Index) -> Iterator[Finding]:
-    """A tag that links nothing where it is could be a lost link, a test's own text or a group's name, so it warns."""
     for tag in index.unread:
         if tag.path.endswith(".feature"):
             if index.project not in (None, tag.text.partition("-scn-")[0]):
@@ -164,7 +162,7 @@ def _links(index: Index) -> Iterator[Finding]:
 
 def _unwanted(item: Item, link: Link) -> str:
     shown = _titled(link.target, item.name)
-    if item.id.kind == "scn":  # a scenario has no `Needs:` line to add the type to
+    if item.id.kind == "scn":
         return (
             f"{shown} is a scenario, which needs no cover, so it counts toward nothing:"
             " tag the requirement that it belongs to instead"
@@ -178,15 +176,14 @@ def _unwanted(item: Item, link: Link) -> str:
 def _closest(index: Index, target: Id, closest: Item | None) -> str:
     if closest is None:
         return "name a requirement that a spec defines, or add it to a spec"
-    fixed = closest.id.of(index.project)
-    if fixed.project == target.project:  # the link is right, and the item's own finding says what to write
+    expected = closest.id.of(index.project)
+    if expected.project == target.project:
         shown = _titled(closest.id, closest.name)
-        return f"the item {shown} has this number under another project name: write `{fixed}` there"
-    return f"did you mean {_titled(fixed, closest.name)}?"
+        return f"the item {shown} has this number under another project name: write `{expected}` there"
+    return f"did you mean {_titled(expected, closest.name)}?"
 
 
 def _gap_rule(index: Index, item: Item) -> RuleId:
-    """Allow missing links to wait only on unfinished additions and modifications without a conflicting claim."""
     if index.unfinished and item.from_delta and item.id in index.affected and item.id not in index.pairing.conflicts:
         return "earnest/pending"
     return "earnest/gap"
@@ -219,7 +216,6 @@ def _bdd_links(index: Index) -> Iterator[Finding]:
 
 
 def _bdd_repair(issue: BddIssue, project: str | None, *, removed: bool) -> tuple[RuleId, str]:
-    """Suggest a direct scenario tag only when the index identifies a unique target."""
     if issue.reason == "orphaned":
         if removed:
             return "earnest/pending", "names a scenario removed by this change: update or retire the BDD case"
@@ -230,7 +226,7 @@ def _bdd_repair(issue: BddIssue, project: str | None, *, removed: bool) -> tuple
             "has conflicting claims: give each scenario a unique ID and tag exactly one BDD case",
         )
     if issue.reason == "unwanted":
-        name = issue.scenario.name  # type: ignore[union-attr]  # the index reports a wrong title only against a scenario
+        name = issue.scenario.name  # type: ignore[union-attr]
         return "earnest/unwanted", f"has the wrong title: change the BDD heading to `{name}`"
     rule, problem = _BDD_TAG_ERRORS[issue.reason]
     target = str(issue.scenario.id) if issue.scenario else f"{project or '<project>'}-scn-<number>"

@@ -1,5 +1,3 @@
-"""Projects whose linked cases run the code without checking it, unless a named part of the project fails them."""
-
 from getpass import getuser
 
 from tests.own_package_support import FOLDER, small_package
@@ -25,7 +23,6 @@ def wrong():
 
 """
 
-# What ends a mutation run with exit 1 although no test fails, as the project's conftest.py. None fails on the original.
 NO_FAILURE = {
     "pytest.exit in configure": f"import pytest\n\n\ndef pytest_configure():\n    {WRONG}pytest.exit('', returncode=1)\n",
     "UsageError in sessionstart": f"import pytest\n\n\ndef pytest_sessionstart():\n    {WRONG}raise pytest.UsageError\n",
@@ -41,7 +38,7 @@ NO_FAILURE = {
 
 _VALUE = "from pkg.value import value\n    "
 _SHARED = "import pytest\n\n\n@pytest.fixture(scope='session')\ndef ran():\n    return []\n"
-_SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest test, and pytest with the BDD case
+_SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest test
 _HELD = "from pathlib import Path; held = Path('held'); held.mkdir()"
 _OTHER = "\n\ndef other():\n    return 1\n"
 _COUNT = "from pathlib import Path; count = len(list(Path().glob('*.log'))); Path(str(count) + '.log').touch()"
@@ -59,8 +56,6 @@ _ROWS = """Feature: Work
       | 1 |
       | 2 |
 """
-# Tests that pass together in the configured order and check nothing about a mutant, as a unit test, a BDD step and more
-# production code. They share the list `ran` for as long as one pytest run takes.
 ORDER = {
     "needs a test that then runs later": (f"assert ran; {_VALUE}value()", f"{_SLOW}ran.append(1); {_VALUE}value()", ""),
     "fails after a test that then runs earlier": (
@@ -73,13 +68,11 @@ ORDER = {
         "from pkg.value import other\n    ran.append(1); assert other() == 1",
         _OTHER,
     ),
-    # The first mutant is detected, but its failed test leaves the folder for the mutant of `other`.
     "fails after a failed run": (
         f"{_HELD}; from pkg.value import other, value\n    other(); assert value() == 1; held.rmdir()",
         "from pkg.value import other, value\n    other(); value()",
         _OTHER,
     ),
-    # The last test runs only for the mutant of `other`, after that of `value`, and takes away what the first one left.
     "fails after itself until another test cleans up": (
         f"{_VALUE}value(); from pathlib import Path; Path('out').mkdir()",
         f"{_LATER}[path.rmdir() for path in Path().glob('out')]; assert other() == 1",
@@ -135,14 +128,10 @@ def failing_fixture(root, check):
 
 
 LEFTOVER = {"in every run": "True", "only under a mutation": "'__mutmut_' in os.environ.get('MUTANT_UNDER_TEST', '')"}
-_DEPTH = 1100  # rmtree gives up on it at Python's recursion limit or the limit of open files
+_DEPTH = 1100  # Python 3.12's rmtree gives up on it at the recursion limit or the limit of open files
 
 
 def unremovable_leftover(root, shared, when):
-    """Give a project whose tests check nothing a leftover in shared that every pytest there fails to delete.
-
-    Two pytest runs that delete one old folder at the same time fail in the same way, but only by chance.
-    """
     unchecked_project(root, KEEP)
     folder = shared / "leftover"
     folder.mkdir(parents=True)
@@ -157,7 +146,6 @@ def unremovable_leftover(root, shared, when):
     return root
 
 
-# Which runs of a passing test leave a tree in tmp_path that Python 3.12 cannot delete.
 DEEP_TREE = {
     "in the original run": "'MUTANT_UNDER_TEST' not in os.environ",
     "in a mutation campaign": "'MUTANT_UNDER_TEST' in os.environ",
@@ -174,7 +162,6 @@ def deep_tree(root, when):
 
 
 def remove_leftover(shared):
-    """Delete the leftover from the inside out, so that no later pytest run stops at it."""
     for path, folders, files in shared.walk(top_down=False):
         for entry in [path / name for name in (*files, *folders)]:
             if entry.is_symlink() or entry.is_file():

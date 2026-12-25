@@ -69,10 +69,9 @@ def local(files_repo, tmp_path, monkeypatch):
                 assert plan["plan"] == cli.plan_check(project)
                 if not missing:
                     write(out, ARTIFACT, "1")
-                # A worker's own plausible pass is never the check child's response.
-                borrowed = json.dumps(passing_report(plan["correlation"], plan["plan"]))
-                write(out, "result.json", borrowed)
-                return worker_ends() if worker_ends else 0, borrowed.encode()
+                forged_pass = json.dumps(passing_report(plan["correlation"], plan["plan"]))
+                write(out, "result.json", forged_pass)
+                return worker_ends() if worker_ends else 0, forged_pass.encode()
             if tuple(argv[:-1]) == validate:
                 assert argv[-1] == str(out / ARTIFACT)
                 if before_check:
@@ -100,7 +99,7 @@ def test_expired_attempt_is_reserved_once_without_launch_even_after_worker_repla
         os.umask(previous)
     assert expired.status == "Incomplete"
     assert expired.receipt == local.folder / "result.json"
-    assert expired.receipt.stat().st_mode & 0o777 == 0o666  # an ordinary file: the umask alone narrows it
+    assert expired.receipt.stat().st_mode & 0o777 == 0o666
     assert json.loads(expired.receipt.read_bytes())["worker_exit"] is None
     before = snapshot_files(local.records, "review")
     with pytest.raises(FileExistsError):
@@ -162,7 +161,6 @@ def test_a_changed_assessment_stops_the_attempt_before_the_check(local, tmp_path
 
 # [utest->earnest-req-44]
 def test_an_assessment_that_was_never_a_file_of_its_own_stops_the_attempt(local, tmp_path):
-    """Its version is unknown before and after the worker, so nothing would show an edit."""
     write(local.project, ".earnest/assessment.json", '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}')
     (tmp_path / "alias").hardlink_to(local.project / ".earnest/assessment.json")
     done = local.run()
@@ -217,7 +215,7 @@ def test_a_worker_cannot_keep_the_old_assessment_from_coming_back(local, tmp_pat
 
     done = local.run(worker_ends=forge)
     assert (done.status, done.reasons[0]) == ("Incomplete", "Saved assessment changed or unreadable")
-    if trick == "folder for file":  # nothing can read an answer from it, and the report asks for a repair
+    if trick == "folder for file":
         assert "Saved assessment not restored" in done.reasons[1]
     else:
         assert len(done.reasons) == 1
@@ -227,7 +225,6 @@ def test_a_worker_cannot_keep_the_old_assessment_from_coming_back(local, tmp_pat
 
 # [utest->earnest-req-44]
 def test_an_assessment_edited_between_its_version_and_its_copy_stops_the_attempt(local, monkeypatch):
-    """The copy would bring the edit back, so no worker starts without the bytes that the version names."""
     path = local.project / ".earnest/assessment.json"
     write(local.project, ".earnest/assessment.json", HONEST)
     fingerprint = local.supervisor.outputs.fingerprint
@@ -538,7 +535,6 @@ else:
 @pytest.mark.parametrize("cleans", [True, False], ids=["member-cleans-up", "member-ignores-sigterm"])
 @pytest.mark.parametrize("leader_stays", [True, False], ids=["leader-ends-on-sigterm", "leader-already-reaped"])
 def test_a_stop_lets_the_group_clean_up_and_leaves_no_process_of_it(local, *, leader_stays, cleans):
-    """A check killed too early would leave its runner behind, and a survivor could edit the restored assessment."""
     ours, alive = os.pipe()
     with os.fdopen(ours, "rb", buffering=0) as pipe:
         try:
@@ -625,10 +621,7 @@ def test_the_whole_group_shares_one_grace_wait_before_the_kill(
 @pytest.mark.parametrize("during", ["leader", "members"])
 @pytest.mark.parametrize("refusal", [None, ProcessLookupError, PermissionError], ids=["killed", "empty", "zombies"])
 def test_a_second_interrupt_during_the_grace_wait_still_kills_the_group(local, group, refusal, during):
-    """A worker that ignores SIGTERM would otherwise survive and could edit the assessment after its restore.
-
-    macOS answers EPERM for a group of zombies. Neither refusal may hide the interrupt.
-    """
+    """A signal to a group of zombies gets EPERM on macOS."""
     group.group_ends += 60
 
     def interrupt(*_, **__):

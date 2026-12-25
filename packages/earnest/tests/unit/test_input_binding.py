@@ -9,7 +9,6 @@ from tests.spec_text import HEAD, SPEC, requirement
 
 
 REQ = str(REQ_ID)
-# code and test settings count wherever they are, also in a folder whose data is private
 ALWAYS_BOUND = [
     f"secrets/{name}"
     for name in (
@@ -123,7 +122,7 @@ def test_links_that_bind_nothing_stop_neither_the_run_nor_its_copy(tmp_path):
     linked(root, "vendor", tmp_path / "outside")
     linked(root, "app.log", tmp_path / "outside/app.log")
     linked(root, "gone", tmp_path / "nowhere")
-    write(root, "build/expected.txt", "x\n")  # binds nothing, and a test can still read it
+    write(root, "build/expected.txt", "x\n")
     version = evidence.input_version(root)
     copy = evidence._copy(root, tmp_path / "copy")
     evidence.verify_inputs(copy, version)

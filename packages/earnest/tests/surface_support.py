@@ -31,7 +31,7 @@ class Stream:
         """Open the file at path, and set how the writes and flushes fail."""
         self.file = os.open(path, os.O_WRONLY | os.O_CREAT)
         self.write_error = write_error
-        self.flushes = flushes  # how many flushes work before the reader goes away
+        self.flushes_left = flushes
         self.text = ""
 
     def write(self, text):
@@ -40,17 +40,16 @@ class Stream:
         self.text += text
 
     def flush(self):
-        if self.flushes is None:
+        if self.flushes_left is None:
             return
-        if not self.flushes:
+        if not self.flushes_left:
             raise BrokenPipeError(errno.EPIPE, "Broken pipe")
-        self.flushes -= 1
+        self.flushes_left -= 1
 
     def fileno(self):
         return self.file
 
     def quiet(self):
-        """Say whether the file descriptor now leads to the null device, so that the shutdown flush cannot fail."""
         found = os.fstat(self.file)
         return stat.S_ISCHR(found.st_mode) and found.st_rdev == Path(os.devnull).stat().st_rdev
 
@@ -64,7 +63,6 @@ def default_handlers():
 
 
 def raise_if_handled(number):
-    # without this look, a missing handler would end the test run itself
     if signal.getsignal(number) is not signal.default_int_handler:
         pytest.fail(f"{signal.Signals(number).name} would end the process without unwinding")
     signal.raise_signal(number)

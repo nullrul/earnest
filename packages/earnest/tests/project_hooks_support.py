@@ -1,5 +1,3 @@
-"""Projects whose linked cases check nothing, so that only a pytest hook of the project can earn their credit."""
-
 from tests.own_package_support import FOLDER, small_package
 from tests.sarif import read, write
 

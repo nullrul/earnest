@@ -1,9 +1,3 @@
-/**
- * Run the tests of a request with the project's own Jest and write one measured result for each.
- *
- * Usage: node jest_bridge.cjs REQUEST_JSON. It exits 0 once the result file is complete, also when tests failed, and
- * else gives the reason on stderr.
- */
 "use strict";
 
 const fs = require("node:fs");
@@ -12,12 +6,11 @@ const { createRequire } = require("node:module");
 const { stripVTControlCharacters } = require("node:util");
 const source = require("./jest_source.cjs");
 
-// babel-jest and Babel find these by themselves, so a second copy would run under a version that nobody recorded.
+// babel-jest and Babel resolve these by themselves, so they can find a second copy.
 const SHARED = [["babel-jest", "@babel/core"], ["@babel/core", "@babel/parser"]];
 
-let cache; // Jest's file map for this run alone
+let cacheDirOfThisRun;
 
-/** Require each requested package to be of the major that the request gives. */
 function requirePackages({ modules, packages }, load) {
   for (const [name, major] of Object.entries(packages)) {
     const manifest = path.join(modules, name, "package.json");
@@ -36,7 +29,7 @@ function config(request) {
   const escape = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
   return {
     rootDir: request.root,
-    cacheDirectory: cache,
+    cacheDirectory: cacheDirOfThisRun,
     modulePaths: [request.modules],
     testRegex: request.tests.map((name) => `^${escape(path.join(request.root, name))}$`),
     testPathIgnorePatterns: [],
@@ -58,18 +51,17 @@ async function execute(request) {
       _: request.tests.map((name) => path.join(request.root, name)), $0: "earnest",
       config: JSON.stringify(config(request)),
       cache: false, watchman: false, runInBand: true, runTestsByPath: true, randomize: false, silent: true,
-      ci: true, // so a new snapshot fails and does not pass as a check
+      ci: true, // Jest then fails a new snapshot instead of writing it
     },
     [request.root],
   );
   return results;
 }
 
-/** Match what the environment saw with Jest's own final results, one by one and in order. */
-function reconcile(request, results) {
+function matchSeenWithJestResults(request, results) {
   const cases = [];
   const failures = [];
-  const wanted = { pending: "skipped" };
+  const seenStatusOfJestStatus = { pending: "skipped" };
   for (const file of request.tests) {
     const reports = results.testResults.filter((each) => source.relative(each.testFilePath) === file);
     const suites = source.run.suites.filter((suite) => suite.file === file);
@@ -79,9 +71,9 @@ function reconcile(request, results) {
     }
     const [{ testResults, testExecError, failureMessage }] = reports;
     const [{ cases: seen, statuses, loaded }] = suites;
-    if (testExecError) failures.push({ file, message: reason(request, testExecError, failureMessage) });
+    if (testExecError) failures.push({ file, message: firstReasonLine(request, testExecError, failureMessage) });
     if (!testResults.length && testExecError) continue;
-    const jest = testResults.map((each) => [each.fullName, wanted[each.status] ?? each.status]);
+    const jest = testResults.map((each) => [each.fullName, seenStatusOfJestStatus[each.status] ?? each.status]);
     if (JSON.stringify(jest) !== JSON.stringify(statuses)) {
       throw new Error(`${file}: Jest's results differ from the tests seen`);
     }
@@ -90,8 +82,7 @@ function reconcile(request, results) {
   return { cases, failures };
 }
 
-/** Return the first line of why a file failed as a whole. */
-function reason(request, { message, stack }, fallback) {
+function firstReasonLine(request, { message, stack }, fallback) {
   const text = stripVTControlCharacters([message, stack, fallback].find((each) => each?.trim()) ?? "unknown failure");
   const line = text.split("\n").find((each) => each.trim());
   return line.trim().replaceAll(`${request.root}${path.sep}`, "").slice(0, 300);
@@ -107,10 +98,10 @@ async function main(file) {
   const { run } = source;
 
   let results = { testResults: [] };
-  cache = fs.mkdtempSync(path.join(path.dirname(request.output), "jest-"));
+  cacheDirOfThisRun = fs.mkdtempSync(path.join(path.dirname(request.output), "jest-"));
   if (request.tests.length) results = await execute(request);
-  if (run.fatal.length) throw new Error(run.fatal[0]);
-  const { cases, failures } = reconcile(request, results);
+  if (run.rejectionReasons.length) throw new Error(run.rejectionReasons[0]);
+  const { cases, failures } = matchSeenWithJestResults(request, results);
   const { mutation, selected } = request;
   if (mutation && !run.mutated) throw new Error(`no test loaded ${mutation.path}, so the mutation never ran`);
   const inventory = run.files.filter((each) => each.source).map((each) => [each.path, each.source.inventory]);
@@ -120,7 +111,9 @@ async function main(file) {
   };
   if (!mutation && !selected) {
     result.sources = Object.fromEntries(
-      source.survey().map(([name, { error, ...lines }]) => [name, error ? { error: reason(request, error) } : lines]),
+      source.executableLinesWithoutRunning().map(([name, { error, ...lines }]) => {
+        return [name, error ? { error: firstReasonLine(request, error) } : lines];
+      }),
     );
   }
   fs.writeFileSync(request.output, `${JSON.stringify(result)}\n`, { flag: "wx" });
@@ -129,7 +122,7 @@ async function main(file) {
 let complete = false;
 // A test can end the process with status 0, and that must not pass for a complete result.
 process.on("exit", (code) => {
-  if (cache) fs.rmSync(cache, { recursive: true, force: true });
+  if (cacheDirOfThisRun) fs.rmSync(cacheDirOfThisRun, { recursive: true, force: true });
   if (complete || code) return;
   process.stderr.write("The process ended before Jest was done\n");
   process.exitCode = 1;

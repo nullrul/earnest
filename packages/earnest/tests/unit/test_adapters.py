@@ -238,7 +238,7 @@ def test_a_symlink_is_not_scanned(tmp_path):
 
 def test_a_named_pipe_is_not_scanned(tmp_path):
     (tmp_path / "a.py").write_text(TAG, encoding="utf-8")
-    os.mkfifo(tmp_path / "b.py")  # a read of it would wait for a writer that never comes
+    os.mkfifo(tmp_path / "b.py")  # opening it to read blocks until a writer comes
     assert [source.path for source in adapters.scan(tmp_path)] == ["a.py"]
 
 
@@ -304,7 +304,7 @@ def test_source_code_lines_are_the_lines_that_hold_code(tmp_path):
 @pytest.mark.parametrize("above", ["", "packages/app/"])
 def test_scan_leaves_out_generated_folders_and_nested_projects(tmp_path, above, folder):
     plant(tmp_path, "src/builder/a.py", f"{above}kept.py", f"{above}{folder}/b.py", f"{above}{folder}/src/c.py")
-    if folder == "env":  # a virtual environment, whatever its name
+    if folder == "env":
         write(tmp_path, f"{above}env/pyvenv.cfg", "home = /usr/bin\n")
     if folder == "shop":
         (tmp_path / above / "shop" / "openspec").mkdir()

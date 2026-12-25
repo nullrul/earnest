@@ -80,7 +80,7 @@ def both_renderings(tmp_path, text):
     return [(row.title, row.steps) for row in ours], theirs
 
 
-# Backslashes of the step text, of a Background and of a rule stay as they are: only those of a cell are doubled.
+# pytest-bdd doubles the backslashes of a table cell, and of no other text
 AWKWARD = r"""Feature: F
   Background:
     Given a \d <side>
@@ -167,8 +167,6 @@ def test_earnest_scenario_expects_each_cell_as_the_table_writes_it(cell, value):
 # [utest->earnest-req-185]
 @pytest.mark.parametrize(
     "steps",
-    # Both rows have the cells `x\` and `\x`. pytest-bdd renders the two as `\\x\\` around two backslashes of the step,
-    # and earnestScenario expects `\x\` of both around one. The other runner would tell them apart.
     [r"<side>\\<other>", r"<side>\<other>"],
     ids=["alike-in-pytest-bdd", "alike-in-jest"],
 )

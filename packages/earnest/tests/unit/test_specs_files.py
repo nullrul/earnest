@@ -38,8 +38,7 @@ def test_a_linked_specs_folder_is_read_like_a_folder(files_repo):
 
 
 @pytest.fixture
-def alarm():
-    """Stop a test that waits: the alarm interrupts an open or a read that would block for ever."""
+def fail_instead_of_blocking():
 
     def stop(*_):
         pytest.fail("the read waited for a pipe")
@@ -52,7 +51,7 @@ def alarm():
 
 
 @pytest.mark.skipif(os.name == "nt", reason="pipes")
-@pytest.mark.usefixtures("alarm")
+@pytest.mark.usefixtures("fail_instead_of_blocking")
 @pytest.mark.parametrize("linked", [False, True])
 def test_a_pipe_named_spec_md_holds_no_text_and_is_not_waited_for(files_repo, linked):
     repo = files_repo({SPEC: HEAD + requirement()})

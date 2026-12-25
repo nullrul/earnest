@@ -16,7 +16,7 @@ from earnest import specs
 scenarios("capacity_contract.feature")
 
 _EXAMPLE = "examples/capacity-counter"
-# mutmut runs a copy of the tests one folder deeper, so the depth of this file is not fixed.
+# mutmut runs a copy of the tests one folder deeper.
 EXAMPLE = next(top / _EXAMPLE for top in Path(__file__).resolve().parents if (top / _EXAMPLE).is_dir())
 SPEC = "openspec/specs/remaining-capacity/spec.md"
 CASES = "IndependentCases.json"
@@ -27,8 +27,6 @@ NO_C04 = "Missing counterexample C04: the overstrict contract must exclude the p
 
 
 class _Lean:
-    """Supply observations from the triples alone, without consulting the permit flags."""
-
     def __init__(self, cases):
         triples = [(case["capacity"], case["occupied"], case["result"]) for case in cases]
         self.matrix = [
@@ -44,10 +42,10 @@ class _Lean:
 
     def run(self, args, **kwargs):
         assert Path(args[0]).name == "lean"
-        assert 0 < kwargs["timeout"] <= 60  # a hung Lean must not hang a check
-        assert codecs.lookup(kwargs.get("encoding") or "ascii").name == "utf-8"  # the program is not ASCII
+        assert 0 < kwargs["timeout"] <= 60
+        assert codecs.lookup(kwargs.get("encoding") or "ascii").name == "utf-8"
         if list(args[1:]) == ["--version"]:
-            # Empty, not absent: a step without its own input would read the caller's stdin.
+            # `subprocess.run` without `input=` inherits the caller's stdin.
             assert kwargs.get("input") == ""
             output, status, error = self.version, 0, ""
         else:
@@ -250,7 +248,6 @@ def no_freeze(counter, attempts):
 
 
 def _freeze(invoke, counter, report):
-    # The copied validator must independently pin this version. Tests never set its pin.
     run = invoke("freeze", "--reviewed", report["fingerprint"])
     assert run.returncode == 0, run.stderr
     frozen = counter / "frozen-v1"
@@ -324,7 +321,7 @@ def stale(runs):
 
 
 def _refuse_to_list(patch, folder):
-    """Make listing folder fail as a permission does. A file mode cannot stand in for it, since root reads any folder."""
+    """A file mode cannot make this refusal, since root reads any folder."""
     scandir = os.scandir
 
     def listing(path="."):
@@ -338,7 +335,6 @@ def _refuse_to_list(patch, folder):
 # [utest->earnest-req-31]
 # [utest->earnest-req-32]
 def test_a_spec_folder_that_cannot_be_read_stops_validation_freeze_and_verification(counter, invoke, lean, monkeypatch):
-    """The translator accepts one requirement alone, so a folder of specs that it cannot read is never passed over."""
     report = _success(invoke("prepare"))
     unread = counter / "openspec/specs/unread"
     unread.mkdir()
@@ -441,7 +437,6 @@ def _edit(counter, path, old, new):
     ],
 )
 def test_text_that_would_alter_the_requirement_stops_the_translation(counter, invoke, lean, edit, reason):
-    """The contract derives from one whole requirement, so other text goes to the maintainer before Lean runs."""
     pin = _success(invoke("prepare"))["fingerprint"]
     _edit(counter, *edit)
     for run in (invoke("prepare"), invoke("freeze", "--reviewed", pin)):
@@ -468,7 +463,6 @@ def test_text_that_would_alter_the_requirement_stops_the_translation(counter, in
     ],
 )
 def test_text_outside_the_requirement_never_enters_the_translation(counter, invoke, path, old, new):
-    """Text that is no part of the requirement changes no contract. The fingerprint still binds the whole counter spec."""
     report = _success(invoke("prepare"))
     _edit(counter, path, old, new)
     fresh = _success(invoke("prepare"))
@@ -480,7 +474,6 @@ def test_text_outside_the_requirement_never_enters_the_translation(counter, invo
 # [utest->earnest-req-31]
 # [utest->earnest-req-32]
 def test_another_layout_of_the_same_text_gives_the_same_contract_under_another_fingerprint(counter, invoke):
-    """Where the statement wraps and how lines end are not the requirement, but the review binds the bytes."""
     report = _success(invoke("prepare"))
     text = (counter / SPEC).read_text()
     wrapped = text.replace("below capacity. If", "below capacity.\nIf")
@@ -522,7 +515,8 @@ def test_a_valid_run_that_nobody_reviewed_is_not_frozen_under_its_own_fingerprin
     cases = counter / CASES
     original = cases.read_text()
     assert "Three slots" in original
-    cases.write_text(original.replace("Three slots", "3 slots", 1))  # a note, so the run still validates
+    note_edited = original.replace("Three slots", "3 slots", 1)
+    cases.write_text(note_edited)
     report = _success(invoke("prepare"))
     assert report["fingerprint"] != reviewed["fingerprint"]
     run = invoke("freeze", "--reviewed", report["fingerprint"])

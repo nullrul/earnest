@@ -1,5 +1,3 @@
-"""Exercise the counter supervisor through the example command, using only the offline compiler."""
-
 import fcntl
 import json
 import re
@@ -18,9 +16,8 @@ from earnest.index import digest
 from tests.capacity_proof_support import CASES, Example, InProcessExample
 
 
-# Pause the copied compiler at a selected protocol operation, after it has produced its
-# output but before it exits. Its lock disappears on exit, including on cancellation.
-_PAUSE = r"""
+# The OS drops a flock when its process exits, also when it is killed.
+_PAUSE_BEFORE_EXIT = r"""
 import fcntl
 location = Path(__file__).parent
 with (location / "launches").open("a") as launches:
@@ -41,7 +38,7 @@ for flag in ("--stdin", "-o", "--run"):
 
 def _pausing(copy):
     with copy.lean.open("a") as script:
-        script.write(_PAUSE)
+        script.write(_PAUSE_BEFORE_EXIT)
     return copy
 
 
@@ -248,7 +245,6 @@ def _unfinished(result, gate):
     assert result["proof"]["status"] != "checked"
     assert result["behavior"]["status"] == "incomplete"
     assert not result["behavior"].get("calls")
-    # The paused compiler must have exited without a release from this test.
     limit = time.monotonic() + 1
     with gate.open() as handle:
         while True:
@@ -274,13 +270,8 @@ def test_interrupt_stops_the_active_compiler_and_preserves_partial_evidence(exam
 
 
 def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
-    """Move the supervisor's clock at each paused compiler, so that the speed of the machine decides nothing.
-
-    The command, its two child processes and their stop are real. A stop may take 2 s after the deadline.
-    """
     example = _pausing(InProcessExample(tmp_path))
     folder = example.record("shared-budget")
-    # Validation spends 900 of the 1000 seconds, and the proof check spends the rest.
     spend = {"--stdin": 900, "-o": 100}
     gates = {flag: example.lean.with_name(flag) for flag in spend}
     for gate in gates.values():
@@ -294,7 +285,6 @@ def test_validation_and_proof_check_share_one_deadline(tmp_path, monkeypatch):
 
     class Child(subprocess.Popen):
         def communicate(self, input=None, timeout=None):  # noqa: A002 - the name in Popen
-            """Wait for as long as the supervisor asks, on its own clock."""
             budgets.append(timeout)
             left.append(limit - clock.time())
             cap = time.monotonic() + 60
@@ -351,8 +341,7 @@ def test_private_build_under_aliased_temporary_parent_checks_and_runs_the_same_c
     private.mkdir()
     alias = tmp_path / "tmp"
     alias.symlink_to(private, target_is_directory=True)
-    # Keep the example's nested pytest session separate. Only its temporary parent changes.
-    script = """
+    check_in_a_separate_process = """
 import json, runpy, sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -378,7 +367,7 @@ reply = check(plan, Path(plan["inputs"]["lean"]), folder / "out/Proof.lean")
 print(json.dumps([reply, builds]))
 """
     child = subprocess.run(
-        [sys.executable, "-B", "-c", script, folder, alias],
+        [sys.executable, "-B", "-c", check_in_a_separate_process, folder, alias],
         cwd=example.project,
         env=example.env,
         capture_output=True,

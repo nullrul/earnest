@@ -113,14 +113,12 @@ def test_the_real_packages_tell_executable_lines_from_declarations(tmp_path, cap
     assert check.result.code == 0, check.result.err
     assert check.changes, "each changed run passed the reader, which refuses any sources there"
     sources = check.measured.sources
-    # The type and the function share line 6. Line 4 ran on load, and only a hook ran lines 12 and 13.
-    # No load took the branches of lines 18 and 29 or entered the loop of line 22.
-    assert sources[SOURCE].lines - sources[SOURCE].ran == {6, 8, 9, 12, 13, 18, 23, 29, 33, 36, 37}
-    assert sources[SOURCE].ran == {3, 4, 16, 17, 20, 22, 26, 27, 28}
-    assert sources[SOURCE].mixed == {6}
+    assert sources[SOURCE].lines - sources[SOURCE].ran_without_hit == {6, 8, 9, 12, 13, 18, 23, 29, 33, 36, 37}
+    assert sources[SOURCE].ran_without_hit == {3, 4, 16, 17, 20, 22, 26, 27, 28}
+    assert sources[SOURCE].holds_declaration == {6}
     late = sources["src/late.ts"]
     assert late.lines == {9, 11, 12, 14, 15, 16, 19, 20, 23}
-    assert (late.ran, late.mixed) == (frozenset(), {19})
+    assert (late.ran_without_hit, late.holds_declaration) == (frozenset(), {19})
     assert not sources["src/types.ts"].lines
     assert found(check.result, UNMEASURED) == [("src/broken.ts", 1), ("src/view.tsx", 1)]
     assert "src/view.tsx:1:27 holds JSX" in message(check.result, ("src/view.tsx", 1))

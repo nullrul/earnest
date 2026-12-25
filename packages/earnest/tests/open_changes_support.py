@@ -147,7 +147,6 @@ class Result:
 
 
 def invoke(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> Result:
-    """Run the CLI with the file stub, counting real calls separately from reported observations."""
     record = root / reporter.RECORD
     before = record.read_bytes() if record.exists() else None
     capsys.readouterr()

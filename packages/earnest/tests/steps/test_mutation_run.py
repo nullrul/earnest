@@ -8,7 +8,7 @@ from tests.mutation_run_support import (
     TOTAL,
     WEAK,
     failures,
-    mark_last,
+    mark_a_survivor_of_the_last_line,
     survivors,
     untried,
     weak_project,
@@ -39,14 +39,16 @@ def weak(tmp_path):
 def marked(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     root = weak_project(tmp_path / "project")
-    mark_last(root)
+    mark_a_survivor_of_the_last_line(root)
     return root
 
 
 @given("the maintainer has the same weak tests, and one mutation ends the test process", target_fixture="repo")
 def exiting(tmp_path):
-    # Only the change of `+ 1` into `- 1` gives this value.
-    return weak_project(tmp_path / "project", f"import os\n    if value() == {TOTAL - 2}:\n        os._exit(1)")
+    total_after_a_minus = TOTAL - 2
+    return weak_project(
+        tmp_path / "project", f"import os\n    if value() == {total_after_a_minus}:\n        os._exit(1)"
+    )
 
 
 @given(
@@ -69,8 +71,9 @@ def weak_and_exact(files_repo):
 
 @given("each test needs a file that it creates and removes in its folder and in the temporary folder")
 def exclusive_files(repo, tmp_path, monkeypatch):
-    (tmp_path / "shared").mkdir()
-    monkeypatch.setenv("TMPDIR", str(tmp_path / "shared"))  # not the machine's own, where another run may be busy
+    own_tmpdir = tmp_path / "shared"
+    own_tmpdir.mkdir()
+    monkeypatch.setenv("TMPDIR", str(own_tmpdir))
     body = (
         "import tempfile, time\n    from pathlib import Path\n"
         '    held = [folder / "earnest-held" for folder in (Path.cwd(), Path(tempfile.gettempdir()))]\n'
@@ -150,7 +153,7 @@ def incomplete(run, repo):
 def other_tried(run):
     (missing,) = untried(run)
     assert missing > 0
-    assert "x_count__mutmut" not in run.stdout  # the exact tests of the other requirement detected each of them
+    assert "x_count__mutmut" not in run.stdout
     assert {line for line, _ in failures(run)} <= set(range(2, LINES + 3))
 
 
@@ -168,7 +171,8 @@ def other_evidenced(run, repo):
 @then("the report names every survivor and counts no mutant as not tried")
 def full_list(run):
     assert untried(run) == []
-    assert len(survivors(run)) == 1 + 2 * LINES  # the first value, then `-` and the next number on each line
+    of_the_first_value, minus_and_next_number = 1, 2 * LINES
+    assert len(survivors(run)) == of_the_first_value + minus_and_next_number
     assert len(failures(run)) == 1 + LINES
 
 

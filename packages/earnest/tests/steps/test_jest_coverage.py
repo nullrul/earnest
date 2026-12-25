@@ -1,8 +1,3 @@
-"""Check disposable TypeScript projects through the CLI, with scripted observations or the real Jest packages.
-
-Conditions that real tools never produce, such as a result of another run, keep the scripted `node` in both modes.
-"""
-
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -124,8 +119,8 @@ def cart_detections(project, checked):
         (owner,) = [name for name in tests if f"tests/{name}.test.ts" in request["tests"]]
         assert owner not in runs, "each owner challenges its only operator once"
         runs[owner] = request["mutation"]
-        # Two cases per owner: its tagged test and its scenario, and never another owner's.
-        assert len(request["selected"]) == 2, request["selected"]
+        tagged_test_and_scenario = 2
+        assert len(request["selected"]) == tagged_test_and_scenario, request["selected"]
     for name, (site, line) in tests.items():
         assert runs[name] == {
             "path": CART,
@@ -140,7 +135,7 @@ def cart_own_tests(checked):
     assert checked.result.code == 1, checked.result.err
     assert failing(checked) == [(SECOND, (CART, 14))]
     assert "its own linked tests catch none of the 1 mutants" in checked.result.results[0]["message"]["text"]
-    assert not checked.outcomes(0)  # the threshold test of the other requirement detects the change
+    assert not checked.outcomes(0)
 
 
 @then("only shipping stays judged while the other two requirements are evidenced")
@@ -214,7 +209,6 @@ def due_cases() -> tuple[Case, Case]:
 
 
 def spoiled_campaigns(project, capsys, *kinds):
-    """Detect the threshold change and spoil only the run of the delivery change, which no real tool does on request."""
     attempts = {}
     for kind in kinds:
         project.script(*due_cases(), faults=(Fault(kind, at(DELIVERY)),))
@@ -285,7 +279,6 @@ def language_survivors(missed):
         assert check.result.code == 1, check.result.err
         assert failing(check) == [(FIRST, (path, 2))]
         assert (FIRST, path, 2) in check.outcomes(0)
-        # The detection in the other language does not excuse the miss.
         assert (FIRST, other, 2) in check.outcomes(1)
         assert (FIRST, other, 2) not in check.outcomes(0)
         assert check.result.levels == {FIRST: "judged"}
@@ -295,7 +288,6 @@ def language_survivors(missed):
 def omitted_campaign(mixed, capsys):
     project = mixed("complete")
     complete = project.check(capsys)
-    # A finished process that leaves no result for the only TypeScript change exists only as a scripted outcome.
     project.script(jest_case(), faults=(Fault("missing", at(BELOW_THREE)),))
     return complete, project.check(capsys)
 
@@ -361,7 +353,6 @@ BOTH_BRANCHES = 'test("labels numbers"'
 
 
 def two_languages(folder) -> JestProject:
-    """Give Python the first requirement and TypeScript the second, with nothing in common."""
     project = JestProject(folder)
     project.write(
         {
@@ -394,7 +385,6 @@ def two_languages(folder) -> JestProject:
 
 
 def language_cases(*, broken: bool = False) -> tuple[Case, Case]:
-    # The first assertion fails on the broken branch, so the second one never reaches the other branch.
     hits = {SIGN: (4, 5, 6) if broken else (4, 5, 6, 8)}
     tagged = Case(SIGN_TEST, BOTH_BRANCHES, hits, (BELOW_ZERO,), (BELOW_ZERO,), context=SIGN_CONTEXT)
     return replace(tagged, status="failed") if broken else tagged, POSITIVE_ROW
@@ -416,8 +406,8 @@ def credited_languages(tmp_path, capsys):
 def tools_changed(project, capsys):
     disposable, _ = project
     checks = {}
-    # Each version keeps the supported major, so only the difference from the recorded one can matter.
-    for package, version in {"jest": "30.98.0", "babel-jest": "30.98.0", "@babel/preset-typescript": "7.98.0"}.items():
+    same_major_versions = {"jest": "30.98.0", "babel-jest": "30.98.0", "@babel/preset-typescript": "7.98.0"}
+    for package, version in same_major_versions.items():
         disposable.install({package: version})
         checks[package] = disposable.lint(capsys)
         disposable.restore()
@@ -574,7 +564,6 @@ def required_absent(project, capsys):
     disposable.script(OPTIONAL_CASE, NEGATIVE_CASE, skipped, NEGATIVE_ROW, POSITIVE_ROW)
     attempts["skipped"] = disposable.check(capsys)
 
-    # Focusing the sibling makes Jest deselect every other case of the file.
     restore_required(disposable)
     disposable.edit(SIGN_TEST, 'test("labels a negative number"', 'test.only("labels a negative number"')
     focused = replace(NEGATIVE_CASE, call='test.only("labels a negative number"')
@@ -582,7 +571,6 @@ def required_absent(project, capsys):
     disposable.script(OPTIONAL_CASE, focused, left_out, NEGATIVE_ROW, POSITIVE_ROW)
     attempts["deselected"] = disposable.check(capsys)
 
-    # The declaration stays in the file, but its registration never runs.
     restore_required(disposable)
     disposable.edit(SIGN_TEST, REQUIRED_CALL, f"if (process.env.SHOP_FRACTIONS) {REQUIRED_CALL}")
     disposable.script(OPTIONAL_CASE, NEGATIVE_CASE, NEGATIVE_ROW, POSITIVE_ROW)
@@ -718,7 +706,6 @@ def without_measurement(project, capsys):
     disposable, cases, _ = project
     disposable.script(*cases)
     attempts = {"empty": disposable.check(capsys)}
-    # The real bridge always binds its cases to the request, so only the scripted node can give these results.
     for kind in ("aggregate", "binding"):
         disposable.script(*cases, faults=(Fault(kind),))
         attempts[kind] = disposable.check(capsys)
@@ -766,9 +753,9 @@ def without_tools(project, capsys, tmp_path):
     disposable, _ = project
     empty = tmp_path / "no-tools"
     empty.mkdir()
-    disposable.path = str(empty)
+    disposable.path_override = str(empty)
     attempts = {"node": (disposable.check(capsys), disposable.lint(capsys))}
-    disposable.path = None
+    disposable.path_override = None
     for package in ("jest", "babel-jest", "@babel/preset-typescript"):
         disposable.install({package: None})
         attempts[package] = disposable.check(capsys), disposable.lint(capsys)
@@ -793,7 +780,7 @@ def links_checked(project, attempts, capsys, tmp_path):
         assert set(linted.result.levels) == {FIRST, SECOND}
         assert "untraced" not in linted.result.levels.values(), tool
         file_only(linted, previous)
-    disposable.path = str(tmp_path / "no-tools")
+    disposable.path_override = str(tmp_path / "no-tools")
     disposable.edit(SIGN_TEST, "// [utest->shop-req-2]\n", "")
     unlinked = disposable.lint(capsys)
     assert unlinked.result.code == 1
@@ -822,7 +809,6 @@ def tagged_case(tmp_path, capsys):
 )
 def unresolvable(project, capsys):
     disposable, _ = project
-    # Real Babel output always maps back to the file, so only the scripted node reports an impossible line.
     disposable.script(*SIGN_CASES, faults=(Fault("location"),))
     impossible = disposable.check(capsys)
     disposable.edit(SIGN_TEST, NEGATIVE, LOOPED)

@@ -81,7 +81,7 @@ def test_only_the_option_lifts_the_survivor_limit_and_the_run_keeps_its_settings
 def test_a_requirement_that_is_not_traced_is_neither_mutated_nor_bound(files_repo, monkeypatch, levels):
     repo = files_repo(EVIDENCE)
     selections = stubbed_runs(monkeypatch)
-    index = measured(scanned(repo), [Region(Id("shop", "req", 2), CORE, 3, 3)])  # in the file of the traced one
+    index = measured(scanned(repo), [Region(Id("shop", "req", 2), CORE, 3, 3)])
     found = evidence.gather(repo, index, levels, failing=())
     assert set(found.inputs) == {REQ}
     ((owners, _),) = selections
@@ -301,8 +301,7 @@ def test_the_interpreter_is_asked_without_the_variables_of_a_running_test_run(tm
     assert evidence._tool() == "mutmut 3.8.0"
 
 
-def part(root, targets, *, stopped=()):
-    """Write what one mutmut process leaves for targets: each file's text, and each mutant's exit code."""
+def finished_part(root, targets, *, stopped=()):
     for path, (text, mutants) in targets.items():
         write(root, f"copy/mutants/{path}", text)
         codes = {each.key: None if each.key in stopped else 1 for each in mutants}
@@ -320,14 +319,13 @@ def test_the_results_of_every_mutated_file_are_read_and_a_missing_one_is_named(t
         path: ("x = 1\n", [evidence.Mutant(path, 1, f"{path[0]}.x_f__mutmut_1", None, REQ)])
         for path in ("a.py", "b.py")
     }
-    done = part(tmp_path, targets)
+    done = finished_part(tmp_path, targets)
     assert [(each.path, each.code) for each in evidence._tried(done, targets)] == [("a.py", 1), ("b.py", 1)]
     (tmp_path / "copy/mutants/a.py.meta").unlink()
     assert refusal(evidence._tried, done, targets) == "evidence: mutmut gave no readable result for a.py"
 
 
-# A locale whose own encoding is ASCII, with Python's switches to UTF-8 off.
-ASCII = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+ASCII_WITHOUT_UTF8_FALLBACKS = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
 READ = """
 import sys
 from pathlib import Path
@@ -345,9 +343,9 @@ assert [each.code for each in evidence._tried(part, targets)] == [evidence._UNTR
 def test_names_and_code_with_other_letters_are_read_in_any_locale(tmp_path):
     key = "a.x\u01c1Box\u01c1f__mutmut_1"  # mutmut's name of a method
     targets = {"a.py": ("name = '\u01c1'\n", [evidence.Mutant("a.py", 1, key, None, REQ)])}
-    done = part(tmp_path, targets, stopped=(key,))
+    done = finished_part(tmp_path, targets, stopped=(key,))
     assert [each.code for each in evidence._tried(done, targets)] == [evidence._UNTRIED]
-    env = {**os.environ, **ASCII, "PYTHONPATH": str(Path(evidence.__file__).parents[1])}
+    env = {**os.environ, **ASCII_WITHOUT_UTF8_FALLBACKS, "PYTHONPATH": str(Path(evidence.__file__).parents[1])}
     if env.get("MUTANT_UNDER_TEST") == "stats":  # mutmut's list of the functions used cannot be kept in a child
         del env["MUTANT_UNDER_TEST"]
     child = subprocess.run(

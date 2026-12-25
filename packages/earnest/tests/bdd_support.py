@@ -5,7 +5,6 @@ from tests.sarif import write
 
 
 def pair(root: Path, scenario_id: str, title: str, *, imports: str = "", assertion: str | None = None) -> None:
-    """Give the scenario a direct tag on line 3 and bind its step only when supplied an assertion."""
     stem = scenario_id.replace("-", "_")
     step = f"{scenario_id} holds"
     write(

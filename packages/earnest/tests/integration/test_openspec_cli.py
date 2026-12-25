@@ -28,9 +28,7 @@ from tests.sarif import located, read, write
 
 REPO = next(top for top in Path(__file__).resolve().parents if (top / "mise.toml").is_file())
 PINNED = re.search(r'"npm:@fission-ai/openspec" = "([^"]+)"', (REPO / "mise.toml").read_text(encoding="utf-8"))[1]
-# A spec that tells OpenSpec's reader from a naive one: fences, a heading without "Requirement:", a closing run of
-# hashes on a heading, lines that are no heading, a scenario with a fifth-level heading first, a fourth-level heading
-# with no text below it, and a requirement with no scenario.
+# Markdown that OpenSpec's reader and a naive one read differently.
 FENCED = """# a Specification
 
 ## Purpose
@@ -83,8 +81,7 @@ The system SHALL end.
 """
 
 
-def binary() -> str:
-    """Return the OpenSpec CLI at the pinned version: mise's, or the one on PATH where mise is not installed (CI)."""
+def pinned_openspec() -> str:
     if shutil.which("mise"):
         asked = subprocess.run(["mise", "which", "openspec"], cwd=REPO, capture_output=True, text=True, check=False)
         found = asked.stdout.strip()
@@ -101,7 +98,9 @@ def binary() -> str:
 
 def ask(root: Path, *args: str) -> dict:
     env = {**os.environ, "OPENSPEC_TELEMETRY": "0", "DO_NOT_TRACK": "1", "NO_COLOR": "1"}
-    done = subprocess.run([binary(), *args, "--json"], cwd=root, env=env, capture_output=True, text=True, check=True)
+    done = subprocess.run(
+        [pinned_openspec(), *args, "--json"], cwd=root, env=env, capture_output=True, text=True, check=True
+    )
     return json.loads(done.stdout)
 
 

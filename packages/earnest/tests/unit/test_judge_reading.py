@@ -37,7 +37,6 @@ def loaded(folder, entry, name="verdicts.json"):
     return judge.load_model(f"stub:{canned(folder, entry, name)}")
 
 
-# No requirement says that a malformed file of canned answers stops the check, so these carry no tag.
 @pytest.mark.parametrize(
     "entry",
     [

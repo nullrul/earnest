@@ -26,7 +26,7 @@ UNCOVERED, LOST, UNMEASURED = "earnest/uncovered", "earnest/newly-uncovered", "e
 
 FEE = "src/pkg/fee.py"
 FEE_TEST = "tests/test_fee.py"
-EXPRESS, UNUSED = 3, 8  # the line that only the second scenario runs, and the one that nothing runs
+EXPRESS, UNUSED = 3, 8
 FEE_SOURCE = """def fee(express):
     if express:
         return 9
@@ -51,7 +51,6 @@ SIGN_STATEMENT = "The shop SHALL label a number by its sign."
 
 
 def fee_project(root: Path) -> Path:
-    """Share the condition among a unit test and two scenarios, of which only the second runs the express fee."""
     files = {
         SPEC: spec(reduced(FEE_STATEMENT, 1, 2)),
         "pytest.ini": "[pytest]\npythonpath = src\n",
@@ -81,7 +80,7 @@ def drop_fee_scenario(root: Path) -> None:
 
 
 def archive_change(root: Path) -> None:
-    """Apply the change to the main spec and move its folder, as OpenSpec's archive does."""
+    """Apply the change and move its folder, as OpenSpec's archive does."""
     write(root, SPEC, spec(reduced(FEE_STATEMENT, 1)))
     folder = root / "openspec/changes"
     (folder / "archive").mkdir()
@@ -106,7 +105,6 @@ def sign_files(count: int) -> dict[str, str]:
 
 
 def one_sign(folder: Path) -> JestProject:
-    """Give one requirement a unit test and two scenarios, of which only the second runs the negative branch."""
     project = JestProject(folder)
     project.write(
         {

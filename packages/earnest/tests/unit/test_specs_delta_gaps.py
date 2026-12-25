@@ -201,18 +201,17 @@ def test_the_id_to_write_counts_a_number_in_the_leading_block_of_a_main_spec(tmp
 
 # [utest->earnest-req-30]
 OTHER = "openspec/specs/b/spec.md"
-FOLDER = "openspec/specs/c/spec.md"  # a folder with the name of a spec
+SPEC_NAMED_FOLDER = "openspec/specs/c/spec.md"
 
 
 @pytest.fixture
 def repo(files_repo):
-    """Return a repository with two specs and files beside them that are none, all in one commit."""
     text = HEAD + requirement("shop-req-9", "shop-scn-9")
     files = {
         SPEC: HEAD + requirement(),
         OTHER: HEAD + requirement("shop-req-2", "shop-scn-2"),
         "openspec/specs/X/spec.md": HEAD + requirement("shop-req-3", "shop-scn-3"),
-        f"{FOLDER}/notes.md": text,
+        f"{SPEC_NAMED_FOLDER}/notes.md": text,
         "openspec/specs/.hidden/spec.md": text,
         "openspec/notes/spec.md": text,
     }
@@ -226,7 +225,7 @@ def _ids(answers):
 def test_old_text_comes_only_from_a_visible_spec_at_a_full_commit_id(repo):
     commit = git(repo, "rev-parse", "HEAD").strip()
     refused = [
-        (commit, FOLDER),
+        (commit, SPEC_NAMED_FOLDER),
         (commit, "openspec/notes/spec.md"),
         (commit, "openspec/specs/.hidden/spec.md"),
         (commit, "openspec/specs/none/spec.md"),

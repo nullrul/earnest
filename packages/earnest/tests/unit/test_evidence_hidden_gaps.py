@@ -64,7 +64,7 @@ def test_a_test_file_with_a_syntax_error_still_names_the_tagged_tests(tmp_path):
 # [utest->earnest-req-33]
 def test_a_test_file_with_an_unknown_escape_gives_its_tests_without_a_warning(tmp_path):
     index = indexed(tmp_path, f'# [utest->{REQ}]\ndef test_one():\n    assert "\\d"\n'.encode())
-    # Recorded, not raised: a raised warning would be a SyntaxError, which the line scan hides.
+    # compile() raises a warning that is turned into an error as a SyntaxError
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         assert evidence.tagged_tests(tmp_path, index, {("req", 1)}) == [f"{TEST_FILE}::test_one"]
@@ -126,7 +126,6 @@ def test_no_cover_is_found_on_the_lines_that_it_excludes(tmp_path, source, lines
     assert all(does.endswith("move the pragma to lines that no test runs, or remove it") for _, _, does in pragmas)
 
 
-# A warning would fail the test, as any warning here does.
 # [utest->earnest-req-67]
 def test_no_cover_is_found_in_a_file_with_an_unknown_escape_without_a_warning(tmp_path):
     source = 'def f():\n    return "\\d"  # pragma: no cover\n'
@@ -163,10 +162,9 @@ def test_a_measured_file_that_is_gone_is_an_evidence_error_that_names_it(tmp_pat
         hidden(tmp_path, {}, [("gone.py", 1, 1)])
 
 
-# A warning would fail the test, as any warning here does.
 # [utest->earnest-req-68]
 def test_a_decorator_is_taken_from_a_file_with_an_unknown_escape_without_a_warning():
-    source, ((_, name),) = evidence._bare('@deco\ndef f():\n    return "\\d"\n')
+    source, ((_, name),) = evidence._without_skipping_decorators('@deco\ndef f():\n    return "\\d"\n')
     assert (source, name) == ('\ndef f():\n    return "\\d"\n', "f")
 
 
@@ -182,7 +180,7 @@ class Box:
 """
 
 
-# mutmut changes a function that has one of these decorators alone, so only the one inside it is left out.
+# of decorated functions, mutmut mutates only static and class methods
 # [utest->earnest-req-68]
 @pytest.mark.parametrize("kind", ["staticmethod", "classmethod"])
 def test_a_decorated_function_inside_a_static_or_class_method_has_its_own_name(tmp_path, kind):
@@ -204,12 +202,11 @@ def test_each_decorated_function_keeps_its_own_lines(tmp_path):
     assert functions(found) == [("Box.size", [8]), ("double", [13])]
 
 
-# The first line is the `@` of a class, which stays, so a search upwards for the `@` of the decorator always ends.
 # [utest->earnest-req-68]
 def test_a_decorator_written_over_several_lines_is_taken_away_whole_and_no_more():
-    plain = "@deco\nclass A:\n    pass\n\n\n"
-    source, skipped = evidence._bare(plain + "@(\n    deco\n)\ndef b():\n    return 2\n")
-    assert source == plain + "\n\n\ndef b():\n    return 2\n"
+    kept_class = "@deco\nclass A:\n    pass\n\n\n"
+    source, skipped = evidence._without_skipping_decorators(kept_class + "@(\n    deco\n)\ndef b():\n    return 2\n")
+    assert source == kept_class + "\n\n\ndef b():\n    return 2\n"
     assert skipped == [(range(6, 11), "b")]
 
 
@@ -251,14 +248,12 @@ def test_each_mutant_names_its_function_its_line_and_what_it_changes(tmp_path):
     assert first.change.mutated == "def total__mutmut_sum(a, b):\n    first = None\n    return first + b"
 
 
-# mutmut's fourth mutant has the name that the default holds, which is no part of the change.
 # [utest->earnest-req-4]
 def test_a_default_that_holds_a_mutants_name_moves_no_line(tmp_path):
     found = variants(tmp_path, 'def f(n, key="x_f__mutmut_4"):\n    a = n\n    return a + 1\n')
     assert [(each.line, each.edit[1]) for each in found if each.key.endswith("__mutmut_4")] == [(3, "return a - 1")]
 
 
-# A warning would fail the test, as any warning here does.
 # [utest->earnest-req-4]
 def test_the_mutants_of_a_file_with_an_unknown_escape_are_read_without_a_warning(tmp_path):
     write(tmp_path, "setup.cfg", "[mutmut]\nsource_paths = .\n")

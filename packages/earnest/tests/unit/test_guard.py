@@ -47,7 +47,6 @@ def guard(monkeypatch, capsys, tmp_path_factory):
 
 @pytest.fixture
 def project(files_repo):
-    """Make a project of two requirements. Both run `count`, and only the second one also runs `other`."""
 
     def make(first=HALF, second=EXACT, *, listed=(FIRST, SECOND), code=CODE):
         cases = [("One", "One SHALL be.", first, first), ("Two", "Two SHALL be.", f"{second}; {OTHER}", OTHER)]
@@ -59,7 +58,6 @@ def project(files_repo):
 
 
 def all_steps(guard, root):
-    """Plan with one line to a shard, run every shard and return the verdict."""
     plan, results = guard.work / "plan.pkl", guard.work / "results"
     code, out, err = guard(root, "plan", plan, lines=1)
     if code:

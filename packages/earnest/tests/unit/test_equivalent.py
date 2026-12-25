@@ -137,7 +137,7 @@ def test_a_saved_answer_of_another_judge_question_or_shape_is_asked_again(tmp_pa
     index = marked(tmp_path, FIRST)
     first = equivalent.settle(tmp_path, index, [FIRST], stub(**{f"m{FIRST.fingerprint}": YES}), {})
     slot = json.loads(json.dumps(first.slot))
-    silent = stub()  # it answers nothing, so only the saved answer can confirm
+    silent = stub()
     assert equivalent.settle(tmp_path, index, [FIRST], silent, slot).confirmed
     damage(slot["equivalents"][REQ][FIRST.fingerprint])
     assert not equivalent.settle(tmp_path, index, [FIRST], silent, slot).confirmed
@@ -154,7 +154,7 @@ def test_a_rejection_is_saved_and_not_asked_again(tmp_path):
 
 # [utest->earnest-req-61]
 def test_one_mark_settles_two_survivors_that_make_the_identical_change(tmp_path):
-    """Mutmut can write one change twice, and the judge's one answer is then about both."""
+    """Mutmut can write one change twice."""
     index = marked(tmp_path, FIRST)
     twin = replace(FIRST, key="pkg.limit.x_limit__mutmut_9")
     settled = equivalent.settle(tmp_path, index, [FIRST, twin], stub(**{f"m{FIRST.fingerprint}": YES}), {})

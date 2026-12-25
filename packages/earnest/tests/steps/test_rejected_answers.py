@@ -22,7 +22,6 @@ COMMENT = "    # one value is enough\n"
 
 @pytest.fixture
 def before():
-    """Hold the text of each file that a step changes, for the step that puts it back."""
     return {}
 
 

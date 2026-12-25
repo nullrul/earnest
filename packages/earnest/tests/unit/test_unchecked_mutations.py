@@ -185,7 +185,7 @@ def test_many_decorated_functions_are_looked_at_without_a_probe_for_each(tmp_pat
     root = project(tmp_path / "repo", source, body, names=", ".join(["add", *names]))
     started = time.monotonic()
     found = run(root)
-    assert time.monotonic() - started < 90  # a probe for each function takes many minutes
+    assert time.monotonic() - started < 90
     assert len(mutation_findings(found)) == len(names)
 
 
@@ -201,7 +201,6 @@ def completion(root):
 UNPROVEN = "Missing or unrelated mutation evidence"
 
 
-# The expected completion is that of the release before the warning, from the same project.
 # [utest->earnest-req-68]
 def test_a_decorator_warning_leaves_supervised_completion_as_it_was(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")

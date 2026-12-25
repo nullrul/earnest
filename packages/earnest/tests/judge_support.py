@@ -53,7 +53,7 @@ The member sees a greeting.
 REQ_ID, PROSE_ID = Id("shop", "req", 1), Id("shop", "req", 2)
 GREET_ITEM = Item(REQ_ID, SPEC, 9, None, STATEMENT, (), True)
 PROSE_ITEM = Item(PROSE_ID, SPEC, 21, None, "Members get greeted.", (), False)
-FIRST_OVERRIDE_LINE = 14  # the line below the statement in REQS
+FIRST_OVERRIDE_LINE = 14
 
 
 def code(path, tag, lines):
@@ -61,7 +61,6 @@ def code(path, tag, lines):
 
 
 def measured(found, regions):
-    """Supply the measured lines directly for unit tests that exercise the consumer of coverage."""
     links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
     return replace(found, links=(*found.links, *links), regions=(*found.regions, *regions))
 
@@ -168,7 +167,6 @@ def cli_result(payload, **metadata):
     return {"type": "result", "subtype": "success", "is_error": False, "structured_output": payload, **metadata}
 
 
-# The fake reads only its own response script and synthetic stdin. Record the attempt before a simulated timeout.
 _FAKE_CLAUDE = r"""
 import json, os, sys, time
 from pathlib import Path
@@ -206,8 +204,6 @@ _LOGIN = {"loggedIn": True, "authMethod": "claude.ai"}
 
 @dataclass
 class FakeClaude:
-    """Control the child processes without sharing a project directory or a login."""
-
     home: Path
     executable: Path
     sdk: Mock
@@ -233,7 +229,6 @@ class FakeClaude:
 
 
 def fake_claude(tmp_path, monkeypatch):
-    """Confine the real entry point to a new home, local test tools and one synthetic executable."""
     root = tmp_path / "offline-cli"
     home, tools, work = root / "home", root / "bin", root / "tmp"
     for folder in (home, tools, work):
@@ -251,7 +246,7 @@ def fake_claude(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(work))
     assert shutil.which("claude") == str(executable)
 
-    # Popen(env=None) would still inherit the real OS environment. Never supply a missing judge environment.
+    # Popen(env=None) would inherit the real environment, not the patched os.environ
     start = subprocess.Popen.__init__
 
     def guarded_start(process, args, **kwargs):

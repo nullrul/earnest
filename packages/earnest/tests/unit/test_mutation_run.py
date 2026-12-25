@@ -41,7 +41,6 @@ SECOND, THIRD = "shop-req-2", "shop-req-3"
 
 @pytest.fixture(autouse=True)
 def no_exit(monkeypatch):
-    """Fail a test, and do not end pytest, when the runner takes the test's own process for a mutant's fork."""
 
     def ended(code):
         pytest.fail(f"the runner would have ended this process with {code}")
@@ -52,19 +51,19 @@ def no_exit(monkeypatch):
 class Mutmut:
     print_stats = None
 
-    def __init__(self, caught, alone=()):
-        """Take the tests that catch each mutant, or an exit code of every run. Those in alone have their own file."""
+    def __init__(self, caught, in_other_file=()):
+        """Take the tests that catch each mutant."""
         self.caught = caught
-        self.file = self.made(name for name in caught if name not in alone)
-        self.other = self.made(alone)
+        self.file = self.made(name for name in caught if name not in in_other_file)
+        self.other = self.made(in_other_file)
         self.folder, self.runs, self.result = None, [], None
         self.reaching = {}
-        self.failing = {}  # the number of a run without a mutant, from 1, and the plugin's lines if it does not pass
-        self.unproven = False  # whether the plugin misses each failure
-        self.first = {}  # the exit code of the first run of a mutant, in which no test fails
-        self.together = {}  # tests that catch a mutant also when none does alone, if they all run
-        self.unfit = []  # sets of tests that do not pass on the unchanged code
-        self.limits = []  # the CPU limit and the estimate of each run
+        self.failures_by_unchanged_run = {}
+        self.plugin_misses_failures = False
+        self.first_run_codes = {}
+        self.caught_together = {}
+        self.unfit_test_sets = []
+        self.cpu_limits_and_estimates = []
 
     def made(self, names):
         return SimpleNamespace(exit_code_by_key=dict.fromkeys(names))
@@ -85,28 +84,28 @@ class Mutmut:
     def submit(self, name, tests, cpu_limit, seconds):
         total = sum(SECONDS[test] for test in tests)
         assert (cpu_limit, seconds) == (math.ceil((seconds + 1) * 20), min(total, seconds))
-        self.limits.append((cpu_limit, seconds))
-        first = all(run[0] != name for run in self.runs)
+        self.cpu_limits_and_estimates.append((cpu_limit, seconds))
+        first_run = all(run[0] != name for run in self.runs)
         self.runs.append((name, *tests))
         code = 0
-        if name and first and name in self.first:
-            code = self.first[name]
+        if name and first_run and name in self.first_run_codes:
+            code = self.first_run_codes[name]
         elif name:
-            caught, together = self.caught[name], self.together.get(name, ())
+            caught, together = self.caught[name], self.caught_together.get(name, ())
             failing = list(tests)
             if not isinstance(caught, int | None):
                 failing = [test for test in tests if test in caught]
                 if together and set(together) <= set(tests):
                     failing.append(together[-1])
             code = caught if isinstance(caught, int | None) else int(bool(failing))
-            if code == 1 and not self.unproven:
+            if code == 1 and not self.plugin_misses_failures:
                 self.note("failures", f"{self.folder.name} {name}\n")
                 culprit = min(failing, key=SECONDS.get)  # mutmut runs the fastest first and stops at a failure
                 self.note("failed_tests", f"{json.dumps([name, culprit])}\n")
-        elif lines := self.failing.get(sum(not run[0] for run in self.runs)):
+        elif lines := self.failures_by_unchanged_run.get(sum(not run[0] for run in self.runs)):
             code = 1
             self.note("failures", lines)
-        elif tuple(tests) in self.unfit:
+        elif tuple(tests) in self.unfit_test_sets:
             code = 1
             self.note("failures", f"plugin {tests[0]}\n")
         else:
@@ -133,7 +132,7 @@ class Mutmut:
         assert workers == 1
         runner = self.get_mutant_runner(workers)
         mutants, files = self.collect_source_file_mutation_data(mutant_names=names)
-        assert (mutants, set(files)) == ([], {PATH, OTHER})  # nothing is left for mutmut itself
+        assert (mutants, set(files)) == ([], {PATH, OTHER})
         runner.signal_work_complete()
         self.print_stats({}, force_output=True)
 
@@ -151,22 +150,18 @@ def linked(**tests):
 
 
 ONE_OWNER = linked(r1=[A, B])
-ONE_TEST = linked(r1=[A])  # nothing to search
+ONE_TEST = linked(r1=[A])
 
 
-def tried(tmp_path, caught, *, limit=2, marked=(), lines=None, tests=ONE_OWNER, others=(), tool=Mutmut, **more):
-    """Run the runner on numbered mutants.
-
-    marked names those with a mark, and lines the requirements that hold each one, if not the
-    first alone. others holds the requirement of each survivor of another worker. The run is not asked to try those in
-    unwanted.
-    """
+def tried(
+    tmp_path, caught, *, limit=2, marked=(), holders=None, tests=ONE_OWNER, survivors_elsewhere=(), tool=Mutmut, **more
+):
     caught = {str(at): each for at, each in enumerate(caught)}
-    mutmut = tool(caught, more.get("alone", ()))
+    mutmut = tool(caught, more.get("in_other_file", ()))
     mutmut.folder = tmp_path / "plugin"
     mutmut.folder.mkdir(exist_ok=True)
-    (tmp_path / "survivors").write_text("".join(f"{req}\n" for req in others))
-    held = {name: (lines or {}).get(name, [REQ]) for name in caught if name not in more.get("unwanted", ())}
+    (tmp_path / "survivors").write_text("".join(f"{req}\n" for req in survivors_elsewhere))
+    held = {name: (holders or {}).get(name, [REQ]) for name in caught if name not in more.get("not_ordered", ())}
     order = {
         "lines": held,
         "counts": {name: [] if name in marked else reqs for name, reqs in held.items()},
@@ -221,34 +216,34 @@ def test_a_marked_mutant_is_always_tried_and_never_counts_toward_the_limit(tmp_p
 # [utest->earnest-req-103]
 def test_a_marked_mutant_counts_toward_the_limit_of_no_requirement(tmp_path):
     lines = {name: [REQ, SECOND] for name in "012"}
-    tried(tmp_path, [0, 0, 0], marked=["0"], lines=lines)
+    tried(tmp_path, [0, 0, 0], marked=["0"], holders=lines)
     assert sorted(rows(tmp_path / "survivors")) == [*[REQ] * 2, *[SECOND] * 2]
 
 
 # [utest->earnest-req-103]
 def test_a_failed_requirement_leaves_the_mutants_of_another_one_tried(tmp_path):
     lines = {"2": [REQ, SECOND], "4": [SECOND]}
-    mutmut = tried(tmp_path, [0, 0, 0, 0, 1], lines=lines, tests=linked(r1=[A, B], r2=[A, B]))
-    assert mutmut.tried == ["0", "1", "2", "4"]  # only "3" lies in the failed requirement alone
+    mutmut = tried(tmp_path, [0, 0, 0, 0, 1], holders=lines, tests=linked(r1=[A, B], r2=[A, B]))
+    assert mutmut.tried == ["0", "1", "2", "4"]
     assert mutmut.codes["4"] == 1
     assert rows(tmp_path / "plugin/stopped") == ["3"]
 
 
 # [utest->earnest-req-103]
 def test_a_searched_mutant_without_a_result_reaches_every_requirement_past_the_limit(tmp_path):
-    tool = prepared([], first={"0": 1})
+    tool = prepared([], first_run_codes={"0": 1})
     mutmut = tried(tmp_path, [[B], [], [], []], tests=linked(r1=[A], r2=[B]), tool=tool)
     assert mutmut.codes == {"0": 1, "1": 0, "2": 0, "3": None}
 
 
 # [utest->earnest-req-103]
 def test_only_the_named_mutants_are_tried_and_counted(tmp_path):
-    assert tried(tmp_path, [0, 0, 1, 0, 0], unwanted=["0", "3"]).tried == ["1", "2", "4"]
+    assert tried(tmp_path, [0, 0, 1, 0, 0], not_ordered=["0", "3"]).tried == ["1", "2", "4"]
 
 
 # [utest->earnest-req-103]
 def test_a_mutant_in_a_file_of_its_own_counts_too(tmp_path):
-    assert tried(tmp_path, [0, 0, 0], alone=["1"]).codes == {"0": 0, "2": 0, "1": None}
+    assert tried(tmp_path, [0, 0, 0], in_other_file=["1"]).codes == {"0": 0, "2": 0, "1": None}
 
 
 # [utest->earnest-req-103]
@@ -268,14 +263,13 @@ def test_without_a_limit_every_mutant_is_tried(tmp_path):
 
 # [utest->earnest-req-105]
 def test_the_survivors_of_all_workers_count_together(tmp_path):
-    assert tried(tmp_path, [1, 0, 1], others=[REQ, REQ]).tried == []
-    assert tried(tmp_path, [0, 0, 1], others=[REQ]).tried == ["0"]
+    assert tried(tmp_path, [1, 0, 1], survivors_elsewhere=[REQ, REQ]).tried == []
+    assert tried(tmp_path, [0, 0, 1], survivors_elsewhere=[REQ]).tried == ["0"]
     assert rows(tmp_path / "survivors") == [REQ, REQ]
-    assert tried(tmp_path, [0, 1], others=[SECOND, SECOND]).tried == ["0", "1"]
+    assert tried(tmp_path, [0, 1], survivors_elsewhere=[SECOND, SECOND]).tried == ["0", "1"]
 
 
 def prepared(made, **values):
-    """Make the stand-in with these values, and keep it in made, also when its run raises."""
 
     def tool(*args):
         made.append(Mutmut(*args))
@@ -285,16 +279,15 @@ def prepared(made, **values):
     return tool
 
 
-def checked(name, *tests):
-    """Return the runs of one mutant alone between the runs on the unchanged code."""
+def between_unchanged_runs(name, *tests):
     return [("", *tests), (name, *tests), ("", *tests), ("", *tests)]
 
 
 # [utest->earnest-req-127]
 def test_a_search_finds_the_test_that_then_runs_alone_between_runs_on_the_unchanged_code(tmp_path):
     mutmut = tried(tmp_path, [[B]])
-    assert mutmut.runs == [("0", A, B), *checked("0", B)]
-    assert log(tmp_path) == [("0", [1], 1)]  # the search is no try
+    assert mutmut.runs == [("0", A, B), *between_unchanged_runs("0", B)]
+    assert log(tmp_path) == [("0", [1], 1)]
     assert mutmut.codes == {"0": 1}
     assert rows(tmp_path / "caught") == [REQ]
 
@@ -302,10 +295,10 @@ def test_a_search_finds_the_test_that_then_runs_alone_between_runs_on_the_unchan
 # [utest->earnest-req-127]
 def test_a_catch_counts_for_the_requirements_of_the_test_that_ran_alone(tmp_path):
     lines = {"0": [REQ, SECOND], "1": [REQ]}
-    mutmut = tried(tmp_path, [[A], [B]], lines=lines, tests=linked(r1=[A], r2=[B]))
-    assert mutmut.codes == {"0": 1, "1": 1}  # the second one only through a test of a requirement that does not hold it
-    pool = [("0", A, B), ("1", A, B), *checked("0", A), *checked("1", B)]
-    assert mutmut.runs == [*pool, *checked("0", B)]  # then the second requirement looks for a catch of its own
+    mutmut = tried(tmp_path, [[A], [B]], holders=lines, tests=linked(r1=[A], r2=[B]))
+    assert mutmut.codes == {"0": 1, "1": 1}
+    pool = [("0", A, B), ("1", A, B), *between_unchanged_runs("0", A), *between_unchanged_runs("1", B)]
+    assert mutmut.runs == [*pool, *between_unchanged_runs("0", B)]
     assert log(tmp_path) == [("0", [1], 1), ("1", [2], 1), ("0", [2], 0)]
     assert rows(tmp_path / "caught") == [REQ]
 
@@ -315,14 +308,14 @@ def test_a_survivor_of_the_search_needs_no_run_of_any_requirement(tmp_path):
     mutmut = tried(tmp_path, [[]], tests=linked(r1=[B], r2=[A], r3=[A, B]))
     assert mutmut.runs == [("0", A, B)]
     assert mutmut.codes == {"0": 0}
-    assert log(tmp_path) == [("0", [2, 1, 3], 0)]  # for every requirement, the fastest first
+    assert log(tmp_path) == [("0", [2, 1, 3], 0)]
     assert rows(tmp_path / "survivors") == [REQ]
 
 
 # [utest->earnest-req-127]
 def test_requirements_with_the_same_tests_share_the_runs_of_one(tmp_path):
-    mutmut = tried(tmp_path, [[A]], lines={"0": [REQ, SECOND]}, tests=linked(r1=[A, B], r2=[A, B]))
-    assert mutmut.runs == [("0", A, B), *checked("0", A)]
+    mutmut = tried(tmp_path, [[A]], holders={"0": [REQ, SECOND]}, tests=linked(r1=[A, B], r2=[A, B]))
+    assert mutmut.runs == [("0", A, B), *between_unchanged_runs("0", A)]
     assert sorted(rows(tmp_path / "caught")) == [REQ, SECOND]
 
 
@@ -330,16 +323,16 @@ def test_requirements_with_the_same_tests_share_the_runs_of_one(tmp_path):
 @pytest.mark.parametrize(
     "values",
     [
-        {"first": {"0": 1}},  # no test reported a failure
-        {"first": {"0": 36}},  # a timeout
-        {"together": {"0": (A, B)}},  # the test that failed does not fail alone
+        {"first_run_codes": {"0": 1}},
+        {"first_run_codes": {"0": 36}},  # mutmut's code of a timeout
+        {"caught_together": {"0": (A, B)}},
     ],
 )
 def test_a_search_without_a_confirmed_catch_runs_the_tests_of_each_requirement(tmp_path, values):
-    caught = [[] if "together" in values else [B]]
+    caught = [[] if "caught_together" in values else [B]]
     mutmut = tried(tmp_path, caught, tool=prepared([], **values))
     assert mutmut.runs[0] == ("0", A, B)
-    assert mutmut.runs[-4:] == checked("0", A, B)
+    assert mutmut.runs[-4:] == between_unchanged_runs("0", A, B)
     assert mutmut.codes == {"0": 1}
     assert log(tmp_path) == [("0", [1], 1)]
 
@@ -347,11 +340,10 @@ def test_a_search_without_a_confirmed_catch_runs_the_tests_of_each_requirement(t
 # [utest->earnest-req-106]
 def test_only_a_search_is_stopped_early_and_then_each_requirement_runs_its_tests(tmp_path, monkeypatch):
     monkeypatch.setitem(SECONDS, A, 100.0)
-    mutmut = tried(tmp_path, [[A]], tool=prepared([], first={"0": -24}))  # mutmut's code of a timeout
-    assert mutmut.runs == [("0", A, B), *checked("0", A, B)]
-    # the stand-in's limits are (estimate + 1) * 10 of wall time and twice that of CPU
+    mutmut = tried(tmp_path, [[A]], tool=prepared([], first_run_codes={"0": -24}))  # mutmut's code of a timeout
+    assert mutmut.runs == [("0", A, B), *between_unchanged_runs("0", A, B)]
     total = SECONDS[A] + SECONDS[B]
-    assert mutmut.limits == [(1200, 59.0), *[(math.ceil((total + 1) * 20), total)] * 4]
+    assert mutmut.cpu_limits_and_estimates == [(1200, 59.0), *[(math.ceil((total + 1) * 20), total)] * 4]
     assert mutmut.codes == {"0": 1}
 
 
@@ -363,23 +355,25 @@ def test_a_search_that_ends_is_progress_though_no_test_finished(tmp_path):
 
 # [utest->earnest-req-72]
 def test_a_test_that_fails_alone_on_the_unchanged_code_is_tried_on_no_mutant(tmp_path):
-    mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], unfit=[(B,)]))
+    mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], unfit_test_sets=[(B,)]))
     assert [run for run in mutmut.runs if run[1:] == (B,)] == [("", B)]
     assert mutmut.codes == {"0": 1, "1": 1}
 
 
 # [utest->earnest-req-72]
 def test_a_test_alone_that_fails_after_its_mutants_leaves_all_of_them_to_the_requirements(tmp_path):
-    mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], failing={2: f"plugin {B}\n"}))
+    mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], failures_by_unchanged_run={2: f"plugin {B}\n"}))
     assert mutmut.runs[-4:] == [("", A, B), ("0", A, B), ("1", A, B), ("", A, B)]
     assert log(tmp_path) == [("0", [1], 1), ("1", [1], 1)]
-    assert rows(tmp_path / "caught") == [REQ, REQ]  # none of the lone test's
+    assert rows(tmp_path / "caught") == [REQ, REQ]
 
 
 # [utest->earnest-req-127]
 def test_a_failure_that_needs_the_test_of_another_requirement_counts_nothing(tmp_path):
     lines = {"0": [REQ, SECOND]}
-    mutmut = tried(tmp_path, [[]], lines=lines, tests=linked(r1=[A], r2=[B]), tool=prepared([], together={"0": (A, B)}))
+    mutmut = tried(
+        tmp_path, [[]], holders=lines, tests=linked(r1=[A], r2=[B]), tool=prepared([], caught_together={"0": (A, B)})
+    )
     assert mutmut.runs[:2] == [("0", A, B), ("", B)]
     assert mutmut.codes == {"0": 0}
     assert log(tmp_path) == [("0", [1], 0), ("0", [2], 0)]
@@ -401,26 +395,31 @@ def test_a_test_belongs_to_a_requirement_by_its_function_or_as_an_exact_example(
 
 def owned(tmp_path, caught, **values):
     tool = prepared([], reaching={"0": [A, B, C]}, **values)
-    return tried(tmp_path, [caught], lines={"0": [REQ, SECOND]}, tests=linked(r1=[A], r2=[B, C]), tool=tool)
+    return tried(tmp_path, [caught], holders={"0": [REQ, SECOND]}, tests=linked(r1=[A], r2=[B, C]), tool=tool)
 
 
 # [utest->earnest-req-128]
 def test_a_requirement_finds_its_own_catch_by_a_search_and_its_test_alone(tmp_path):
     mutmut = owned(tmp_path, [A, C])
-    assert mutmut.runs == [("0", A, B, C), *checked("0", A), ("0", B, C), *checked("0", C)]
+    assert mutmut.runs == [
+        ("0", A, B, C),
+        *between_unchanged_runs("0", A),
+        ("0", B, C),
+        *between_unchanged_runs("0", C),
+    ]
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 1)]
     assert rows(tmp_path / "caught") == [REQ, SECOND]
 
 
 # [utest->earnest-req-128]
 def test_a_search_of_a_requirements_own_tests_can_show_that_they_catch_nothing(tmp_path):
-    assert owned(tmp_path, [A]).runs == [("0", A, B, C), *checked("0", A), ("0", B, C)]
+    assert owned(tmp_path, [A]).runs == [("0", A, B, C), *between_unchanged_runs("0", A), ("0", B, C)]
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 0)]
 
 
 # [utest->earnest-req-128]
 def test_a_requirements_own_tests_run_together_when_its_search_confirms_nothing(tmp_path):
-    assert owned(tmp_path, [A], together={"0": (B, C)}).runs[-4:] == checked("0", B, C)
+    assert owned(tmp_path, [A], caught_together={"0": (B, C)}).runs[-4:] == between_unchanged_runs("0", B, C)
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 1)]
 
 
@@ -429,8 +428,7 @@ def test_a_requirement_without_a_catch_tries_caught_mutants_of_its_own_lines_unt
     tests = linked(r1=[A], r2=[B])
     lines = {"0": [REQ], "1": [REQ, SECOND], "2": [SECOND], "3": [SECOND], "4": [SECOND]}
     caught = [[A, B], [A], [A, B], [A, B], [A, B]]
-    tried(tmp_path, caught, lines=lines, tests=tests)
-    # never "0", which it does not hold, and nothing after "2"
+    tried(tmp_path, caught, holders=lines, tests=tests)
     assert [each for each in log(tmp_path) if each[1] == [2]] == [("1", [2], 0), ("2", [2], 1)]
 
 
@@ -438,26 +436,26 @@ def test_a_requirement_without_a_catch_tries_caught_mutants_of_its_own_lines_unt
 @pytest.mark.parametrize("limit", [0, 2])
 def test_a_requirement_whose_tests_catch_nothing_tries_all_with_or_without_a_limit(tmp_path, limit):
     both = {name: [REQ, SECOND] for name in "01234"}
-    tried(tmp_path, [[A]] * 5, lines=both, tests=linked(r1=[A], r2=[B]), limit=limit)
+    tried(tmp_path, [[A]] * 5, holders=both, tests=linked(r1=[A], r2=[B]), limit=limit)
     assert [each for each in log(tmp_path) if each[1] == [2]] == [(name, [2], 0) for name in "01234"]
 
 
 # [utest->earnest-req-128]
 def test_a_requirement_with_a_survivor_looks_for_no_catch_of_its_own(tmp_path):
-    tried(tmp_path, [[A], []], lines={"0": [REQ, SECOND], "1": [SECOND]}, tests=linked(r1=[A], r2=[B]))
+    tried(tmp_path, [[A], []], holders={"0": [REQ, SECOND], "1": [SECOND]}, tests=linked(r1=[A], r2=[B]))
     assert log(tmp_path) == [("1", [1, 2], 0), ("0", [1], 1)]
 
 
 # [utest->earnest-req-128]
 def test_a_requirement_whose_tests_never_reach_a_caught_mutant_leaves_a_try_without_tests(tmp_path):
     tool = prepared([], reaching={"0": [A]})
-    assert tried(tmp_path, [[A]], lines={"0": [REQ, SECOND]}, tests=linked(r1=[A], r2=[B]), tool=tool).tried == ["0"]
+    assert tried(tmp_path, [[A]], holders={"0": [REQ, SECOND]}, tests=linked(r1=[A], r2=[B]), tool=tool).tried == ["0"]
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 33)]
 
 
 # [utest->earnest-req-72]
 def test_a_failed_run_in_which_the_plugin_saw_no_failure_is_no_catch(tmp_path):
-    mutmut = tried(tmp_path, [1], tool=prepared([], unproven=True))
+    mutmut = tried(tmp_path, [1], tool=prepared([], plugin_misses_failures=True))
     assert mutmut.codes == {"0": 256}
     assert log(tmp_path) == [("0", [1], 256)]
     assert not (tmp_path / "caught").exists()
@@ -466,15 +464,15 @@ def test_a_failed_run_in_which_the_plugin_saw_no_failure_is_no_catch(tmp_path):
 # [utest->earnest-req-72]
 def test_a_failure_in_an_earlier_run_of_the_same_mutant_proves_nothing(tmp_path):
     write(tmp_path, "plugin/failures", "plugin 0\n")
-    assert tried(tmp_path, [1], tool=prepared([], unproven=True)).codes == {"0": 256}
+    assert tried(tmp_path, [1], tool=prepared([], plugin_misses_failures=True)).codes == {"0": 256}
 
 
 # [utest->earnest-req-72]
 def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchanged_code(tmp_path):
-    tool = prepared([], reaching={"1": [A], "2": [A, B]})  # "2" has the tests of "0" and "3" in another order
+    tool = prepared([], reaching={"1": [A], "2": [A, B]})
     assert tried(tmp_path, [1, 1, 1, 1], tool=tool).runs == [
-        *checked("1", A),  # twice after a single mutant
-        *(("0", A, B), ("2", A, B), ("3", A, B)),  # the search, which needs no run on the unchanged code
+        *between_unchanged_runs("1", A),
+        *(("0", A, B), ("2", A, B), ("3", A, B)),
         *(("", A), ("0", A), ("2", A), ("3", A), ("", A)),
     ]
 
@@ -483,10 +481,10 @@ def test_mutants_with_the_same_tests_run_together_between_two_runs_on_the_unchan
 def test_tests_that_return_after_others_run_on_the_unchanged_code_again(tmp_path):
     tool = prepared([], reaching={"0": [A], "1": [B], "2": [A, C]})
     assert tried(tmp_path, [1, 1, 1], tool=tool, tests=linked(r1=[A], r2=[B], r3=[C])).runs == [
-        *checked("0", A),
-        *checked("1", B),
+        *between_unchanged_runs("0", A),
+        *between_unchanged_runs("1", B),
         ("2", A, C),
-        *checked("2", A),
+        *between_unchanged_runs("2", A),
     ]
 
 
@@ -509,7 +507,7 @@ def test_a_mutant_left_out_costs_no_run_and_the_last_tests_are_still_checked(tmp
 def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at, when, lines, culprit):
     made = []
     with pytest.raises(SystemExit) as caught:
-        tried(tmp_path, [1, 1], tests=ONE_TEST, tool=prepared(made, failing={at: lines}))
+        tried(tmp_path, [1, 1], tests=ONE_TEST, tool=prepared(made, failures_by_unchanged_run={at: lines}))
     assert str(caught.value).startswith(f"{culprit} does not pass on the unchanged code (exit 1) {when}")
     assert made[0].tried == [[], ["0", "1"]][at - 1]
 
@@ -519,18 +517,18 @@ def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at
 def test_each_run_after_a_single_mutant_must_pass_too(tmp_path, at):
     made = []
     with pytest.raises(SystemExit, match="after their last mutant"):
-        tried(tmp_path, [1], tests=ONE_TEST, tool=prepared(made, failing={at: f"plugin {A}\n"}))
-    assert made[0].runs == checked("0", A)[: at + 1]
+        tried(tmp_path, [1], tests=ONE_TEST, tool=prepared(made, failures_by_unchanged_run={at: f"plugin {A}\n"}))
+    assert made[0].runs == between_unchanged_runs("0", A)[: at + 1]
 
 
 # [utest->earnest-req-72]
 def test_a_run_that_ends_before_the_plugin_says_so_did_not_pass(tmp_path):
-    class Ended(Mutmut):
+    class EndedByOsExit(Mutmut):
         def submit(self, name, *_):
-            self.result = SimpleNamespace(mutant_name=name, exit_code=0)  # as after os._exit(0) in a test
+            self.result = SimpleNamespace(mutant_name=name, exit_code=0)
 
     with pytest.raises(SystemExit, match="a run of the linked tests does not pass on the unchanged code"):
-        tried(tmp_path, [1], tests=ONE_TEST, tool=Ended)
+        tried(tmp_path, [1], tests=ONE_TEST, tool=EndedByOsExit)
 
 
 def mutant(line, code=None, *, path=PATH, subject=REQ, changed="2"):
@@ -557,17 +555,17 @@ def test_only_the_runners_own_word_explains_a_missing_result(tmp_path, stopped, 
     found = evidence._tried(part, TARGETS)
     assert [each.code for each in found] == [0, missing]
     if missing is not None:
-        assert evidence._surviving(found) == [mutant(1, 0)]
+        assert evidence._conclusive_survivors(found) == [mutant(1, 0)]
     else:
         with pytest.raises(evidence.EvidenceError, match=r"a\.x_f__mutmut_2 at src/a\.py:2 not checked.*incomplete"):
-            evidence._surviving(found)
+            evidence._conclusive_survivors(found)
 
 
 # [utest->earnest-req-103]
 @pytest.mark.parametrize("code", [36, 3, 2, 37, evidence._NO_FAILURE])
 def test_a_stop_never_hides_an_inconclusive_result(code):
     with pytest.raises(evidence.EvidenceError, match="incomplete"):
-        evidence._surviving([mutant(1, 0), mutant(2, code), mutant(3, evidence._UNTRIED)])
+        evidence._conclusive_survivors([mutant(1, 0), mutant(2, code), mutant(3, evidence._UNTRIED)])
 
 
 # [utest->earnest-req-103]
@@ -609,7 +607,7 @@ def split(tmp_path, wanted, *, marks=frozenset(), **effort):
     paths = (str(tree / FOLDER / "mutants/src"), "/elsewhere")
     tests = _Selection((A, f"{B}[1]"), frozenset({f"{B}[1]"}))
     owners = {REQ: _Owner((Region(Id("shop", "req", 1), PATH, 1, 99),), tests)}
-    effort = _Effort(FOLDER, marks=marks, **effort)
+    effort = _Effort(FOLDER, marked_fingerprints=marks, **effort)
     held = _Lines.of(wanted, owners, effort)
     parts = evidence._parts(tree, "plugin", wanted, (owners, held), replace(tests, pythonpath=paths, effort=effort))
     return parts, [json.loads((part.observer / "order.json").read_text()) for part in parts]
@@ -617,7 +615,7 @@ def split(tmp_path, wanted, *, marks=frozenset(), **effort):
 
 # [utest->earnest-req-105]
 def test_each_worker_gets_its_own_tree_and_an_even_share(tmp_path):
-    parts, orders = split(tmp_path, [mutant(line) for line in range(1, 6)], workers=2, limit=20)
+    parts, orders = split(tmp_path, [mutant(line) for line in range(1, 6)], workers=2, survivor_limit=20)
     assert [[int(name.rpartition("_")[2]) for name in order["lines"]] for order in orders] == [[1, 2, 3], [4, 5]]
     assert [set(order["lines"]) for order in orders] == [part.names for part in parts]
     assert {order["shared"] for order in orders} == {str(parts[0].observer)}
@@ -655,7 +653,7 @@ def test_one_worker_keeps_the_temporary_folder_and_no_worker_stays_idle(tmp_path
 # [utest->earnest-req-103]
 def test_a_run_knows_its_marked_mutants_by_their_path_from_the_top_folder(tmp_path):
     marks = frozenset({mutant(2, path=f"{FOLDER}/{PATH}").fingerprint, mutant(3).fingerprint})
-    _, (order,) = split(tmp_path, [mutant(line) for line in range(1, 4)], marks=marks, limit=20)
+    _, (order,) = split(tmp_path, [mutant(line) for line in range(1, 4)], marks=marks, survivor_limit=20)
     assert [name for name, reqs in order["counts"].items() if reqs != order["lines"][name]] == [TWO]
     assert order["limit"] == 20
 
@@ -665,7 +663,6 @@ BOTH = [REQ, SECOND]
 
 
 def held(**lines):
-    """Give the numbered mutants of f these requirements, all of them without a mark."""
     reqs = {f"a.x_f__mutmut_{name[1:]}": each for name, each in lines.items()}
     return _Lines(reqs, reqs)
 
@@ -675,7 +672,7 @@ def test_a_mutant_may_be_left_out_only_if_every_requirement_that_holds_it_has_fa
     found = [mutant(1, 0), mutant(2, 0), mutant(3, evidence._UNTRIED)]
     evidence._require_reasons(found, held(m1=BOTH, m2=BOTH, m3=BOTH), 2)
     evidence._require_reasons(found[:2], held(m1=BOTH, m2=[REQ]), 0)
-    marked = replace(held(m1=BOTH, m2=BOTH, m3=BOTH), counts={ONE: BOTH, TWO: BOTH, THREE: []})
+    marked = replace(held(m1=BOTH, m2=BOTH, m3=BOTH), counted_for={ONE: BOTH, TWO: BOTH, THREE: []})
     for lines, limit in [
         (held(m1=BOTH, m2=[REQ], m3=BOTH), 2),
         (held(m1=BOTH, m2=BOTH, m3=BOTH), 3),
@@ -728,7 +725,7 @@ def test_each_requirement_gets_every_mutant_in_its_lines_and_no_other():
         return _Owner((Region(Id("shop", "req", number), PATH, first, last),), _Selection((A,), frozenset()))
 
     lines = _Lines.of([mutant(line) for line in (1, 2, 3)], {REQ: owner(1, 1, 2), SECOND: owner(2, 2, 2)}, _Effort())
-    assert lines.lines == {ONE: [REQ], TWO: BOTH, THREE: []}
+    assert lines.holders == {ONE: [REQ], TWO: BOTH, THREE: []}
 
 
 # [utest->earnest-req-105]
@@ -755,8 +752,7 @@ def test_a_mutation_setting_must_be_a_positive_whole_number(tmp_path, name, valu
         evidence.settings(tmp_path)
 
 
-# Each script stands for mutmut: it saves a result every tenth of a second, as many times as its argument says.
-SAVING = """
+FAKE_SAVING_MUTMUT = """
 import sys, time
 from pathlib import Path
 for at in range(int(sys.argv[1])):
@@ -790,8 +786,8 @@ def started(monkeypatch):
     return children
 
 
-def ended(child):
-    """Return whether nothing is left of the process group, apart from a zombie that waits for its new parent."""
+def group_ended(child):
+    """A zombie stays in its group until its new parent reaps it."""
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         rows = subprocess.run(["ps", "-eo", "pgid=,stat="], capture_output=True, text=True, check=True).stdout.split(
@@ -807,7 +803,7 @@ def ended(child):
 def test_a_run_that_keeps_finishing_mutants_may_take_longer_than_the_wait_for_one(tmp_path, started, monkeypatch):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 2)
     began = time.monotonic()
-    mutate([process(tmp_path, "one", SAVING, "25")])
+    mutate([process(tmp_path, "one", FAKE_SAVING_MUTMUT, "25")])
     assert time.monotonic() - began > 2
 
 
@@ -816,7 +812,7 @@ def test_a_run_that_keeps_finishing_mutants_may_take_longer_than_the_wait_for_on
 def test_a_finished_test_or_run_on_the_unchanged_code_is_progress(tmp_path, started, monkeypatch, name):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 2)
     began = time.monotonic()
-    mutate([process(tmp_path, "one", SAVING.replace("mutants/src/a.py.meta", name), "25")])
+    mutate([process(tmp_path, "one", FAKE_SAVING_MUTMUT.replace("mutants/src/a.py.meta", name), "25")])
     assert time.monotonic() - began > 2
 
 
@@ -826,23 +822,23 @@ def test_a_run_that_finishes_no_mutant_is_stopped_with_all_its_processes(tmp_pat
         evidence.EvidenceError, match=rf"timed out for {REQ}: it finished no test and no mutant for 0\.6 s"
     ):
         mutate([process(tmp_path, "one", CHILD)])
-    assert ended(started[0])
+    assert group_ended(started[0])
 
 
 # [utest->earnest-req-106]
 def test_a_run_that_always_finishes_another_mutant_is_stopped_at_the_total_limit(tmp_path, started, monkeypatch):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 20)
     with pytest.raises(evidence.EvidenceError, match=r"it took more than 1 s in total.*`time_limit`"):
-        mutate([process(tmp_path, "one", SAVING, "600")], time_limit=1)
-    assert ended(started[0])
+        mutate([process(tmp_path, "one", FAKE_SAVING_MUTMUT, "600")], time_limit=1)
+    assert group_ended(started[0])
 
 
 # [utest->earnest-req-106]
 def test_one_stuck_worker_stops_the_others(tmp_path, started):
     with pytest.raises(evidence.EvidenceError, match="it finished no test and no mutant"):
-        mutate([process(tmp_path, "one", SAVING, "600"), process(tmp_path, "two", CHILD)])
+        mutate([process(tmp_path, "one", FAKE_SAVING_MUTMUT, "600"), process(tmp_path, "two", CHILD)])
     assert len(started) == 2
-    assert all(map(ended, tuple(started)))
+    assert all(map(group_ended, tuple(started)))
 
 
 # [utest->earnest-req-106]
@@ -852,12 +848,11 @@ def test_an_ended_run_leaves_no_process_behind(tmp_path, started, code):
     refused = pytest.raises(evidence.EvidenceError, match="exited with 3") if code else contextlib.nullcontext()
     with refused:
         mutate([process(tmp_path, "one", script)])
-    assert ended(started[0])
+    assert group_ended(started[0])
 
 
 SEEN = 'import os; from pathlib import Path; Path("tmpdir").write_text(os.environ["TMPDIR"])'
-# Stands for mutmut: it notes its temporary folder, and fails if the folder goes while it still runs.
-NOTING = """
+FAKE_NOTING_MUTMUT = """
 import os, sys, time
 from pathlib import Path
 folder = Path(os.environ["PYTEST_DEBUG_TEMPROOT"])
@@ -870,7 +865,7 @@ sys.exit(0 if folder.is_dir() else 3)
 
 # [utest->earnest-req-73]
 def test_each_worker_has_a_private_folder_for_pytest_until_it_ends(tmp_path, started):
-    parts = [process(tmp_path, "one", NOTING, "0"), process(tmp_path, "two", NOTING, "0.3")]
+    parts = [process(tmp_path, "one", FAKE_NOTING_MUTMUT, "0"), process(tmp_path, "two", FAKE_NOTING_MUTMUT, "0.3")]
     mutate(parts)
     one, two = (Path((part.copy / "temproot").read_text()) for part in parts)
     assert one != two
@@ -893,15 +888,15 @@ def test_the_workers_end_before_their_folders_are_deleted(tmp_path, started, mon
 
     monkeypatch.setattr(evidence, "PrivateFolder", watched)
     with pytest.raises(evidence.EvidenceError, match="exited with 3"):
-        mutate([process(tmp_path, "one", SAVING, "600"), process(tmp_path, "two", "raise SystemExit(3)")])
+        mutate([process(tmp_path, "one", FAKE_SAVING_MUTMUT, "600"), process(tmp_path, "two", "raise SystemExit(3)")])
     assert running == [[], []]
 
 
 # [utest->earnest-req-105]
 def test_one_failed_worker_fails_the_run_and_stops_the_others(tmp_path, started):
     with pytest.raises(evidence.EvidenceError, match=rf"mutmut exited with 3 for {REQ}, so its run is incomplete"):
-        mutate([process(tmp_path, "one", SAVING, "600"), process(tmp_path, "two", "raise SystemExit(3)")])
-    assert all(map(ended, tuple(started)))
+        mutate([process(tmp_path, "one", FAKE_SAVING_MUTMUT, "600"), process(tmp_path, "two", "raise SystemExit(3)")])
+    assert all(map(group_ended, tuple(started)))
 
 
 # [utest->earnest-req-106]
@@ -940,15 +935,13 @@ def test_lint_has_no_option_for_mutants(capsys):
     assert "unrecognized arguments: --all-mutants" in capsys.readouterr().err
 
 
-# Whole checks with two requirements for one line with two mutants, `n - 1` and `n + 2`.
-
-NEXT = "def count(n):\n    return n + 1\n"
-HALF = "assert count(1) > 1"  # misses `n + 2`
+NEXT = "def count(n):\n    return n + 1\n"  # mutmut's mutants: `n - 1` and `n + 2`
+MISSES_N_PLUS_2 = "assert count(1) > 1"
 
 
-def pair_of_requirements(files_repo, first=HALF, second=HALF):
+def pair_of_requirements(files_repo, first=MISSES_N_PLUS_2, second=MISSES_N_PLUS_2):
     names = [("First count", "The first count SHALL be one more."), ("Next count", "The next count SHALL be one more.")]
-    cases = [(*name, unit, HALF) for name, unit in zip(names, (first, second), strict=True)]
+    cases = [(*name, unit, MISSES_N_PLUS_2) for name, unit in zip(names, (first, second), strict=True)]
     return counts(files_repo, NEXT, cases)
 
 
@@ -956,7 +949,7 @@ def pair_of_requirements(files_repo, first=HALF, second=HALF):
 @pytest.mark.parametrize("code", [34, 1, 77])
 @pytest.mark.parametrize("ending", ["first", "second"])
 def test_a_test_that_ends_the_process_under_a_mutant_never_settles_it(files_repo, capsys, code, ending):
-    text = f"import os\n    if count(1) == 3:\n        os._exit({code})\n    {HALF}"
+    text = f"import os\n    if count(1) == 3:\n        os._exit({code})\n    {MISSES_N_PLUS_2}"
     root = pair_of_requirements(files_repo, **{ending: text})
     run = invoke(root, capsys, "check")
     assert run.code == 2, run.err
@@ -981,7 +974,7 @@ def test_a_real_run_searches_all_tests_of_a_mutant_and_then_runs_the_failed_one_
     runs = [json.loads(row) for row in rows(seen)]
     for number in (1, 2):
         sizes = [len(names) for mutant, names in runs if mutant.endswith(f"x_count__mutmut_{number}")]
-        assert sizes[:2] == [4, 1], runs  # no requirement's two tests between the search and the lone test
+        assert sizes[:2] == [4, 1], runs
 
 
 # [utest->earnest-req-103]

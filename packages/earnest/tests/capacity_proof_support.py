@@ -14,11 +14,11 @@ from typing import Any, NamedTuple
 
 import pytest
 
-import earnest.supervisor  # loaded here, or the first scenario alone would be measured running its imports
+import earnest.supervisor  # coverage credits import lines only to the test that first loads the module
 
 
 _EXAMPLE = "examples/capacity-counter"
-# mutmut runs a copy of the tests one folder deeper, so the depth of this file is not fixed.
+# mutmut runs a copy of the tests one folder deeper.
 _SOURCE = next(top / _EXAMPLE for top in Path(__file__).resolve().parents if (top / _EXAMPLE).is_dir())
 _FIXTURE = Path(__file__).parent / "fixtures/capacity-checker/lean.py"
 
@@ -30,7 +30,6 @@ class _Case(NamedTuple):
     expected: int
 
 
-# Keep the expected nodes and examples independent of the command's plan and receipts.
 CASES = MappingProxyType(
     {
         "capacity-req-1": _Case("Last slot", "tests/test_counter.py::test_last_slot", (17, 16), 1),
@@ -43,7 +42,6 @@ CASES = MappingProxyType(
 
 
 def digest(data: bytes) -> str:
-    """Compute an expected version without Earnest's own digest, which these tests check."""
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
@@ -84,12 +82,10 @@ class Example:
 
     @property
     def env(self) -> dict[str, str]:
-        """Give a child only the selected compiler, and the copy of `earnest` that the tests import."""
-        package = str(Path(earnest.__file__).parents[1])
-        return {"PATH": str(self.lean.parent), "LANG": "C.UTF-8", "PYTHONPATH": package}
+        imported_from = str(Path(earnest.__file__).parents[1])
+        return {"PATH": str(self.lean.parent), "LANG": "C.UTF-8", "PYTHONPATH": imported_from}
 
     def withhold(self) -> None:
-        """Remove only the copied over-capacity binding. Keep its feature, spec and expected case."""
         path = self.project / "tests/test_counter.py"
         source = path.read_text()
         (case,) = (
@@ -109,7 +105,6 @@ class Example:
     def run(
         self, name: str, *, candidate: Path | None = None, deadline: float | None = None
     ) -> tuple[int, dict[str, Any]]:
-        """Require the command's report to agree with its saved receipt for every attempt."""
         folder = self.record(name)
         args = ["run", str(folder)]
         if candidate is not None:
@@ -136,8 +131,6 @@ class Example:
 
 
 class InProcessExample(Example):
-    """Run the command in this process, so that Earnest's own check sees the lines that its supervisor runs."""
-
     def _command(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         script = str(self.project / "prove.py")
         out, err = StringIO(), StringIO()
@@ -151,7 +144,7 @@ class InProcessExample(Example):
             patch.setattr(sys, "argv", [script, *args])
             patch.setattr(sys, "dont_write_bytecode", True)
             patch.syspath_prepend(self.project)
-            # Each copy imports its own `validate`. Setting the entry first makes the patch put back what was there.
+            # `setitem` first, so that the patch's undo also removes what the run imports.
             patch.setitem(sys.modules, "validate", None)
             del sys.modules["validate"]
             with redirect_stdout(out), redirect_stderr(err), pytest.raises(SystemExit) as stop:

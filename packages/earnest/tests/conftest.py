@@ -17,7 +17,7 @@ from earnest.adapters import typescript
 from tests.sarif import located, rows, run_earnest, sarif_run, write_all
 
 
-collect_ignore = ["fixtures"]  # fixture projects are data, and their tests are not this package's
+collect_ignore = ["fixtures"]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -26,8 +26,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def no_signal_beyond_a_child() -> Iterator[None]:
     """Refuse a signal to anything but one process or group above 1, whatever a mutant or a mock makes of the number.
 
-    A mock's `pid` counts as 1, the group of init, so a stop of a mock process can restart the machine. The patch is not
-    the test's own `monkeypatch`, which a test can undo.
+    A mock's `pid` converts to 1, the group of init, so a signal there can restart the machine. A test can undo its own
+    `monkeypatch`, not this patch.
     """
 
     def guard(send: Callable[[int, int], None]) -> Callable[[int, int], None]:
@@ -47,42 +47,35 @@ def no_signal_beyond_a_child() -> Iterator[None]:
 
 @pytest.fixture(scope="session", autouse=True)
 def no_mutmut_statistics_in_a_child() -> Iterator[None]:
-    """Keep mutmut's statistics mode out of the test runs that Earnest starts.
+    """In mutmut's statistics mode a changed function reads mutmut's settings, so a child without them fails.
 
-    That mode lists the functions that each test uses, which a child cannot add to. A changed function reads mutmut's
-    settings in it, and a small project has none, so the run would fail. Any other value still reaches the child: a
-    mutant can be detected there. The fixture lasts one session, since mutmut runs several in one process.
+    mutmut runs several pytest sessions in one process.
     """
     with pytest.MonkeyPatch.context() as patch:
         if os.environ.get("MUTANT_UNDER_TEST") == "stats":
-            patch.setattr(evidence, "_INHERITED", (*evidence._INHERITED, "MUTANT_UNDER_TEST"))
+            prefixes = (*evidence._OUTER_TEST_RUN_PREFIXES, "MUTANT_UNDER_TEST")
+            patch.setattr(evidence, "_OUTER_TEST_RUN_PREFIXES", prefixes)
         yield
 
 
-_TURNS = 100_000  # that one call of a reader's function may take in its loops: the linked tests need under 3,000
-_TURN_TOOL = 4  # in `sys.monitoring`: coverage, debuggers, profilers and optimizers have other numbers
-_turns: Counter[int] = Counter()  # by the `id` of the code object, whose own hash reads all of it
+_MAX_TURNS_PER_CALL = 100_000
+_TURN_TOOL = 4  # `sys.monitoring` reserves other numbers for debuggers, coverage, profilers and optimizers
+_turns_by_code_id: Counter[int] = Counter()  # a code object's own hash reads all of it
 
 
 def _count_turn(code: CodeType, at: int, to: int) -> object:
-    """Fail the test in the very loop that takes too many turns. A jump forward ends no turn, so ignore it for good."""
     if to > at:
         return sys.monitoring.DISABLE
-    _turns[id(code)] += 1
-    if _turns[id(code)] > _TURNS:
-        pytest.fail(f"a loop in `{code.co_name}` does not end: it took more than {_TURNS} turns")
+    _turns_by_code_id[id(code)] += 1
+    if _turns_by_code_id[id(code)] > _MAX_TURNS_PER_CALL:
+        pytest.fail(f"a loop in `{code.co_name}` does not end: it took more than {_MAX_TURNS_PER_CALL} turns")
     return None
 
 
 @pytest.fixture(scope="session", autouse=True)
 def no_endless_loop_in_a_reader() -> Iterator[None]:
-    """Count the loop turns of the TypeScript and the spec reader, which move their position by hand.
-
-    A changed reader can stand still for good. mutmut would stop such a test at its time limit, which proves no
-    detection. The number of turns depends neither on the machine nor on its load. A child process counts none.
-    """
     monitoring, events = sys.monitoring, sys.monitoring.events
-    calls = {events.JUMP: _count_turn, events.PY_START: lambda code, _: _turns.pop(id(code), None)}
+    calls = {events.JUMP: _count_turn, events.PY_START: lambda code, _: _turns_by_code_id.pop(id(code), None)}
     monitoring.use_tool_id(_TURN_TOOL, "earnest-tests")
     for event, call in calls.items():
         monitoring.register_callback(_TURN_TOOL, event, call)
@@ -105,7 +98,6 @@ def stub_judge(monkeypatch, name):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file(name)}")
 
 
-# The paths a fixture keeps beside its project: the overlays laid over a copy, and the canned verdicts.
 _BESIDE = (
     "override",
     "evidence",
@@ -137,7 +129,6 @@ def lay_over(repo: Path, name: str, overlay: str) -> Path:
     return repo
 
 
-# One author and date for every commit; GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM keep the user's Git configuration out.
 _GIT_FIXED = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -166,7 +157,7 @@ _ID_TAG = re.compile(r"[a-z][a-z0-9-]*-(?:req|scn)-\d+")
 
 
 def pytest_bdd_apply_tag(tag, function):
-    """Take the ID tags as names only, so that pytest-bdd makes no unknown marker for them; the other tags are its own."""
+    """pytest-bdd makes a marker of each tag, and an unknown one warns. `None` leaves a tag to pytest-bdd."""
     return True if _ID_TAG.fullmatch(tag) else None
 
 

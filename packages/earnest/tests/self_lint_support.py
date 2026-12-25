@@ -8,15 +8,24 @@ from earnest.specs import Block
 from tests.sarif import child_env
 
 
-# Found by a marker, not by depth: `earnest check` also runs these tests from mutmut's `mutants/` copy, one level down.
+# mutmut runs these tests from its `mutants/` copy, one level down.
 REPO = next(top for top in Path(__file__).resolve().parents if (top / "mise.toml").is_file())
-# What Git ignores, and Git's own folder: a copy needs only the files that a checkout has.
-_LEFT_OUT = (".git", ".venv", "node_modules", "worktrees", "mutants", "dist", "__pycache__", ".*_cache", ".coverage")
+_NOT_IN_A_CHECKOUT = (
+    ".git",
+    ".venv",
+    "node_modules",
+    "worktrees",
+    "mutants",
+    "dist",
+    "__pycache__",
+    ".*_cache",
+    ".coverage",
+)
 _LINT_FILES = ("Makefile", "scripts/lint-specs.sh", "packages/earnest/pyproject.toml", "packages/earnest/uv.lock")
 
 
 def copy_repo(target: Path) -> Path:
-    return Path(shutil.copytree(REPO, target, ignore=shutil.ignore_patterns(*_LEFT_OUT), symlinks=True))
+    return Path(shutil.copytree(REPO, target, ignore=shutil.ignore_patterns(*_NOT_IN_A_CHECKOUT), symlinks=True))
 
 
 def borrow_lint(root: Path) -> Path:
@@ -27,10 +36,6 @@ def borrow_lint(root: Path) -> Path:
 
 
 def lint_env() -> dict[str, str]:
-    """Return the environment in which `uv run` uses the running tests' own packages and installs nothing.
-
-    Its `earnest` is the copy that the tests import, not the one that the environment has installed.
-    """
     outer = {name: value for name, value in child_env().items() if name not in {"MAKEFLAGS", "MAKELEVEL", "MFLAGS"}}
     return outer | {"UV_NO_SYNC": "1", "UV_OFFLINE": "1", "UV_PROJECT_ENVIRONMENT": sys.prefix}
 
@@ -49,7 +54,6 @@ def same_summary(summary: str, done: subprocess.CompletedProcess[str]) -> None:
 
 
 def settled(root: Path) -> list[Block]:
-    """Return the main requirements that no open change names, so that a fault in one is always linted."""
     changes = root / "openspec/changes"
     deltas = "".join(path.read_text(encoding="utf-8") for path in changes.glob("*/specs/**/spec.md"))
     return [

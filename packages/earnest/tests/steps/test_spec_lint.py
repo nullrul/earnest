@@ -148,7 +148,8 @@ def only_a_proposal(files_repo):
 @given("the coding agent has run earnest check", target_fixture="record_before")
 def agent_has_run_check(repo):
     run = run_earnest(repo, "check")
-    assert run.returncode != 2, run.stderr  # the run happened: a tool that cannot run exits 2
+    could_not_run = 2
+    assert run.returncode != could_not_run, run.stderr
     path = repo / RECORD
     return path.read_bytes() if path.exists() else None
 

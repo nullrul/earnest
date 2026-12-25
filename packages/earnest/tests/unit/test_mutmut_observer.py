@@ -15,10 +15,7 @@ MUTANT = "shop.x_add__mutmut_1"
 
 @pytest.fixture
 def plugin(tmp_path, monkeypatch):
-    """Place the plugin as `evidence` does, in a folder of its own name, with an environment of its own.
-
-    The real environment stays: mutmut reads it to choose the mutant that runs.
-    """
+    # mutmut reads the real environment to choose the mutant that runs, so only the plugin gets another.
     folder = tmp_path / NAME
     folder.mkdir()
     environ = {}
@@ -48,7 +45,7 @@ def test_a_failed_test_proves_the_mutant_of_its_run(plugin):
     _report("test_a.py::test_a[two words]", failed=True)
     mutmut_observer.pytest_sessionfinish(0)
     (row,) = (plugin.folder / "failed_tests").read_text(encoding="utf-8").splitlines()
-    assert json.loads(row) == [MUTANT, "test_a.py::test_a[two words]"]  # for a search, which then runs it alone
+    assert json.loads(row) == [MUTANT, "test_a.py::test_a[two words]"]
     other = _killed("shop.x_add__mutmut_2")
     proven, unproven = evidence._proven([_killed(MUTANT), other], plugin.folder)
     assert proven.code == 1
@@ -89,7 +86,7 @@ def test_a_failure_is_recorded_as_utf_8_in_any_locale(plugin, monkeypatch):
 # [utest->earnest-req-72]
 def test_a_passing_run_is_recorded_when_a_default_encoding_is_an_error(plugin, monkeypatch):
     mutmut_observer.pytest_addoption()
-    with monkeypatch.context() as strict:  # as under PYTHONWARNDEFAULTENCODING with warnings as errors
+    with monkeypatch.context() as strict:
         strict.setattr(io, "text_encoding", _refuse_default)
         mutmut_observer.pytest_sessionfinish(0)
     assert (plugin.folder / "unchanged").stat().st_size > 0

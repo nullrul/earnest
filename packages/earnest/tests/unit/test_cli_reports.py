@@ -7,7 +7,7 @@ from tests.spec_text import block, code, spec
 
 
 ORDERS = "openspec/specs/orders/spec.md"
-PLACED = block("Placed", "shop-req-1", "shop-scn-1")  # takes lines 9 to 21 when it comes first
+PLACED = block("Placed", "shop-req-1", "shop-scn-1")
 ARCHIVED = "openspec/changes/archive/2026-01-01-old/specs/orders/spec.md"
 CLEAN_SUMMARY = "traced 100%, judged 0%, evidenced 0%; requirements: 1\n  shop-req-1: traced\nfindings: 0, errors: 0\n"
 
@@ -36,13 +36,14 @@ def test_a_report_of_broken_links_gives_each_its_place_and_fix(files_repo):
     gap = "`shop-req-2` (Paid) needs a `utest` cover and has none: tag a unit test that verifies it with "
     gap += "`[utest->shop-req-2]`"
     orphan = "`shop-req-9` names no item: name a requirement that a spec defines, or add it to a spec"
+    paid_line = 22
     assert run.returncode == 1
     assert_log(
         run.stdout,
         {"shop-req-1": "traced", "shop-req-2": "untraced", "shop-req-3": "traced"},
         66,
         [
-            finding("gap", ORDERS, 22, "shop-req-2", gap),
+            finding("gap", ORDERS, paid_line, "shop-req-2", gap),
             finding("orphaned", f"tests/test_{ODD_URI}.py", 1, "shop-req-9", orphan),
         ],
     )
@@ -51,7 +52,7 @@ def test_a_report_of_broken_links_gives_each_its_place_and_fix(files_repo):
         "  shop-req-1: traced\n"
         "  shop-req-2: untraced\n"
         "  shop-req-3: traced\n"
-        f"{ORDERS}:22: error earnest/gap: {gap}\n"
+        f"{ORDERS}:{paid_line}: error earnest/gap: {gap}\n"
         f"tests/test_{ODD}.py:1: error earnest/orphaned: {orphan}\n"
         "findings: 2, errors: 2\n"
     )
@@ -88,7 +89,6 @@ def test_a_tag_in_a_project_with_no_requirement_is_a_broken_link(files_repo):
     )
 
 
-# The folders that hold no file of the project: hidden, generated, a virtual environment, mutmut's and a nested project.
 LEFT_OUT = [".agent", "node_modules", "build", "packages/app/dist", "env", "mutants", "packages/shop"]
 
 

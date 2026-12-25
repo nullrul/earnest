@@ -10,7 +10,6 @@ build install lint test:
 		$(MAKE) -C $$dir $@; \
 	done
 
-# The repository's own specs and tests, linted by earnest. Pre-commit and CI run this target too.
 lint: lint-specs
 lint-specs:
 	@scripts/lint-specs.sh
@@ -27,7 +26,7 @@ clean:
 		$(MAKE) -C $$dir clean 2>/dev/null || true; \
 	done
 
-# Path comes in via the LINT_FILE env var (never a make var) and is always quoted.
+# LINT_FILE stays an env var: make would paste a make var into the recipe as shell text.
 lint-file:
 	@case "$$LINT_FILE" in \
 		*.py) uv run --project packages/earnest ruff format --force-exclude -- "$$LINT_FILE" && uv run --project packages/earnest ruff check --force-exclude --fix -- "$$LINT_FILE" ;; \

@@ -34,7 +34,7 @@ def misses(found):
 
 @contextmanager
 def one_second_of_work():
-    """Fail a reader that never ends after a second of processor time, which other programs do not use up."""
+    """SIGVTALRM counts processor time, which other programs do not use up."""
 
     def stop(*_):
         pytest.fail("the reader does not come to an end")

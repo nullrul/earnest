@@ -211,7 +211,7 @@ def fake_asked(found, state):
 @when("the agent returns to the stub and adds a function elsewhere in the file", target_fixture="found")
 def back(repo, state):
     again = run(repo)
-    assert len(again.asked) == 1  # Claude Code's answer does not serve the stub either
+    assert len(again.asked) == 1
     assert again.returncode == 0
     write(repo, CODE, SOURCE + OTHER)
     return run(repo)

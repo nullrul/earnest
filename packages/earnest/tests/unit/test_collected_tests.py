@@ -1,5 +1,3 @@
-"""Run pytest on tests of every form below a tag: each is required, or the check names it at the tag and stops."""
-
 import json
 from types import SimpleNamespace
 
@@ -22,7 +20,7 @@ PLAIN_ITEMS = (Item(Id("shop", "req", 1), "openspec/specs/shop/spec.md", 9),)
 
 
 def checked(root, text, *, items=PLAIN_ITEMS, **files):
-    write(root, "conftest.py", "")  # puts the project on the import path
+    write(root, "conftest.py", "")  # pytest puts the folder of a conftest.py on the import path
     write(root, "shop.py", "def total():\n    return 1\n")
     write_all(root, {TESTS: text, **files})
     index = build_index(Specs(items=items, project="shop"), adapters.scan(root))

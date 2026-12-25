@@ -13,15 +13,13 @@ REQ = "shop-req-1"
 UNIT = "tests/test_calc.py"
 STRONG = "assert add(2, 3) == 6"
 WEAK = "add(2, 3)"
-# Only the child process notices a change here, and only `PYTHONPATH` tells it where the package is.
-CHILD = (
+IN_CHILD = (
     "import subprocess, sys\n    add(2, 3)\n"
     "    subprocess.run([sys.executable, '-c', 'from pkg.calc import add; assert add(2, 3) == 6'], check=True)"
 )
 
 
 def project(root, outside, source, folder, assertion):
-    """Write a package that no pytest setting puts on the path, importing a helper from outside the project."""
     write(outside, "earnest_test_helper.py", "ONE = 1\n")
     write(root, SPEC, HEAD + requirement())
     code = f"{source}pkg/calc.py"
@@ -57,7 +55,7 @@ def test_mutants_of_code_imported_through_pythonpath_are_killed_or_survive(
     tmp_path, monkeypatch, source, folder, entry
 ):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    for number, (assertion, expected) in enumerate([(STRONG, "evidenced"), (WEAK, "judged"), (CHILD, "evidenced")]):
+    for number, (assertion, expected) in enumerate([(STRONG, "evidenced"), (WEAK, "judged"), (IN_CHILD, "evidenced")]):
         work = tmp_path / str(number)
         root, outside = work / "repo", work / "outside"
         code = project(root, outside, source, folder, assertion)

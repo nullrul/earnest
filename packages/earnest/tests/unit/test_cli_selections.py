@@ -14,8 +14,7 @@ PROPOSAL_ONLY = {"openspec/changes/add-refunds/proposal.md": "# Add refunds\n"}
 
 
 @pytest.fixture
-def stub_model(monkeypatch, tmp_path):
-    """Name a judge that holds no verdict, so that `check` gets past its first demand."""
+def empty_stub_judge(monkeypatch, tmp_path):
     write(tmp_path, "verdicts.json", "{}")
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'verdicts.json'}")
 
@@ -131,7 +130,7 @@ def test_a_change_can_add_the_first_requirement(files_repo):
 
 
 # [utest->earnest-req-14]
-@pytest.mark.usefixtures("stub_model")
+@pytest.mark.usefixtures("empty_stub_judge")
 def test_an_empty_scope_passes_lint_and_never_passes_check(files_repo):
     repo = files_repo(PROPOSAL_ONLY)
 
@@ -147,12 +146,11 @@ def test_an_empty_scope_passes_lint_and_never_passes_check(files_repo):
 
 NO_DELTA = "cannot select change 'add-refunds': expected a visible directory at openspec/changes/add-refunds/specs"
 NO_FOLDER = "cannot select change 'missing': expected a visible directory at openspec/changes/missing/specs"
-# No open change can have these names: empty, padded, unprintable, the archive, hidden, or a path.
 NOT_NAMES = ["", " add-refunds", "add\trefunds", "archive", ".hidden", "specs/add-refunds", "add\\refunds"]
 
 
 # [utest->earnest-req-14]
-@pytest.mark.usefixtures("stub_model")
+@pytest.mark.usefixtures("empty_stub_judge")
 @pytest.mark.parametrize("command", ["lint", "check"])
 @pytest.mark.parametrize(
     ("change", "reason"),

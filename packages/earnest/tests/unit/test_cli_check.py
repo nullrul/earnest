@@ -16,7 +16,7 @@ from tests.surface_support import VALUE, caught, mutmut
 from tests.unit.test_check_observation import project
 
 
-__all__ = ["project"]  # the fixture of the observation's module
+__all__ = ["project"]
 
 REQ = "shop-req-1"
 SECOND = "shop-req-2"
@@ -189,7 +189,6 @@ def test_a_main_check_saves_the_regions_of_a_requirement_that_it_cannot_judge(pr
 def test_a_change_whose_capability_folder_is_named_like_a_report_folder_is_checked(project, capsys):
     write(project, delta("add", "reports"), section("ADDED", item(2)))
     offline(project, 1, 2)
-    # only the change's own scope counts a spec under `reports/` among its inputs
     assert evidence.input_version(project, "change:add") != evidence.input_version(project)
     with mutmut(caught(REQ), caught(SECOND)):
         code, run, err = checked(capsys, "--change", "add")
@@ -202,14 +201,14 @@ def test_a_change_whose_capability_folder_is_named_like_a_report_folder_is_check
 def test_the_option_for_all_mutants_lifts_the_survivor_limit_of_the_run(project, capsys, args, limit):
     with mutmut(caught(REQ)) as campaign:
         assert checked(capsys, *args)[0] == 0
-    assert campaign.call_args.args[2].effort.limit == limit
+    assert campaign.call_args.args[2].effort.survivor_limit == limit
 
 
 # [utest->earnest-req-103]
 def test_a_check_that_no_caller_asks_for_all_mutants_keeps_the_survivor_limit(project):
     with mutmut(caught(REQ)) as campaign:
         assert cli._check(project).code == 0
-    assert campaign.call_args.args[2].effort.limit == evidence.SURVIVOR_LIMIT
+    assert campaign.call_args.args[2].effort.survivor_limit == evidence.SURVIVOR_LIMIT
 
 
 def marked_project(root, capsys):

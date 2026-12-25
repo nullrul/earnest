@@ -1,5 +1,3 @@
-"""Two requirements for one limit function, whose one survivor behaves exactly like the original."""
-
 import json
 
 from earnest.evidence import Change, Mutant
@@ -23,12 +21,11 @@ YES = {"result": "equivalent", "reasoning": "Both return 10 for 10."}
 NO = {"result": "not-equivalent", "reasoning": "It differs at 10."}
 
 
-def shared_limit(files_repo, first=EXACT, second=EXACT, more=""):
-    """Give both requirements the limit function. more is production code that only the second one's tests may run."""
+def shared_limit(files_repo, first=EXACT, second=EXACT, second_only_code=""):
     cases = [
         (name, STATEMENTS[req], text, text) for name, req, text in (("One", FIRST, first), ("Two", SECOND, second))
     ]
-    return counts(files_repo, LIMIT + more, cases, names="*" if more else "limit")
+    return counts(files_repo, LIMIT + second_only_code, cases, names="*" if second_only_code else "limit")
 
 
 def mark(root, req, fingerprint=FINGERPRINT):
@@ -53,7 +50,8 @@ def answers(root, fingerprint=FINGERPRINT, **given):
 def rejected_in_first(files_repo):
     root = shared_limit(files_repo)
     mark(root, FIRST)
-    answers(root, first=NO, second=YES)  # another file of answers would be another judge
+    one_judge_for_both_marks = {"first": NO, "second": YES}
+    answers(root, **one_judge_for_both_marks)
     found = run(root)
     assert (found.returncode, len(found.asked)) == (1, 1), found.stderr
     return root

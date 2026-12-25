@@ -217,7 +217,6 @@ def test_only_the_missing_links_of_an_unfinished_change_are_pending(unfinished):
         (DELTA, 9, "shop-req-1"): waits if unfinished else gap,
         (DELTA, 20, "shop-req-2"): gap,
         (SPEC, 30, "shop-req-3"): gap,
-        # a feature claims it under another title, so the link is wrong and not only missing
         (DELTA, 40, "shop-scn-4"): gap,
         (DELTA, 50, "shop-scn-5"): waits if unfinished else gap,
         (TEST, 1, "shop-req-7"): waits if unfinished else orphaned,

@@ -1,8 +1,3 @@
-"""How `earnest check` sets up its runs: the settings it reads, the copy it makes and the processes it starts.
-
-A tag covers every test down to the next one, so the tests without a requirement come first.
-"""
-
 import contextlib
 import json
 import os
@@ -26,7 +21,7 @@ from tests.spec_text import HEAD, requirement
 
 @contextlib.contextmanager
 def stdin_holding(data):
-    """Give this process a standard input with data in it, which pytest's capture would else hide."""
+    """Give the process a standard input that pytest's capture would else hide."""
     read, sent = os.pipe()
     os.write(sent, data)
     os.close(sent)
@@ -60,8 +55,7 @@ def test_a_mutation_worker_never_takes_the_input_of_whoever_called_earnest(tmp_p
     assert (tmp_path / "output").read_bytes() == b""
 
 
-# A command whose own child outlives the limit that the test sets, and shares its pipes.
-SLOW = "sleep 8 & echo $! > {}; wait"
+SLOW_GRANDCHILD = "sleep 8 & echo $! > {}; wait"
 
 
 def assert_stopped_at_once(started, pid):
@@ -80,7 +74,7 @@ def test_a_tool_run_over_its_time_is_stopped_at_once_with_all_that_it_started(tm
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 1)
     pid = tmp_path / "pid"
     started = time.monotonic()
-    assert evidence._process(["/bin/sh", "-c", SLOW.format(pid)], tmp_path, {}) is None
+    assert evidence._process(["/bin/sh", "-c", SLOW_GRANDCHILD.format(pid)], tmp_path, {}) is None
     assert_stopped_at_once(started, pid)
 
 
@@ -89,7 +83,7 @@ def test_a_silent_mutation_worker_is_stopped_at_once_with_all_that_it_started(tm
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 1)
     monkeypatch.setattr(evidence, "_POLL", 0.05)
     pid = tmp_path / "pid"
-    worker = part(tmp_path / "worker", "/bin/sh", "-c", SLOW.format(pid))
+    worker = part(tmp_path / "worker", "/bin/sh", "-c", SLOW_GRANDCHILD.format(pid))
     started = time.monotonic()
     with pytest.raises(evidence.EvidenceError, match="timed out"):
         evidence._mutate([worker], "shop-req-1", [], 30)
@@ -125,9 +119,9 @@ def test_three_workers_get_three_copies_that_are_laid_out_alike(tmp_path):
     copies = [each.copy for each in parts]
     assert len(set(copies)) == 3
     assert [(copy / "src/a.py").read_text() for copy in copies] == ["x\n"] * 3
-    # A test that looks at the name of its project folder must not tell the workers apart.
     assert {copy.name for copy in copies} == {tree.name}
-    assert all(Path(each.command[-2]).is_file() for each in parts)  # each worker has its own mutation runner
+    mutation_runners = [Path(each.command[-2]) for each in parts]
+    assert all(runner.is_file() for runner in mutation_runners)
 
 
 # [utest->earnest-req-4]
@@ -140,7 +134,6 @@ def test_only_the_code_of_traced_requirements_is_mutated(files_repo):
         build_index(specs.read(repo), adapters.scan(repo)),
         [Region(Id("shop", "req", number), f"src/m{number}.py", 1, 1) for number in (1, 2, 3)],
     )
-    # The third requirement has no level at all, which counts as untraced.
     levels = {"shop-req-1": "traced", "shop-req-2": "untraced"}
     found = evidence.measured_code(index, levels, {".py"})
     assert [region.path for _, code in found.values() for region in code] == ["src/m1.py"]
@@ -173,7 +166,7 @@ def test_only_a_folder_of_the_tree_on_pythonpath_moves_to_where_the_mutants_are(
     assert [evidence._in_mutants(tree, entry) for entry in entries] == [
         str(tree / "mutants/src"),
         str(tree / "mutants"),
-        str(tree / "lib.zip"),  # an archive stays a file: a folder in its place would hide it
+        str(tree / "lib.zip"),
         str(tmp_path / "other"),
     ]
 
@@ -183,7 +176,6 @@ def test_pythonpath_folders_inside_one_another_are_both_made_for_the_mutants(tmp
     tree = tmp_path / "work" / "tree"
     write(tree, "src/a.py", "x\n")
     wanted = [evidence.Mutant("src/a.py", 1, "a.x_f__mutmut_1", None, "shop-req-1")]
-    # What `PYTHONPATH=src:.` becomes: the second folder is there as soon as the first one is made.
     paths = (str(tree / "mutants/src"), str(tree / "mutants"))
     tests = evidence._Selection(("test_a.py::test_a",), frozenset(), paths)
     owners = {"shop-req-1": evidence._Owner((), tests)}
@@ -201,11 +193,10 @@ def test_mutmut_changes_the_measured_files_and_runs_the_linked_tests_alone(tmp_p
     tests = ["tests/test_100%.py::test_a", "tests/test_b.py::test_b"]
     evidence._configure(tmp_path, files, tests, ("-p", "observer"))
     monkeypatch.chdir(tmp_path)
-    config = _load_config()  # as mutmut itself reads the copy
+    config = _load_config()
     assert config.source_paths == [Path(name) for name in files]
     assert config.pytest_add_cli_args_test_selection == [f"./{node}" for node in tests]
     assert config.pytest_add_cli_args == ["-p", "observer"]
-    # Every top-level entry, so that the tests find their files beside the mutants.
     assert set(config.also_copy) >= {Path(name) for name in ("src", "data", "notes 100%.txt", "pytest.ini")}
 
 
@@ -237,7 +228,8 @@ def test_settings_that_could_hide_another_test_selection_are_refused_and_named(t
     (tmp_path / name).write_bytes(content)
     with pytest.raises(evidence.EvidenceError) as error:
         evidence._configure(tmp_path, ["a.py"], ["test_a.py::test_a"])
-    assert str(error.value).split(" (")[0] == f"evidence: {said}"  # after that comes the reader's own detail
+    message_without_detail = str(error.value).split(" (")[0]
+    assert message_without_detail == f"evidence: {said}"
     assert (tmp_path / name).read_bytes() == content
 
 
@@ -302,7 +294,6 @@ def test_what_the_check_leaves_out_is_neither_copied_nor_a_changed_input(files_r
         "src/__pycache__/a.cpython-312.pyc.1234",  # what Python leaves when it is stopped while it writes a cache
     ]
     markers = ["env/pyvenv.cfg", "vendored/clone/.git/config"]
-    # the workflow is no input, yet tests may read it
     kept = [".github/tool.py", ".github/workflows/ci.yml", "src/a.py"]
     repo = files_repo(dict.fromkeys([*kept, *left_out, *markers], "x = 1\n"))
     version = evidence.input_version(repo)
@@ -311,7 +302,7 @@ def test_what_the_check_leaves_out_is_neither_copied_nor_a_changed_input(files_r
     for path in left_out:
         write(repo, path, "x = 2\n")
     evidence.verify_inputs(repo, version)
-    write(repo, ".github/tool.py", "x = 2\n")  # the one hidden folder whose files tests read
+    write(repo, ".github/tool.py", "x = 2\n")
     with pytest.raises(evidence.EvidenceError, match="inputs changed"):
         evidence.verify_inputs(repo, version)
 

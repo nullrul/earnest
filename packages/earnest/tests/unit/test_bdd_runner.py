@@ -74,18 +74,17 @@ Feature: Counters
         STEPS,
         "def counter():\n    return 1\n\ndef reading(side, count):\n    assert side == 'left' and count == 1\n",
     )
-    # Use functions backed by a real project file, separate from the scenario binding.
     module = spec_from_file_location("count_steps", root / STEPS)
     assert module is not None
     assert module.loader is not None
-    functions = module_from_spec(module)
-    module.loader.exec_module(functions)
+    project_steps = module_from_spec(module)
+    module.loader.exec_module(project_steps)
     report = tmp_path / "bdd.jsonl"
     report.touch()
     monkeypatch.chdir(root)
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(root))
-    request = SimpleNamespace(node=SimpleNamespace(nodeid=NODE, path=root / BINDING), function=functions.counter)
+    request = SimpleNamespace(node=SimpleNamespace(nodeid=NODE, path=root / BINDING), function=project_steps.counter)
     feature = SimpleNamespace(filename=str(root / FEATURE), tags={"shop-scn-99"})
     scenario = SimpleNamespace(
         feature=feature,
@@ -94,7 +93,7 @@ Feature: Counters
         tags={"shop-scn-1"},
         steps=[SimpleNamespace(name=BACKGROUND, line_number=4), SimpleNamespace(name=READING, line_number=8)],
     )
-    return Callbacks(report, request, feature, scenario, [functions.counter, functions.reading])
+    return Callbacks(report, request, feature, scenario, [project_steps.counter, project_steps.reading])
 
 
 def test_callbacks_retain_one_rendered_row_its_background_and_both_source_files(callbacks):
