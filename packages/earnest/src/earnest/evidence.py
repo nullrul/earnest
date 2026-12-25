@@ -2150,7 +2150,7 @@ def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int) 
     for part in entry_parts(entry.get("regions")) or ():
         if part.type != "impl":
             continue
-        if not (0 < part.first <= part.last) or part.path.endswith(".feature") or source.file(part.path) is None:
+        if part.path.endswith(".feature") or source.file(part.path) is None:
             return []
         code.append(Region(item.id, part.path, part.first, part.last))
     return code

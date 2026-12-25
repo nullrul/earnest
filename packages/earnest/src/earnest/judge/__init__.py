@@ -557,32 +557,9 @@ def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequen
     return {kind: value if isinstance(value, Verdict) else Verdict(*answers[kind]) for kind, value in settled.items()}
 
 
-def _valid_part(part: Part) -> bool:
-    """Validate a saved project region without opening its possibly deleted file."""
-    if not any(part.type in kinds for kinds in KINDS.values()):
-        return False
-    # Splitting the recorded POSIX path preserves empty components and explicit dots.
-    if "\0" in part.path or any(component in {"", ".", "..", ".git"} for component in part.path.split("/")):
-        return False
-    try:
-        part.path.encode()
-        part.text.encode()
-    except UnicodeEncodeError:
-        return False
-    return (
-        type(part.first) is int
-        and type(part.last) is int
-        and 0 < part.first <= part.last
-        and part.last - part.first + 1 == part.text.count("\n") + 1
-    )
-
-
 def _kept(entry: object, pairs: Sequence[Pair], *, live: bool) -> Verdict | None:
     """Check a saved answer against its original protocol and, for Claude Code, its original regions."""
-    parts = tuple(pair.old for pair in pairs if pair.old is not None)
-    if live and not all(_valid_part(part) for part in parts):
-        return None
-    fields = claude_code.validated_verdict(entry, parts if live else None)
+    fields = claude_code.validated_verdict(entry, [pair.old for pair in pairs if pair.old] if live else None)
     return Verdict(*fields) if fields is not None else None
 
 
@@ -599,21 +576,18 @@ def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
         return question
     if any(pair.state != "same" for pair in pairs):
         # Both questions show every edit and deletion, even those outside the cited kind.
-        if live and not all(_valid_part(pair.old) for pair in pairs if pair.old and pair.state != "same"):
-            return question
         return replace(question, diffs=_diffs(pairs, "changed"), gone=_diffs(pairs, "removed"))
     moved = _moved(saved, own)
-    if moved is None or (live and claude_code.validated_verdict(_saved(moved), question.regions) is None):
+    if live and claude_code.validated_verdict(_saved(moved), question.regions) is None:
         return question
     return moved
 
 
-def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict | None:
-    """Translate a citation by its offset, keeping it inside the corresponding current region."""
+def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict:
+    """Translate a citation by its offset into the corresponding current region, which holds the same text."""
     for pair in pairs:
         if pair.old and pair.new and pair.old.path == verdict.path and pair.old.first <= verdict.line <= pair.old.last:
-            line = verdict.line - pair.old.first + pair.new.first
-            return replace(verdict, line=line) if line <= pair.new.last else None
+            return replace(verdict, line=verdict.line - pair.old.first + pair.new.first)
     return verdict
 
 

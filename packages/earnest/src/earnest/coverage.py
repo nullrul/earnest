@@ -461,7 +461,7 @@ def _saved_parts(main: Record) -> tuple[list[tuple[str, Part]], str]:
     found: list[tuple[str, Part]] = []
     for owner, entry in sorted(entries.items()):
         parts = entry_parts(entry.get("regions"))
-        if parts is None or not all(judge._valid_part(part) for part in parts):
+        if parts is None:
             return [], f"the main assessment holds malformed regions of `{owner}`"
         found.extend((owner, part) for part in parts if part.type == "impl")
     return found, ""
