@@ -1,8 +1,7 @@
-"""The report of the Jest bridge is read only as far as it fits the request and the original files."""
-
 import io
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -30,14 +29,11 @@ def case(node=NODE, **changes):
 
 
 def execution(**changes):
-    """Report one example of a feature, registered at the only call of its file."""
     feature = {**ROW, "completed": ["it works"], **changes}
     return case(f"{STEPS}::1:1[{feature['example']}]", feature=feature)
 
 
 class Run:
-    """One request against files on disk, and the report that a bridge would answer it with."""
-
     def __init__(
         self,
         folder,
@@ -85,7 +81,6 @@ class Run:
             self.data["sources"] = {SRC: {"loaded": [], "lines": [1, 2, 3], "mixed": []}}
 
     def read(self, **changes):
-        """Let the reader read the accepted report with these keys changed."""
         return self.read_text(json.dumps({**self.data, **changes}, ensure_ascii=False))
 
     def read_text(self, report):
@@ -236,6 +231,21 @@ def test_a_report_of_another_request_or_of_a_failed_file_stops_the_run(tmp_path,
 
 
 # [utest->earnest-req-33]
+def test_sources_are_read_before_the_run_that_can_write_the_copy(tmp_path, monkeypatch):
+    run = Run(tmp_path)
+
+    def launch(command, root):
+        (root / SRC).write_text("")
+        Path(json.loads(Path(command[2]).read_text())["output"]).write_text(json.dumps(run.data))
+
+    monkeypatch.setattr(jest_runner, "_launch", launch)
+    monkeypatch.setattr(jest_runner, "_node", lambda: "node")
+    monkeypatch.setattr(jest_runner, "identity", lambda _: {})
+    result = jest_runner.run(run.root, run.reader.inputs, BINDING)
+    assert [each.node for each in result.cases] == [NODE]
+
+
+# [utest->earnest-req-33]
 def test_a_selected_run_takes_only_its_own_cases_and_states_no_sources(tmp_path):
     run = Run(tmp_path, selected=[NODE])
     assert [each.node for each in run.read()] == [NODE]
@@ -266,7 +276,7 @@ def test_a_required_location_registered_in_a_loop_is_refused_in_a_folder_with_a_
 # [utest->earnest-req-33]
 def test_an_accepted_case_keeps_arm_zero_and_the_first_300_characters_of_its_message(tmp_path):
     found = Run(tmp_path).one(case(excluded={SRC: [[0, 2]]}, message="x" * 301, sites=[BELOW, BELOW]))
-    assert found.excluded == frozenset({(SRC, 0, 2)})
+    assert found.excluded_arm_lines == frozenset({(SRC, 0, 2)})
     assert found.message == "x" * 300
     assert found.sites == (jest_runner.Site(**BELOW),), "an operator that is named twice is one change"
 

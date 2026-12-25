@@ -1,5 +1,3 @@
-"""Exercise one selected OpenSpec change from a project without Git, using only offline judges."""
-
 import json
 import re
 from shutil import copytree
@@ -45,20 +43,18 @@ def _bdd(n, *, line=3):
 
 @pytest.fixture(scope="module")
 def saved(tmp_path_factory):
-    """Seed genuine scoped history once through the installed console script. Each edit uses a new copy."""
     root = tmp_path_factory.mktemp("preview")
     offline(root, 1, 2)
     write(root, MAIN, main(item(1)))
     write(root, delta("build"), section("MODIFIED", item(1, statement=REVISED)))
     write(root, ADDITION, section("ADDED", item(2)))
     write(root, TASKS, OPEN)
-    # Change only a sample input to exercise failed and passing-but-empty runs with unchanged test text.
     test = read(root, SECOND).replace("\n\n", "\nfrom pathlib import Path\n")
-    check = """if Path("receipt.txt").exists():
+    assertion_driven_by_sample_files = """if Path("receipt.txt").exists():
         assert Path("receipt.txt").read_text() == "1"
     else:
         assert value() == (0 if Path("empty.txt").exists() else 1)"""
-    write(root, SECOND, test.replace("assert value() == 1", check))
+    write(root, SECOND, test.replace("assert value() == 1", assertion_driven_by_sample_files))
     with pytest.MonkeyPatch.context() as env:
         env.setenv("EARNEST_JUDGE", "stub:stub.json")
         checked = run_earnest(root, "check", *SELECT)
@@ -242,8 +238,7 @@ def test_selected_inputs_are_rechecked_during_measurement(tmp_path, capsys, save
     if operation == "edit":
         text = read(root, path) + "\n"
     target = str(root / path) if original else path
-    # A fixture test edits one of its own disposable inputs while Earnest is measuring it.
-    action = "p.unlink()" if operation == "omit" else f"p.write_text({text!r})"
+    edit_while_measured = "p.unlink()" if operation == "omit" else f"p.write_text({text!r})"
     source = "tests/test_1.py"
     write(
         root,
@@ -251,7 +246,7 @@ def test_selected_inputs_are_rechecked_during_measurement(tmp_path, capsys, save
         read(root, source)
         + (
             f"    from pathlib import Path\n    p = Path({target!r})\n"
-            f"    p.parent.mkdir(parents=True, exist_ok=True)\n    {action}\n"
+            f"    p.parent.mkdir(parents=True, exist_ok=True)\n    {edit_while_measured}\n"
         ),
     )
     run = invoke(root, capsys, "check", *SELECT)

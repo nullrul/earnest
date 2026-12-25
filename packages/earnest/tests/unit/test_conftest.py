@@ -1,5 +1,3 @@
-"""Tests for the conftest helpers that build fixture projects."""
-
 import os
 import subprocess
 import sys
@@ -18,7 +16,7 @@ from tests.sarif import write
 def test_no_test_can_signal_init_its_own_group_or_a_mock_process(monkeypatch, send, pid):
     monkeypatch.undo()
     with pytest.raises(AssertionError, match="must not signal"):
-        getattr(os, send)(pid, 0)  # signal 0 harms nothing if the guard is gone
+        getattr(os, send)(pid, 0)  # signal 0 only checks that the process exists
 
 
 def test_a_signal_to_a_real_process_still_goes_through():
@@ -37,7 +35,7 @@ def test_a_signal_to_a_real_process_still_goes_through():
     ids=["typescript", "specs"],
 )
 def test_a_reader_that_stands_still_fails_its_test_and_only_one_call_counts(monkeypatch, owner, name, read):
-    monkeypatch.setattr(tests.conftest, "_TURNS", 100)
+    monkeypatch.setattr(tests.conftest, "_MAX_TURNS_PER_CALL", 100)
     for _ in range(200):
         read()
     monkeypatch.setattr(owner, name, lambda *_: 0)

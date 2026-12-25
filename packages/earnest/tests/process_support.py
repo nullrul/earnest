@@ -1,8 +1,3 @@
-"""Processes of the tests: whether one has ended, and children of Earnest that never outlive their test.
-
-Each grandchild writes its number to a `pid` file, by which a test waits for it.
-"""
-
 import os
 import signal
 import subprocess
@@ -22,7 +17,6 @@ def alive(pid):
 
 
 def assert_ended(pid):
-    """Wait up to 5 seconds for the process whose number is in the file pid to end."""
     number = int(pid.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 5
     while alive(number) and time.monotonic() < deadline:
@@ -31,16 +25,11 @@ def assert_ended(pid):
 
 
 def grandchild(pid):
-    """Return a command that starts a sleeping process, writes its number to pid and waits for it."""
     return ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
 
 
 @contextmanager
 def running(script, *args, **options):
-    """Run the script in a Python child that imports the tests' copy of earnest, and kill that child on the way out.
-
-    The options go to `Popen`.
-    """
     child = subprocess.Popen([sys.executable, "-c", script, *args], env=child_env(), **options)
     try:
         yield child
@@ -50,16 +39,12 @@ def running(script, *args, **options):
 
 
 @contextmanager
-def checking(folder, first="", **options):
-    """Yield an `earnest check` child that only runs a `grandchild`, once that has written its number to folder / "pid".
-
-    first is source that the check runs before it starts the command. A grandchild left behind is killed on the way out.
-    """
+def checking(folder, before_command="", **options):
     pid = folder / "pid"
     script = (
         "import sys\n"
         "from earnest import cli, evidence\n"
-        f"cli._check = lambda *_, **_options: ({first}evidence._process({grandchild(pid)!r}, None, {{}}))\n"
+        f"cli._check = lambda *_, **_options: ({before_command}evidence._process({grandchild(pid)!r}, None, {{}}))\n"
         "raise SystemExit(cli.main(['check']))\n"
     )
     number = None

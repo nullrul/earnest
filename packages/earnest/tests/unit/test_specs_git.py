@@ -1,5 +1,3 @@
-"""Tests for earnest.specs: the Git reading, `head` and `items_at` (C6)."""
-
 import subprocess
 from dataclasses import astuple
 
@@ -16,18 +14,12 @@ COMMIT = "a" * 40
 
 
 def commit_more(repo):
-    """Commit the work tree of repo as it is, and return the new commit's id."""
     git(repo, "add", "--all")
     git(repo, "commit", "--message", "more")
     return git(repo, "rev-parse", "HEAD").strip()
 
 
 def two_commits(files_repo):
-    """Return a repository, the commit of its first state and the commit of its second, with a third state unsaved.
-
-    The first state has `shop-req-1` in `a` and `shop-req-2` in `b`. The second changes the steps of `a`. The work
-    tree then holds a third state of `a`, with `shop-req-9`, which no commit holds.
-    """
     repo = commit_all(files_repo({SPEC: HEAD + requirement(), OTHER: HEAD + requirement("shop-req-2", "shop-scn-2")}))
     first = git(repo, "rev-parse", "HEAD").strip()
     (repo / SPEC).write_text(HEAD + requirement().replace("answers", "refuses"))
@@ -37,12 +29,10 @@ def two_commits(files_repo):
 
 
 def shown(found):
-    """Return the items of each answer as (ID, path, line, steps), or None."""
     return [None if each is None else [(str(i.id), i.path, i.line, i.steps) for i in each] for each in found]
 
 
 def watch(monkeypatch):
-    """Return the list that records each `git` command that `subprocess.run` starts from now on, with its input."""
     started = []
     real = subprocess.run
 
@@ -55,7 +45,6 @@ def watch(monkeypatch):
 
 
 def fake_git(monkeypatch, tmp_path, script):
-    """Put a `git` that runs script on the PATH, as `put_git` does, and give each Git process a tenth of a second."""
     put_git(monkeypatch, tmp_path / "fake-bin", script)
     monkeypatch.setattr(specs, "GIT_TIMEOUT", 0.1)
 
@@ -139,7 +128,7 @@ def test_items_at_reads_below_the_top_of_the_repository_from_the_project_folder(
         9,
         specs.read(repo / "proj").items[0].steps,
     )
-    assert specs.items_at(repo, [(commit, SPEC)]) == (None,)  # the path is relative to the folder it is asked in
+    assert specs.items_at(repo, [(commit, SPEC)]) == (None,)
 
 
 def test_items_at_starts_one_git_process_for_all_pairs(files_repo, monkeypatch):
@@ -168,9 +157,9 @@ def test_items_at_starts_no_process_while_no_pair_can_be_asked(files_repo, monke
 @pytest.mark.parametrize(
     ("commit", "path"),
     [
-        ("0" * 40, SPEC),  # Git answers `missing`: no such commit
-        ("FIRST", "openspec/specs/zzz/spec.md"),  # no such file in the commit
-        ("FIRST", "openspec/specs"),  # a folder is no file
+        ("0" * 40, SPEC),
+        ("FIRST", "openspec/specs/zzz/spec.md"),
+        ("FIRST", "openspec/specs"),
         ("FIRST", "openspec/specs/a/spec.md/"),
         ("HEAD", SPEC),
         ("main", SPEC),
@@ -208,15 +197,16 @@ def test_items_at_gives_none_for_a_path_that_is_not_utf_8(files_repo):
 @pytest.mark.parametrize(
     "script",
     [
-        '"$REAL" "$@"; exit 1',  # a failed command that printed a good answer
-        'sleep 1; exec "$REAL" "$@"',  # a timeout, then a good answer
-        "echo 'abc blob 99'",  # an answer shorter than its size
-        "printf ''",  # no answer
+        '"$REAL" "$@"; exit 1',
+        'sleep 1; exec "$REAL" "$@"',
+        "echo 'abc blob 99'",
+        "printf ''",
     ],
+    ids=["failed-command", "timeout", "short-answer", "no-answer"],
 )
 def test_a_failed_command_a_timeout_and_a_broken_answer_give_none(files_repo, tmp_path, monkeypatch, script):
     repo, first, _ = two_commits(files_repo)
-    assert specs.items_at(repo, [(first, SPEC)])[0] is not None  # the real Git answers it, so only the fake can fail
+    assert specs.items_at(repo, [(first, SPEC)])[0] is not None
     fake_git(monkeypatch, tmp_path, script)
     assert specs.items_at(repo, [(first, SPEC)]) == (None,)
     assert specs.head(repo) is None

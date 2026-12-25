@@ -1,5 +1,3 @@
-"""Tests for earnest.adapters: the settings file, binary files and the test calls of a `.tsx` file."""
-
 import io
 
 import pytest

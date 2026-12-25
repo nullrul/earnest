@@ -1,5 +1,3 @@
-"""Name the reason for each refused output declaration, and let a validator that cannot start decide nothing."""
-
 import sys
 from unittest.mock import Mock
 

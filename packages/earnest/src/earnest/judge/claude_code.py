@@ -1,5 +1,3 @@
-"""Claude Code's isolated noninteractive transport and strict structured answers."""
-
 from __future__ import annotations
 
 import json
@@ -50,7 +48,6 @@ RESULTS = ("satisfied", "not-satisfied")
 
 
 def _closed(properties: Mapping[str, object]) -> dict[str, object]:
-    """Return the JSON schema of an object with these properties alone, all of them required."""
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 

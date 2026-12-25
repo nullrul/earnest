@@ -1,5 +1,3 @@
-"""Tests for earnest.judge.change: the judged text, the comparison with a record entry, region pairs and diffs."""
-
 from dataclasses import asdict, replace
 
 import pytest
@@ -24,9 +22,12 @@ SPEC = "openspec/specs/shop/spec.md"
 
 
 def requirement(statement="The system SHALL greet.", *steps, ids=()):
-    # an ID follows its steps, so a scenario that only moves keeps it
-    named = ids or tuple(f"{'/'.join(each)}#{steps[:place].count(each)}" for place, each in enumerate(steps))
-    return Item(Id("shop", "req", 1), SPEC, 3, statement=statement, steps=tuple(steps), scenario_ids=named)
+    ids_following_steps = ids or tuple(
+        f"{'/'.join(each)}#{steps[:place].count(each)}" for place, each in enumerate(steps)
+    )
+    return Item(
+        Id("shop", "req", 1), SPEC, 3, statement=statement, steps=tuple(steps), scenario_ids=ids_following_steps
+    )
 
 
 def entry(item, parts=(), **changes):
@@ -47,9 +48,6 @@ def impl(text, first=1, path="src/a.py"):
 
 def states(pairs):
     return [each.state for each in pairs]
-
-
-# The judged text and its digest (C4)
 
 
 def test_the_judged_text_is_the_statement_then_the_steps_of_each_scenario_set_apart_by_a_blank_line():
@@ -89,9 +87,6 @@ def test_the_digest_changes_with_a_word_of_the_statement_a_step_or_the_split_int
 
 def test_two_scenarios_that_split_the_steps_differently_have_two_digests():
     assert text_digest(requirement("S", ("a", "b"))) != text_digest(requirement("S", ("a",), ("b",)))
-
-
-# The comparison with a record entry: the text (C4)
 
 
 def test_a_requirement_with_the_digest_of_its_entry_has_the_same_text():
@@ -214,9 +209,6 @@ def test_a_reworded_statement_is_never_only_a_removal_of_scenarios():
     assert not scenarios_removed(old, new)
 
 
-# The comparison with a record entry: the regions (C7)
-
-
 def test_the_regions_of_an_entry_pair_with_the_current_regions_through_compare():
     item = requirement()
     old = [impl("a\nb"), Part("utest", "tests/test_a.py", 1, 2, "t1\nt2")]
@@ -307,9 +299,6 @@ def test_a_new_tag_below_all_old_regions_pairs_the_old_ones_by_place_and_leaves_
     first, second = impl("a"), impl("b", first=10)
 
     assert states(pair([first], [first, second])) == ["same", "new"]
-
-
-# The diff (C8)
 
 
 # [utest->earnest-req-28]

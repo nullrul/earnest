@@ -1,5 +1,3 @@
-"""Run disposable pytest-bdd projects through the offline CLI and observe each original measurement."""
-
 import json
 from dataclasses import dataclass, replace
 from unittest.mock import patch
@@ -119,7 +117,6 @@ class Check:
 
 
 def _check(root, capsys, mode="passing", *, outline=False, absent=None, binding=STEPS):
-    """Change only the case under test in this disposable counter project."""
     for kind, node in TAGGED.items():
         path, name = node.split("::")
         function, assertion = ("total", "total() == 3") if outline else ("value", "value(True) == 1")
@@ -141,7 +138,6 @@ def _phases(measured, node):
 
 
 def _without_right_call(measured):
-    """Model an incomplete observation in memory after a fresh successful execution."""
     assert not measured.failing
     for node in (*TAGGED.values(), LEFT, RIGHT):
         assert _phases(measured, node) == [("setup", "passed"), ("call", "passed"), ("teardown", "passed")]
@@ -153,7 +149,6 @@ def _without_right_call(measured):
 
 
 def _invoke(root, capsys, *, missing_call=False):
-    """Observe the real CLI and its measurements without modifying the project."""
     discover = coverage.discover
     measurements = []
 

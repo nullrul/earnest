@@ -1,5 +1,3 @@
-"""`python -m earnest.cli` runs the command. Without a `__main__` guard it ran nothing and exited 0."""
-
 import subprocess
 import sys
 

@@ -1,5 +1,3 @@
-"""Observe the real check from the original pytest run through judgement, mutation and record replacement."""
-
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -60,7 +58,6 @@ def repo(files_repo, tmp_path, monkeypatch):
 
 @pytest.fixture
 def invoke(repo, monkeypatch, capsys):
-    """Count launches separately from questions and from observations returned in SARIF."""
     monkeypatch.chdir(repo)
     assessment = repo / reporter.RECORD
     launch, mutate, ask = evidence._process, evidence._mutate, judge.Stub.ask
@@ -294,7 +291,7 @@ def measured_branches(checked):
 @then("the completed check reports and saves the mutation missed by the weaker test")
 def surviving_mutation(checked):
     assert checked.code == 1, checked.err
-    assert checked.stages.count("mutmut") == 1  # one run covers both requirements
+    assert checked.stages.count("mutmut") == 1
     assert (CODE, 3) in [located(row) for row in checked.log["results"] if row["ruleId"] == "earnest/evidence-failed"]
     saved = json.loads(checked.after)["evidence"]
     assert {req: entry["result"] for req, entry in saved.items()} == {FIRST: "failed", SECOND: "passed"}
@@ -340,7 +337,6 @@ def one_test_fails(repo, invoke):
 
 
 def failures(run):
-    """Return the requirement and place of each finding of a check that stopped at a failed test."""
     stopped(run)
     assert run.code == 1
     rows = run.log["results"]
@@ -447,13 +443,12 @@ def migrated(checks):
     assert (old["version"], new["version"]) == (3, 4)
     prior = old["judge"]["requirements"]
     assert "prompt" not in prior[SECOND]
-    # Only the new protocol fields and the missing prompt may differ. The stub answers are unchanged.
-    expected = {
+    with_new_protocol_fields = {
         req: {**prior[req], "scope": "main", "schema": judge.SCHEMA_HASH, "scenario_ids": [scenario]}
         for req, scenario in [(FIRST, "shop-scn-1"), (SECOND, "shop-scn-2")]
     }
-    expected[SECOND]["prompt"] = judge.PROMPT_HASH
-    assert new == {**old, "version": 4, "judge": {**old["judge"], "requirements": expected}}
+    with_new_protocol_fields[SECOND]["prompt"] = judge.PROMPT_HASH
+    assert new == {**old, "version": 4, "judge": {**old["judge"], "requirements": with_new_protocol_fields}}
 
 
 @when("the migrated assessment cannot replace the original during earnest check", target_fixture="checked")
@@ -568,7 +563,6 @@ def refused(run, message):
     assert (run.returncode, run.stdout, run.stderr) == (2, "", f"earnest: {message}\n")
 
 
-# `repo` also selects an offline stub judge, so check gets as far as the record.
 @given("the repo maintainer has a project whose record folder links to a folder outside it", target_fixture="outside")
 def linked_record_folder(repo, tmp_path):
     outside = tmp_path / "outside"

@@ -1,5 +1,3 @@
-"""Walk the project and read each source or feature file with the adapter for its suffix."""
-
 import contextlib
 import tomllib
 from collections.abc import Callable, Iterator
@@ -9,7 +7,7 @@ from earnest.adapters import gherkin, python, typescript
 from earnest.index import Declaration, Source, UnreadTag, has_marks, split_lines
 
 
-SETTINGS = "earnest.toml"  # names where tests run, and nothing that decides what counts as evidence
+SETTINGS = "earnest.toml"
 TYPESCRIPT = frozenset({".ts", ".tsx", ".mts", ".cts"})
 _CODE = TYPESCRIPT | {".py"}
 
@@ -17,7 +15,7 @@ _CODE = TYPESCRIPT | {".py"}
 def walk(root: Path, left_out: Callable[[Path], bool]) -> list[str]:
     """Return the files below root, as sorted paths relative to it, less the folders that left_out is true for.
 
-    A symlink is listed and never followed, so a link to a folder above it makes no loop.
+    A symlink is listed and never followed.
 
     Raises:
         OSError: a folder cannot be read.
@@ -43,15 +41,12 @@ def _unscanned(folder: Path) -> bool:
         folder.name.startswith(".")
         or folder.name in {"node_modules", "build", "dist"}
         or is_virtual_environment(folder)
-        or (folder / "openspec").is_dir()  # a project of its own
+        or (folder / "openspec").is_dir()
     )
 
 
 def mutmut_folders(root: Path) -> set[Path]:
-    """Return where a hand-run of mutmut leaves its results: at the top, and in the test folder that `earnest.toml` names.
-
-    A file that names none is not refused here. `evidence.test_folder` does that before any test runs.
-    """
+    """Return where a hand-run of mutmut leaves its results: at the top, and in the test folder that `earnest.toml` names."""
     folders = {root / "mutants"}
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         folders.add(root / tomllib.loads((root / SETTINGS).read_text(encoding="utf-8"))["pytest"]["folder"] / "mutants")
@@ -74,12 +69,6 @@ def source_paths(root: Path, *, exclude: Callable[[Path], bool] | None = None) -
 def scan(root: Path) -> list[Source]:
     """Scan Python, TypeScript and Gherkin files in project path order.
 
-    Hidden and generated folders, mutmut's own `mutants`, virtual environments and nested projects are left out, and so
-    are symlinks and binary files with a NUL byte in the first 8000 bytes. Only a feature file among those is a problem
-    to report. Code files need an ID mark.
-    Read feature files even without marks to find untagged scenarios. Decode UTF-8, dropping a byte order mark
-    and replacing invalid bytes.
-
     Raises:
         OSError: a folder or a file cannot be read.
     """
@@ -92,7 +81,6 @@ def scan(root: Path) -> list[Source]:
 
 
 def _source(path: str, data: bytes, suffix: str) -> Source | None:
-    """Decode a supported file once. Only code adapters use the ID mark filter."""
     if (nul := data.find(b"\0", 0, 8000)) >= 0:
         return gherkin.binary(path, data[:nul]) if suffix == ".feature" else None
     text = data.decode("utf-8-sig", errors="replace")
@@ -100,18 +88,18 @@ def _source(path: str, data: bytes, suffix: str) -> Source | None:
         return gherkin.scan(path, text)
     if not has_marks(text):
         return None
-    declared: tuple[tuple[int, int, str], ...] = ()  # Python tests are read from their tagged regions later
+    typescript_declarations: tuple[tuple[int, int, str], ...] = ()
     if suffix == ".py":
         lines, code, unread = python.scan(text), python.code_lines(text), python.unread(text)
     else:
         jsx = suffix == ".tsx"
         lines, code = typescript.scan(text, jsx=jsx), typescript.code_lines(text, jsx=jsx)
-        unread, declared = typescript.unread(text, jsx=jsx), typescript.declarations(text, jsx=jsx)
+        unread, typescript_declarations = typescript.unread(text, jsx=jsx), typescript.declarations(text, jsx=jsx)
     return Source(
         path,
         lines,
         code,
         len(split_lines(text)),
-        declarations=tuple(Declaration(path, *place) for place in declared),
+        declarations=tuple(Declaration(path, *place) for place in typescript_declarations),
         unread=tuple(UnreadTag(path, line.number, line.text) for line in unread),
     )

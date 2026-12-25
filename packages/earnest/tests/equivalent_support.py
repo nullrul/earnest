@@ -1,5 +1,3 @@
-"""A disposable project whose tests kill every mutant but one, and that one behaves exactly like the original."""
-
 import io
 import json
 import re
@@ -16,7 +14,7 @@ from tests.spec_text import HEAD, SPEC, requirement
 
 REQ = "shop-req-1"
 CODE = "src/pkg/limit.py"
-LINE = 2  # the comparison: at exactly 10 both branches return 10, so `>=` changes nothing
+LINE = 2
 SOURCE = "def limit(n: int) -> int:\n    if n > 10:\n        return 10\n    return n\n"
 UNIT = "tests/test_limit.py"
 STATEMENT = "The system SHALL cap a count at ten."
@@ -27,7 +25,6 @@ YES = {"result": "equivalent", "reasoning": WHY}
 
 
 def limited(root):
-    """Write the project with satisfied verdicts and no answer about any mutant."""
     write(root, SPEC, HEAD + requirement(statement=STATEMENT))
     write(root, "pytest.ini", "[pytest]\npythonpath = src\nmarkers = shop-scn-1: work\n")
     write(root, CODE, SOURCE)
@@ -43,15 +40,13 @@ def limited(root):
 
 
 def answers(root, **equivalent):
-    """Write the canned file, whose equivalence answers go by fingerprint without its first letter `m`."""
     found = {"implemented": answer(file=CODE, line=2), "tested": answer(file=UNIT, line=5)}
     if equivalent:
-        found["equivalent"] = {name.removeprefix("m"): given for name, given in equivalent.items()}
+        found["equivalent"] = {m_fingerprint.removeprefix("m"): given for m_fingerprint, given in equivalent.items()}
     write(root, "stub.json", json.dumps({REQ: found}))
 
 
 def run(root, command="check", selector="stub:stub.json"):
-    """Run the CLI in this process and keep each equivalence question."""
     asked, out, err = [], io.StringIO(), io.StringIO()
     ask = judge.Stub.equivalent
 
@@ -77,18 +72,16 @@ def only(found, rule):
 
 
 def mark(root, reason=REASON):
-    """Copy the printed line into the requirement with a reason, and return its fingerprint."""
     text = only(run(root), "earnest/evidence-failed")["message"]["text"]
     ((line, fingerprint),) = MARK.findall(text)
     write(root, SPEC, read(root, SPEC).replace(STATEMENT, f"{STATEMENT}\n\n{line}{reason}"))
     return fingerprint
 
 
-MARK_LINE = 15  # below the statement at line 13
+MARK_LINE = 15
 
 
 def confirmed(root):
-    """Return a project whose mark was confirmed by one check, and the fingerprint."""
     fingerprint = mark(limited(root))
     answers(root, **{f"m{fingerprint}": YES})
     first = run(root)

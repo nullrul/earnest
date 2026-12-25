@@ -1,5 +1,3 @@
-"""The judge's file of canned answers, the overrides over its questions and what it reports about each answer."""
-
 import hashlib
 import json
 from dataclasses import replace
@@ -66,19 +64,16 @@ UNFIT += [
 
 
 def refused(value):
-    """Return what the judge says when it cannot use a selector."""
     with pytest.raises(judge.JudgeError) as error:
         judge.load_model(value)
     return str(error.value)
 
 
 def question(kind="implemented"):
-    """Return a question about the greet requirement."""
     return next(each for each in judge.questions(index(), {REQ: "traced"}) if each.kind == kind)
 
 
 def judged_with(tmp_path, implemented, found=None):
-    """Judge the greet requirement with a stub whose implementation answer is the given one."""
     return ask(found or index(), stub(tmp_path, {REQ: {**GREET, "implemented": implemented}}), tmp_path)
 
 

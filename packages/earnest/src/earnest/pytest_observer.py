@@ -1,10 +1,3 @@
-"""Record the phases and BDD steps of a pytest run, as a plugin inside that run.
-
-`pytest_runner` loads a private copy of this file under a name of its own, so the file imports nothing of Earnest. The
-run can then test Earnest itself: a line that the plugin executes belongs to no file of the project, and a test that calls
-this module reaches the project's own file.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -24,9 +17,7 @@ if TYPE_CHECKING:
     from pytest_bdd.parser import Feature, Scenario, Step
 
 
-# The hooks that a project may define. pytest calls them at the start of the session and during collection, where no case
-# has a coverage context. One that ends a mutation run detects nothing: `mutmut_observer` must see a failed test.
-_ALLOWED_HOOKS = frozenset(
+_HOOKS_THAT_RUN_OUTSIDE_EVERY_CASE = frozenset(
     {
         "pytest_bdd_apply_tag",
         "pytest_collect_directory",
@@ -51,45 +42,43 @@ _ALLOWED_HOOKS = frozenset(
     }
 )
 
-# Read once, when the plugin loads: a test may replace or clear os.environ.
+# a test may replace or clear os.environ
 _SETTINGS = {name: value for name, value in os.environ.items() if name.startswith("PYTEST_EARNEST_")}
 _COLLECTED: list[pytest.Item] = []
-_CASE: dict[str, Any] = {}  # the scenario that runs now, as it was before its first step
+_RUNNING_SCENARIO: dict[str, Any] = {}
 
 
 def _write(report: str, rows: Iterable[object]) -> None:
-    """Append rows to one report of this run, in the folder that `pytest_runner` made for it alone."""
     with Path(_SETTINGS["PYTEST_EARNEST_FOLDER"], report).open("a", encoding="utf-8") as output:
         output.writelines(json.dumps(row) + "\n" for row in rows)
 
 
 def _relative(source: str | Path | None) -> str | None:
-    """Record only files in this attempt's copy, even when a step changes directory."""
     if source is None:
         return None
     try:
-        root = Path(_SETTINGS.get("PYTEST_EARNEST_ROOT", ".")).resolve()
-        file = (root / source).resolve(strict=True)
-        return file.relative_to(root).as_posix() if file.is_file() else None
+        copy_root = Path(_SETTINGS.get("PYTEST_EARNEST_ROOT", ".")).resolve()
+        file = (copy_root / source).resolve(strict=True)
+        return file.relative_to(copy_root).as_posix() if file.is_file() else None
     except (OSError, RuntimeError, ValueError):
         return None
 
 
 def _wrapped_callback(function: FunctionType) -> object | None:
-    """Prefer explicit metadata. A plain decorator must capture a single unambiguous callback."""
     if "__wrapped__" in function.__dict__:
         target: object = function.__dict__["__wrapped__"]
         if not callable(target):
-            raise ValueError  # not callable
+            raise ValueError
         return target
-    captured = {id(value): value for cell in function.__closure__ or () if callable(value := cell.cell_contents)}
-    if len(captured) > 1:
-        raise ValueError  # ambiguous
-    return next(iter(captured.values()), None)
+    captured_callables = {
+        id(value): value for cell in function.__closure__ or () if callable(value := cell.cell_contents)
+    }
+    if len(captured_callables) > 1:
+        raise ValueError
+    return next(iter(captured_callables.values()), None)
 
 
 def _callback_sources(function: object, *, scenario: bool = False) -> list[str] | None:
-    """Keep the local callback and its wrappers, rejecting a cycle or an unknown source."""
     framework = sys.modules.get("pytest_bdd.scenario") if scenario else None
     seen: set[int] = set()
     paths: set[str] = set()
@@ -118,8 +107,8 @@ def _callback_sources(function: object, *, scenario: bool = False) -> list[str] 
         function = wrapped
 
 
-def _started(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> dict[str, Any]:
-    """Describe the full rendered scenario, with its Background steps. Undecorated, so that mutmut mutates it."""
+def _describe_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> dict[str, Any]:
+    """Keep this undecorated: mutmut does not mutate a decorated function."""
     return {
         "node": request.node.nodeid,
         "source": _relative(request.node.path),
@@ -137,40 +126,38 @@ def _started(request: pytest.FixtureRequest, feature: Feature, scenario: Scenari
 @pytest.hookimpl(optionalhook=True)
 def pytest_bdd_before_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> None:
     """Note the scenario before a step can change it."""
-    _CASE.clear()
-    _CASE.update(_started(request, feature, scenario))
+    _RUNNING_SCENARIO.clear()
+    _RUNNING_SCENARIO.update(_describe_scenario(request, feature, scenario))
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_bdd_before_step(step_func: Callable[..., object]) -> None:
     """Keep all helper paths even if this step skips or fails."""
-    _CASE["helpers"].append(_callback_sources(step_func))
+    _RUNNING_SCENARIO["helpers"].append(_callback_sources(step_func))
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_bdd_after_step(step: Step) -> None:
     """Only this callback records a successful step."""
-    _CASE["passed"].append([step.line_number, step.name])
+    _RUNNING_SCENARIO["passed"].append([step.line_number, step.name])
 
 
 @pytest.hookimpl(optionalhook=True, tryfirst=True)  # first, so that another plugin's hook that raises drops no row
 def pytest_bdd_after_scenario() -> None:
     """Record the execution, including one whose steps did not finish. pytest-bdd calls this in a `finally`."""
-    _write("bdd.jsonl", [_CASE])
+    _write("bdd.jsonl", [_RUNNING_SCENARIO])
 
 
 def _installed(source: str) -> bool:
-    """Tell installed and standard library files from the project, whose editable install lies outside the copy too."""
     path = Path(os.path.abspath(source))  # noqa: PTH100 - an installer can link the files from a cache elsewhere
     root = Path(_SETTINGS["PYTEST_EARNEST_ROOT"])
     if path.is_relative_to(root) or path.resolve().is_relative_to(root):
         return False
-    libraries = (Path(pytest.__file__).parents[1], Path(inspect.__file__).parent)  # the second is the standard library
+    libraries = (Path(pytest.__file__).parents[1], Path(inspect.__file__).parent)
     return not {"site-packages", "dist-packages"}.isdisjoint(path.parts) or any(map(path.is_relative_to, libraries))
 
 
 def _hook_sources(plugin: object, function: Callable[..., object]) -> list[str]:
-    """Name the files of a hook, of what it wraps and of the plugin that holds it, which a decorator cannot hide."""
     codes = [getattr(part, "__code__", None) for part in (function, inspect.unwrap(function))]
     sources = [code.co_filename for code in codes if code is not None]
     name = plugin.__name__ if inspect.ismodule(plugin) else type(plugin).__module__
@@ -185,7 +172,7 @@ def pytest_plugin_registered(plugin: object, manager: pytest.PytestPluginManager
     if plugin is sys.modules[__name__]:
         return
     for caller in manager.get_hookcallers(plugin) or ():
-        if caller.name in _ALLOWED_HOOKS:
+        if caller.name in _HOOKS_THAT_RUN_OUTSIDE_EVERY_CASE:
             continue
         for implementation in caller.get_hookimpls():
             if implementation.plugin is not plugin:
@@ -204,7 +191,6 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 
 
 def _collected(item: pytest.Item) -> dict[str, object]:
-    """Describe a case by its classes and function, and by where its code starts, for `collection.Collected`."""
     row: dict[str, object] = {"node": item.nodeid}
     function = getattr(item, "function", None)
     if not isinstance(item, pytest.Function) or function is None:

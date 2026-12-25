@@ -1,5 +1,3 @@
-"""Check disposable projects for code that no test runs, and for code that lost its last test with a scenario."""
-
 import json
 from shutil import copytree
 
@@ -62,11 +60,7 @@ def comparison(result) -> dict:
     return result.props["coverageComparison"]
 
 
-# earnest-scn-144
-
-
 def both_languages(folder, **files: str) -> JestProject:
-    """Give Python the first requirement and TypeScript the second, each with its own test and scenario."""
     project = JestProject(folder)
     project.write(
         {
@@ -150,9 +144,6 @@ def both_evidenced(checks):
         assert check.result.code == 0
 
 
-# earnest-scn-145
-
-
 @given(
     "the coding agent has added a Python and a TypeScript file that no test loads and a file of types",
     target_fixture="project",
@@ -191,9 +182,6 @@ def nothing_ran(tmp_path, result):
     assert result.code == 0
 
 
-# earnest-scn-146
-
-
 @given("the repo maintainer has a passing pytest project with a function that no test runs", target_fixture="project")
 def python_only(tmp_path):
     project = JestProject(tmp_path)
@@ -229,9 +217,6 @@ def files_unmeasured(checked):
 def node_unused(checked):
     assert checked.result.code == 0
     assert not checked.launches
-
-
-# earnest-scn-147 and earnest-scn-149
 
 
 @given(
@@ -319,9 +304,6 @@ def moves_pass(moved, edited):
     assert (moved.code, edited.code) == (0, 0)
 
 
-# earnest-scn-148
-
-
 @given(
     "the repo maintainer has a main assessment in which only the second Jest scenario runs the negative branch",
     target_fixture="project",
@@ -354,9 +336,6 @@ def sign_loss(result):
 def sign_rest(result):
     assert len(result.results) == 1
     assert result.code == 0
-
-
-# earnest-scn-150
 
 
 @given("the CI pipeline has a project with a function that no test runs", target_fixture="root")
@@ -415,9 +394,6 @@ def only_failure_blocks(attempts):
         "malformed": 0,
         "failing": 1,
     }
-
-
-# earnest-scn-151
 
 
 @given(

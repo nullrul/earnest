@@ -1,5 +1,3 @@
-"""Preview one OpenSpec change through the real lint and check commands, then compare with archive."""
-
 import json
 import re
 from shutil import copytree, ignore_patterns
@@ -100,7 +98,6 @@ def _findings(run, code, *expected):
 
 
 def _passed(run, *numbers, reused=False):
-    """Count real questions independently of reported observations and require measured evidence."""
     assert run.code == 0, run.err
     assert run.measurements == run.judgements == run.mutations == 1
     assert run.levels == {f"shop-req-{n}": "evidenced" for n in numbers}
@@ -598,7 +595,6 @@ def retired_scenario(tmp_path):
     write(tmp_path, MAIN, main(item(1) + "#### Scenario: " + second.replace("one order", "one accepted order")))
     write(tmp_path, delta("revise"), section("MODIFIED", item(1)))
     write(tmp_path, tasks("revise"), OPEN)
-    # Distinct bodies make it possible to spot credit borrowed from the removed case.
     write(
         tmp_path,
         "src/pkg/value.py",

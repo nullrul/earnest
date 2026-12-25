@@ -1,5 +1,3 @@
-"""Tests for earnest.specs: how the main specs become requirements and scenarios, one rule at a time (C1 to C4)."""
-
 import re
 
 import pytest
@@ -14,7 +12,6 @@ def read(files_repo, body, **more):
 
 
 def to_write(found):
-    """Return the fixes of the no-id problems: each gives the ID to write."""
     return [problem.fix for problem in found.problems if problem.rule == "no-id"]
 
 
@@ -24,9 +21,6 @@ def summary(found):
 
 def misses(found):
     return [(miss.line, miss.text, miss.fix) for miss in found.near_misses]
-
-
-# A requirement and its scenario.
 
 
 def test_a_requirement_and_its_scenario_become_items_at_their_headings(files_repo):
@@ -49,7 +43,7 @@ def test_a_requirement_holds_the_steps_of_each_scenario_as_written_less_the_blan
         ("- **WHEN** a member acts", "  and waits  ", "- **THEN** the system answers"),
         ("- **WHEN** nobody acts",),
     )
-    assert (first.steps, second.steps) == ((), ())  # the steps belong to the requirement alone
+    assert (first.steps, second.steps) == ((), ())
 
 
 def test_a_scenario_without_an_id_line_gives_its_whole_body_as_steps(files_repo):
@@ -160,9 +154,8 @@ def test_a_heading_inside_a_code_fence_is_text_and_so_is_the_word_shall(files_re
 def test_the_fences_of_markdown_hide_the_word_shall(files_repo, fence):
     body = f"### Requirement: Work\n\n`shop-req-1`\n\nThe system does it.\n\n{fence}\n\n#### Scenario: Seen\n\n`shop-scn-1`\n\ntext\n"
     found = read(files_repo, body)
-    # A fence that would open inside another also leaves the outer one unclosed.
-    unclosed = ["open-fence"] if "``` text" in fence else []
-    assert [problem.rule for problem in found.problems] == [*unclosed, "no-statement"]
+    nested_fence_error = ["open-fence"] if "``` text" in fence else []
+    assert [problem.rule for problem in found.problems] == [*nested_fence_error, "no-statement"]
 
 
 def test_backticks_in_the_info_string_of_a_backtick_fence_open_no_fence(files_repo):
@@ -204,9 +197,6 @@ def test_the_words_shall_and_must_count_whole_and_in_capitals(files_repo, statem
         ("no-statement", 9, "shop-req-1")
     ]
     assert not found.items[0].shall
-
-
-# Problems, one row of the table at a time.
 
 
 def test_a_block_with_no_id_is_reported_at_its_heading_with_the_id_to_write(files_repo):
@@ -256,7 +246,7 @@ def test_a_malformed_id_line_is_a_near_miss_at_the_line_and_no_item(files_repo, 
     assert (miss.line, miss.text) == (11, line.strip("`"))
     assert fix in miss.fix
     assert [item.id for item in found.items] == [Id("shop", "scn", 1)]
-    assert found.problems == ()  # the ID line is the one finding for the block's ID
+    assert found.problems == ()
 
 
 def test_an_id_that_stands_further_down_is_to_be_moved_up_in_place_of_a_new_number(files_repo):
@@ -296,9 +286,6 @@ def test_the_word_shall_in_an_override_reason_is_no_statement(files_repo):
     found = read(files_repo, keyed(line).replace("The system SHALL work.", "The system works."))
     assert [problem.rule for problem in found.problems] == ["no-statement"]
     assert len(found.items[0].overrides) == 1
-
-
-# The next free numbers (C2) and the project (C3, C4).
 
 
 def numbered(*numbers, project="shop", kind="req"):
@@ -357,7 +344,6 @@ def test_an_id_line_that_fails_its_grammar_still_takes_its_number(files_repo, li
 def test_an_upper_case_id_line_still_takes_its_number(files_repo):
     missing = "### Requirement: Missing\n\ntext SHALL be\n\n"
     body = requirement().replace("`shop-req-1`", "`SHOP-REQ-1`") + missing
-    # `-REQ-` is no mark of an ID, so the line is no ID of its requirement, yet no fix may hand out its number
     assert to_write(read(files_repo, body)) == [
         "write `shop-req-2` on the first line under the heading",
         "write `shop-req-3` on the first line under the heading",
@@ -415,11 +401,7 @@ def test_while_no_id_exists_at_all_the_finding_asks_for_a_name_and_shows_the_for
     assert "`<project>-req-1`" in fix
 
 
-# Needs and Override lines.
-
-
 def keyed(*lines):
-    """Return a requirement with the lines between its statement and its scenario."""
     return requirement().replace(
         "The system SHALL work.\n\n", "The system SHALL work.\n\n" + "".join(f"{line}\n\n" for line in lines)
     )
@@ -548,7 +530,7 @@ MARK = f"Equivalent: shop-req-1 at {FINGERPRINT}, both branches return ten"
 
 
 def bold(line):
-    """Write the key as OpenSpec's metadata, `**Key**: value`, which its limit on a requirement's text leaves out."""
+    """OpenSpec leaves a `**Key**: value` metadata line out of its limit on a requirement's text."""
     return re.sub(r"^(\w+):", r"**\1**:", line)
 
 
@@ -780,7 +762,7 @@ def test_crlf_line_ends_read_like_newlines(files_repo):
     text = HEAD + keyed("Needs: utest")
     found = specs.read(files_repo({SPEC: text.replace("\n", "\r\n")}))
     assert found == read(files_repo, keyed("Needs: utest"))
-    assert found.items[0].statement == "The system SHALL work."  # the statement is no part of an item's equality
+    assert found.items[0].statement == "The system SHALL work."
 
 
 def test_a_byte_order_mark_and_bytes_that_are_not_utf_8_move_no_line(files_repo):

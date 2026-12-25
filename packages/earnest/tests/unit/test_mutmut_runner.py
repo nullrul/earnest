@@ -1,5 +1,3 @@
-"""Which tests and mutants the mutmut runner handles when names, files and process ends are unusual."""
-
 import io
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,13 +12,12 @@ from tests.unit.test_mutation_run import ONE_TEST, REQ, SECONDS, Mutmut, linked,
 FUNCTION = "tests/test_a.py::test_x"
 
 
-class Exited(Exception):  # noqa: N818 - not an error: the process would have ended here
+class Exited(Exception):  # noqa: N818
     """Stand for `os._exit`, which would end the test's own process."""
 
 
 @pytest.fixture(autouse=True)
 def process(monkeypatch):
-    """Give the runner a process id that a test can change, and an exit that it can see."""
     ids = SimpleNamespace(current=1)
 
     def ended(code):
@@ -42,7 +39,7 @@ class Faithful(Mutmut):
         super()._register_mutant_result(result, submitted)
 
     def note(self, name, text):
-        with (self.folder / name).open("a", encoding="utf-8") as output:  # as the observer writes
+        with (self.folder / name).open("a", encoding="utf-8") as output:
             output.write(text)
 
 
@@ -51,11 +48,11 @@ class Faithful(Mutmut):
 def test_the_whole_name_of_a_test_that_does_not_pass_is_given(tmp_path, monkeypatch, culprit):
     def tool(*args):
         mutmut = Faithful(*args)
-        mutmut.failing = {1: f"plugin {culprit}\n"}
+        mutmut.failures_by_unchanged_run = {1: f"plugin {culprit}\n"}
         return mutmut
 
-    with monkeypatch.context() as locale:  # as in a locale whose encoding is not UTF-8
-        locale.setattr(io, "text_encoding", lambda encoding, *_: encoding or "ascii")
+    with monkeypatch.context() as non_utf8_locale:
+        non_utf8_locale.setattr(io, "text_encoding", lambda encoding, *_: encoding or "ascii")
         with pytest.raises(SystemExit) as caught:
             tried(tmp_path, [1], tests=ONE_TEST, tool=tool)
     assert str(caught.value) == (
@@ -71,9 +68,7 @@ def test_a_run_hands_mutmut_what_it_reads(tmp_path):
     assert mutmut.codes == {"0": 1, "1": 0}
 
 
-class Untouched(Faithful):
-    """Start with a shared folder as Earnest leaves it: without a file of survivors or of catches."""
-
+class WithoutSurvivorsFile(Faithful):
     def get_mutant_runner(self, workers):
         (self.folder.parent / "survivors").unlink()
         return super().get_mutant_runner(workers)
@@ -81,11 +76,11 @@ class Untouched(Faithful):
 
 # [utest->earnest-req-103]
 def test_every_mutant_is_tried_while_no_survivor_has_been_counted(tmp_path):
-    assert tried(tmp_path, [1, 0], tool=Untouched).tried == ["0", "1"]
+    assert tried(tmp_path, [1, 0], tool=WithoutSurvivorsFile).tried == ["0", "1"]
 
 
 class Forked(Faithful):
-    """Come back from the run as the fork of a mutant does after an interrupt that mutmut took for its own."""
+    """Come back as the fork of a mutant does after an interrupt that mutmut takes for its own."""
 
     def __init__(self, caught, alone, ids):
         """Keep the fixture's process id, to change it."""
@@ -106,7 +101,7 @@ def test_an_interrupted_fork_of_a_mutant_ends_as_an_interrupted_test_run(tmp_pat
 
 # [utest->earnest-req-103]
 def test_the_runners_own_process_returns_after_its_run(tmp_path):
-    assert tried(tmp_path, [0], tool=Faithful).codes == {"0": 0}  # `Exited` would have left `tried`
+    assert tried(tmp_path, [0], tool=Faithful).codes == {"0": 0}
 
 
 class ByName(Faithful):
@@ -126,7 +121,6 @@ def test_a_mutant_of_a_module_whose_name_ends_in_init_runs_with_the_tests_that_r
 
 
 def _order(tmp_path, mutmut):
-    """Return the stand-in with the order that tries its mutants for one requirement, which holds them all."""
     mutmut.folder = tmp_path / "plugin"
     mutmut.folder.mkdir()
     held = {name: [REQ] for name in mutmut.caught}
@@ -156,9 +150,10 @@ def test_every_example_of_a_linked_function_counts_whatever_its_parameter_is(tmp
 
 # [utest->earnest-req-127]
 def test_a_test_whose_name_only_starts_like_a_linked_one_does_not_count(tmp_path, monkeypatch):
-    other = f"{FUNCTION}[old] copy"  # a name that a `conftest.py` can give an item of its own: no parameter case
-    monkeypatch.setitem(SECONDS, other, 0.1)
-    tool = prepared([], reaching={"0": [other]})
-    mutmut = tried(tmp_path, [[other]], tests=linked(r1=[FUNCTION]), tool=tool)
+    conftest_item = f"{FUNCTION}[old] copy"
+    monkeypatch.setitem(SECONDS, conftest_item, 0.1)
+    tool = prepared([], reaching={"0": [conftest_item]})
+    mutmut = tried(tmp_path, [[conftest_item]], tests=linked(r1=[FUNCTION]), tool=tool)
     assert mutmut.tried == []
-    assert mutmut.codes == {"0": 33}  # no linked test reaches it
+    no_tests = 33
+    assert mutmut.codes == {"0": no_tests}

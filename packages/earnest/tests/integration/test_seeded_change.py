@@ -1,5 +1,3 @@
-"""Integration: the seeded-change fixture holds the seeds and the overlays that the scenarios read."""
-
 import json
 
 from earnest import adapters, specs
@@ -16,7 +14,6 @@ def lines_of(repo, path):
 
 
 def files_of(overlay):
-    """Return the paths of the files an overlay of seeded-change lays over the project."""
     root = FIXTURES / "seeded-change" / overlay
     paths = (path for path in root.rglob("*") if path.is_file() and path.suffix != ".pyc")
     return sorted(path.relative_to(root).as_posix() for path in paths)
@@ -73,14 +70,11 @@ def test_the_base_holds_the_m3_seeds(fixture_repo):
     ]
 
 
-# The M4 overlay: `override/`.
-
-
 def test_the_override_overlay_holds_the_seeded_lines(fixture_repo):
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
     assert files_of("override") == [REQUIREMENTS]
     spec = lines_of(repo, REQUIREMENTS)
-    assert len(spec) == 56  # 55 lines and the final newline
+    assert len(spec) == 56
     assert [spec[n - 1] for n in (11, 28, 45)] == [f"`checkout-req-{n}`" for n in (1, 2, 3)]
     assert spec[15] == (
         "Override: checkout-req-1 implemented at 4d50e0995cf0, the gateway enforces the lockout; this code only counts"
@@ -90,7 +84,7 @@ def test_the_override_overlay_holds_the_seeded_lines(fixture_repo):
         'Override: checkout-req-2 implemented at 8406818df6ef, the support desk approved "Try again later." as'
         " the wording."
     )
-    assert spec[46] == "Lockouts go into the audit log."  # no SHALL, so it is never judged
+    assert spec[46] == "Lockouts go into the audit log."
     assert [spec[n - 1] for n in (14, 17, 31, 34)] == [
         "after five failed logins in a window.",
         "",
@@ -110,8 +104,6 @@ def test_canned_verdicts_answer_the_three_questions():
         ("checkout-req-2", "tested"): "satisfied",
     }
 
-
-# The M5 overlay: `evidence/` over the base.
 
 EVIDENCE_FILES = ["src/checkout/auth.py", "tests/test_auth.py"]
 EVIDENCE_TESTS = {
@@ -137,7 +129,6 @@ EVIDENCE_CODE = {
 
 
 def assert_lines(repo, path, expected):
-    """Assert the lines of path at expected's numbers."""
     lines = lines_of(repo, path)
     assert {n: lines[n - 1] for n in expected} == expected
 
@@ -145,7 +136,7 @@ def assert_lines(repo, path, expected):
 def test_the_evidence_overlay_holds_the_seeded_lines(fixture_repo):
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "evidence")
     assert files_of("evidence") == EVIDENCE_FILES
-    assert len(lines_of(repo, "src/checkout/auth.py")) == 29  # 28 lines and the final newline
+    assert len(lines_of(repo, "src/checkout/auth.py")) == 29
     assert_lines(repo, "src/checkout/auth.py", EVIDENCE_CODE)
     assert_lines(repo, "tests/test_auth.py", EVIDENCE_TESTS)
 

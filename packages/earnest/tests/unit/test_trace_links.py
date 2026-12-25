@@ -1,5 +1,3 @@
-"""Tests for the links between tags and specs: what each broken one reports, where, at which level and with which fix."""
-
 import pytest
 
 from earnest import specs, structural
@@ -23,12 +21,10 @@ def item(identifier, line, name, path=SPEC, **kwargs):
 
 
 def comments(*texts):
-    """Return a test file with one comment on each line, from line 1."""
     return Source(TEST, tuple(Line(number, f"# {text}") for number, text in enumerate(texts, 1)))
 
 
 def feature(*cases):
-    """Return a feature file of (heading line, title, (tag line, tag), ...) cases."""
     found = [BddScenario(FEATURE, line, title, tuple(Line(*tag) for tag in tags), ()) for line, title, *tags in cases]
     return Source(FEATURE, (), scenarios=tuple(found))
 
@@ -221,7 +217,6 @@ def test_only_the_missing_links_of_an_unfinished_change_are_pending(unfinished):
         (DELTA, 9, "shop-req-1"): waits if unfinished else gap,
         (DELTA, 20, "shop-req-2"): gap,
         (SPEC, 30, "shop-req-3"): gap,
-        # a feature claims it under another title, so the link is wrong and not only missing
         (DELTA, 40, "shop-scn-4"): gap,
         (DELTA, 50, "shop-scn-5"): waits if unfinished else gap,
         (TEST, 1, "shop-req-7"): waits if unfinished else orphaned,

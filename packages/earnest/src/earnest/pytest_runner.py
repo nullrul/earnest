@@ -1,5 +1,3 @@
-"""Run pytest once under `pytest_observer` and read the phases and the matching coverage.py contexts from a single run."""
-
 from __future__ import annotations
 
 import json
@@ -28,8 +26,8 @@ if TYPE_CHECKING:
 
 
 _OBSERVER = Path(__file__).with_name("pytest_observer.py")
-# `coverage json`, without the sections of the functions and classes, which Earnest does not read. coverage.py repeats all
-# the contexts of a file in each of them, so the report of a large suite would not fit in memory.
+# coverage.py repeats all the contexts of a file in each function and class section of `coverage json`, so the report of
+# a large suite would not fit in memory.
 _REPORT = """\
 import sys
 from coverage.cmdline import main
@@ -74,16 +72,14 @@ class RunnerResult:
     collected: tuple[Collected, ...] = ()
 
 
-def _at(folder: str, name: str) -> str:
-    """Name a file or a case of the test folder from the project root, as the rest of Earnest does."""
-    if folder == ".":
-        return name
-    path, separator, case = name.partition("::")
-    return posixpath.normpath(f"{folder}/{path}") + separator + case
+def _at(test_folder: str, name_from_test_folder: str) -> str:
+    if test_folder == ".":
+        return name_from_test_folder
+    path, separator, case = name_from_test_folder.partition("::")
+    return posixpath.normpath(f"{test_folder}/{path}") + separator + case
 
 
 def _read(path: Path, what: str, decode: Callable[[Any], Any]) -> tuple[Any, ...]:
-    """Decode each row of one report of the observer. An absent report, or a row cut short, stops the check."""
     try:
         with path.open(encoding="utf-8") as stream:
             return tuple(decode(json.loads(line)) for line in stream)
@@ -92,7 +88,6 @@ def _read(path: Path, what: str, decode: Callable[[Any], Any]) -> tuple[Any, ...
 
 
 def _execution(row: dict[str, Any], folder: str) -> BddExecution:
-    """Require the scenario, its binding and its steps to be files of the project."""
     node = _at(folder, row["node"])
     if None in (row["path"], row["source"], row["callbacks"]) or not all(row["helpers"]):
         raise ValueError(f"missing or external source of {node}")
@@ -107,7 +102,6 @@ def _execution(row: dict[str, Any], folder: str) -> BddExecution:
         row["title"],
         tuple(name for _, name in expected),
         tuple(sorted({row["source"], *row["callbacks"], *(path for paths in row["helpers"] for path in paths)})),
-        # Each step was attempted and then passed, all in the order of the scenario.
         bool(expected) and passed == expected and len(row["helpers"]) == len(expected),
     )
 
@@ -137,12 +131,11 @@ def _collected(row: dict[str, Any], folder: str) -> Collected:
 
 
 def read_collected(path: Path, folder: str = ".") -> tuple[Collected, ...]:
-    """Read every case that pytest collected. A place already starts at the root of the copy."""
+    """Read every case that pytest collected."""
     return _read(path, "which tests pytest collected", partial(_collected, folder=folder))
 
 
 def _require_collected(collected: tuple[Collected, ...], phases: tuple[evidence.Phase, ...]) -> None:
-    """Refuse a run whose collection report lacks a case that ran, since it could lack one that did not run too."""
     if missing := {phase.node for phase in phases} - {case.node for case in collected}:
         raise evidence.EvidenceError(
             f"coverage: pytest ran {min(missing)}, but did not report that it collected this case"
@@ -156,9 +149,9 @@ def _line_numbers(value: object) -> set[int]:
 
 
 def _context(name: str, binding: str, folder: str) -> str:
-    """Strip only the static prefix. A pytest node ID can itself contain a pipe."""
     if name == binding:
-        return ""  # Static context alone may identify an import, never a case.
+        return ""  # coverage.py's static context alone: code that ran outside every test, such as an import
+    # a pytest node ID can itself contain a pipe
     attempt, _, label = name.partition("|")
     node, _, phase = label.rpartition("|")
     if attempt != binding or not node or phase not in ("setup", "run", "teardown"):
@@ -198,7 +191,7 @@ def read_contexts(path: Path, binding: str, folder: str = ".") -> dict[str, File
 
 
 def _expected_cases(phases: tuple[evidence.Phase, ...]) -> Iterator[tuple[str, str, str, tuple[str, ...]]]:
-    """Mirror pytest's xunit1 names and outcomes without dropping class or parameter identities."""
+    """Mirror pytest's xunit1 names and outcomes."""
     results: dict[str, tuple[str, list[str]]] = {}
     for phase in phases:
         source = phase.location or phase.node.partition("::")[0]
@@ -220,7 +213,6 @@ def _expected_cases(phases: tuple[evidence.Phase, ...]) -> Iterator[tuple[str, s
 
 
 def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = None) -> set[str]:
-    """Accept test paths only from a complete report consistent with this attempt."""
     suite = evidence.junit_suite(junit)
     cases = suite.findall("testcase")
     files = {case.get("file", "") for case in cases}
@@ -256,10 +248,6 @@ def _hook(row: list[str]) -> tuple[str, str]:
 
 
 def _refuse_hooks(path: Path) -> None:
-    """Stop on a hook of the project that runs outside collection.
-
-    Its lines would count as hits of the current test, and its failure would count as detecting a mutation.
-    """
     rows = _read(path, "the project's pytest hooks", _hook)
     if rows:
         found = ", ".join(f"{hook} in {file}" for file, hook in sorted(set(rows)))
@@ -271,24 +259,19 @@ def _refuse_hooks(path: Path) -> None:
 
 
 def _install_observer(directory: Path) -> str:
-    """Copy the plugin to directory under a name that no project file has, and return that name."""
-    name = f"earnest_observer_{uuid4().hex}"
-    shutil.copyfile(_OBSERVER, directory / f"{name}.py")
-    return name
+    unique_name = f"earnest_observer_{uuid4().hex}"
+    shutil.copyfile(_OBSERVER, directory / f"{unique_name}.py")
+    return unique_name
 
 
 class _Limits:
-    """The two limits of the original run, which makes progress while the observer's outcomes grow."""
-
     def __init__(self, outcomes: Path) -> None:
-        """Start both clocks."""
         self._outcomes = outcomes
         self._started = self._grown = time.monotonic()
         self._size = 0
-        self.passed = ""  # the limit that the run went over
+        self.passed = ""
 
     def over(self) -> bool:
-        """Look at the outcomes and say whether the run is over a limit."""
         now = time.monotonic()
         size = self._outcomes.stat().st_size if self._outcomes.exists() else 0
         if size != self._size:
@@ -301,32 +284,26 @@ class _Limits:
 
 
 def run(copy: Path, options: list[str], binding: str, folder: str = ".", project: Path | None = None) -> RunnerResult:
-    """Measure pytest once in the copy's test folder and read its private attempt reports.
-
-    pytest names files and cases from that folder. The result names them from the root of the copy.
-    project is the original of copy, against which `PYTHONPATH` entries resolve.
-    """
+    """Measure pytest once in the copy's test folder, and name files and cases from the root of the copy."""
     copy = copy.resolve()
     with evidence.PrivateFolder(evidence.ORIGINAL_PREFIX) as temporary:
         directory = Path(temporary)
         junit = directory / "junit.xml"
         outcomes = directory / "outcomes.jsonl"
         bdd = directory / "bdd.jsonl"
-        bdd.touch()  # A project without pytest-bdd has no callbacks.
+        bdd.touch()
         hooks = directory / "hooks.jsonl"
         hooks.touch()
         report = directory / "coverage.json"
         config = directory / "coverage.ini"
-        # Nothing is excluded here, so all code that the tests run is mutated. coverage's default patterns also match
-        # in comments, so none of them is safe. `(?!)` matches no line.
+        # coverage.py's default exclude patterns also match in comments. `(?!)` matches no line.
         config.write_text(f"[run]\ncontext = {binding}\n[report]\nexclude_lines = (?!)\n", encoding="utf-8")
         plugin = _install_observer(directory)
         env = evidence._environment()
         env |= {
-            # Only the plugin's folder is added, so the project's own path still finds the code under test.
             "PYTHONPATH": os.pathsep.join((temporary, *evidence.python_path(project or copy, copy))),
             "COVERAGE_FILE": str(directory / "coverage.db"),
-            "PYTEST_DEBUG_TEMPROOT": temporary,  # not the folder that every pytest run of the user cleans up
+            "PYTEST_DEBUG_TEMPROOT": temporary,  # every pytest run of the user cleans up the default folder
             "PYTEST_EARNEST_FOLDER": temporary,
             "PYTEST_EARNEST_ROOT": str(copy),
         }
@@ -350,14 +327,14 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
             "-o",
             f"addopts={shlex.join(options)}",
             "--rootdir=.",
-            "--junit-prefix=",  # Keep private class names independent of project report prefixes.
+            "--junit-prefix=",  # a project's own junit_prefix would change the class names
             "-q",
         ]
         limits = _Limits(outcomes)
         done = evidence._process(command, copy / folder, env, limits.over)
         if done is None:
             raise evidence.EvidenceError(f"coverage: pytest timed out: {limits.passed}")
-        _refuse_hooks(hooks)  # before the exit code, which such a hook can change
+        _refuse_hooks(hooks)  # before the exit code, which a pytest hook can change
         if done.returncode == pytest.ExitCode.NO_TESTS_COLLECTED:
             return RunnerResult((), {}, (), set())
         if done.returncode not in (0, 1):

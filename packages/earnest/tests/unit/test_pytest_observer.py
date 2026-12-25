@@ -1,5 +1,3 @@
-"""Call the hooks of `pytest_observer` in this process and read what they record, as `pytest_runner` does."""
-
 import io
 import json
 import sys
@@ -59,7 +57,6 @@ def broken(function):
 
 
 def _load(monkeypatch, file, name=None, **names):
-    """Import a file under a name of its own, which is forgotten after the test."""
     name = name or f"observed_{file.stem}"
     spec = spec_from_file_location(name, file)
     module = module_from_spec(spec)
@@ -69,8 +66,7 @@ def _load(monkeypatch, file, name=None, **names):
     return module
 
 
-def _strictly(monkeypatch, call, *args):
-    """Call a hook as under PYTHONWARNDEFAULTENCODING with warnings as errors, and only the hook."""
+def _refusing_default_encoding(monkeypatch, call, *args):
     with monkeypatch.context() as strict:
         strict.setattr(io, "text_encoding", _refuse_default)
         call(*args)
@@ -78,8 +74,6 @@ def _strictly(monkeypatch, call, *args):
 
 @dataclass
 class Case:
-    """One BDD case of a disposable project, whose callbacks this process calls."""
-
     root: Path
     report: Path
     request: SimpleNamespace
@@ -90,7 +84,6 @@ class Case:
     decorators: object
 
     def execute(self, step=None):
-        """Report the whole case, with step in place of the second step function, and read it back."""
         functions = [self.steps.counter, step or self.steps.reading]
         pytest_observer.pytest_bdd_before_scenario(self.request, self.feature, self.scenario)
         for item, function in zip(self.scenario.steps, functions, strict=True):
@@ -207,8 +200,7 @@ def _feature(name):
 
 
 _FRAMEWORK = sys.modules[pytest_bdd_scenario.__module__]
-# Each change makes one source of the case unknown, and may return the step function to report.
-_UNKNOWN = {
+_MAKE_A_SOURCE_UNKNOWN = {
     "two callbacks": lambda case: case.decorators.two(case.steps.counter, case.steps.reading),
     "a wrapped value that is no function": lambda case: case.decorators.broken(case.steps.reading),
     "a step made by pytest-bdd": lambda case: case.binding.test_count,
@@ -220,7 +212,7 @@ _UNKNOWN = {
 
 
 # [utest->earnest-req-33]
-@pytest.mark.parametrize("change", _UNKNOWN.values(), ids=_UNKNOWN)
+@pytest.mark.parametrize("change", _MAKE_A_SOURCE_UNKNOWN.values(), ids=_MAKE_A_SOURCE_UNKNOWN)
 def test_a_case_with_an_unknown_source_is_no_evidence(case, change):
     step = change(case)
     with pytest.raises(evidence.EvidenceError, match="missing or external"):
@@ -244,7 +236,6 @@ def test_a_step_that_wraps_itself_ends_with_no_source(case, monkeypatch):
 
 
 def _phases(tmp_path, monkeypatch):
-    """Point the observer at a folder of its own, and return the file that receives the phases."""
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
     return tmp_path / "outcomes.jsonl"
 
@@ -266,14 +257,14 @@ def test_each_phase_of_a_case_is_recorded(tmp_path, monkeypatch):
 def test_a_phase_is_recorded_when_a_default_encoding_is_an_error(tmp_path, monkeypatch):
     report = _phases(tmp_path, monkeypatch)
     phase = SimpleNamespace(nodeid="a.py::test_a", location=("a.py", 0, "test_a"), when="call", outcome="passed")
-    _strictly(monkeypatch, pytest_observer.pytest_runtest_logreport, phase)
+    _refusing_default_encoding(monkeypatch, pytest_observer.pytest_runtest_logreport, phase)
     assert pytest_runner.read_outcomes(report) == (evidence.Phase("a.py::test_a", "call", "passed", "a.py"),)
 
 
 # [utest->earnest-req-33]
 def test_a_bdd_case_is_recorded_when_a_default_encoding_is_an_error(case, monkeypatch):
     pytest_observer.pytest_bdd_before_scenario(case.request, case.feature, case.scenario)
-    _strictly(monkeypatch, pytest_observer.pytest_bdd_after_scenario)
+    _refusing_default_encoding(monkeypatch, pytest_observer.pytest_bdd_after_scenario)
     assert json.loads(case.report.read_text(encoding="utf-8"))["node"] == f"{BINDING}::test_count"
 
 
@@ -290,8 +281,6 @@ def test_only_a_case_inside_the_folder_of_the_tests_is_collected(tmp_path, monke
 
 @dataclass
 class Plugins:
-    """A project, installed files beside it, and a plugin manager whose plugins the observer records."""
-
     root: Path
     report: Path
     monkeypatch: pytest.MonkeyPatch
@@ -316,7 +305,7 @@ _HOOK = "def pytest_runtest_call():\n    pass\n"
 def plugins(tmp_path, monkeypatch):
     root = tmp_path / "project"
     root.mkdir()
-    monkeypatch.chdir(root)  # pytest runs in the copy
+    monkeypatch.chdir(root)
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(root))
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
     return Plugins(root, tmp_path / "hooks.jsonl", monkeypatch, pytest.PytestPluginManager())
@@ -394,7 +383,7 @@ def test_a_hook_of_the_project_is_recorded_with_the_file_that_brings_it(plugins,
 def test_a_hook_is_recorded_when_a_default_encoding_is_an_error(plugins):
     plugin = _a_builtin(plugins)
     plugins.manager.register(plugin)
-    _strictly(plugins.monkeypatch, pytest_observer.pytest_plugin_registered, plugin, plugins.manager)
+    _refusing_default_encoding(plugins.monkeypatch, pytest_observer.pytest_plugin_registered, plugin, plugins.manager)
     assert json.loads(plugins.report.read_text(encoding="utf-8")) == ["conftest.py", "pytest_runtest_call"]
 
 

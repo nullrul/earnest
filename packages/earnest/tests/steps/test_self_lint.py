@@ -1,5 +1,3 @@
-"""Steps for tests/features/self_lint.feature: this repository's own lint through Make, pre-commit and CI."""
-
 import subprocess
 import sys
 
@@ -64,9 +62,6 @@ def copy_fails(pair, broken):
     assert f"{broken[1]} error earnest/near-miss" in pair[1].stderr
 
 
-# One fault in a copy: each returns the file and line where the lint has to report it.
-
-
 def _new_id(new):
     def fault(root):
         block = settled(root)[0]
@@ -129,16 +124,15 @@ def each_fault_fails(faults):
 
 @given("its pre-commit hooks are installed")
 def hooks_installed(copy, tmp_path, monkeypatch):
-    """Install the real hooks. Skip the others, which check formats and need tools from the network."""
     config = yaml.safe_load((copy / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
-    others = [hook["id"] for repo in config["repos"] for hook in repo["hooks"] if hook["id"] != "earnest-lint"]
+    format_hooks = [hook["id"] for repo in config["repos"] for hook in repo["hooks"] if hook["id"] != "earnest-lint"]
     commit_all(copy)
     env = lint_env()
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    if "MUTANT_UNDER_TEST" not in env:  # dropped by `child_env`: the hook would inherit it from this process
+    if "MUTANT_UNDER_TEST" not in env:
         monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
-    monkeypatch.setenv("SKIP", ",".join(others))
+    monkeypatch.setenv("SKIP", ",".join(format_hooks))
     monkeypatch.setenv("PRE_COMMIT_HOME", str(tmp_path / "pre-commit"))
     subprocess.run([sys.executable, "-m", "pre_commit", "install"], cwd=copy, capture_output=True, check=True)
 
@@ -218,15 +212,14 @@ def project_with_change(tmp_path):
 def lint_change(project, monkeypatch, capsys):
     monkeypatch.chdir(project)
 
-    def both():
-        """Return the make run and what the same lint gives in this process, which the check can measure."""
+    def lint_by_make_and_here():
         done = make_lint(project)
         return done, cli.main(["lint", "--change=revise-orders"]), capsys.readouterr().err
 
-    first = both()
+    first = lint_by_make_and_here()
     path = delta("revise-orders")
     line = swap(project, path, "`shop-req-4`", "`shop-req-04`")
-    return first, both(), f"{path}:{line}: error earnest/near-miss"
+    return first, lint_by_make_and_here(), f"{path}:{line}: error earnest/near-miss"
 
 
 @then("the first run passes and names the change")

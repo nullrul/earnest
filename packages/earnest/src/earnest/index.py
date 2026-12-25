@@ -1,5 +1,3 @@
-"""Grammar and index: IDs, tags and near-misses, joined with the requirements and scenarios that the spec reader found."""
-
 import hashlib
 import io
 import json
@@ -16,15 +14,15 @@ if TYPE_CHECKING:
     from earnest.specs import Specs
 
 
-TYPES = ("utest", "itest")  # the artifact types of a tag, and the entries of a `Needs:` line
+TYPES = ("utest", "itest")
 KINDS = ("req", "scn")
-_ID = r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(req|scn)-([1-9][0-9]{0,8})"  # nine digits at most
+_ID = r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-(req|scn)-([1-9][0-9]{0,8})"
 ID_ENTRY = re.compile(_ID)
 _TAG = re.compile(rf"\[\s*({'|'.join(TYPES)})\s*->\s*{_ID}\s*\]")
-_BRACKETS = re.compile(r"\[[^\[\]]*\]")  # no bracket inside, so that every line parses in one pass
-_MARKS = ("-req-", "-scn-")  # a token with none of them is no attempt at an ID
+_INNERMOST_BRACKETS = re.compile(r"\[[^\[\]]*\]")
+_MARKS = ("-req-", "-scn-")
 _FORM = "<project>-<req|scn>-<number>"
-TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")  # also a malformed one, for the readers
+LOOSE_TAG_TEXT = re.compile(rf"\[\s*(?:{'|'.join(TYPES)})\s*->[^\[\]\n]*\]")
 _TAG_SHAPE = re.compile(r"\[\s*([^\]\s>-]*)\s*->\s*(\S*?)\s*\]")
 
 
@@ -61,10 +59,7 @@ def encode(data: Mapping[str, object]) -> bytes:
 
 @dataclass(frozen=True)
 class BddExample:
-    """One expected execution at its scenario or example row, with the title and steps that pytest-bdd renders.
-
-    `earnestScenario` expects the cells as the table writes them, which `for_jest` holds where that differs.
-    """
+    """One expected execution at its scenario or example row, with the title and steps that pytest-bdd renders."""
 
     line: int
     title: str
@@ -90,10 +85,7 @@ class BddScenario:
 
 @dataclass(frozen=True)
 class Declaration:
-    """One static `test`, `it` or `earnestScenario` call in a TypeScript file, with one-based UTF-16 columns.
-
-    The form is `test`, `scenario`, or the spelling of a call that names no fixed test, such as `it.each`.
-    """
+    """One static `test`, `it` or `earnestScenario` call in a TypeScript file, with one-based UTF-16 columns."""
 
     path: str
     line: int
@@ -103,11 +95,7 @@ class Declaration:
 
 @dataclass(frozen=True)
 class UnreadTag:
-    """A tag that links nothing where it is, though it was probably meant to.
-
-    In a code file no comment holds it, as Earnest reads the file. In a feature file it is a scenario ID, without its `@`,
-    on the heading of a feature, a rule or an Examples table.
-    """
+    """A tag that links nothing where it is, though it was probably meant to."""
 
     path: str
     line: int
@@ -131,12 +119,7 @@ Rule = Literal[
 
 @dataclass(frozen=True)
 class Problem:
-    """A requirement, scenario or file that a reader cannot take whole: its rule, its place, its subject and its fix.
-
-    The subject is its ID, with the heading's name beside it, or the heading's name alone while it has no ID. The
-    subject of a code fence is the line that opens it, or the line that a loosely indented one hides. The subject of a
-    feature file that is not read is its path.
-    """
+    """A requirement, scenario or file that a reader cannot take whole: its rule, its place, its subject and its fix."""
 
     rule: Rule
     path: str
@@ -207,12 +190,7 @@ class Override:
 
 @dataclass(frozen=True)
 class Mark:
-    """A maintainer's mark, which only the judge's confirmation lets count: what it names, the reason, and its place.
-
-    An `Equivalent:` line names the fingerprint of one surviving mutant, and counts for every requirement that measures
-    it. An `Unmutable:` line names that of the measured code of its own requirement, in which mutation testing can change
-    nothing. Either key can be bold.
-    """
+    """A maintainer's mark, which only the judge's confirmation lets count: what it names, the reason, and its place."""
 
     target: Id
     fingerprint: str
@@ -224,17 +202,7 @@ class Mark:
 
 @dataclass(frozen=True)
 class Item:
-    """A requirement or scenario with an ID: where its heading sits, its `Needs:` types, its statement, overrides and marks.
-
-    The statement, the overrides, the marks, `shall`, the heading's name and the steps derive from the lines, so they take no part
-    in equality: two items with one ID, place and needs are the same item. `shall` says that the statement has SHALL or
-    MUST outside a code fence. A requirement's `steps` hold one tuple for each scenario under it: the lines of the
-    scenario's body after its ID line, as written, blank lines left out. Its `scenario_ids` follow the same order,
-    with an empty string for a missing ID. A scenario itself has neither steps nor nested IDs.
-
-    `shown_statement` and `shown_steps` are the same texts without the HTML comments that no reader of the rendered spec
-    sees. Only the judge uses them. None means that they equal the texts as written.
-    """
+    """A requirement or scenario with an ID: where its heading sits, its `Needs:` types, statement, overrides and marks."""
 
     id: Id
     path: str
@@ -247,7 +215,7 @@ class Item:
     steps: tuple[tuple[str, ...], ...] = field(default=(), compare=False)
     scenario_ids: tuple[str, ...] = field(default=(), compare=False)
     marks: tuple[Mark, ...] = field(default=(), compare=False)
-    retained: bool = field(default=False, compare=False)  # A modified body kept this ID from its main owner.
+    retained: bool = field(default=False, compare=False)
     shown_statement: str | None = field(default=None, compare=False)
     shown_steps: tuple[tuple[str, ...], ...] | None = field(default=None, compare=False)
 
@@ -374,47 +342,44 @@ class Index:
     @cached_property
     def defined(self) -> dict[tuple[str, int], Item]:
         """Keep the first definition of each kind and number, preferring a surviving main owner."""
-        found: dict[tuple[str, int], Item] = {}
+        in_owner_order: dict[tuple[str, int], Item] = {}
         for item in self.items:
-            first = found.setdefault(item.id.key, item)
+            first = in_owner_order.setdefault(item.id.key, item)
             if first is not item and not first.owns_id and item.owns_id:
-                # The conflicting addition may sort before the main capability. Keep the owner's position.
-                del found[item.id.key]
-                found[item.id.key] = item
-        return found
+                del in_owner_order[item.id.key]
+                in_owner_order[item.id.key] = item
+        return in_owner_order
 
     @cached_property
     def pairing(self) -> BddPairing:
         """Count all claims before resolving a match, keeping static pairs separate from measured test regions."""
-        # Numbers are unique within each kind, even when a definition spells the wrong project.
-        definitions = Counter(item.id.key for item in self.items)
+        definitions_per_number = Counter(item.id.key for item in self.items)
         specs = [
             item
             for item in self.items
             if item.id.kind == "scn" and (self.project is None or item.id.project == self.project)
         ]
-        duplicates = {str(item.id) for item in specs if definitions[item.id.key] > 1}
+        duplicates = {str(item.id) for item in specs if definitions_per_number[item.id.key] > 1}
         titles = Counter(item.name.strip() for item in specs)
-        unique = {str(item.id): item for item in specs if definitions[item.id.key] == 1}
-        parents = _scenario_parents(self.items, definitions)
+        uniquely_defined = {str(item.id): item for item in specs if definitions_per_number[item.id.key] == 1}
+        parents = _scenario_parents(self.items, definitions_per_number)
 
-        # A second ID on one heading must also invalidate any other heading claiming that ID.
-        cases = [(case, [tag for tag in case.tags if has_marks(tag.text.lower())]) for case in self.scenarios]
-        claims = Counter(tag.text for _, tags in cases for tag in tags)
+        id_tags_by_case = [(case, [tag for tag in case.tags if has_marks(tag.text.lower())]) for case in self.scenarios]
+        claims_per_id = Counter(tag.text for _, tags in id_tags_by_case for tag in tags)
         hints = {
             item.name.strip(): item
-            for identifier, item in unique.items()
-            if identifier not in claims and titles[item.name.strip()] == 1
+            for identifier, item in uniquely_defined.items()
+            if identifier not in claims_per_id and titles[item.name.strip()] == 1
         }
         pairs: list[BddPair] = []
         issues: list[BddIssue] = []
-        for case, tags in cases:
+        for case, tags in id_tags_by_case:
             title = case.title.strip()
             if not tags:
                 issues.append(BddIssue(case, None, "no-id", hints.get(title)))
             for tag in tags:
-                scenario = unique.get(tag.text)
-                repeated = len(tags) > 1 or claims[tag.text] > 1 or tag.text in duplicates
+                scenario = uniquely_defined.get(tag.text)
+                repeated = len(tags) > 1 or claims_per_id[tag.text] > 1 or tag.text in duplicates
                 problem = _bdd_tag_problem(tag, self.project, repeated=repeated)
                 if problem is not None:
                     if problem in ("near-miss", "other-project"):
@@ -427,10 +392,8 @@ class Index:
                 else:
                     pairs.append(BddPair(parents.get(tag.text), scenario, case, tag.number))
 
-        # Spec ID diagnostics already locate missing, foreign and repeated definitions.
         matched = {pair.scenario.id for pair in pairs}
-        missing = tuple(item for item in unique.values() if item.id not in matched)
-        # An invalid tag can implicate a missing scenario only when it has a unique target.
+        missing = tuple(item for item in uniquely_defined.values() if item.id not in matched)
         conflicts = frozenset(
             issue.scenario.id
             for issue in issues
@@ -447,7 +410,7 @@ class Index:
         return {path: tuple(regions) for path, regions in found.items()}
 
     def regions_at(self, path: str, line: int) -> tuple[Region, ...]:
-        """Return the tag regions of a file that hold a line, by the Region rule."""
+        """Return the tag regions of a file that hold a line."""
         return tuple(region for region in self.regions_by_path.get(path, ()) if region.first <= line <= region.last)
 
     @cached_property
@@ -462,16 +425,15 @@ class Index:
         return Resolution(item)
 
 
-def _scenario_parents(items: tuple[Item, ...], definitions: Counter[tuple[str, int]]) -> dict[str, Item]:
-    """Only a uniquely identified requirement with sole ownership can receive a scenario's evidence."""
+def _scenario_parents(items: tuple[Item, ...], definitions_per_number: Counter[tuple[str, int]]) -> dict[str, Item]:
     requirements = [item for item in items if item.id.kind == "req"]
-    owners = Counter(scenario for item in requirements for scenario in item.scenario_ids)
+    requirements_per_scenario = Counter(scenario for item in requirements for scenario in item.scenario_ids)
     return {
         scenario: item
         for item in requirements
-        if definitions[item.id.key] == 1
+        if definitions_per_number[item.id.key] == 1
         for scenario in item.scenario_ids
-        if scenario and owners[scenario] == 1
+        if scenario and requirements_per_scenario[scenario] == 1
     }
 
 
@@ -517,24 +479,17 @@ def build_index(specs: "Specs", sources: Iterable[Source]) -> Index:
 
 
 def _regions(source: Source, tags: Sequence[Link]) -> list[Region]:
-    """Derive the regions of a file's tags by the Region rule.
-
-    A tag governs the lines from itself to the next group of tags, or to the end of the file. Tags with no code line
-    from one to the next are one group, and share the region that follows them, which starts at the group's first tag.
-    A code line on a tag's own line counts as code. Regions of one ID that touch stay apart, since their tags can differ
-    in type.
-    """
-    groups: list[list[Link]] = []
+    tag_groups: list[list[Link]] = []
     for tag in sorted(tags, key=lambda link: link.line):
-        if groups and not any(line in source.code_lines for line in range(groups[-1][-1].line, tag.line)):
-            groups[-1].append(tag)
+        if tag_groups and not any(line in source.code_lines for line in range(tag_groups[-1][-1].line, tag.line)):
+            tag_groups[-1].append(tag)
         else:
-            groups.append([tag])
+            tag_groups.append([tag])
     regions: list[Region] = []
-    for group, after in pairwise([*groups, []]):
-        last = after[0].line - 1 if after else max(source.line_count, group[-1].line)
+    for group, next_group in pairwise([*tag_groups, []]):
+        last_line = next_group[0].line - 1 if next_group else max(source.line_count, group[-1].line)
         targets = dict.fromkeys(tag.target for tag in group)
-        regions.extend(Region(target, source.path, group[0].line, last) for target in targets)
+        regions.extend(Region(target, source.path, group[0].line, last_line) for target in targets)
     return regions
 
 
@@ -570,10 +525,10 @@ def _tags(source: Source) -> tuple[list[Link], list[NearMiss]]:
     links: list[Link] = []
     misses: list[NearMiss] = []
     for line in source.lines:
-        for candidate in _BRACKETS.finditer(line.text):
+        for candidate in _INNERMOST_BRACKETS.finditer(line.text):
             text = candidate.group()
             if re.match(r"\[\s*impl\s*->", text):
-                continue  # Historical implementation tags have no bearing on traceability.
+                continue
             if tag := _TAG.fullmatch(text):
                 links.append(Link(tag.group(1), to_id(tag, 2), source.path, line.number))
             elif has_marks(text):

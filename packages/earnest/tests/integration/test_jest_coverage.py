@@ -1,8 +1,3 @@
-"""Exercise the Jest path at the CLI and runner boundary, with scripted observations or the real packages.
-
-Tests of what the real transform and counters observe would prove nothing against a script, so they need the switch.
-"""
-
 import json
 import os
 from dataclasses import asdict, replace
@@ -69,7 +64,6 @@ def test_cold_and_warm_checks_measure_and_challenge_the_same_code(tmp_path, caps
         assert len(check.changes) == 2
     assert (len(cold.result.questions), len(warm.result.questions)) == (4, 0)
     assert cold.result.observations == warm.result.observations
-    # A fresh binding ties each launch to its own attempt.
     assert cold.originals[0]["binding"] != warm.originals[0]["binding"]
 
 
@@ -83,7 +77,6 @@ def inline_project(folder):
 @real_only
 @pytest.mark.parametrize("name", ["sign", "cart", "done", "inline"])
 def test_the_script_states_what_the_real_packages_observe(tmp_path, capsys, name):
-    """Keep the ordinary runs honest: each scripted original equals the record that the real bridge gives."""
     build = {"sign": sign_project, "cart": cart_project, "done": done_project, "inline": inline_project}[name]
     project = build(tmp_path)
     results, run = [], jest_runner.run
@@ -96,7 +89,7 @@ def test_the_script_states_what_the_real_packages_observe(tmp_path, capsys, name
         project.check(capsys)
     observed = {case.node: case for case in results[0].cases}
     script = json.loads(read(project.tools, "script.json"))
-    needing = {path: source.lines - source.ran for path, source in results[0].sources.items()}
+    needing = {path: source.lines - source.ran_without_hit for path, source in results[0].sources.items()}
     assert needing == {path: set(lines) for path, lines in script["inventory"].items()}
     assert observed.keys() == {case.node(project.root) for case in project.cases}
     for case in project.cases:
@@ -106,8 +99,7 @@ def test_the_script_states_what_the_real_packages_observe(tmp_path, capsys, name
         assert real.context == {(path, line) for path, lines in stated["context"].items() for line in lines}
         assert [asdict(site) for site in real.sites] == stated["sites"], case.call
         assert set(real.loaded) == set(stated["loaded"])
-        # The numbers of the arms belong to the bridge. Their lines are what the script states.
-        assert sorted((path, line) for path, _, line in real.excluded) == sorted(
+        assert sorted((path, line) for path, _bridge_arm, line in real.excluded_arm_lines) == sorted(
             (path, line) for path, arms in stated["excluded"].items() for _, line in arms
         )
 
@@ -250,7 +242,6 @@ def test_a_case_owns_only_the_original_lines_it_ran(tmp_path, capsys, source, bo
     cases = one_cases((), ())
     project.script(*cases)
     check = project.check(capsys)
-    # A line of a taken path can also hold an operator that the body does not check, so only the location matters here.
     assert check.result.code in {0, 1}, check.result.err
     for case in cases:
         hits = check.hits(case.node(project.root))
@@ -304,7 +295,6 @@ INLINE_SITE = Site(SOURCE, 2, ">=")
 
 
 def inline_cases(second_arm):
-    """Each case takes one arm of the conditional on line 2. The arm numbers only need to differ."""
     first, second = one_cases((1, 2), (1, 2), sites=(INLINE_SITE,), kills=(INLINE_SITE,))
     return replace(first, excluded={SOURCE: ((1, 2),)}), replace(second, excluded={SOURCE: ((second_arm, 2),)})
 
@@ -324,7 +314,6 @@ def test_the_cases_of_one_owner_can_cover_both_arms_of_a_line(tmp_path, capsys):
 
 
 def nothing_to_mutate(check):
-    """The measured code has no operator: each requirement stays judged, and that is the only error."""
     assert (check.result.code, check.result.levels) == (1, {FIRST: "judged"}), check.result.err
     errors = [each["message"]["text"] for each in check.result.results if each["level"] == "error"]
     assert errors, check.result.err
@@ -411,7 +400,6 @@ def test_a_source_that_does_not_parse_is_a_tool_error(tmp_path, capsys):
     assert SOURCE in check.result.err
 
 
-# Only the scripted node can finish a run without a usable result.
 @pytest.mark.parametrize("kind", ["missing", "exit", "unreadable", "unrecognized"])
 def test_an_unusable_original_result_is_a_tool_error(tmp_path, capsys, kind):
     project = done_project(tmp_path)
@@ -441,7 +429,6 @@ def test_a_foreign_or_impossible_mutation_result_is_incomplete(tmp_path, capsys,
 def test_other_installed_versions_need_a_new_campaign_but_keep_the_verdicts(tmp_path, capsys, package, version):
     project = sign_project(tmp_path)
     assert project.check(capsys).result.levels == BOTH
-    # Bare manifests give the version, so the scripted node stands in for the changed packages.
     project.install({package: version})
     project.script(*SIGN_CASES, fake=True)
     assert project.lint(capsys).result.levels == {FIRST: "traced", SECOND: "traced"}
@@ -468,17 +455,15 @@ def test_a_runtime_error_under_mutation_is_inconclusive(tmp_path, capsys):
     project.script(*one_cases((3, 4), (3, 4), **crash))
     check = project.check(capsys)
     assert len(check.changes) == 1
-    # The change throws before any assertion runs, so the linked tests have not shown that they notice it.
     assert check.result.code == 2, check.result.err
     assert f"{SOURCE}:4" in check.result.err
     unsaved(check, None)
 
 
 def test_an_assertion_under_the_same_mutation_is_a_detection(tmp_path, capsys):
-    # The fallback has a line of its own, away from the operand that the original run takes.
-    source = LOOKUP.replace(".length;", "?.length ??\n    0;")
+    fallback_on_own_line = LOOKUP.replace(".length;", "?.length ??\n    0;")
     body = "expect(work(1)).toBe(4);"
-    project = one_project(tmp_path, source, IMPORT, body, body)
+    project = one_project(tmp_path, fallback_on_own_line, IMPORT, body, body)
     project.answers({FIRST: (SOURCE, 4, UNIT)})
     noticed = {"sites": (BEFORE,), "kills": (BEFORE,), "context": {SOURCE: (1,)}}
     project.script(*one_cases((3, 4), (3, 4), **noticed))
@@ -499,7 +484,6 @@ export const all = (): string[] => seen;
 
 
 def test_a_case_that_needs_another_test_cannot_detect_a_change(tmp_path, capsys):
-    """Alone it fails with and without a change, so its failure under one says nothing."""
     first = 'import { add, all } from "../src/unit";\n\ntest("starts", () => { add("a", 1); });\n'
     project = one_project(tmp_path, ORDERED, first, 'add("b", 1); expect(all()).toEqual(["a", "b"]);', "")
     write(
@@ -706,7 +690,6 @@ def test_a_reexported_namespace_keeps_its_module_measurable(tmp_path, capsys):
     ],
 )
 def test_a_test_without_a_body_and_result_of_its_own_stops_the_check(tmp_path, capsys, before, message):
-    """An untagged one stops it too, since its work can run in the body of a tagged one."""
     project = done_project(tmp_path)
     project.edit(UNIT, "// [utest", f"{before}\n// [utest")
     project.script(*one_cases((1, 2), (1, 2)))
@@ -842,7 +825,6 @@ def test_an_assertion_that_production_javascript_throws_is_a_runtime_error(tmp_p
         "export function work(due: number, paid: number): number {\n  guard(paid <= due);\n  return 1;\n}\n"
     )
     project = one_project(tmp_path, source, IMPORT, "work(5, 5);", "work(5, 5);")
-    # A binding cannot load JavaScript, so the scenario runs other code.
     write(project.root, "src/one.ts", "export function one(): number {\n  return 1;\n}\n")
     step = '["the work is done", () => { expect(one()).toBe(1); }]'
     write(project.root, STEPS, f'import {{ one }} from "../src/one";\n{ROW}, [\n  {step},\n]);\n')
@@ -858,7 +840,7 @@ def test_an_assertion_that_production_javascript_throws_is_a_runtime_error(tmp_p
 
 @real_only
 def test_an_assertion_that_production_code_throws_after_an_await_point_is_a_runtime_error(tmp_path, capsys):
-    """Its stack has no frame of the project, so only the matcher or the operator could show that a test threw it."""
+    """The stack of an assertion that throws after an await point has no frame of the project."""
     source = (
         'import assert from "node:assert";\n\n'
         "export function work(due: number, paid: number): Promise<void> {\n"
@@ -934,7 +916,6 @@ def test_a_production_function_named_fit_is_not_jests_test(tmp_path, capsys, bod
 
 
 def observe(project, capsys, monkeypatch):
-    """Run the supervisor's private check and return its facts, with each planned case beside its outcome."""
     monkeypatch.setenv("PATH", project.search_path())
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     monkeypatch.chdir(project.root)
@@ -986,7 +967,6 @@ def test_the_supervisor_observes_a_survivor_beside_other_detections(tmp_path, ca
 
 
 def test_an_incomplete_owner_outranks_an_earlier_detection(tmp_path, capsys):
-    """The first owner's change is detected before the run for the second owner gives no result."""
     project = cart_project(tmp_path)
     cases = project.cases
     previous = project.check(capsys)

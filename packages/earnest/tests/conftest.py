@@ -1,5 +1,3 @@
-"""Shared fixtures: fixture projects copied into tmp_path, and the steps that several features use."""
-
 import json
 import os
 import re
@@ -19,7 +17,7 @@ from earnest.adapters import typescript
 from tests.sarif import located, rows, run_earnest, sarif_run, write_all
 
 
-collect_ignore = ["fixtures"]  # fixture projects are data, and their tests are not this package's
+collect_ignore = ["fixtures"]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -28,8 +26,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def no_signal_beyond_a_child() -> Iterator[None]:
     """Refuse a signal to anything but one process or group above 1, whatever a mutant or a mock makes of the number.
 
-    A mock's `pid` counts as 1, the group of init, so a stop of a mock process can restart the machine. The patch is not
-    the test's own `monkeypatch`, which a test can undo.
+    A mock's `pid` converts to 1, the group of init, so a signal there can restart the machine. A test can undo its own
+    `monkeypatch`, not this patch.
     """
 
     def guard(send: Callable[[int, int], None]) -> Callable[[int, int], None]:
@@ -49,42 +47,35 @@ def no_signal_beyond_a_child() -> Iterator[None]:
 
 @pytest.fixture(scope="session", autouse=True)
 def no_mutmut_statistics_in_a_child() -> Iterator[None]:
-    """Keep mutmut's statistics mode out of the test runs that Earnest starts.
+    """In mutmut's statistics mode a changed function reads mutmut's settings, so a child without them fails.
 
-    That mode lists the functions that each test uses, which a child cannot add to. A changed function reads mutmut's
-    settings in it, and a small project has none, so the run would fail. Any other value still reaches the child: a
-    mutant can be detected there. The fixture lasts one session, since mutmut runs several in one process.
+    mutmut runs several pytest sessions in one process.
     """
     with pytest.MonkeyPatch.context() as patch:
         if os.environ.get("MUTANT_UNDER_TEST") == "stats":
-            patch.setattr(evidence, "_INHERITED", (*evidence._INHERITED, "MUTANT_UNDER_TEST"))
+            prefixes = (*evidence._OUTER_TEST_RUN_PREFIXES, "MUTANT_UNDER_TEST")
+            patch.setattr(evidence, "_OUTER_TEST_RUN_PREFIXES", prefixes)
         yield
 
 
-_TURNS = 100_000  # that one call of a reader's function may take in its loops: the linked tests need under 3,000
-_TURN_TOOL = 4  # in `sys.monitoring`: coverage, debuggers, profilers and optimizers have other numbers
-_turns: Counter[int] = Counter()  # by the `id` of the code object, whose own hash reads all of it
+_MAX_TURNS_PER_CALL = 100_000
+_TURN_TOOL = 4  # `sys.monitoring` reserves other numbers for debuggers, coverage, profilers and optimizers
+_turns_by_code_id: Counter[int] = Counter()  # a code object's own hash reads all of it
 
 
 def _count_turn(code: CodeType, at: int, to: int) -> object:
-    """Fail the test in the very loop that takes too many turns. A jump forward ends no turn, so ignore it for good."""
     if to > at:
         return sys.monitoring.DISABLE
-    _turns[id(code)] += 1
-    if _turns[id(code)] > _TURNS:
-        pytest.fail(f"a loop in `{code.co_name}` does not end: it took more than {_TURNS} turns")
+    _turns_by_code_id[id(code)] += 1
+    if _turns_by_code_id[id(code)] > _MAX_TURNS_PER_CALL:
+        pytest.fail(f"a loop in `{code.co_name}` does not end: it took more than {_MAX_TURNS_PER_CALL} turns")
     return None
 
 
 @pytest.fixture(scope="session", autouse=True)
 def no_endless_loop_in_a_reader() -> Iterator[None]:
-    """Count the loop turns of the TypeScript and the spec reader, which move their position by hand.
-
-    A changed reader can stand still for good. mutmut would stop such a test at its time limit, which proves no
-    detection. The number of turns depends neither on the machine nor on its load. A child process counts none.
-    """
     monitoring, events = sys.monitoring, sys.monitoring.events
-    calls = {events.JUMP: _count_turn, events.PY_START: lambda code, _: _turns.pop(id(code), None)}
+    calls = {events.JUMP: _count_turn, events.PY_START: lambda code, _: _turns_by_code_id.pop(id(code), None)}
     monitoring.use_tool_id(_TURN_TOOL, "earnest-tests")
     for event, call in calls.items():
         monitoring.register_callback(_TURN_TOOL, event, call)
@@ -99,7 +90,6 @@ def no_endless_loop_in_a_reader() -> Iterator[None]:
 
 
 def verdicts_file(name, file="judge-verdicts.json"):
-    """Return the path of a fixture's canned-verdicts file."""
     return FIXTURES / name / file
 
 
@@ -108,7 +98,6 @@ def stub_judge(monkeypatch, name):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{verdicts_file(name)}")
 
 
-# The paths a fixture keeps beside its project: the overlays laid over a copy, and the canned verdicts.
 _BESIDE = (
     "override",
     "evidence",
@@ -120,8 +109,6 @@ _BYTECODE = ("__pycache__", "*.pyc")
 
 @pytest.fixture
 def fixture_repo(tmp_path: Path) -> Callable[[str], Path]:
-    """Return a builder that copies tests/fixtures/<name>, less its overlays and canned verdicts, into tmp_path."""
-
     def build(name: str) -> Path:
         ignore = shutil.ignore_patterns(*_BESIDE, *_BYTECODE)
         return Path(shutil.copytree(FIXTURES / name, tmp_path / name, ignore=ignore))
@@ -131,8 +118,6 @@ def fixture_repo(tmp_path: Path) -> Callable[[str], Path]:
 
 @pytest.fixture
 def files_repo(tmp_path: Path) -> Callable[[dict[str, str]], Path]:
-    """Return a builder that writes the given files into tmp_path / "repo"."""
-
     def build(files: dict[str, str]) -> Path:
         return write_all(tmp_path / "repo", files)
 
@@ -140,12 +125,10 @@ def files_repo(tmp_path: Path) -> Callable[[dict[str, str]], Path]:
 
 
 def lay_over(repo: Path, name: str, overlay: str) -> Path:
-    """Copy a fixture's overlay over repo's files, and return repo."""
     shutil.copytree(FIXTURES / name / overlay, repo, ignore=shutil.ignore_patterns(*_BYTECODE), dirs_exist_ok=True)
     return repo
 
 
-# One author and date for every commit; GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM keep the user's Git configuration out.
 _GIT_FIXED = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -159,29 +142,25 @@ _GIT_FIXED = {
 
 
 def git(repo: Path, *args: str) -> str:
-    """Run git with args in repo, with no inherited GIT_* variable and no user configuration, and return its stdout."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | _GIT_FIXED
     return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True, check=True).stdout
 
 
 def commit_all(repo: Path) -> Path:
-    """Make repo a new Git repository with all its files in one commit, and return repo."""
     git(repo, "init")
     git(repo, "add", "--all")
     git(repo, "commit", "--message", "fixture")
     return repo
 
 
-# An ID tag such as `@earnest-scn-3` names a scenario in its spec; it is no pytest marker.
 _ID_TAG = re.compile(r"[a-z][a-z0-9-]*-(?:req|scn)-\d+")
 
 
 def pytest_bdd_apply_tag(tag, function):
-    """Take the ID tags as names only, so that pytest-bdd makes no unknown marker for them; the other tags are its own."""
+    """pytest-bdd makes a marker of each tag, and an unknown one warns. `None` leaves a tag to pytest-bdd."""
     return True if _ID_TAG.fullmatch(tag) else None
 
 
-# What each column of a findings table reads from a SARIF result.
 _COLUMNS = {
     "rule": lambda result: result["ruleId"],
     "file": lambda result: located(result)[0],
@@ -191,12 +170,10 @@ _COLUMNS = {
 
 
 def location_cell(location):
-    """Return a SARIF physical location as a `location` cell reads it: `<file>:<line>`."""
     return f"{location['artifactLocation']['uri']}:{location['region']['startLine']}"
 
 
 def _cell(column, text):
-    """Return a table cell as the column reads it: a line as a number."""
     return int(text) if column == "line" else text
 
 
@@ -227,7 +204,6 @@ def agent_runs_lint(repo):
 @when("the agent runs earnest check in the top folder", target_fixture="run")
 @when("the agent runs earnest check on the project with hooks", target_fixture="run")
 def agent_runs_check_offline(repo, monkeypatch):
-    """Run the check with the stub judge of the project's own stub.json."""
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     return run_earnest(repo, "check")
 

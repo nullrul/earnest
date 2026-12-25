@@ -1,5 +1,3 @@
-"""The exact error, line and name that a selected change gets for each edit that cannot be applied."""
-
 import pytest
 
 from earnest import specs
@@ -100,7 +98,7 @@ def test_an_edit_that_cannot_be_applied_names_its_line_its_heading_and_its_repai
     assert _problems(found) == _at((line, subject, fix))
 
 
-# A capital sharp s and a small one differ in case alone, though upper-casing keeps them apart.
+# str.upper keeps U+1E9E and U+00DF apart, str.casefold does not
 def test_a_heading_that_differs_in_the_case_of_a_sharp_s_cannot_be_added(files_repo):
     found = _preview(files_repo, section("ADDED", item(3, "MA\u1e9e")), item(1, "Ma\u00df"))
     assert found.invalid
@@ -140,7 +138,7 @@ def test_a_changed_id_that_does_not_parse_is_reported_at_its_own_line(files_repo
     found = _preview(files_repo, section("MODIFIED", revised), item(1))
     fix = "restore the original ID `shop-req-1` on the first line under the heading"
     assert [each for each in _problems(found) if each[0] == "delta"] == _at((5, "shop-req-1", fix))
-    assert not found.near_misses  # the restore error stands for the line, with no second finding beside it
+    assert not found.near_misses
 
 
 # [utest->earnest-req-39]
@@ -176,7 +174,6 @@ def test_a_renamed_requirement_keeps_its_findings_under_its_new_heading_as_after
     ]
 
 
-# No requirement asks for these two errors. The tag is for the repair that every finding names.
 # [utest->earnest-req-15]
 @pytest.mark.parametrize(
     ("change", "second", "line", "fix"),

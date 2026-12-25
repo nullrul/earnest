@@ -47,8 +47,6 @@ jobs:
       # A linked test that runs no implementation code leaves its requirement untraced in `earnest check`
       - run: uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage
 
-  # The tests that need the real tools: every Jest module with the root packages, the capacity proof with Lean 4.19.0,
-  # and the proof folders with Lean 4.37.0 and bubblewrap. The last two each need their own release
   test-real-tools:
     needs: lint-python
     runs-on: ubuntu-latest

@@ -1,5 +1,3 @@
-"""Tests for earnest.adapters.gherkin: the cases that a feature file holds, and the steps of each."""
-
 import random
 
 import pytest
@@ -12,13 +10,11 @@ from earnest.specs import Specs
 
 
 def cases(text):
-    """Return the title of each scenario with the title and steps of each of its examples."""
     found = gherkin.scan("a.feature", text).scenarios
     return [(case.title, [(row.title, row.steps) for row in case.examples]) for case in found]
 
 
 def errors(text):
-    """Return the line, rule, level and subject of each finding that the file itself causes."""
     findings = structural.check(build_index(Specs(), [gherkin.scan("a.feature", text)]))
     return [(f.line, f.rule, f.level, f.subject) for f in findings if f.rule == "earnest/unread-feature"]
 
@@ -72,7 +68,6 @@ def test_a_scenario_with_a_table_gives_a_case_for_each_row():
 
 
 def both_renderings(tmp_path, text):
-    """Return the title and steps of each row, as Earnest renders them and as pytest-bdd itself does."""
     (tmp_path / "a.feature").write_text(text, encoding="utf-8")
     feature = FeatureParser(str(tmp_path), "a.feature").parse()
     theirs = [
@@ -85,7 +80,7 @@ def both_renderings(tmp_path, text):
     return [(row.title, row.steps) for row in ours], theirs
 
 
-# Backslashes of the step text, of a Background and of a rule stay as they are: only those of a cell are doubled.
+# pytest-bdd doubles the backslashes of a table cell, and of no other text
 AWKWARD = r"""Feature: F
   Background:
     Given a \d <side>
@@ -127,7 +122,6 @@ CELLS = [
 
 
 def awkward(cells):
-    """Return the outline with one row for each pair of a `side` and an `other` cell."""
     rows = "".join(f"        | {n} | {side} | {other} |\n" for n, (side, other) in enumerate(cells))
     return AWKWARD + rows
 
@@ -173,8 +167,6 @@ def test_earnest_scenario_expects_each_cell_as_the_table_writes_it(cell, value):
 # [utest->earnest-req-185]
 @pytest.mark.parametrize(
     "steps",
-    # Both rows have the cells `x\` and `\x`. pytest-bdd renders the two as `\\x\\` around two backslashes of the step,
-    # and earnestScenario expects `\x\` of both around one. The other runner would tell them apart.
     [r"<side>\\<other>", r"<side>\<other>"],
     ids=["alike-in-pytest-bdd", "alike-in-jest"],
 )

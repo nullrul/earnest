@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Tests for pre-pr-gate.sh. Run: bash .claude/hooks/test-pre-pr-gate.sh
 set -u
-# Isolate fixtures from the user's git config (gpgsign, hooksPath, ...).
+# The user's git config (gpgsign, hooksPath) would reach the fixtures.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 gate="$(cd "$(dirname "$0")" && pwd)/pre-pr-gate.sh"
 t=$(mktemp -d "${TMPDIR:-/tmp}/prgate.XXXXXX"); trap 'rm -rf "$t"' EXIT
@@ -14,7 +13,6 @@ mkdir "$plain"
 fresh() { git -C "$1" rev-parse HEAD > "$(git -C "$1" rev-parse --absolute-git-dir)/pre-pr-review"; }
 stale() { echo stale > "$(git -C "$1" rev-parse --absolute-git-dir)/pre-pr-review"; }
 fail=0
-# check NAME EXPECTED_RC JSON
 check() {
   CLAUDE_PROJECT_DIR=$main bash "$gate" <<<"$3" >/dev/null 2>&1; rc=$?
   if [ "$rc" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1 (rc=$rc want $2)"; fail=1; fi
@@ -34,7 +32,6 @@ check "cd stale after gh (stricter)"  2 "$(j "gh pr create && cd $wt" "$main")"
 check "gh api POST pulls, cd stale"   2 "$(j "cd $wt && gh api repos/o/r/pulls -X POST" "$main")"
 check "cd \"\$VAR\" blocks"           2 "$(j "cd \"\$WT\" && gh pr create" "$main")"
 check "cd non-repo blocks"            2 "$(j "cd $plain && gh pr create" "$main")"
-# $main/b fresh, $main/sub/b stale: the gate must not resolve b against $main.
 for r in b sub/b; do git init -q "$main/$r" && g -C "$main/$r" commit -q --allow-empty -m x; done
 fresh "$main/b"; stale "$main/sub/b"
 check "chained relative cd blocks"    2 "$(j "cd sub && cd b && gh pr create" "$main")"

@@ -1,5 +1,3 @@
-"""The judge's inputs: the selector, the file of canned answers, and the confirmed marks that lint shows."""
-
 import hashlib
 import json
 from unittest.mock import patch
@@ -30,18 +28,15 @@ PASSING = {"implemented": answer(), "tested": answer(file="tests/a.py")}
 
 
 def canned(folder, entry, name="verdicts.json"):
-    """Write a file of canned answers about one requirement and return its path."""
     path = folder / name
     path.write_text(json.dumps({REQ: entry}), encoding="utf-8")
     return path
 
 
 def loaded(folder, entry, name="verdicts.json"):
-    """Load the stub model of those answers."""
     return judge.load_model(f"stub:{canned(folder, entry, name)}")
 
 
-# No requirement says that a malformed file of canned answers stops the check, so these carry no tag.
 @pytest.mark.parametrize(
     "entry",
     [
@@ -113,7 +108,6 @@ def test_the_answer_of_the_file_to_the_change_question_decides_the_verdict_quest
 
 
 def settled_mark(root):
-    """Mark MUTANT and settle it with a stub file that answers everything; return the index, the model and the result."""
     mark = f"Equivalent: {REQ} at {MUTANT.fingerprint}, both branches return ten"
     write(root, SPEC, HEAD + requirement(statement=f"The system SHALL work.\n\n{mark}\n"))
     write(root, "src/limit.py", SOURCE)

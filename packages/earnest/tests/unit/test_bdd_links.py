@@ -1,5 +1,3 @@
-"""Join real OpenSpec scenarios and Gherkin claims before deciding their owners' trace levels."""
-
 import pytest
 
 from earnest import adapters, specs, structural
@@ -158,15 +156,15 @@ def test_an_invalid_claim_keeps_an_unrelated_same_title_gap_pending(tmp_path, ta
 def test_a_same_title_repair_suggests_only_an_unclaimed_id(tmp_path, tag, rule, *, claimed):
     _orders(tmp_path)
     title = "Count 1 works"
-    extra = "tests/extra.feature"  # The invalid case sorts before the valid one.
+    sorts_first = "tests/extra.feature"
     tag_line = f"  @{tag}\n" if tag else ""
-    write(tmp_path, extra, f"Feature: Orders\n\n{tag_line}  Scenario: {title}\n    Then the count is one\n")
+    write(tmp_path, sorts_first, f"Feature: Orders\n\n{tag_line}  Scenario: {title}\n    Then the count is one\n")
     if claimed:
         pair(tmp_path, "shop-scn-1", title)
 
     index = _index(tmp_path)
-    invalid = (extra, 3, rule, "error", tag or title)
-    (finding,) = [issue for issue in structural.check(index) if issue.path == extra]
+    invalid = (sorts_first, 3, rule, "error", tag or title)
+    (finding,) = [issue for issue in structural.check(index) if issue.path == sorts_first]
     if claimed:
         assert _locations(index) == [invalid]
         assert structural.traced(index) == {"shop-req-1": "traced"}

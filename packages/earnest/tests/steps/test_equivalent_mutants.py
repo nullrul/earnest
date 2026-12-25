@@ -1,5 +1,3 @@
-"""Mark a real surviving mutant in a disposable project, with the offline stub or an isolated fake Claude Code."""
-
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
@@ -42,7 +40,6 @@ def level(found):
 
 
 def survivor(found):
-    """Return the text of the only error, which must be at the comparison."""
     row = only(found, "earnest/evidence-failed")
     assert located(row) == (CODE, LINE)
     assert found.returncode == 1, found.stderr
@@ -214,7 +211,7 @@ def fake_asked(found, state):
 @when("the agent returns to the stub and adds a function elsewhere in the file", target_fixture="found")
 def back(repo, state):
     again = run(repo)
-    assert len(again.asked) == 1  # Claude Code's answer does not serve the stub either
+    assert len(again.asked) == 1
     assert again.returncode == 0
     write(repo, CODE, SOURCE + OTHER)
     return run(repo)

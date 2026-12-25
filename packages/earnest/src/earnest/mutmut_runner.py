@@ -1,8 +1,3 @@
-"""Run mutmut on chosen mutants. A catch counts only from tests of one requirement that pass without a mutant.
-
-`evidence` starts a private copy of this file from outside the project, so the file imports nothing of Earnest.
-"""
-
 from __future__ import annotations
 
 import importlib
@@ -19,129 +14,93 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-_NO_TESTS = 33  # mutmut's own code of a mutant that no test reaches
-# A search runs many tests, so its own limit could outlast `evidence.RUN_TIMEOUT`, which stops the whole check.
-_SEARCH_WALL = 600
+_NO_TESTS = 33  # mutmut's exit code for a mutant that no test reaches
+_SEARCH_SECONDS_BELOW_RUN_TIMEOUT = 600
 
 
 def _size(file: Path) -> int:
-    """Say how much a file holds that grows as the runs write to it, and nothing before the first write."""
     return file.stat().st_size if file.exists() else 0
 
 
-class _Checked:
-    """Run the tests of the mutants also on the unchanged code: right before and right after those with the same tests.
-
-    Else a test that needs another one, or that an earlier run disturbed, would fail for every mutant. Only a `search`
-    goes without, and nothing counts as detected from it. The tests of a requirement must pass there, or the run ends
-    with an error. A test that runs `alone` and does not pass there only loses its catches.
-    """
-
-    def __init__(self, mutmut: Any, runner: Any, folder: Path) -> None:  # noqa: ANN401 - mutmut's own, or a stand-in
-        """Keep mutmut's module, its runner and the folder of the plugin."""
+class _BaselineCheckedRunner:
+    def __init__(self, mutmut: Any, runner: Any, folder: Path) -> None:  # noqa: ANN401 - mutmut's own
         self._mutmut, self._runner, self._folder = mutmut, runner, folder
         self._tests: tuple[str, ...] = ()
-        self._tried = 0  # mutants since the first check of the current tests
+        self._mutants_since_baseline = 0
 
-    def fault(self, tests: tuple[str, ...]) -> str:
-        """Make these the current tests: with other ones than before, check the earlier ones again, and then these.
-
-        Say why these do not pass on the unchanged code, or nothing.
-        """
+    def switch_to(self, tests: tuple[str, ...]) -> str:
         if tests == self._tests:
             return ""
-        self.finish()
-        fault = self._unchanged(tests, "before their first mutant")
+        self.close_batch()
+        fault = self._baseline_fault(tests, "before their first mutant")
         if not fault:
-            self._tests, self._tried = tests, 0
+            self._tests, self._mutants_since_baseline = tests, 0
         return fault
 
     def attempt(self, name: str, tests: tuple[str, ...]) -> tuple[int, bool]:
-        """Try a mutant with tests that pass on the unchanged code.
-
-        Return the exit code and whether the plugin saw a test fail in this very run.
-        """
-        if fault := self.fault(tests):
+        if fault := self.switch_to(tests):
             sys.exit(fault)
-        self._tried += 1
-        result, rows = self._watch(name, tests, "failures")
-        return result.exit_code, f"{self._folder.name} {name}" in rows
+        self._mutants_since_baseline += 1
+        result, rows = self._run_and_read_new_rows(name, tests, "failures")
+        saw_a_test_fail = f"{self._folder.name} {name}" in rows
+        return result.exit_code, saw_a_test_fail
 
-    def search(self, name: str, tests: tuple[str, ...]) -> tuple[int, str]:
-        """Run tests on a mutant once, only to learn which one to try alone, or that the mutant survives them all.
-
-        Return the exit code and the test that failed, if the plugin saw one in this very run.
-        """
-        self.finish()  # no other run comes between the last mutant of the earlier tests and their check
-        result, rows = self._watch(name, tests, "failed_tests", _SEARCH_WALL)
-        (self._folder / "finished").touch()  # progress for `evidence`, also when the limit stopped it inside a test
+    def search_without_baseline(self, name: str, tests: tuple[str, ...]) -> tuple[int, str]:
+        self.close_batch()
+        result, rows = self._run_and_read_new_rows(name, tests, "failed_tests", _SEARCH_SECONDS_BELOW_RUN_TIMEOUT)
+        progress_marker = self._folder / "finished"
+        progress_marker.touch()
         failed = next((test for mutant, test in map(json.loads, filter(None, rows)) if mutant == name), "")
         return result.exit_code, failed
 
-    def alone(self, names: Sequence[str], test: str) -> dict[str, tuple[int, bool]]:
-        """Try mutants with one test, as one unit between runs on the unchanged code.
-
-        Return what `attempt` does for each, or nothing at all if the test does not pass there before or after them.
-        """
-        if self.fault((test,)):
+    def attempt_with_one_test(self, names: Sequence[str], test: str) -> dict[str, tuple[int, bool]]:
+        if self.switch_to((test,)):
             return {}
         found = {name: self.attempt(name, (test,)) for name in names}
-        return {} if self._close() else found
+        return {} if self._close_batch_fault() else found
 
-    def finish(self) -> None:
-        """Check the current tests after their last mutant, and end the run if they do not pass."""
-        if fault := self._close():
+    def close_batch(self) -> None:
+        if fault := self._close_batch_fault():
             sys.exit(fault)
 
-    def _close(self) -> str:
-        """Check the current tests after their last mutant, before anything else can clean up behind them.
-
-        A test that fails every second time fails for a single mutant and passes the next check, so that takes two.
-        Return why they did not pass, or nothing.
-        """
+    def _close_batch_fault(self) -> str:
         tests, self._tests = self._tests, ()
-        for _ in range((2 if self._tried == 1 else 1) if tests else 0):
-            if fault := self._unchanged(tests, "after their last mutant"):
+        checks_to_expose_an_alternating_test = 2 if self._mutants_since_baseline == 1 else 1
+        for _ in range(checks_to_expose_an_alternating_test if tests else 0):
+            if fault := self._baseline_fault(tests, "after their last mutant"):
                 return fault
         return ""
 
-    def seconds(self, tests: Sequence[str]) -> float:
-        """Return how long these tests took without a mutant. Sorted tests give the same sum each time."""
+    def baseline_seconds(self, tests: Sequence[str]) -> float:
         durations: Mapping[str, float] = self._mutmut.state().duration_by_test
         return sum(durations[test] for test in tests)
 
-    def _watch(self, name: str, tests: tuple[str, ...], log: str, wall: float = inf) -> tuple[Any, list[str]]:
-        """Run tests with mutmut's own limits, at most wall seconds, and wait: no two runs of one worker overlap.
-
-        Return mutmut's result with the rows that the plugin added to a file in this very run.
-        """
-        file = self._folder / log
-        before = _size(file)
+    def _run_and_read_new_rows(
+        self, name: str, tests: tuple[str, ...], log_name: str, max_wall_seconds: float = inf
+    ) -> tuple[Any, list[str]]:
+        file = self._folder / log_name
+        size_before = _size(file)
         limits = self._mutmut.config()
-        # mutmut allows (estimate + constant) * multiplier seconds of wall time, and here twice that of CPU time
-        seconds = min(self.seconds(tests), wall / limits.timeout_multiplier - limits.timeout_constant)
-        cpu = ceil((seconds + limits.timeout_constant) * limits.timeout_multiplier * 2)
+        # mutmut allows (estimate + timeout_constant) * timeout_multiplier seconds of wall time
+        estimate = min(
+            self.baseline_seconds(tests), max_wall_seconds / limits.timeout_multiplier - limits.timeout_constant
+        )
+        cpu_limit = ceil((estimate + limits.timeout_constant) * limits.timeout_multiplier * 2)
         # mutmut sorts by time, and leaves equally fast tests in the order that it gets
-        self._runner.submit(name, list(tests), cpu, seconds)
+        self._runner.submit(name, list(tests), cpu_limit, estimate)
         result = self._runner.wait_for_result()
         if not file.exists():
             return result, []
         with file.open("rb") as rows:
-            rows.seek(before)
+            rows.seek(size_before)
             return result, rows.read().decode(errors="replace").split("\n")
 
-    def _unchanged(self, tests: tuple[str, ...], when: str) -> str:
-        """Run the tests exactly as for a mutant: forked from the same process, in the same order.
-
-        The plugin says whether all of them passed. The exit code also covers what pytest does after them, which
-        detects nothing. Return why they did not pass, or nothing.
-        """
-        passes = self._folder / "unchanged"
-        before = _size(passes)
-        result, rows = self._watch("", tests, "failures")
-        if _size(passes) > before:
+    def _baseline_fault(self, tests: tuple[str, ...], when: str) -> str:
+        passed_log = self._folder / "unchanged"
+        size_before = _size(passed_log)
+        result, rows = self._run_and_read_new_rows("", tests, "failures")
+        if _size(passed_log) > size_before:
             return ""
-        # A run without a mutant leaves the name of each test that failed.
         failed = next(
             (test for test in (row.partition(" ")[2] for row in rows) if "::" in test), "a run of the linked tests"
         )
@@ -153,157 +112,130 @@ class _Checked:
 
 
 class _Campaign:
-    """Count a mutant as caught only when tests of one requirement, run without any other, catch it.
-
-    So each catch is that requirement's own. One run of all tests that reach a mutant first finds the test to run alone,
-    or shows that the mutant survives: that takes far less time than a run for one requirement after the other.
-    """
-
     def __init__(self, mutmut: Any, runner: Any, order: Mapping[str, Any], wanted: Sequence[tuple[Any, str]]) -> None:  # noqa: ANN401
-        """Take over the order and the mutants, each with the object that holds the results of its file."""
         self._mutmut, self._order = mutmut, order
         self._folder, self._shared = Path(order["folder"]), Path(order["shared"])
-        self._checked = _Checked(mutmut, runner, self._folder)
+        self._checked = _BaselineCheckedRunner(mutmut, runner, self._folder)
         self._wanted = wanted
-        self._owners: dict[str, list[str]] = {}  # the requirements of each test
-        self._done: set[tuple[str, str]] = set()  # the mutants that a requirement's tests have tried
+        self._linked_by_test: dict[str, list[str]] = {}
+        self._done: set[tuple[str, str]] = set()
 
     def run(self) -> None:
-        """Try all mutants, then look for what each requirement's own tests catch, and check the last tests again."""
-        families: dict[tuple[str, ...], list[tuple[Any, str]]] = {}
+        mutants_by_tests: dict[tuple[str, ...], list[tuple[Any, str]]] = {}
         for file, name in self._wanted:
-            families.setdefault(self._reaching(name), []).append((file, name))
-        for tests in sorted(families, key=lambda each: (self._checked.seconds(each), each)):
-            self._family(self._groups(tests), families[tests])
+            mutants_by_tests.setdefault(self._reaching(name), []).append((file, name))
+        for tests in sorted(mutants_by_tests, key=lambda each: (self._checked.baseline_seconds(each), each)):
+            self._try_mutants_with_same_tests(self._groups(tests), mutants_by_tests[tests])
         for req in self._order["tests"]:
-            self._own(req)
-        self._checked.finish()
+            self._find_own_catch(req)
+        self._checked.close_batch()
 
-    def _family(self, groups: Sequence[tuple[tuple[str, ...], list[str]]], waiting: Sequence[tuple[Any, str]]) -> None:
-        """Try the mutants that the same tests reach. The fastest requirement goes first, on all of them."""
+    def _try_mutants_with_same_tests(
+        self, groups: Sequence[tuple[tuple[str, ...], list[str]]], waiting: Sequence[tuple[Any, str]]
+    ) -> None:
         if not groups:
             for file, name in waiting:
                 self._save(file, name, _NO_TESTS)
         everything = tuple(sorted({test for each, _ in groups for test in each}))
-        searched = len(everything) > 1
-        if searched:
-            waiting = self._search(everything, groups, waiting)
+        searched_without_result = len(everything) > 1
+        if searched_without_result:
+            waiting = self._search_then_confirm(everything, groups, waiting)
         for at, (tests, reqs) in enumerate(groups, 1):
             left = []
             for file, name in waiting:
-                # A search gives no result, so no mutant that it ran is left out: each still gets one.
-                if not searched and self._left_out(name):
+                if not searched_without_result and self._leaves_out(name):
                     continue
-                code = self._try(name, tests, reqs)
+                code = self._attempt(name, tests, reqs)
                 if code in self._order["surviving"] and at < len(groups):
                     left.append((file, name))
                 else:
                     self._save(file, name, code)
             waiting = left
 
-    def _search(
+    def _search_then_confirm(
         self,
         tests: tuple[str, ...],
         groups: Sequence[tuple[tuple[str, ...], list[str]]],
         waiting: Sequence[tuple[Any, str]],
     ) -> list[tuple[Any, str]]:
-        """Run all tests of a family on each mutant at once, then the one that failed alone.
-
-        Return the mutants that neither survived nor were caught so, for the tests of each requirement.
-        """
         reqs = [req for _, each in groups for req in each]
-        found: dict[str, dict[str, Any]] = {}  # the mutants and their files by the test that failed, or "" for none
+        files_by_name_by_failed_test: dict[str, dict[str, Any]] = {}
         for file, name in waiting:
-            if self._left_out(name):
+            if self._leaves_out(name):
                 continue
-            code, test = self._find(name, tests, reqs)
+            code, failed_test = self._search_for_failed_test(name, tests, reqs)
             if code in self._order["surviving"]:
                 self._save(file, name, code)
             else:
-                found.setdefault(test, {})[name] = file
+                files_by_name_by_failed_test.setdefault(failed_test, {})[name] = file
         left = []
-        for test, mutants in found.items():
-            caught = self._confirm(list(mutants), test)
+        for failed_test, files_by_name in files_by_name_by_failed_test.items():
+            caught = self._confirm_alone(list(files_by_name), failed_test)
             for name, code in caught.items():
-                self._save(mutants[name], name, code)
-            left += [(file, name) for name, file in mutants.items() if name not in caught]
+                self._save(files_by_name[name], name, code)
+            left += [(file, name) for name, file in files_by_name.items() if name not in caught]
         return left
 
-    def _find(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, str]:
-        """Search the tests of these requirements on a mutant, and note a survivor as tried by each of them.
-
-        Return the exit code and the failed test of a run that ended as a detection.
-        """
-        code, test = self._checked.search(name, tests)
+    def _search_for_failed_test(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, str]:
+        code, failed_test = self._checked.search_without_baseline(name, tests)
         if code in self._order["surviving"]:
             self._record(name, reqs, code)
-        return code, test if code in self._order["killed"] and test in tests else ""
+        return code, failed_test if code in self._order["killed"] and failed_test in tests else ""
 
-    def _confirm(self, names: Sequence[str], test: str) -> dict[str, int]:
-        """Try mutants with the one test that a search found for them, if any. Note and return only the detections."""
+    def _confirm_alone(self, names: Sequence[str], test: str) -> dict[str, int]:
         caught = {}
-        for name, (code, failed) in (self._checked.alone(names, test) if test else {}).items():
+        for name, (code, failed) in (self._checked.attempt_with_one_test(names, test) if test else {}).items():
             if failed and code in self._order["killed"]:
-                self._record(name, self._requirements(test), code)
+                self._record(name, self._linked_requirements(test), code)
                 caught[name] = code
         return caught
 
-    def _own(self, req: str) -> None:
-        """Try caught mutants of a requirement's own lines with its own tests, until they catch one.
-
-        A survivor has failed the requirement already, so this then says nothing new.
-        """
-        places = []
+    def _find_own_catch(self, req: str) -> None:
+        candidates = []
         for file, name in self._wanted:
             caught = file.exit_code_by_key[name] in self._order["killed"]
             if caught and req in self._order["lines"][name] and (name, req) not in self._done:
                 groups = self._groups(self._reaching(name))
                 tests, reqs = next(((tests, reqs) for tests, reqs in groups if req in reqs), ((), [req]))
-                places.append((self._checked.seconds(tests), tests, name, reqs))
-        for _, tests, name, reqs in sorted(places):
+                candidates.append((self._checked.baseline_seconds(tests), tests, name, reqs))
+        for _, tests, name, reqs in sorted(candidates):
             if self._count("caught")[req] or self._count("survivors")[req]:
                 return
             if not tests:
                 self._log(name, reqs, _NO_TESTS)
                 continue
             if len(tests) > 1:
-                code, test = self._find(name, tests, reqs)
-                if code in self._order["surviving"] or self._confirm([name], test):
+                code, failed_test = self._search_for_failed_test(name, tests, reqs)
+                if code in self._order["surviving"] or self._confirm_alone([name], failed_test):
                     continue
-            self._try(name, tests, reqs)
+            self._attempt(name, tests, reqs)
 
-    def _try(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> int:
-        """Run the tests of these requirements on a mutant. Exit 1 without a failed test proves nothing."""
-        code, failed = self._checked.attempt(name, tests)
-        if code in self._order["killed"]:
-            code = code if failed else self._order["unproven"]
+    def _attempt(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> int:
+        code, saw_a_test_fail = self._checked.attempt(name, tests)
+        if code in self._order["killed"] and not saw_a_test_fail:
+            code = self._order["unproven"]
         self._record(name, reqs, code)
         return code
 
     def _record(self, name: str, reqs: Sequence[str], code: int) -> None:
-        """Note that the tests of these requirements have tried a mutant, and how that ended."""
         self._done.update((name, req) for req in reqs)
         self._log(name, reqs, code)
         if code in self._order["killed"]:
             self._note(self._shared / "caught", [req for req in reqs if req in self._order["lines"][name]])
 
     def _save(self, file: Any, name: str, code: int) -> None:  # noqa: ANN401 - mutmut's own
-        """Give mutmut the final result of a mutant, which it writes at once, and count a survivor for all workers."""
-        result = SimpleNamespace(mutant_name=name, exit_code=code, duration=0)  # mutmut needs one, nobody reads it
+        result = SimpleNamespace(mutant_name=name, exit_code=code, duration=0)  # mutmut requires a duration
         self._mutmut._register_mutant_result(result, {name: file})
         if code in self._order["surviving"]:
             self._note(self._shared / "survivors", self._order["counts"][name])
 
-    def _left_out(self, name: str) -> bool:
-        """Leave out a mutant, and say so, when enough survivors have failed each requirement whose lines hold it.
-
-        A marked mutant is always tried, since the judge needs its result.
-        """
-        lines, limit = self._order["lines"][name], self._order["limit"]
-        if not limit or lines != self._order["counts"][name]:
+    def _leaves_out(self, name: str) -> bool:
+        holding, limit = self._order["lines"][name], self._order["limit"]
+        has_a_mark = holding != self._order["counts"][name]
+        if not limit or has_a_mark:
             return False
         survivors = self._count("survivors")
-        if any(survivors[req] < limit for req in lines):
+        if any(survivors[req] < limit for req in holding):
             return False
         self._note(self._folder / "stopped", [name])
         return True
@@ -312,62 +244,58 @@ class _Campaign:
         return tuple(sorted(self._mutmut.tests_for_mutant_names([name])))
 
     def _groups(self, tests: Sequence[str]) -> list[tuple[tuple[str, ...], list[str]]]:
-        """Split tests by requirement, the fastest first. Requirements with the same tests share one group."""
         own: dict[str, list[str]] = {}
         for test in tests:
-            for req in self._requirements(test):
+            for req in self._linked_requirements(test):
                 own.setdefault(req, []).append(test)
         groups: dict[tuple[str, ...], list[str]] = {}
         for req, each in own.items():
             groups.setdefault(tuple(each), []).append(req)
-        return sorted(groups.items(), key=lambda group: (self._checked.seconds(group[0]), group[0]))
+        return sorted(groups.items(), key=lambda group: (self._checked.baseline_seconds(group[0]), group[0]))
 
-    def _requirements(self, test: str) -> list[str]:
-        """Name the requirements that a test is linked to: by its function, or as an exact example of a scenario."""
-        if test not in self._owners:
+    def _linked_requirements(self, test: str) -> list[str]:
+        if test not in self._linked_by_test:
             path, separator, case = test.partition("::")
             function = path + separator + (case.partition("[")[0] if case.endswith("]") else case)
-            self._owners[test] = [
+            self._linked_by_test[test] = [
                 req
                 for req, linked in self._order["tests"].items()
                 if test in linked["exact"] or function in linked["functions"]
             ]
-        return self._owners[test]
+        return self._linked_by_test[test]
 
     def _log(self, name: str, reqs: Sequence[str], code: int) -> None:
         self._note(self._folder / "tries", [json.dumps([name, reqs, code])])
 
     def _note(self, file: Path, rows: Sequence[str]) -> None:
-        """Append rows with a single write, so that those of parallel workers never mix."""
+        """Append the rows with one unbuffered write, so that those of parallel workers never mix."""
         with file.open("ab", buffering=0) as output:
             output.write("".join(f"{row}\n" for row in rows).encode())
 
     def _count(self, name: str) -> Counter[str]:
-        """Count the rows of each requirement in a file that all workers share."""
         file = self._shared / name
         return Counter(file.read_text(encoding="utf-8").splitlines() if file.exists() else ())
 
 
-def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut's own module, or a test's stand-in
+def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut's own module
     """Try each mutant that order names, or leave out those that can only fail requirements that failed already.
 
-    A requirement has failed once `limit` survivors without a mark lie in its lines. All parallel runs count them in one
-    `shared` folder. `stopped` names each mutant left out, as the one proof that its missing result is the run's doing.
-    Without a `limit` every mutant is tried. `tries` holds each attempt with its requirements and exit code.
-
-    Each mutant runs as `_Campaign` describes, and those with the same tests one after another. `_Checked` says when
-    tests also run on the unchanged code, and what follows when they do not pass there.
-
-    This replaces private functions of mutmut 3.8. One that is missing raises an error before mutmut runs.
+    This replaces private functions of mutmut 3.8.
     """
     collect, create = mutmut.collect_source_file_mutation_data, mutmut.get_mutant_runner
-    _ = mutmut.print_stats, mutmut._register_mutant_result, mutmut.tests_for_mutant_names, mutmut.state, mutmut.config
+    _fail_now_if_missing = (
+        mutmut.print_stats,
+        mutmut._register_mutant_result,
+        mutmut.tests_for_mutant_names,
+        mutmut.state,
+        mutmut.config,
+    )
     wanted: list[tuple[Any, str]] = []
 
-    def collected(*, mutant_names: object) -> tuple[list[object], object]:
+    def take_over_mutants(*, mutant_names: object) -> tuple[list[object], object]:
         found, files = collect(mutant_names=mutant_names)
         wanted[:] = [(file, name) for file, name, _ in found if name in order["lines"]]
-        return [], files  # mutmut has nothing left to try
+        return [], files
 
     def created(workers: int) -> object:
         runner = create(workers)
@@ -380,14 +308,13 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
         runner.signal_work_complete = work
         return runner
 
-    # Not by giving mutmut the names: it would compare each with every mutant, and run the unmutated tests in the
-    # random order of a set instead of the configured one, which tests that depend on each other need.
-    mutmut.collect_source_file_mutation_data = collected
+    # Given mutant names, mutmut compares each with every mutant and runs the unmutated tests in a set's random order
+    mutmut.collect_source_file_mutation_data = take_over_mutants
     mutmut.get_mutant_runner = created
-    mutmut.print_stats = lambda *_, **_options: None  # nobody reads it
-    process = os.getpid()
+    mutmut.print_stats = lambda *_, **_options: None
+    parent = os.getpid()
     mutmut._run((), 1)
-    if os.getpid() != process:  # the fork of a mutant, whose interrupt mutmut took for its own
+    if os.getpid() != parent:  # mutmut took the interrupt of a mutant's fork for its own
         os._exit(2)  # pytest's code for an interrupted run
 
 

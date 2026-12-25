@@ -1,5 +1,3 @@
-"""Which lines of a measured file count: for a case, for a load, as a source and against the saved assessment."""
-
 import warnings
 from dataclasses import asdict
 from pathlib import Path
@@ -35,7 +33,6 @@ def test_a_report_on_a_file_outside_the_project_or_a_case_without_lines_hides_no
     write(tmp_path, "outside.py", "x = 1\n")
     files = {
         "../outside.py": covered([1], [1], {1: [RUN]}),
-        # The first case has a context on no executed line, the second ran one.
         "calc.py": covered([1, 2], [2], {1: ["t.py::test_idle|run"], 2: [RUN]}),
     }
     regions, hits = read(root, files)
@@ -202,12 +199,11 @@ os.sep
 # [utest->earnest-req-51]
 def test_a_measured_statement_ran_by_a_case_or_by_the_load(tmp_path):
     write(tmp_path, "a.py", MEASURED)
-    # Lines 1 and 9 ran before the measurement began, and only the load of line 1 is known. Line 7 ran in a case, so
-    # both definitions around it ran too.
     data = covered([1, 2, 6, 7, 8, 9], [1, 7, 9], {1: [""], 3: [""], 5: [""], 7: [RUN]})
     lines = frozenset({1, 2, 6, 7, 8, 9})
     found = coverage._measured_source(tmp_path / "a.py", "a.py", data, lines)
-    assert found == Source(lines, frozenset({1, 2, 6, 7}))
+    import_os, outer_def, inner_def, inner_body = 1, 2, 6, 7
+    assert found == Source(lines, frozenset({import_os, outer_def, inner_def, inner_body}))
     assert coverage._measured_source(tmp_path / "a.py", "a.py", covered([1], [], {}), lines) == Source(lines)
 
 
@@ -262,8 +258,8 @@ def test_each_production_file_is_read_from_its_report_or_parsed(tmp_path, monkey
     for path, text in files.items():
         write(root, path, text)
         write(copy, path, text)
-    write(root, "zz_left_behind.py", SPEED)  # not in the copy
-    monkeypatch.chdir(root)  # no coverage settings of the project or of the current folder apply, and no file appears
+    write(root, "zz_left_behind.py", SPEED)
+    monkeypatch.chdir(root)  # coverage.py reads settings from the current folder and writes its data there
     result = pytest_runner.RunnerResult((), {"ran.py": covered([1, 2], [1], {1: [""]})}, (), {"listed.py"})
     sources = coverage._python_sources(root, copy, result, {"test_hit.py"})
     assert sources.keys() == {"idle.py", "ran.py", "test_hit.py", "zz_broken.py"}
@@ -322,7 +318,7 @@ def test_each_finding_names_its_file_line_and_cause(tmp_path):
 # [utest->earnest-req-52]
 def test_an_unknown_line_says_why_it_cannot_be_compared(tmp_path):
     write(tmp_path, "a.py", "x = 1\n")
-    sources = {"a.py": Source(frozenset({1}), mixed=frozenset({1}))}
+    sources = {"a.py": Source(frozenset({1}), holds_declaration=frozenset({1}))}
     reason = "the line also holds a declaration, and the main assessment does not tell the two apart"
     findings, comparison = coverage.compare(
         tmp_path, measurement(sources), saved(impl("a.py", 1, "x = 1")), blocked=False

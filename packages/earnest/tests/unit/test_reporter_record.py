@@ -1,5 +1,3 @@
-"""Tests for earnest.reporter: what the log and the summary report, and how the assessment record is read and written."""
-
 import fcntl
 import json
 import os
@@ -20,14 +18,12 @@ NOT_A_RECORD = "the file is not a JSON object with a version"
 
 
 def seed(root, data):
-    """Write data, as JSON unless it is text already, to the record under root, and return the file and its bytes."""
     write(root, reporter.RECORD, data if isinstance(data, str) else json.dumps(data))
     path = root / reporter.RECORD
     return path, path.read_bytes()
 
 
 def scoped(**view):
-    """Return a version 4 record whose one change holds view over the empty slots."""
     return {"version": 4, **EMPTY, "changeScopes": {CHANGE: {**EMPTY, **view}}}
 
 
@@ -167,7 +163,7 @@ def test_an_interrupt_after_the_replacement_leaves_the_migrated_record_whole_and
     with pytest.raises(KeyboardInterrupt):
         reporter.write_record(tmp_path, Record())
     assert record(tmp_path) == {"version": 4, **EMPTY}
-    assert path.stat().st_mode & 0o777 == 0o600  # the record stays private
+    assert path.stat().st_mode & 0o777 == 0o600
     assert list(path.parent.iterdir()) == [path]
 
 
@@ -183,23 +179,23 @@ def test_a_write_locks_only_the_record_folder_itself_even_if_it_is_swapped(tmp_p
         outside.mkdir()
     mkdir = Path.mkdir
 
-    def swap(path, *args, **kwargs):
+    def swap_between_check_and_lock(path, *args, **kwargs):
         mkdir(path, *args, **kwargs)
-        if path == folder:  # after the symlink check, before the lock
+        if path == folder:
             folder.rename(moved)
             if swapped_in == "a file":
                 outside.rename(folder)
             else:
                 folder.symlink_to(outside)
 
-    held = os.open(outside, os.O_RDONLY)
+    lock_on_outsider = os.open(outside, os.O_RDONLY)
     try:
-        fcntl.flock(held, fcntl.LOCK_EX)  # a writer that locked what was swapped in would find it busy
-        monkeypatch.setattr(Path, "mkdir", swap)
+        fcntl.flock(lock_on_outsider, fcntl.LOCK_EX)
+        monkeypatch.setattr(Path, "mkdir", swap_between_check_and_lock)
         with pytest.raises(OSError, match=r"\.earnest") as error:
             reporter.write_record(repo, Record(extra={"n": 1}))
     finally:
-        os.close(held)
+        os.close(lock_on_outsider)
     assert not isinstance(error.value, BlockingIOError)
     assert (moved / "assessment.json").read_bytes() == before
     if swapped_in == "a file":

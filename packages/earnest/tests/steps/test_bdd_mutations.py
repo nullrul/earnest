@@ -1,5 +1,3 @@
-"""Use real mutation runs over code that several requirements share."""
-
 import json
 from shutil import copytree, ignore_patterns
 from unittest.mock import patch
@@ -34,12 +32,11 @@ def branches(files_repo):
     )
 
 
-NEXT = "def count(n):\n    return n + 1\n"  # two mutants: `n - 1` and `n + 2`
+NEXT = "def count(n):\n    return n + 1\n"  # mutmut's mutants: `n - 1` and `n + 2`
 EXACT, HALF, NOTHING = "assert count(1) == 2", "assert count(1) > 1", "assert count(1) is not None"
 
 
 def shared(files_repo, first, second):
-    """Give two requirements one line. Each test text goes into both a unit test and a BDD case, or as a pair."""
     texts = [each if isinstance(each, tuple) else (each, each) for each in (first, second)]
     names = [("First count", "The first count SHALL be one more."), ("Next count", "The next count SHALL be one more.")]
     return counts(files_repo, NEXT, [(*name, *text) for name, text in zip(names, texts, strict=True)])

@@ -1,5 +1,3 @@
-"""Read a feature file with the parser that pytest-bdd uses, and find the individual cases a runner must execute."""
-
 import io
 import re
 from collections.abc import Iterator, Sequence
@@ -13,7 +11,7 @@ from gherkin.token_scanner import TokenScanner
 from earnest.index import ID_ENTRY, BddExample, BddScenario, Line, Problem, Source, UnreadTag
 
 
-type _Node = dict[str, Any]  # one part of the parser's tree
+type _Node = dict[str, Any]
 
 _PARAMETER = re.compile(r"<(.+?)>")  # the pattern of pytest-bdd
 _CLOSED_ROW = re.compile(r"(?:\\.|[^\\])*\|")
@@ -32,7 +30,6 @@ _EXAMPLES_FIX = (
 
 
 def _scenarios(parent: _Node, steps: tuple[str, ...] = ()) -> Iterator[tuple[_Node, tuple[str, ...]]]:
-    """Yield each scenario of a feature or rule, with its steps after those of the backgrounds that apply to it."""
     for child in parent["children"]:
         ((kind, node),) = child.items()
         if kind == "rule":
@@ -57,7 +54,6 @@ def _doubled(cells: list[str]) -> list[str]:
 
 
 def _table(table: _Node, title: str, steps: tuple[str, ...], lines: Sequence[str]) -> list[BddExample]:
-    """Reject the entire table if a row or placeholder cannot be resolved uniquely."""
     if "tableHeader" not in table:
         return []
     rows = [table["tableHeader"], *table["tableBody"]]
@@ -79,21 +75,18 @@ def _table(table: _Node, title: str, steps: tuple[str, ...], lines: Sequence[str
 
 
 def _examples(scenario: _Node, steps: tuple[str, ...], lines: Sequence[str]) -> tuple[BddExample, ...]:
-    """Return a case for each row, or none if a table has no usable row or two rows look the same to the runner."""
     title = scenario["name"]
     tables = [_table(table, title, steps, lines) for table in scenario["examples"]]
     examples = tuple(row for table in tables for row in table)
-    # A runner can identify a row only by its rendered title and steps, never by execution order.
-    texts = {(row.title, row.steps) for row in examples}, {row.jest_text for row in examples}
-    if not all(tables) or any(len(distinct) != len(examples) for distinct in texts):
+    identities_per_runner = {(row.title, row.steps) for row in examples}, {row.jest_text for row in examples}
+    if not all(tables) or any(len(identities) != len(examples) for identities in identities_per_runner):
         return ()
     return examples
 
 
-def _idle(node: _Node, path: str) -> Iterator[UnreadTag]:
-    """Yield each scenario ID that tags a feature, rule or Examples heading, where it links no scenario."""
+def _scenario_ids_that_link_nothing(node: _Node, path: str) -> Iterator[UnreadTag]:
     for child in [*node.get("children", ()), *node.get("examples", ())]:
-        yield from _idle(child.get("rule") or child.get("scenario") or child, path)
+        yield from _scenario_ids_that_link_nothing(child.get("rule") or child.get("scenario") or child, path)
     for tag in () if "steps" in node else node.get("tags", ()):
         name = tag["name"].removeprefix("@")
         if (match := ID_ENTRY.fullmatch(name)) and match[2] == "scn":
@@ -133,4 +126,10 @@ def scan(path: str, text: str) -> Source:
             problems.append(Problem("no-examples", path, line, title, _EXAMPLES_FIX))
         tags = tuple(Line(tag["location"]["line"], tag["name"].removeprefix("@")) for tag in node["tags"])
         scenarios.append(BddScenario(path, line, title, tags, examples))
-    return Source(path, (), scenarios=tuple(scenarios), unread=tuple(_idle(feature, path)), problems=tuple(problems))
+    return Source(
+        path,
+        (),
+        scenarios=tuple(scenarios),
+        unread=tuple(_scenario_ids_that_link_nothing(feature, path)),
+        problems=tuple(problems),
+    )

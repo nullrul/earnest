@@ -1,5 +1,3 @@
-"""Steps for tests/features/judge_check.feature: the SHALL statement, the stub judge, overrides and the saved verdicts."""
-
 import json
 import re
 import shutil
@@ -106,20 +104,19 @@ def test_seats():
     assert seats(True) in (4, 6)
 """
 
-# In seeded-change each test runs its own body and loads all three declarations.
-# Its tag covers the lines up to the next tag, including the intervening blank lines.
 FULL_SPANS = {
     "checkout-req-1": ((CODE, 5, 10), (CODE, 15, 15), (TESTS, 4, 8)),
     "checkout-req-2": ((CODE, 5, 5), (CODE, 10, 15), (TESTS, 9, 13)),
 }
 
-# The recording model tells the requirement of a request by a phrase that only its statement holds: the prompt, the
-# code and the tests of "seeded-change" never say it, and every statement that a scenario writes keeps it.
-MARKERS = {"checkout-req-1": "five failed logins", "checkout-req-2": "may try again", "checkout-req-3": "audit log"}
-# Words of the code and tests, which the change question must not hold.
-CODE_WORDS = ("count_failed_logins", "lockout_message", "audit_lockout")
+STATEMENT_ONLY_PHRASES = {
+    "checkout-req-1": "five failed logins",
+    "checkout-req-2": "may try again",
+    "checkout-req-3": "audit log",
+}
+BANNED_FROM_CHANGE_QUESTION = ("count_failed_logins", "lockout_message", "audit_lockout")
 QUESTIONS = ("implemented", "tested")
-FULL = sorted((req, kind) for req in MARKERS for kind in QUESTIONS)
+FULL = sorted((req, kind) for req in STATEMENT_ONLY_PHRASES for kind in QUESTIONS)
 
 REWORDED = {
     "checkout-req-1": "After five failed logins in a window, the system SHALL lock a member out for fifteen minutes."
@@ -152,7 +149,6 @@ SECOND_CASE = """# [utest->checkout-req-3]
 def test_two_lockouts():
     assert [audit_lockout("one"), audit_lockout("two")] == ["one", "two"]
 """
-# The lines that an edit removes and the lines it adds.
 CODE_EDITS = {
     "checkout-req-1": (
         ["def count_failed_logins(window: int) -> int:", "    return window"],
@@ -168,15 +164,12 @@ TEST_EDITS = {
 
 
 class Asked(NamedTuple):
-    """A request that the recording model received: its kind, the requirement its text is about, and the text."""
-
-    kind: str  # "change", "implemented" or "tested"
+    kind: str
     subject: str | None
     text: str
 
 
 def classified(text, *, comparison=False):
-    """Identify each rendered question by its labels and the requirement's own words."""
     kinds = re.findall(r"^Question: (implemented|tested)$", text, re.MULTILINE)
     if comparison:
         assert not kinds, "a change question must omit both verdict questions"
@@ -184,13 +177,12 @@ def classified(text, *, comparison=False):
     else:
         assert len(kinds) == 1, f"a request that is no change question names one question, not {kinds}"
         kind = kinds[0]
-    subjects = [req for req, marker in MARKERS.items() if marker in text]
+    subjects = [req for req, marker in STATEMENT_ONLY_PHRASES.items() if marker in text]
     assert len(subjects) <= 1, f"a request holds the statements of {subjects}"
     return Asked(kind, subjects[0] if subjects else None, text)
 
 
 def satisfied(asked):
-    """Distinguish every answer so a verdict copied from a sibling cannot stand in for it."""
     path = CODE if asked.kind == "implemented" else TESTS
     line = {"checkout-req-1": 6, "checkout-req-2": 11, "checkout-req-3": 16}[asked.subject]
     return judge.Verdict("satisfied", f"{asked.subject} {asked.kind} is satisfied.", path, line)
@@ -198,8 +190,6 @@ def satisfied(asked):
 
 @dataclass
 class RecordingModel:
-    """Answer through the offline protocol and record the rendered text of every question."""
-
     id = "stub:" + judge.digest(b"offline recording judge")
     changes: dict[str, str] = field(default_factory=dict)
     requests: list[Asked] = field(default_factory=list)
@@ -221,7 +211,6 @@ class RecordingModel:
 
 @pytest.fixture
 def model(monkeypatch):
-    """Return a recording model, and make `earnest check` in this process ask it."""
     recording = RecordingModel()
     monkeypatch.setattr(judge, "load_model", lambda _selector: recording)
     monkeypatch.setenv("EARNEST_JUDGE", recording.id)
@@ -230,12 +219,10 @@ def model(monkeypatch):
 
 @pytest.fixture
 def runs():
-    """Return the list that each check in this process adds its run to."""
     return []
 
 
-def check_here(repo, model, runs, monkeypatch, capsys):
-    """Run `earnest check` in this process, so that the model is the fake; add its run, and the questions it asked."""
+def check_in_process(repo, model, runs, monkeypatch, capsys):
     monkeypatch.chdir(repo)
     before = len(model.requests)
     with patch.object(evidence, "_process", wraps=evidence._process) as launched:
@@ -250,7 +237,6 @@ def check_here(repo, model, runs, monkeypatch, capsys):
 
 
 def only_nothing_to_mutate(run):
-    """The two pass-through functions of "seeded-change" give mutmut nothing to change: see that no other error is left."""
     errors = [each["message"]["text"] for each in results(run) if each["level"] == "error"]
     assert run.returncode == 1, run.stderr
     assert len(errors) == 2, errors
@@ -258,15 +244,13 @@ def only_nothing_to_mutate(run):
 
 
 def first_check(repo, model, runs, monkeypatch, capsys):
-    """Run the first check of a scenario, and see that it asked the model every judge question."""
-    run = check_here(repo, model, runs, monkeypatch, capsys)
-    assert run.returncode != 2, run.stderr  # the run happened: a tool that cannot run exits 2
+    run = check_in_process(repo, model, runs, monkeypatch, capsys)
+    assert run.returncode != 2, run.stderr
     assert pairs(run.asked) == FULL, "the first check did not ask the model each judge question"
     return run
 
 
 def pairs(asked):
-    """Return the requirement and the kind of each question, sorted."""
     return sorted((each.subject or "", each.kind) for each in asked)
 
 
@@ -289,7 +273,6 @@ def cell(observation, column):
 
 
 def same_rows(found, datatable):
-    """Assert the observations are the table's rows, in order, compared on the table's columns."""
     table = rows(datatable)
     columns = list(table[0])
     actual = [tuple(cell(observation, column) for column in columns) for observation in found]
@@ -297,7 +280,6 @@ def same_rows(found, datatable):
 
 
 def section(spec, req):
-    """Return the statement of a requirement in the text of a spec, and the steps of its scenarios."""
     block = spec.split(f"`{req}`\n", 1)[1].split("\n### ", 1)[0]
     statement, *cases = block.split("\n#### ")
     kept = [line for line in statement.splitlines() if not line.startswith(("Needs:", "Override:"))]
@@ -312,7 +294,6 @@ def expected_text(spec, req):
 
 
 def blocks(asked):
-    """Read the rendered untrusted blocks, checking that each closing tag matches."""
     return re.findall(r"^BEGIN ([a-f0-9]{16}) ([^\n]+)\n(.*?)\nEND \1$", asked.text, re.MULTILINE | re.DOTALL)
 
 
@@ -323,7 +304,6 @@ def requirement(asked):
 
 
 def table_verdict(asked):
-    """Read the large-table expectation and the current measured branch from the actual request."""
     text = requirement(asked)
     assert text == expected_text(TABLE_SPEC, "tables-req-1")
     _, expected = re.findall(r"^- \*\*THEN\*\* it has (\d+) seats$", text, re.MULTILINE)
@@ -339,26 +319,20 @@ def table_verdict(asked):
 
 
 def replaced(repo, path, old, new):
-    """Write the file at path with its one `old` replaced by `new`."""
     text = read(repo, path)
     assert text.count(old) == 1, f"{path} holds {text.count(old)} times {old!r}"
     write(repo, path, text.replace(old, new))
 
 
 def edited(repo, path, removed, added):
-    """Replace the removed lines of a file with the added ones; return both, as the diff of the edit shows them."""
     replaced(repo, path, "\n".join(removed), "\n".join(added))
     return removed, added
 
 
 def holds_diff(asked, edit):
-    """Assert the question shows each removed line with a `-` and each added line with a `+`, as a unified diff does."""
     removed, added = edit
     assert all(f"\n-{line}\n" in asked.text for line in removed), asked.text
     assert all(f"\n+{line}\n" in asked.text for line in added), asked.text
-
-
-# Background and the steps that change the repository.
 
 
 @given(parsers.parse('the repo maintainer\'s "{name}" repository'), target_fixture="repo")
@@ -463,7 +437,6 @@ def no_implementation_answers(tmp_path, monkeypatch):
 def pair_tables(repo, *, weak=False):
     imports = "from tables import seats"
     pair(repo, "tables-scn-1", "Small table", imports=imports, assertion="assert seats(False) == 2")
-    # In the wrong-table controls the tests deliberately permit the four-seat implementation.
     pair(
         repo,
         "tables-scn-2",
@@ -518,7 +491,8 @@ def override_written_with_printed_fingerprint(repo, printed):
 
 @given(parsers.parse('"{req}" has a second scenario with a matching BDD case'))
 def second_scenario(repo, req):
-    assert req == "checkout-req-3"  # the last requirement of the spec, so that the scenario goes at its end
+    last_requirement = "checkout-req-3"
+    assert req == last_requirement
     write(repo, REQUIREMENTS, read(repo, REQUIREMENTS) + SECOND_SCENARIO)
     pair(
         repo,
@@ -573,7 +547,8 @@ def record_without_the_old_text(repo, first, second):
     data = record(repo)
     entries = data["judge"]["requirements"]
     entries[first]["commit"] = None
-    entries[second]["commit"] = "0" * 40  # a well-formed commit id that the repository does not hold
+    unknown_commit = "0" * 40
+    entries[second]["commit"] = unknown_commit
     write(repo, ".earnest/assessment.json", json.dumps(data, indent=2))
 
 
@@ -626,7 +601,7 @@ def scenario_removed(repo, req):
 @given("the repo maintainer has kept all three statements")
 def statements_kept(repo):
     old, new = git(repo, "show", f"HEAD:{REQUIREMENTS}"), read(repo, REQUIREMENTS)
-    assert all(section(new, req)[0] == section(old, req)[0] for req in MARKERS)
+    assert all(section(new, req)[0] == section(old, req)[0] for req in STATEMENT_ONLY_PHRASES)
 
 
 @given(parsers.parse('the model answers the change question for "{req}" with "{answer}"'))
@@ -642,9 +617,6 @@ def agent_edits_test(repo, req):
 @given(parsers.parse('the coding agent has since changed two lines in the code of "{req}"'), target_fixture="edit")
 def code_edited(repo, req):
     return edited(repo, CODE, *CODE_EDITS[req])
-
-
-# The checks.
 
 
 @when("the coding agent runs earnest check and records the stub's questions", target_fixture="run")
@@ -663,21 +635,18 @@ def check_recording_stub(repo, monkeypatch, capsys):
 
 @when("the coding agent runs earnest check, with a model that records each question", target_fixture="run")
 def agent_runs_check_with_recording_model(repo, model, runs, monkeypatch, capsys):
-    return check_here(repo, model, runs, monkeypatch, capsys)
+    return check_in_process(repo, model, runs, monkeypatch, capsys)
 
 
 @when("the coding agent runs earnest check again", target_fixture="run")
 def agent_runs_check_again(repo, model, runs, monkeypatch, capsys):
-    return check_here(repo, model, runs, monkeypatch, capsys)
+    return check_in_process(repo, model, runs, monkeypatch, capsys)
 
 
 @when("the coding agent fixes only the large table size and runs earnest check again", target_fixture="run")
 def correct_seats(repo, model, runs, monkeypatch, capsys):
     replaced(repo, TABLE_CODE, "return 4", "return 6")
-    return check_here(repo, model, runs, monkeypatch, capsys)
-
-
-# What the log, the record and the questions hold.
+    return check_in_process(repo, model, runs, monkeypatch, capsys)
 
 
 @then("stderr says to set EARNEST_JUDGE")
@@ -776,7 +745,7 @@ def corrected_seat_count(run):
 @then("an unchanged repeat measures the tests again and reuses both verdicts without any new questions")
 def repeat_measures_without_questions(repo, model, runs, monkeypatch, capsys):
     run = runs[-1]
-    repeat = check_here(repo, model, runs, monkeypatch, capsys)
+    repeat = check_in_process(repo, model, runs, monkeypatch, capsys)
     assert repeat.returncode == 0, repeat.stderr
     assert repeat.measured == 1
     assert repeat.asked == []
@@ -818,7 +787,7 @@ def change_questions_hold_both_texts(repo, run):
             ("old", expected_text(old, asked.subject)),
             ("new", expected_text(new, asked.subject)),
         ]
-        assert all(word not in asked.text for word in CODE_WORDS)
+        assert all(word not in asked.text for word in BANNED_FROM_CHANGE_QUESTION)
         assert next(each for each in run.asked if each.subject == asked.subject) == asked
 
 
@@ -938,7 +907,7 @@ def no_statement_at(run, path, line):
 @then(parsers.parse('the earnest/no-statement finding says that "{req}" has no statement with SHALL or MUST'))
 def no_statement_says(run, req):
     text = finding(run, "earnest/no-statement")["message"]["text"]
-    assert text.startswith(f"`{req}` (")  # the heading stands beside the ID
+    assert text.startswith(f"`{req}` (")
     assert ") has no statement with SHALL or MUST" in text
 
 
@@ -948,7 +917,7 @@ def no_observation_for(run, req):
 
 
 @then(parsers.parse('the SARIF log holds an observation of record for "{req}"'))
-def observation_for(run, req):  # with it, "no observation for the other" shows that the judge ran
+def observation_for(run, req):
     assert req in {observation["subject"] for observation in observations(run)}
 
 
@@ -1081,8 +1050,6 @@ def set_wrong_table(repo):
 
 @pytest.fixture
 def check_table(offline_cli, monkeypatch, capsys):
-    """Run the command unmodified and distinguish pytest, judge processes, observations and mutation."""
-
     def check(repo, selector=SELECTOR):
         monkeypatch.chdir(repo)
         monkeypatch.setenv("EARNEST_JUDGE", selector)
@@ -1251,7 +1218,6 @@ def two_histories(tmp_path, table_project, check_table):
     assert saved_table(first)["model"].startswith("stub:")
     assert saved_table(first)["verdicts"] == TABLE_PAIR
     retired = shutil.copytree(table_project, tmp_path / "retired")
-    # The retired selector used the same saved schema as the stub. Never run the old SDK to seed it.
     history = record(retired)
     history["judge"]["requirements"][TABLE_ID]["model"] = f"anthropic:{REQUESTED}"
     write(retired, ASSESSMENT, json.dumps(history))
@@ -1367,7 +1333,6 @@ def no_login(run):
 
 @given("a saved Claude Code pair and a required table test that now fails")
 def failing_table(table_project, check_table):
-    # Change only a test input. The code, test, selector and saved answers remain compatible.
     write(
         table_project,
         TABLE_TEST,

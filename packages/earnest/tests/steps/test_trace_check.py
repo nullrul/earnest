@@ -1,5 +1,3 @@
-"""Steps for tests/features/trace_check.feature: `earnest lint` over the broken-links fixture."""
-
 import shutil
 
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -53,7 +51,6 @@ def typescript_files(repo):
 
 @given("a TypeScript file with a tag on line 2 in a comment that Earnest misreads as template text")
 def misread_file(repo):
-    # A known limit of the reader: the `/` after a type without `;` reads as a division, and the backtick as a template.
     write(repo, "web/misread.ts", "type Names = {}\n/`/.test(name); // [utest->shop-req-92]\n")
 
 
@@ -110,7 +107,6 @@ def added_findings(run, project_findings, datatable):
 
 @then("the report adds a link to each of these tags to the findings of the project:")
 def broken_files_are_read(run, project_findings, datatable):
-    # No spec defines the ID, so a tag that is read as a link is an orphaned one.
     found = results(run)
     added = [each for each in found if each not in project_findings]
     assert [each for each in found if each in project_findings] == project_findings

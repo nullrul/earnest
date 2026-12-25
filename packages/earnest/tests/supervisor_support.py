@@ -1,11 +1,5 @@
-"""The passing check that a stand-in for the check child reports to the supervisor."""
-
-
 def passing_report(correlation, bound):
-    """Return a passing check of the bound plan.
-
-    A stand-in child gets this function's source, so it uses nothing but its arguments.
-    """
+    """A stand-in child gets only this function's source, so it uses nothing but its arguments."""
     return {
         "correlation": correlation,
         "plan": bound,

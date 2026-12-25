@@ -1,5 +1,3 @@
-"""Judge: the questions each traced requirement with a statement asks, the model that answers them, and its observations (D14)."""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 
-# The questions, and the artifact types whose regions each asks about.
 KINDS = {"implemented": frozenset({"impl"}), "tested": frozenset({"utest", "itest"})}
 QUESTIONS = tuple(KINDS)
 _PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()  # the bytes PROMPT_HASH names are the text sent
@@ -149,11 +146,6 @@ class Stub:
         return self._answer(partial(claude_code.validated_verdict, regions=regions), subject, "model")
 
     def _answer[T](self, read: Callable[[object], T | None], subject: str, *question: str) -> T:
-        """Return the file's answer to one question about a requirement, as read gives it.
-
-        Raises:
-            JudgeError: the file holds no answer to it, or one that read refuses.
-        """
         found: object = self.answers.get(subject, {})
         for key in question:
             if not isinstance(found, dict) or key not in found:
@@ -171,7 +163,7 @@ class Judgement:
     findings: list[Finding]
     observations: list[dict[str, object]]
     levels: dict[str, str]
-    slot: dict[str, object]  # the record's `judge` slot as this run leaves it: one entry per requirement judged
+    slot: dict[str, object]
 
 
 def region_digests(root: Path, found: Sequence[Region]) -> list[str]:
@@ -192,11 +184,7 @@ def region_bytes(root: Path, region: Region) -> bytes:
 
 
 def load_model(value: str | None) -> _Judge:
-    """Select the configured judge without launching a process. Stub paths are relative to the working directory.
-
-    Raises:
-        JudgeError: the selector is missing or invalid, or the stub file is unreadable or malformed.
-    """
+    """Select the configured judge without launching a process. Stub paths are relative to the working directory."""
     if value and _CLI_SELECTOR.fullmatch(value):
         return claude_code.ClaudeCode(value)
     kind, _, path = (value or "").partition(":")
@@ -263,11 +251,6 @@ def _block(name: str, data: bytes) -> list[str]:
 
 
 def _read_stub(path: Path) -> Stub:
-    """Return the stub model of a file of canned verdicts: its verdicts and its answers to the change question.
-
-    Raises:
-        JudgeError: the file cannot be read or is not the object of canned verdicts.
-    """
     try:
         data = path.read_bytes()
         return Stub("stub:" + digest(data), _answers(json.loads(data, object_pairs_hook=_unique)))
@@ -285,7 +268,6 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def _answers(data: object) -> dict[str, dict[str, object]]:
-    """Return the file's object, once its shape and each verdict and change answer in it are checked."""
     if not isinstance(data, dict):
         raise TypeError("the file is not a JSON object")
     for asked in data.values():
@@ -322,7 +304,6 @@ def regions(index: Index, item: Item, kinds: frozenset[str]) -> tuple[Region, ..
 
 
 def _typed(index: Index, item: Item, kinds: frozenset[str]) -> dict[Region, str]:
-    """Map each region to the type of the first link of the requested kinds in it."""
     found: dict[Region, str] = {}
     for tag in index.links:
         if tag.target == item.id and tag.type in kinds:
@@ -333,7 +314,6 @@ def _typed(index: Index, item: Item, kinds: frozenset[str]) -> dict[Region, str]
 
 
 def _parts(root: Path, index: Index, item: Item) -> tuple[Part, ...]:
-    """Return the item's code and test regions as a record entry keeps them: the tag's type, the lines and their text."""
     return tuple(
         Part(tag, region.path, region.first, region.last, region_bytes(root, region).decode(errors="replace"))
         for kind in QUESTIONS
@@ -359,8 +339,6 @@ type _Old = Mapping[tuple[str, str], tuple[Item, ...] | None]  # each spec file 
 
 @dataclass(frozen=True)
 class _Plan:
-    """One traced requirement against its record entry: its two questions, its regions now and what they changed."""
-
     questions: tuple[Question, ...]
     parts: tuple[Part, ...]
     entry: Mapping[str, object]
@@ -377,12 +355,10 @@ class _Plan:
 
     @property
     def item(self) -> Item:
-        """Return the requirement."""
         return self.questions[0].item
 
     @property
     def commit(self) -> str | None:
-        """Return the commit that a usable entry names."""
         commit = self.entry.get("commit")
         return commit if self.compared.text != "unusable" and isinstance(commit, str) else None
 
@@ -477,7 +453,6 @@ def compatible(entry: Mapping[str, object], version: int, item: Item, scope: str
 
 
 def _plan(root: Path, index: Index, model: _Judge, record: Record, group: Sequence[Question]) -> _Plan:
-    """Return one requirement's questions and the comparison with its compatible entry, if any."""
     item = group[0].item
     saved = record.judge.get("requirements")
     raw = saved.get(str(item.id)) if isinstance(saved, dict) else None
@@ -543,7 +518,6 @@ def _in_full(plan: _Plan, before: Item | None, model: _Judge) -> bool:
 
 
 def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequence[Question]) -> dict[str, Verdict]:
-    """Resolve each kind before asking for the pending answers to this requirement together."""
     settled = {q.kind: _settle(plan, q, full) for q in needed}
     if not isinstance(model, claude_code.ClaudeCode):
         return {kind: model.ask(value) if isinstance(value, Question) else value for kind, value in settled.items()}
@@ -557,13 +531,11 @@ def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequen
 
 
 def _kept(entry: object, pairs: Sequence[Pair], *, live: bool) -> Verdict | None:
-    """Check a saved answer against its original protocol and, for Claude Code, its original regions."""
     fields = claude_code.validated_verdict(entry, [pair.old for pair in pairs if pair.old] if live else None)
     return Verdict(*fields) if fields is not None else None
 
 
 def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
-    """Keep a valid answer, ask from diffs for changed inputs or ask in full without a usable answer."""
     verdicts = plan.entry.get("verdicts")
     live = plan.entry.get("schema") == CLI_SCHEMA_HASH
     if full or not isinstance(verdicts, dict) or (live and not verdicts.keys() <= KINDS.keys()):
@@ -591,7 +563,6 @@ def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict:
 
 
 def _diffs(pairs: Sequence[Pair], state: Literal["changed", "removed"]) -> tuple[Part, ...]:
-    """Return each pair in a state as a part that holds its diff, at the current lines, or at the old ones if gone."""
     return tuple(
         replace(
             shown := pair.new or pair.old,
@@ -603,7 +574,6 @@ def _diffs(pairs: Sequence[Pair], state: Literal["changed", "removed"]) -> tuple
 
 
 def _commit(plan: _Plan, head: str | None, old: _Old, current: Mapping[str, object]) -> str | None:
-    """Return the commit of the new entry: HEAD when it holds the judged text, else the old commit while it holds it."""
     same = plan.compared.text == "same" and not plan.needs_history
     if head and ((same and plan.commit == head) or _item_at(old, head, plan, current)):
         return head

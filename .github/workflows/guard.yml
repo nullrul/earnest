@@ -1,11 +1,8 @@
-# Keeps the requirements in .github/guarded-requirements.txt passing. See "Guard a passing requirement" in README.md.
-# Canned answers stand in for the judge, so this covers test evidence alone. It is a workflow of its own because a
-# push run of the same commit would leave a skipped twin of the check, which GitHub counts as a success.
+# Its own workflow: a push run of the same commit would leave a skipped twin of the check, which GitHub counts as success.
 name: Guard
 
 on:
-  # Only into main: a pass against another base would still stand after the pull request is moved to main, since GitHub
-  # starts no run for that. Without a run, the required check is missing and the merge waits for the next push.
+  # Only into main: GitHub starts no run when a pull request's base moves, so a pass against another base would stand.
   pull_request:
     branches:
       - main
@@ -16,7 +13,6 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request ends its older run, which would else hold up to 20 machines
 concurrency:
   group: guard-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -52,7 +48,6 @@ jobs:
         if: steps.list.outputs.guarded != '0'
         with:
           node-version: '22'
-      # As in the test-python job of ci.yml: without it a linked test is skipped or fails
       - run: npm install --global @fission-ai/openspec@2.2.0
         if: steps.list.outputs.guarded != '0'
       - name: Measure the linked tests and split their code
@@ -102,7 +97,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The one check to require in the branch protection. It always runs, so a failed or cancelled shard cannot skip it.
+  # The one check to require in branch protection. Without always(), a failed shard skips it, which GitHub passes.
   guard:
     name: guarded requirements (offline test evidence only)
     needs: [plan, shard]

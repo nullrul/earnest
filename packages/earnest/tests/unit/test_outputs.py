@@ -1,5 +1,3 @@
-"""Bind each local validator's decision to the regular file it examined."""
-
 import os
 import signal
 import sys

@@ -1,5 +1,3 @@
-"""`scripts/uncaught.py`, which lists the mutants of one file that no linked test catches."""
-
 import runpy
 import sys
 
@@ -15,8 +13,6 @@ HALF, EXACT = "assert count(1) > 1", "assert count(1) == 2"
 
 @pytest.fixture
 def listed(files_repo, monkeypatch, capsys):
-    """Run the script in a project with these tests of two requirements for one line."""
-
     def run(second, path=SOURCE):
         cases = [("One", "One SHALL be.", HALF, HALF), ("Two", "Two SHALL be.", second, HALF)]
         root = counts(files_repo, "def count(n):\n    return n + 1\n\n\ndef other(n):\n    return n + 1\n", cases)

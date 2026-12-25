@@ -1,5 +1,3 @@
-"""Which tests the tags of a file give a requirement, and what Earnest says about a tag or a hint."""
-
 from dataclasses import replace
 
 import pytest
@@ -19,13 +17,11 @@ def item(number, *, kind="req", name="", scenario_ids=()):
 
 
 def scanned(root, text):
-    """Write one test file and index it with two requirements of the project shop."""
     write(root, TESTS, text)
     return build_index(Specs(items=(item(1), item(2)), project="shop"), adapters.scan(root))
 
 
 def bound(root, index, number):
-    """Return the names of the tests that the tags of a requirement make required."""
     return [node.partition("::")[2] for node in evidence.tagged_tests(root, index, [("req", number)])]
 
 

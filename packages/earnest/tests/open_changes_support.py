@@ -1,5 +1,3 @@
-"""Disposable order specs and an offline recorder for the two Earnest commands."""
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,7 +59,6 @@ def snapshot_files(root: Path, *folders: str) -> dict[Path, bytes]:
 
 
 def offline(root: Path, *numbers: int, matches: dict[int, str] | None = None) -> None:
-    """Write unit tests and stub answers for numbers. Explicit matches replace the default BDD cases."""
     source = "src/pkg/value.py"
     write(root, "pytest.ini", "[pytest]\npythonpath = src\n")
     write(root, "src/pkg/__init__.py", "")
@@ -87,7 +84,6 @@ def offline(root: Path, *numbers: int, matches: dict[int, str] | None = None) ->
 
 
 def pending_change(root: Path) -> None:
-    """Add a second requirement, still being written, whose unit test is missing."""
     offline(root, 1, 2)
     (root / "tests/test_2.py").unlink()
     write(root, delta("add"), section("ADDED", item(2)))
@@ -95,7 +91,6 @@ def pending_change(root: Path) -> None:
 
 
 def finished(root: Path, *, missing: bool = True) -> None:
-    """Prepare a four-operation archive with an optional missing link for Receipt."""
     name = "revise-orders"
     write(root, MAIN, main(item(1, "Placed"), item(2, "Retired"), item(3, "Default")))
     write(
@@ -152,7 +147,6 @@ class Result:
 
 
 def invoke(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> Result:
-    """Run the CLI with the file stub, counting real calls separately from reported observations."""
     record = root / reporter.RECORD
     before = record.read_bytes() if record.exists() else None
     capsys.readouterr()

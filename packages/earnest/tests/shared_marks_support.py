@@ -1,5 +1,3 @@
-"""Two requirements for one limit function, whose one survivor behaves exactly like the original."""
-
 import json
 
 from earnest.evidence import Change, Mutant
@@ -23,28 +21,24 @@ YES = {"result": "equivalent", "reasoning": "Both return 10 for 10."}
 NO = {"result": "not-equivalent", "reasoning": "It differs at 10."}
 
 
-def shared_limit(files_repo, first=EXACT, second=EXACT, more=""):
-    """Give both requirements the limit function. more is production code that only the second one's tests may run."""
+def shared_limit(files_repo, first=EXACT, second=EXACT, second_only_code=""):
     cases = [
         (name, STATEMENTS[req], text, text) for name, req, text in (("One", FIRST, first), ("Two", SECOND, second))
     ]
-    return counts(files_repo, LIMIT + more, cases, names="*" if more else "limit")
+    return counts(files_repo, LIMIT + second_only_code, cases, names="*" if second_only_code else "limit")
 
 
 def mark(root, req, fingerprint=FINGERPRINT):
-    """Write a mark of the survivor into the text of one requirement."""
     line = f"**Equivalent**: {req} at {fingerprint}, {REASONS[req]}"
     write(root, SPEC, read(root, SPEC).replace(STATEMENTS[req], f"{STATEMENTS[req]}\n\n{line}"))
 
 
 def unmark(root):
-    """Remove every mark."""
     lines = read(root, SPEC).split("\n")
     write(root, SPEC, "\n".join(line for line in lines if not line.startswith("**Equivalent**")))
 
 
 def answers(root, fingerprint=FINGERPRINT, **given):
-    """Let the stub judge answer about the mark of `first`, `second` or both, and about no other one."""
     canned = json.loads(read(root, "stub.json"))
     for name, req in (("first", FIRST), ("second", SECOND)):
         canned[req].pop("equivalent", None)
@@ -54,17 +48,16 @@ def answers(root, fingerprint=FINGERPRINT, **given):
 
 
 def rejected_in_first(files_repo):
-    """Return a project whose judge rejected the mark in the first requirement, and would confirm it in the second."""
     root = shared_limit(files_repo)
     mark(root, FIRST)
-    answers(root, first=NO, second=YES)  # another file of answers would be another judge
+    one_judge_for_both_marks = {"first": NO, "second": YES}
+    answers(root, **one_judge_for_both_marks)
     found = run(root)
     assert (found.returncode, len(found.asked)) == (1, 1), found.stderr
     return root
 
 
 def rejected_then_moved(files_repo):
-    """Return `rejected_in_first` with the mark moved into the second requirement."""
     root = rejected_in_first(files_repo)
     unmark(root)
     mark(root, SECOND)

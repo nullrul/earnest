@@ -1,5 +1,3 @@
-"""Tests for earnest.reporter: SARIF 2.1.0, percentages and the summary."""
-
 import ast
 import json
 from pathlib import Path
@@ -275,7 +273,7 @@ def test_a_record_that_is_not_utf8_keeps_its_bytes_out_of_the_error(tmp_path):
 
 def test_corrupt_record_raises_and_names_the_file(tmp_path):
     (tmp_path / ".earnest").mkdir()
-    slots = '"judge": {"requirements": {}}, "evidence": {}'  # a whole record's slots
+    slots = '"judge": {"requirements": {}}, "evidence": {}'
     for text in (
         "{not json",
         "[]",
@@ -568,7 +566,7 @@ def test_failed_version_3_migration_leaves_the_original_bytes_and_no_temporary_f
 
     def refuse(staged, target):
         assert target == path
-        assert (staged.parent.parent, staged.name) == (path.parent, path.name)  # in a folder of its own, beside it
+        assert (staged.parent.parent, staged.name) == (path.parent, path.name)
         assert json.loads(staged.read_bytes())["version"] == 4
         assert path.read_bytes() == original
         raise PermissionError(target)
