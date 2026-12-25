@@ -9,7 +9,7 @@ import tempfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import uuid4
 
 from earnest import adapters, evidence  # evidence imports this module too, so neither may use the other on import
@@ -135,6 +135,10 @@ class Result:
     sources: Mapping[str, evidence.Source]  # every production file, from the original run alone
 
 
+def _stop(message: str) -> NoReturn:
+    raise evidence.EvidenceError(f"jest: {message}")
+
+
 def identity(project: Path) -> dict[str, str]:
     """Read the installed version of each package from its manifest, starting no process.
 
@@ -147,15 +151,15 @@ def identity(project: Path) -> dict[str, str]:
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            raise evidence.EvidenceError(f"jest: {name} is not installed in the project's node_modules")  # noqa: B904
+            _stop(f"{name} is not installed in the project's node_modules")
         except (OSError, ValueError, RecursionError) as error:
-            raise evidence.EvidenceError(f"jest: cannot read {name}'s package.json: {error}")  # noqa: B904
+            _stop(f"cannot read {name}'s package.json: {error}")
         found = data.get("version") if isinstance(data, dict) and data.get("name") == name else None
         match = _VERSION.fullmatch(found) if isinstance(found, str) else None
         if match is None:
-            raise evidence.EvidenceError(f"jest: cannot read the name and version in {name}'s package.json")
+            _stop(f"cannot read the name and version in {name}'s package.json")
         if int(match[1]) != major:
-            raise evidence.EvidenceError(f"jest: {name} {match[0]} is not {name} {major}, which Earnest supports")
+            _stop(f"{name} {match[0]} is not {name} {major}, which Earnest supports")
         versions[name] = match[0]
     return versions
 
@@ -163,7 +167,7 @@ def identity(project: Path) -> dict[str, str]:
 def _node() -> str:
     found = shutil.which("node")
     if found is None:
-        raise evidence.EvidenceError("jest: node is not installed, and the TypeScript tests need it")
+        _stop("node is not installed, and the TypeScript tests need it")
     return found
 
 
@@ -293,7 +297,7 @@ def run(
         _launch([program, str(_BRIDGE), str(file)], copy.resolve())
         cases = reader.read(output)
     if identity(inputs.project) != versions:
-        raise evidence.EvidenceError("jest: the installed packages changed during the run")
+        _stop("the installed packages changed during the run")
     return Result(inputs, versions, cases, reader.sources)
 
 
@@ -301,12 +305,12 @@ def _launch(command: list[str], root: Path) -> None:
     try:
         done = evidence._process(command, root, _environment())
     except OSError as error:
-        raise evidence.EvidenceError(f"jest: cannot start node: {error}")  # noqa: B904
+        _stop(f"cannot start node: {error}")
     if done is None:
-        raise evidence.EvidenceError(f"jest: the run timed out after {evidence.RUN_TIMEOUT} s")
+        _stop(f"the run timed out after {evidence.RUN_TIMEOUT} s")
     if done.returncode != 0:
         reason = done.stderr.decode(errors="replace").strip()[-1000:]
-        raise evidence.EvidenceError(f"jest: the bridge exited {done.returncode}: {reason or 'it gave no reason'}")
+        _stop(f"the bridge exited {done.returncode}: {reason or 'it gave no reason'}")
 
 
 _RESULT = frozenset({"binding", "mutation", "failures", "inventory", "cases"})
@@ -371,33 +375,31 @@ class _Reader:
             text = output.read_text(encoding="utf-8")
             data = json.loads(text, object_pairs_hook=unique)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
-            raise evidence.EvidenceError(f"jest: the bridge wrote no readable result: {type(error).__name__}")  # noqa: B904
+            _stop(f"the bridge wrote no readable result: {type(error).__name__}")
         except ValueError as error:
-            raise evidence.EvidenceError(f"jest: cannot read the result: {error}")  # noqa: B904
+            _stop(f"cannot read the result: {error}")
         try:
             return self.result(data)
         except ValueError as error:
-            raise evidence.EvidenceError(f"jest: cannot use the result: {error}")  # noqa: B904
+            _stop(f"cannot use the result: {error}")
 
     def result(self, data: object) -> tuple[Case, ...]:
         """Check whose result it is before what it says, so that a stale one is named as such."""
         if isinstance(data, dict):
             if data.get("binding") != self.request["binding"]:
-                raise evidence.EvidenceError("jest: the result belongs to another run")
+                _stop("the result belongs to another run")
             rows = data.get("cases")
             if not isinstance(rows, list) or any(
                 isinstance(row, dict) and not isinstance(row.get("hits"), dict) for row in rows
             ):
-                raise evidence.EvidenceError(f"jest: {_UNMEASURED}")
+                _stop(_UNMEASURED)
         original = self.request["selected"] is None and self.request["mutation"] is None
         found = _object(data, "result", _RESULT | {"sources"} if original else _RESULT)
         if found["mutation"] != self.request["mutation"]:
-            raise evidence.EvidenceError("jest: the result belongs to another change")
+            _stop("the result belongs to another change")
         for failure in _list(found["failures"], "failures"):
             row = _object(failure, "failure", frozenset({"file", "message"}))
-            raise evidence.EvidenceError(
-                f"jest: {_text(row['file'], 'file')} did not run: {_text(row['message'], 'message')[:1000]}"
-            )
+            _stop(f"{_text(row['file'], 'file')} did not run: {_text(row['message'], 'message')[:1000]}")
         self.inventory = self.measured(found["inventory"], "inventory")
         cases = tuple(self.case(row) for row in _list(found["cases"], "cases"))
         self.registrations(cases)
@@ -412,10 +414,10 @@ class _Reader:
         for name, count in names.items():
             base = re.sub(r"\[#\d+\]\Z", "", name)  # only the last suffix, for a path can hold "[#" too
             if count > 1 or (base != name and base in self.inputs.required):
-                raise evidence.EvidenceError(f"jest: {base} is registered more than once, so its evidence is ambiguous")
+                _stop(f"{base} is registered more than once, so its evidence is ambiguous")
         selected = self.request["selected"]
         if selected is not None and (extra := names.keys() - set(selected)):
-            raise evidence.EvidenceError(f"jest: the result has the test {min(extra)}, which this run did not select")
+            _stop(f"the result has the test {min(extra)}, which this run did not select")
 
     def place(self, path: str, line: int, column: int) -> str:
         """Return the original text from a position to the end of its line, which must exist."""
@@ -536,8 +538,8 @@ class _Reader:
         spans = self.inputs.tagged.get(file, ())
         line = next((each for each in origin if any(first <= each <= last for first, last in spans)), None)
         if spans and (line is not None or not origin):
-            raise evidence.EvidenceError(
-                f"jest: {file}:{line or '?'} registers a test below a tag through another name or a helper: call `test` or"
+            _stop(
+                f"{file}:{line or '?'} registers a test below a tag through another name or a helper: call `test` or"
                 " `it` there, or move it above the first tag or to a file without tags"
             )
 
@@ -639,13 +641,11 @@ def campaign(
         unchanged = _alone(original, selected)
     except evidence.EvidenceError as error:
         reason = str(error).removeprefix("jest: ")
-        raise evidence.EvidenceError(  # noqa: B904
-            f"jest: the tests of {owner} did not finish on their own, before any change: {reason}"
-        )
+        _stop(f"the tests of {owner} did not finish on their own, before any change: {reason}")
     for case in unchanged:
         if case.status != "passed":
-            raise evidence.EvidenceError(
-                f"jest: the tests of {owner} pass only together with other tests: {case.node} {case.status} without them"
+            _stop(
+                f"the tests of {owner} pass only together with other tests: {case.node} {case.status} without them"
                 f" ({case.message or 'no message'}), so give it all that it needs"
             )
     for site in changes:
@@ -653,9 +653,7 @@ def campaign(
             detected = _challenge(original, selected, site)
         except evidence.EvidenceError as error:
             reason = str(error).removeprefix("jest: ")
-            raise evidence.EvidenceError(  # noqa: B904
-                f"jest: the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}"
-            )
+            _stop(f"the change {site.key} at {site.path}:{site.line} for {owner} is incomplete: {reason}")
         change = _change(original.inputs.project, site)
         found.append(evidence.Mutant(site.path, site.line, site.key, int(detected), owner, change=change))
         if first and detected:
@@ -693,11 +691,11 @@ def _alone(original: Result, selected: Sequence[str], mutation: Site | None = No
     """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
     result = in_copy(original.inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
     if result.versions != original.versions:
-        raise evidence.EvidenceError("jest: the installed packages changed after the original run")
+        _stop("the installed packages changed after the original run")
     cases = {case.node: case for case in result.cases}
     for node in selected:
         if node not in cases:
-            raise evidence.EvidenceError(f"jest: {node} gave no result")
+            _stop(f"{node} gave no result")
     return [cases[node] for node in selected]
 
 
@@ -706,7 +704,5 @@ def _challenge(original: Result, selected: Sequence[str], site: Site) -> bool:
     # Settle every case before counting a detection: one unfinished case leaves the whole change open.
     for case in cases:
         if case.status != "passed" and not case.assertion:
-            raise evidence.EvidenceError(
-                f"jest: {case.node} {case.status} in {case.phase or 'setup'}: {case.message or 'no assertion ran'}"
-            )
+            _stop(f"{case.node} {case.status} in {case.phase or 'setup'}: {case.message or 'no assertion ran'}")
     return any(case.assertion and site in case.sites for case in cases)
