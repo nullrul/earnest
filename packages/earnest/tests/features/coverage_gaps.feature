@@ -26,6 +26,15 @@ Feature: Report code that no test runs and coverage that a change leaves behind
     And each of the two files gets one unmeasured note with its reason and no uncovered note
     And the check exits 0 without starting Node
 
+  @earnest-scn-560
+  Scenario: A test that runs only code outside production files proves nothing
+    Given the repo maintainer has a passing pytest project with a function that no test runs
+    And a second requirement whose passing tests run only code outside production files
+    When the coding agent runs earnest check on both requirements
+    Then one error names both tests of the second requirement as running no production code
+    And no uncovered note names a file that holds no production code
+    And the check exits 1 without an error for the first requirement
+
   @earnest-scn-147
   Scenario: Removing a scenario exposes only the lines that lost their final test
     Given the repo maintainer has a main assessment in which only the second scenario runs the express fee

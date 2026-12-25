@@ -1,5 +1,6 @@
 import json
 from shutil import copytree
+from textwrap import indent
 
 from pytest_bdd import given, scenarios, then, when
 
@@ -45,7 +46,7 @@ from tests.jest_support import (
     requirement,
 )
 from tests.open_changes_support import invoke, snapshot_files
-from tests.sarif import read, record, write
+from tests.sarif import read, record, write, write_all
 from tests.spec_text import SPEC, spec
 
 
@@ -54,6 +55,8 @@ scenarios("coverage_gaps.feature")
 LOADED, TYPES = "tools/loaded.py", "src/types.ts"
 WRITES = "src/writes.ts"
 BROKEN = "tools/broken.py"
+THIRD, OTHER_TEST = "shop-req-3", "tests/test_other.py"
+OTHER_FILES = ("bin/greet", "tests/helper.py", "conftest.py", "tools/.hidden/made.py")
 
 
 def comparison(result) -> dict:
@@ -217,6 +220,41 @@ def files_unmeasured(checked):
 def node_unused(checked):
     assert checked.result.code == 0
     assert not checked.launches
+
+
+@given("a second requirement whose passing tests run only code outside production files")
+def second_requirement(project):
+    root = project.root
+    write_all(root, dict.fromkeys(OTHER_FILES, "def one():\n    return 1\n\n\ndef spare():\n    return 0\n"))
+    write(root, SPEC, f"{read(root, SPEC)}\n{requirement(3, 'Other', 'The shop SHALL answer 1.')}")
+    runs = "\n".join(f"assert runpy.run_path({name!r})['one']() == 1" for name in OTHER_FILES)
+    body = indent(runs, "    ")
+    write(root, OTHER_TEST, f"import runpy\n\n\n# [utest->{THIRD}]\ndef test_other():\n{body}\n")
+    pair(root, "shop-scn-3", "Other works", imports="import runpy", assertion=runs)
+
+
+@when("the coding agent runs earnest check on both requirements", target_fixture="result")
+def both_checked(project, capsys):
+    return project.check(capsys).result
+
+
+@then("one error names both tests of the second requirement as running no production code")
+def no_production_code_ran(result):
+    (error,) = [row["message"]["text"] for row in result.results if row["level"] == "error"]
+    assert error.startswith(f"`{THIRD}`"), result.err
+    assert "tests/test_shop_scn_3.py::test_shop_scn_3" in error
+    assert f"{OTHER_TEST}::test_other ran no implementation code" in error
+
+
+@then("no uncovered note names a file that holds no production code")
+def other_files_unnamed(result):
+    assert found(result, UNCOVERED) == [(FEE, UNUSED)], result.err
+
+
+@then("the check exits 1 without an error for the first requirement")
+def only_the_second_fails(result):
+    assert result.code == 1
+    assert result.levels == {FIRST: "traced", THIRD: "untraced"}, result.err
 
 
 @given(
