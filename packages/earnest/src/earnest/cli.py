@@ -186,7 +186,7 @@ def _read(root: Path, change: str | None = None) -> tuple[Index, dict[str, str],
     """Read the specs, the code and the record, and return the index, its trace levels, the ID findings and the record."""
     found = specs.read(root, change)
     index = build_index(found, adapters.scan(root))
-    record = reporter.read_record(root) if change is None else reporter.read_record(root, index.scope)
+    record = reporter.read_record(root, index.scope)
     levels = structural.traced(index)
     return index, levels, structural.check(index), record
 
@@ -349,7 +349,7 @@ def _check(
     scope = "main" if change is None else f"change:{change}"
     version = evidence.input_version(root, scope)
     index, levels, findings, record = _read(root, change)
-    main = record if change is None else reporter.read_record(root)
+    main = reporter.read_record(root)
     required = _expected(root, index, levels)
     ordered = required
     if observation is not None:

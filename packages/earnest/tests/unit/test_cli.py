@@ -685,8 +685,8 @@ def test_a_runner_config_edit_while_reading_inputs_stops_before_judgement(fixtur
     before = (repo / ASSESSMENT).read_bytes()
     read_record = reporter.read_record
 
-    def edit_after_read(root):
-        record = read_record(root)
+    def edit_after_read(root, *scope):
+        record = read_record(root, *scope)
         settings = root / "pytest.ini"
         settings.write_text(settings.read_text() + "log_cli = false\n")
         return record
