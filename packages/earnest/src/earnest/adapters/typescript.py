@@ -73,9 +73,10 @@ _CALLS = _TESTS | {"earnestScenario"}
 
 
 class _Token(NamedTuple):
-    kind: str  # "comment", "space", "directive" (`#!`), "literal", "number", "word", "punct", "tag" (inside a JSX tag) or "text"
+    kind: str  # "comment", "space", "literal", "number", "word", "punct" or "other": `#!`, and the tags and text of JSX
     value: str
     start: int
+    line: int
 
 
 class _State(NamedTuple):
@@ -110,6 +111,7 @@ class _Lexer:
         self.text = text
         self.jsx = jsx
         self.position = 0
+        self.line = 1
         self.tokens: list[_Token] = []
         self.frames: list[_Frame] = []
         self.state = _State()
@@ -119,7 +121,7 @@ class _Lexer:
 
     def run(self) -> list[_Token]:
         if self.text.startswith("#!"):
-            self.emit("directive", _NEWLINE.split(self.text, maxsplit=1)[0])
+            self.emit(_NEWLINE.split(self.text, maxsplit=1)[0])
         while True:
             while self.position < len(self.text):
                 top = self.frames[-1].kind if self.frames else ""
@@ -133,11 +135,12 @@ class _Lexer:
                 return self.tokens
             self.fail(at_end=True)
 
-    def emit(self, kind: str, value: str) -> None:
-        self.tokens.append(_Token(kind, value, self.position))
+    def emit(self, value: str, kind: str = "other") -> None:
+        self.tokens.append(_Token(kind, value, self.position, self.line))
         self.position += len(value)
+        self.line += value.count("\n")
 
-    def significant(self, value: str, *, operand: bool) -> None:
+    def significant(self, value: str, *, operand: bool = False) -> None:
         state = self.state
         self.state = state._replace(
             operand=operand, previous=value, before=state.previous, before_operand=state.operand
@@ -147,11 +150,11 @@ class _Lexer:
         match = _match(_TOKEN, self.text, self.position)  # `punct` takes any character
         kind, value = str(match.lastgroup), match.group()
         if kind in {"comment", "space"}:
-            self.emit(kind, value)
+            self.emit(value, kind)
         elif kind in {"literal", "number"}:
-            self.emit(kind, value)
+            self.emit(value, kind)
             if self.state.previous in {"from", "import"} and kind == "literal":  # the module, which ends its statement
-                self.significant(";", operand=False)
+                self.significant(";")
             else:
                 self.significant(value, operand=True)
         elif kind == "word":
@@ -159,7 +162,7 @@ class _Lexer:
         elif value == "`":
             self.template(value)
         elif value == "/" and not self.state.operand and not self.closes_tag() and (end := self.regex_end()):
-            self.emit("literal", self.text[self.position : end])
+            self.emit(self.text[self.position : end], "literal")
             self.significant("/re/", operand=True)
         elif value == "<" and self.jsx and not self.state.operand and self.opens_element():
             self.open_element(_Frame("tag", restore=(len(self.tokens), self.state)))
@@ -169,7 +172,7 @@ class _Lexer:
     def word(self, value: str) -> None:
         state = self.state
         if state.previous == ".":  # even a keyword is a property name there
-            self.emit("word", value)
+            self.emit(value, "word")
             self.significant("." + value, operand=True)
             return
         if value in {"break", "continue", "debugger"}:
@@ -183,18 +186,18 @@ class _Lexer:
                 self.declare(value)
             elif value in {"case", "default"} and self.frames and self.frames[-1].kind == "switch":
                 self.frames[-1] = self.frames[-1]._replace(depth=1)
-        self.emit("word", value)
+        self.emit(value, "word")
         self.significant(value, operand=operand)
 
     def jump(self, value: str) -> None:
         """Read `break`, `continue` or `debugger`, with a label on its line. It ends its statement without a `;`."""
-        self.emit("word", value)
+        self.emit(value, "word")
         gap = _match(_GAP, self.text, self.position)
         label = _LABEL.match(self.text, gap.end())
         if label and not _NEWLINE.search(gap.group()):
             self.gap()
-            self.emit("word", label.group())
-        self.significant(";", operand=False)
+            self.emit(label.group(), "word")
+        self.significant(";")
 
     def declare(self, value: str) -> None:
         """Await the body of the `function` or `class` here, unless it is a name such as the key in `{ class: 1 }`."""
@@ -229,10 +232,10 @@ class _Lexer:
         """Emit a template chunk, from its backtick or the `}` of a substitution to the next backtick or `${`."""
         match = _match(_TEMPLATE, self.text, self.position + len(opening))  # it takes the end of the text too
         value = opening + match.group()
-        self.emit("literal", value)
+        self.emit(value, "literal")
         if match.group().endswith("${"):
             self.frames.append(_Frame("subst"))
-            self.significant("(", operand=False)
+            self.significant("(")
         else:
             self.significant("`", operand=True)
 
@@ -257,7 +260,7 @@ class _Lexer:
             self.forget(len(self.frames))
         elif value == "?" and top.kind == "switch" and top.depth:
             self.frames[-1] = top._replace(depth=top.depth + 1)
-        self.emit("punct", value)
+        self.emit(value, "punct")
         if value in {"!", "++", "--"}:  # prefix or postfix, it leaves the state as it was
             self.state = state._replace(previous=value, before=state.previous)
             return
@@ -269,7 +272,7 @@ class _Lexer:
         header = False
         if top.kind == "paren":
             header = self.frames.pop().flag
-        self.emit("punct", ")")
+        self.emit(")", "punct")
         # the `{` after the header of a `switch` opens the one place where `case` and `default` await a `:`
         self.significant("switch" if top.kind == "paren" and top.name == "switch" else ")", operand=not header)
 
@@ -313,7 +316,7 @@ class _Lexer:
         if kind == "subst":
             self.template("}")
         else:
-            self.emit("punct", "}")
+            self.emit("}", "punct")
             self.significant("}", operand=kind in {"body", "object"})
 
     def closes_tag(self) -> bool:
@@ -376,19 +379,19 @@ class _Lexer:
     def open_element(self, frame: _Frame) -> None:
         """Read `<` and the name, or `<>` for a fragment."""
         start = self.position
-        self.emit("tag", "<")
+        self.emit("<")
         self.gap()
         if name := _NAME.match(self.text, self.position):
-            self.emit("tag", name.group())
+            self.emit(name.group())
         self.frames.append(frame._replace(name=name.group() if name else "", start=start))
-        self.significant("<", operand=False)  # so that a `<` next opens type arguments and no attribute value
+        self.significant("<")  # so that a `<` next opens type arguments and no attribute value
 
     def gap(self) -> None:
         """Emit the spaces and comments here."""
         while match := _TOKEN.match(self.text, self.position):
             if match.lastgroup not in {"comment", "space"}:
                 return
-            self.emit(match.lastgroup, match.group())
+            self.emit(match.group(), match.lastgroup)
 
     def tag(self) -> None:
         self.gap()
@@ -397,32 +400,32 @@ class _Lexer:
         if position >= len(text):
             return
         if text.startswith("/>", position):
-            self.emit("tag", "/>")
+            self.emit("/>")
             self.close_element()
         elif text[position] == ">":
-            self.emit("tag", ">")
+            self.emit(">")
             self.frames[-1] = frame._replace(kind="text")
         elif text[position] == "{":
             self.open_container()
         elif text[position] == "<" and self.state.previous != "=":
-            self.emit("tag", "<")  # type arguments, as in `<List<string> ...>`
+            self.emit("<")  # type arguments, as in `<List<string> ...>`
             self.frames.append(_Frame("targs", depth=1))
-            self.significant("<", operand=False)
+            self.significant("<")
         elif text[position] == "<":
             self.open_element(_Frame("tag"))
         elif attribute := _STRING_ATTRIBUTE.match(text, position) or _NAME.match(text, position):
-            self.emit("tag", attribute.group())
+            self.emit(attribute.group())
             self.significant(attribute.group(), operand=True)
         elif text[position] == "=":
-            self.emit("tag", "=")
-            self.significant("=", operand=False)
+            self.emit("=")
+            self.significant("=")
         else:
             self.fail()
 
     def jsx_text(self) -> None:
         text, position = self.text, self.position
         if chunk := _JSX_TEXT.match(text, position):
-            self.emit("text", chunk.group())
+            self.emit(chunk.group())
         elif text[position] == "{":
             self.open_container()
         elif text[position] != "<":
@@ -433,24 +436,24 @@ class _Lexer:
             self.open_element(_Frame("tag"))
 
     def closing_tag(self) -> None:
-        self.emit("tag", "<")
+        self.emit("<")
         self.gap()
-        self.emit("tag", "/")
+        self.emit("/")
         self.gap()
         name = _NAME.match(self.text, self.position)
         if name:
-            self.emit("tag", name.group())
+            self.emit(name.group())
         self.gap()
         if (name.group() if name else "") != self.frames[-1].name or not self.text.startswith(">", self.position):
             self.fail()
             return
-        self.emit("tag", ">")
+        self.emit(">")
         self.close_element()
 
     def open_container(self) -> None:
-        self.emit("punct", "{")
+        self.emit("{", "punct")
         self.frames.append(_Frame("container"))
-        self.significant("(", operand=False)
+        self.significant("(")
 
     def close_element(self) -> None:
         self.frames.pop()
@@ -471,8 +474,18 @@ class _Lexer:
             if frame.restore and (not at_end or len(self.frames) == outermost):
                 break
         kept, self.state = frame.restore
-        self.position = frame.start or 0  # an element frame has its start
+        first = self.tokens[kept]  # the `<` of the element
+        self.position, self.line = first.start, first.line
         del self.tokens[kept:]
+
+
+def _code(tokens: list[_Token]) -> list[_Token]:
+    return [token for token in tokens if token.kind not in {"comment", "space"}]
+
+
+def _values(code: list[_Token]) -> list[str]:
+    """Return each word and sign, the kind of any other token, and padding, so that a look ahead needs no bounds check."""
+    return [token.value if token.kind in {"word", "punct"} else token.kind for token in code] + [""] * 3
 
 
 def _tokens(text: str, *, jsx: bool) -> tuple[str, list[_Token]]:
@@ -486,13 +499,10 @@ def scan(text: str, *, jsx: bool = False) -> tuple[Line, ...]:
 
     Set jsx for a `.tsx` file. Lines end at a newline alone, as Git counts them.
     """
-    text, tokens = _tokens(text, jsx=jsx)
     comments: list[Line] = []
-    number, counted = 1, 0
-    for token in tokens:
+    for token in _tokens(text, jsx=jsx)[1]:
         if token.kind == "comment":
-            number, counted = number + text.count("\n", counted, token.start), token.start
-            comments.extend(Line(number + offset, part) for offset, part in enumerate(token.value.split("\n")))
+            comments.extend(Line(number, part) for number, part in enumerate(token.value.split("\n"), token.line))
     return tuple(comments)
 
 
@@ -537,14 +547,9 @@ def code_lines(text: str, *, jsx: bool = False) -> frozenset[int]:
     A string, template literal or JSX text that spans lines holds code on each of them, and code after a block comment on
     the line where it ends counts.
     """
-    text, tokens = _tokens(text, jsx=jsx)
     found: set[int] = set()
-    number, counted = 1, 0
-    for token in tokens:
-        if token.kind in {"comment", "space"}:
-            continue
-        number, counted = number + text.count("\n", counted, token.start), token.start
-        found.update(range(number, number + token.value.count("\n") + 1))
+    for token in _code(_tokens(text, jsx=jsx)[1]):
+        found.update(range(token.line, token.line + token.value.count("\n") + 1))
     return frozenset(found)
 
 
@@ -557,9 +562,8 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
     function in a file that `owns_fit`, and inside another call found here, since a test cannot hold a test.
     """
     text, tokens = _tokens(text, jsx=jsx)
-    code = [token for token in tokens if token.kind not in {"comment", "space"}]
-    values = [token.value if token.kind in {"word", "punct"} else token.kind for token in code]
-    values += ["", "", ""]  # so that a look ahead needs no bounds check
+    code = _code(tokens)
+    values = _values(code)
     closes = _closing_parens(values)
     calls = _CALLS - {"fit"} if _declares_fit(code, values) else _CALLS
     found: list[tuple[int, int, str]] = []
@@ -572,20 +576,18 @@ def declarations(text: str, *, jsx: bool = False) -> tuple[tuple[int, int, str],
             continue
         if form in {"test", "scenario"}:
             inside = max(inside, closes.get(values.index("(", index), 0))
-        lines = text.count("\n", counted, token.start)
-        if lines:
-            counted, column = text.rfind("\n", counted, token.start) + 1, 1
+        if token.line != number:
+            number, counted, column = token.line, text.rfind("\n", counted, token.start) + 1, 1
         column += len(text[counted : token.start].encode("utf-16-le", "surrogatepass")) // 2
-        number, counted = number + lines, token.start
+        counted = token.start
         found.append((number, column, form))
     return tuple(found)
 
 
 def owns_fit(text: str) -> bool:
     """Return whether the file declares a value `fit`, or imports one from anything but `@jest/globals`."""
-    code = [token for token in _tokens(text, jsx=False)[1] if token.kind not in {"comment", "space"}]
-    values = [token.value if token.kind in {"word", "punct"} else token.kind for token in code]
-    return _declares_fit(code, [*values, "", "", ""])
+    code = _code(_tokens(text, jsx=False)[1])
+    return _declares_fit(code, _values(code))
 
 
 # ponytail: a parameter named `fit`, or one in a later declarator of `const a = 1, fit = 2`, is not seen. The call is
