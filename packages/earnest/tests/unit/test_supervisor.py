@@ -17,39 +17,13 @@ import pytest
 from earnest import cli
 from tests.open_changes_support import MAIN, item, main, offline, snapshot_files
 from tests.sarif import write
+from tests.supervisor_support import passing_report
 
 
 REQ = "shop-req-1"
 ARTIFACT = "count.txt"
 HONEST = '{"evidence": {}, "judge": {"requirements": {}}, "version": 4}'
 CHANGED = "Saved assessment changed or unreadable"
-
-
-def _passing_check(plan):
-    bound: cli.CheckPlan = plan["plan"]
-    return {
-        "correlation": plan["correlation"],
-        "plan": bound,
-        "exit": 0,
-        "binding": "sha256:" + "a" * 64,
-        "pending": False,
-        "outcomes": [
-            {
-                "case": i,
-                "node": case["node"] or "tests/test_shop_scn_1.py::test_shop_scn_1",
-                "status": "passed",
-                "hits": 1,
-            }
-            for i, case in enumerate(bound["cases"])
-        ],
-        "verdicts": [
-            {"subject": REQ, "question": question, "result": "satisfied", "author": "judge"}
-            for question in ("implemented", "tested")
-        ],
-        "mutations": {REQ: "passed"},
-        "equivalents": [],
-        "unchecked": [],
-    }
 
 
 @pytest.fixture
@@ -98,7 +72,7 @@ def local(files_repo, tmp_path, monkeypatch):
                 if not missing:
                     write(out, ARTIFACT, "1")
                 # A worker's own plausible pass is never the check child's response.
-                borrowed = json.dumps(_passing_check(plan))
+                borrowed = json.dumps(passing_report(plan["correlation"], plan["plan"]))
                 write(out, "result.json", borrowed)
                 return worker_ends() if worker_ends else 0, borrowed.encode()
             if tuple(argv[:-1]) == validate:
@@ -107,7 +81,7 @@ def local(files_repo, tmp_path, monkeypatch):
                     before_check()
                 return 0, validation
             assert "-I" in argv
-            check = _passing_check(plan)
+            check = passing_report(plan["correlation"], plan["plan"])
             if alter:
                 alter(check)
             code = check["exit"] if child_exit is None else child_exit

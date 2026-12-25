@@ -21,6 +21,7 @@ import pytest
 from earnest import cli, outputs, supervisor
 from tests.open_changes_support import MAIN, delta, item, main, offline, section
 from tests.sarif import write
+from tests.supervisor_support import passing_report
 from tests.unit.test_capacity_proof import GENERATED, VALIDATED, _answered, _observations
 
 
@@ -46,36 +47,13 @@ def _sha(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def _report(correlation, bound):
-    """Return a passing check of the bound plan. The stand-in child gets this function's source."""
-    return {
-        "correlation": correlation,
-        "plan": bound,
-        "exit": 0,
-        "binding": "sha256:" + "a" * 64,
-        "pending": False,
-        "outcomes": [
-            {"case": i, "node": case["node"] or "tests/test_bdd.py::test_bdd", "status": "passed", "hits": 1}
-            for i, case in enumerate(bound["cases"])
-        ],
-        "verdicts": [
-            {"subject": name, "question": question, "result": "satisfied", "author": "judge"}
-            for name in bound["requirements"]
-            for question in ("implemented", "tested")
-        ],
-        "mutations": dict.fromkeys(bound["requirements"], "passed"),
-        "equivalents": [],
-        "unchecked": [],
-    }
-
-
 _STAND_IN = """
 def observe_check(correlation, change=None):
     mode = os.environ.get("CHECK_MODE", "")
     seen = {"change": change, "correlation": correlation, "cwd": os.getcwd(), "judge": os.environ.get("EARNEST_JUDGE")}
     Path(os.environ["SEEN"]).write_text(json.dumps(seen))
     plan = json.loads(Path(os.environ["PLAN"]).read_bytes())["plan"]
-    report = _report(correlation, dict(reversed(plan.items())))  # a real child does not sort its keys
+    report = passing_report(correlation, dict(reversed(plan.items())))  # a real child does not sort its keys
     if mode == "signal":
         os.kill(os.getpid(), signal.SIGTERM)
     if mode == "interrupted":
@@ -139,7 +117,7 @@ def local(files_repo, tmp_path, monkeypatch):
     package = tmp_path / "own/earnest"
     write(package, "__init__.py", "")
     imports = "import json\nimport os\nimport signal\nimport sys\nfrom pathlib import Path\n\n\n"
-    write(package, "cli.py", imports + inspect.getsource(_report) + _STAND_IN)
+    write(package, "cli.py", imports + inspect.getsource(passing_report) + _STAND_IN)
     monkeypatch.setattr(supervisor, "__file__", str(package / "supervisor.py"))
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{project / 'stub.json'}")
     monkeypatch.setenv("SEEN", str(tmp_path / "seen.json"))
@@ -185,7 +163,7 @@ def _altered(local, monkeypatch, alter, **options):
     def launch(argv, plan, **where):
         if "-I" not in argv:
             return real(argv, plan, **where)
-        report = _report(plan.correlation, json.loads(json.dumps(plan.expected)))
+        report = passing_report(plan.correlation, json.loads(json.dumps(plan.expected)))
         alter(report)
         return report["exit"], json.dumps(report).encode()
 
