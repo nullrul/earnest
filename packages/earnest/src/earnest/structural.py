@@ -80,19 +80,23 @@ def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str,
     findings = []
     for item in index.defined.values():
         if nodes := empty.get(item.id):
-            subject = str(item.id)
-            levels[subject] = "untraced"
+            levels[str(item.id)] = "untraced"
             message = (
-                f"{_titled(item.id, item.name)}: {', '.join(nodes)} ran no implementation code."
+                f": {', '.join(nodes)} ran no implementation code."
                 " To fix it, update the tagged test to exercise the implementation."
             )
-            findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
+            findings.append(_at(item, "earnest/gap", message))
     return findings
 
 
 def _titled(subject: Id | str, name: str) -> str:
     """Return an ID as a message shows it, with the heading beside it, since an ID alone says nothing of its item."""
     return f"`{subject}` ({name})" if name else f"`{subject}`"
+
+
+def _at(item: Item, rule: RuleId, message: str) -> Finding:
+    """Return a finding at the item's heading, whose message starts with the item."""
+    return Finding(item.path, item.line, rule, str(item.id), f"{_titled(item.id, item.name)}{message}")
 
 
 def _problems(index: Index) -> Iterator[Finding]:
@@ -136,21 +140,15 @@ def _duplicates(index: Index) -> Iterator[Finding]:
     for item in index.items:
         first = index.defined[item.id.key]
         if item is not first:
-            message = (
-                f"{_titled(item.id, item.name)} is already defined at {first.path}:{first.line}:"
-                " give one of them another number"
-            )
-            yield Finding(item.path, item.line, "earnest/duplicate", str(item.id), message)
+            message = f" is already defined at {first.path}:{first.line}: give one of them another number"
+            yield _at(item, "earnest/duplicate", message)
 
 
 def _other_projects(index: Index) -> Iterator[Finding]:
     for item in index.defined.values():
         if index.project is not None and item.id.project != index.project:
-            message = (
-                f"{_titled(item.id, item.name)} is not of the project `{index.project}`:"
-                f" write `{item.id.of(index.project)}`"
-            )
-            yield Finding(item.path, item.line, "earnest/other-project", str(item.id), message)
+            message = f" is not of the project `{index.project}`: write `{item.id.of(index.project)}`"
+            yield _at(item, "earnest/other-project", message)
 
 
 def _links(index: Index) -> Iterator[Finding]:
@@ -209,18 +207,16 @@ def _gaps(index: Index) -> Iterator[Finding]:
         for kind in needs(item):
             if (kind, item) not in covered:
                 hint = _COVER_HINTS[kind].format(id=item.id.of(index.project))
-                message = f"{_titled(item.id, item.name)} needs a `{kind}` cover and has none: {hint}"
-                yield Finding(item.path, item.line, _gap_rule(index, item), str(item.id), message)
+                yield _at(item, _gap_rule(index, item), f" needs a `{kind}` cover and has none: {hint}")
 
 
 def _bdd_links(index: Index) -> Iterator[Finding]:
     """Locate missing matches on spec headings and rejected feature claims at their tags or headings."""
     for item in index.pairing.missing:
         message = (
-            f"{_titled(item.id, item.name)} has no matching BDD scenario: "
-            f"put `@{item.id}` directly above one feature scenario with the same title"
+            f" has no matching BDD scenario: put `@{item.id}` directly above one feature scenario with the same title"
         )
-        yield Finding(item.path, item.line, _gap_rule(index, item), str(item.id), message)
+        yield _at(item, _gap_rule(index, item), message)
 
     retired = {str(target) for target in index.removed if target.kind == "scn"} if index.unfinished else set()
     for issue in index.pairing.issues:
