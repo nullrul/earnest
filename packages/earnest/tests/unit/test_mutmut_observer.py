@@ -39,29 +39,22 @@ def _killed(key):
 
 
 # [utest->earnest-req-72]
+# [utest->earnest-req-127]
 def test_a_failed_test_proves_the_mutant_of_its_run(plugin):
     plugin.environ["MUTANT_UNDER_TEST"] = MUTANT
     mutmut_observer.pytest_addoption()
     plugin.environ.clear()  # a test may replace os.environ
     _report("test_a.py::test_a", failed=False)
     assert not (plugin.folder / "failures").exists()
-    _report("test_a.py::test_a", failed=True)
+    _report("test_a.py::test_a[two words]", failed=True)
     mutmut_observer.pytest_sessionfinish(0)
+    (row,) = (plugin.folder / "failed_tests").read_text(encoding="utf-8").splitlines()
+    assert json.loads(row) == [MUTANT, "test_a.py::test_a[two words]"]  # for a search, which then runs it alone
     other = _killed("shop.x_add__mutmut_2")
     proven, unproven = evidence._proven([_killed(MUTANT), other], plugin.folder)
     assert proven.code == 1
     assert unproven.code == evidence._NO_FAILURE
     assert not (plugin.folder / "unchanged").exists()
-
-
-# [utest->earnest-req-127]
-def test_a_search_learns_which_test_failed_for_which_mutant(plugin):
-    plugin.environ["MUTANT_UNDER_TEST"] = MUTANT
-    mutmut_observer.pytest_addoption()
-    _report("test_a.py::test_a", failed=False)
-    _report("test_a.py::test_a[two words]", failed=True)
-    (row,) = (plugin.folder / "failed_tests").read_text(encoding="utf-8").splitlines()
-    assert json.loads(row) == [MUTANT, "test_a.py::test_a[two words]"]
 
 
 # [utest->earnest-req-72]

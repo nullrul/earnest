@@ -1,4 +1,4 @@
-"""Run mutmut on chosen mutants, one requirement's tests at a time, and check that these tests pass without a mutant.
+"""Run mutmut on chosen mutants. A catch counts only from tests of one requirement that pass without a mutant.
 
 `evidence` starts a private copy of this file from outside the project, so the file imports nothing of Earnest.
 """
@@ -29,7 +29,7 @@ class _Checked:
 
     Else a test that needs another one, or that an earlier run disturbed, would fail for every mutant. Only a `search`
     goes without, and nothing counts as detected from it. The tests of a requirement must pass there, or the run ends
-    with an error. One test `alone` that does not only counts for nothing.
+    with an error. A test that runs `alone` and does not pass there only loses its catches.
     """
 
     def __init__(self, mutmut: Any, runner: Any, folder: Path) -> None:  # noqa: ANN401 - mutmut's own, or a stand-in
@@ -106,25 +106,24 @@ class _Checked:
         return sum(durations[test] for test in tests)
 
     def _watch(self, name: str, tests: tuple[str, ...], log: str, wall: float = inf) -> tuple[Any, list[str]]:
-        """Run tests, and return mutmut's result with the rows that the plugin added to a file in this very run."""
+        """Run tests with mutmut's own limits, at most wall seconds, and wait: no two runs of one worker overlap.
+
+        Return mutmut's result with the rows that the plugin added to a file in this very run.
+        """
         file = self._folder / log
         before = file.stat().st_size if file.exists() else 0
-        result = self._run(name, tests, wall)
-        if not file.exists():
-            return result, []
-        with file.open("rb") as rows:
-            rows.seek(before)
-            return result, rows.read().decode(errors="replace").split("\n")
-
-    def _run(self, name: str, tests: tuple[str, ...], wall: float) -> Any:  # noqa: ANN401 - mutmut's result
-        """Run tests with mutmut's own limits, at most wall seconds, and wait: no two runs of one worker overlap."""
         limits = self._mutmut.config()
         # mutmut allows (estimate + constant) * multiplier seconds of wall time, and here twice that of CPU time
         seconds = min(self.seconds(tests), wall / limits.timeout_multiplier - limits.timeout_constant)
         cpu = ceil((seconds + limits.timeout_constant) * limits.timeout_multiplier * 2)
         # mutmut sorts by time, and leaves equally fast tests in the order that it gets
         self._runner.submit(name, list(tests), cpu, seconds)
-        return self._runner.wait_for_result()
+        result = self._runner.wait_for_result()
+        if not file.exists():
+            return result, []
+        with file.open("rb") as rows:
+            rows.seek(before)
+            return result, rows.read().decode(errors="replace").split("\n")
 
     def _unchanged(self, tests: tuple[str, ...], when: str) -> str:
         """Run the tests exactly as for a mutant: forked from the same process, in the same order.
@@ -208,7 +207,7 @@ class _Campaign:
         Return the mutants that neither survived nor were caught so, for the tests of each requirement.
         """
         reqs = [req for _, each in groups for req in each]
-        found: dict[str, list[tuple[Any, str]]] = {}  # the mutants by the test that failed, or "" for none
+        found: dict[str, dict[str, Any]] = {}  # the mutants and their files by the test that failed, or "" for none
         for file, name in waiting:
             if self._left_out(name):
                 continue
@@ -216,15 +215,13 @@ class _Campaign:
             if code in self._order["surviving"]:
                 self._save(file, name, code, seconds)
             else:
-                found.setdefault(test, []).append((file, name))
+                found.setdefault(test, {})[name] = file
         left = []
         for test, mutants in found.items():
-            caught = self._confirm([name for _, name in mutants], test)
-            for file, name in mutants:
-                if name in caught:
-                    self._save(file, name, *caught[name])
-                else:
-                    left.append((file, name))
+            caught = self._confirm(list(mutants), test)
+            for name, result in caught.items():
+                self._save(mutants[name], name, *result)
+            left += [(file, name) for name, file in mutants.items() if name not in caught]
         return left
 
     def _find(self, name: str, tests: tuple[str, ...], reqs: Sequence[str]) -> tuple[int, float, str]:
@@ -239,14 +236,11 @@ class _Campaign:
 
     def _confirm(self, names: Sequence[str], test: str) -> dict[str, tuple[int, float]]:
         """Try mutants with the one test that a search found for them, if any. Note and return only the detections."""
-        tried = self._checked.alone(names, test) if test else {}
-        caught = {
-            name: (code, seconds)
-            for name, (code, seconds, failed) in tried.items()
-            if failed and code in self._order["killed"]
-        }
-        for name, (code, _) in caught.items():
-            self._record(name, self._requirements(test), code)
+        caught = {}
+        for name, (code, seconds, failed) in (self._checked.alone(names, test) if test else {}).items():
+            if failed and code in self._order["killed"]:
+                self._record(name, self._requirements(test), code)
+                caught[name] = code, seconds
         return caught
 
     def _own(self, req: str) -> None:
@@ -356,13 +350,8 @@ def run(mutmut: Any, order: Mapping[str, Any]) -> None:  # noqa: ANN401 - mutmut
     `shared` folder. `stopped` names each mutant left out, as the one proof that its missing result is the run's doing.
     Without a `limit` every mutant is tried. `tries` holds each attempt with its requirements and exit code.
 
-    First all linked tests that reach a mutant run on it at once, the fastest first. A mutant that all of them miss has
-    survived. Else the test that failed runs on it alone, and if that does not detect it, the tests of one requirement at
-    a time do. Only these last two kinds of run count a detection. The mutants with the same tests run one after another.
-    Just before the first and just after the last of them, these tests must also pass on the unchanged code, twice after
-    a single mutant: in between, no other test can clean up what makes them fail. Otherwise the run ends with an error,
-    since none of their failures proves a detection. A test that a search found and runs alone is the exception: if it
-    does not pass before or after, nothing of it counts, and its mutants go to the tests of each requirement.
+    Each mutant runs as `_Campaign` describes, and those with the same tests one after another. `_Checked` says when
+    tests also run on the unchanged code, and what follows when they do not pass there.
 
     This replaces private functions of mutmut 3.8. One that is missing raises an error before mutmut runs.
     """

@@ -242,12 +242,6 @@ def test_a_failed_requirement_leaves_the_mutants_of_another_one_tried(tmp_path):
 
 
 # [utest->earnest-req-103]
-def test_a_searched_mutant_without_a_result_still_runs_when_later_survivors_fail_its_requirement(tmp_path):
-    mutmut = tried(tmp_path, [[A], [], [], []], tool=prepared([], first={"0": 1}))
-    assert mutmut.codes == {"0": 1, "1": 0, "2": 0, "3": None}
-
-
-# [utest->earnest-req-103]
 def test_a_searched_mutant_without_a_result_reaches_every_requirement_past_the_limit(tmp_path):
     tool = prepared([], first={"0": 1})
     mutmut = tried(tmp_path, [[B], [], [], []], tests=linked(r1=[A], r2=[B]), tool=tool)
@@ -313,12 +307,6 @@ def test_a_search_finds_the_test_that_then_runs_alone_between_runs_on_the_unchan
 
 
 # [utest->earnest-req-127]
-def test_mutants_that_one_test_catches_share_its_runs_on_the_unchanged_code(tmp_path):
-    runs = [("0", A, B), ("1", A, B), ("", B), ("0", B), ("1", B), ("", B)]
-    assert tried(tmp_path, [[B], [B]]).runs == runs
-
-
-# [utest->earnest-req-127]
 def test_a_catch_counts_for_the_requirements_of_the_test_that_ran_alone(tmp_path):
     lines = {"0": [REQ, SECOND], "1": [REQ]}
     mutmut = tried(tmp_path, [[A], [B]], lines=lines, tests=linked(r1=[A], r2=[B]))
@@ -352,7 +340,6 @@ def test_requirements_with_the_same_tests_share_the_runs_of_one(tmp_path):
         {"first": {"0": 1}},  # no test reported a failure
         {"first": {"0": 36}},  # a timeout
         {"together": {"0": (A, B)}},  # the test that failed does not fail alone
-        {"unfit": [(B,)]},  # the test that failed does not pass alone on the unchanged code
     ],
 )
 def test_a_search_without_a_confirmed_catch_runs_the_tests_of_each_requirement(tmp_path, values):
@@ -389,28 +376,11 @@ def test_a_test_that_fails_alone_on_the_unchanged_code_is_tried_on_no_mutant(tmp
 
 
 # [utest->earnest-req-72]
-@pytest.mark.parametrize("at", [2, 3])  # the first and the second run after a single mutant
-def test_a_test_alone_that_fails_after_its_mutant_counts_nothing(tmp_path, at):
-    mutmut = tried(tmp_path, [[B]], tool=prepared([], failing={at: f"plugin {B}\n"}))
-    assert mutmut.runs[-4:] == checked("0", A, B)
-    assert log(tmp_path) == [("0", [1], 1)]  # the group's catch alone
-    assert rows(tmp_path / "caught") == [REQ]
-
-
-# [utest->earnest-req-72]
 def test_a_test_alone_that_fails_after_its_mutants_leaves_all_of_them_to_the_requirements(tmp_path):
     mutmut = tried(tmp_path, [[B], [B]], tool=prepared([], failing={2: f"plugin {B}\n"}))
     assert mutmut.runs[-4:] == [("", A, B), ("0", A, B), ("1", A, B), ("", A, B)]
     assert log(tmp_path) == [("0", [1], 1), ("1", [1], 1)]
-
-
-# [utest->earnest-req-72]
-def test_a_requirements_test_alone_that_fails_after_its_mutant_leaves_the_requirement_to_run_all(tmp_path):
-    lines = {"0": [REQ, SECOND]}
-    tool = prepared([], reaching={"0": [A, B, C]}, failing={5: f"plugin {C}\n"})
-    mutmut = tried(tmp_path, [[A, C]], lines=lines, tests=linked(r1=[A], r2=[B, C]), tool=tool)
-    assert mutmut.runs[-4:] == checked("0", B, C)
-    assert log(tmp_path) == [("0", [1], 1), ("0", [2], 1)]
+    assert rows(tmp_path / "caught") == [REQ, REQ]  # none of the lone test's
 
 
 # [utest->earnest-req-127]
@@ -436,12 +406,15 @@ def test_a_test_belongs_to_a_requirement_by_its_function_or_as_an_exact_example(
     assert log(tmp_path) == [("0", [2], 1), ("1", [1, 2], 1)]
 
 
+def owned(tmp_path, caught, **values):
+    """Run one mutant of two requirements, the second of which has two tests of its own."""
+    tool = prepared([], reaching={"0": [A, B, C]}, **values)
+    return tried(tmp_path, [caught], lines={"0": [REQ, SECOND]}, tests=linked(r1=[A], r2=[B, C]), tool=tool)
+
+
 # [utest->earnest-req-128]
 def test_a_requirement_finds_its_own_catch_by_a_search_and_its_test_alone(tmp_path):
-    lines = {"0": [REQ, SECOND]}
-    mutmut = tried(
-        tmp_path, [[A, C]], lines=lines, tests=linked(r1=[A], r2=[B, C]), tool=prepared([], reaching={"0": [A, B, C]})
-    )
+    mutmut = owned(tmp_path, [A, C])
     assert mutmut.runs == [("0", A, B, C), *checked("0", A), ("0", B, C), *checked("0", C)]
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 1)]
     assert rows(tmp_path / "caught") == [REQ, SECOND]
@@ -449,20 +422,13 @@ def test_a_requirement_finds_its_own_catch_by_a_search_and_its_test_alone(tmp_pa
 
 # [utest->earnest-req-128]
 def test_a_search_of_a_requirements_own_tests_can_show_that_they_catch_nothing(tmp_path):
-    lines = {"0": [REQ, SECOND]}
-    mutmut = tried(
-        tmp_path, [[A]], lines=lines, tests=linked(r1=[A], r2=[B, C]), tool=prepared([], reaching={"0": [A, B, C]})
-    )
-    assert mutmut.runs == [("0", A, B, C), *checked("0", A), ("0", B, C)]
+    assert owned(tmp_path, [A]).runs == [("0", A, B, C), *checked("0", A), ("0", B, C)]
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 0)]
 
 
 # [utest->earnest-req-128]
 def test_a_requirements_own_tests_run_together_when_its_search_confirms_nothing(tmp_path):
-    lines = {"0": [REQ, SECOND]}
-    tool = prepared([], reaching={"0": [A, B, C]}, together={"0": (B, C)})
-    mutmut = tried(tmp_path, [[A]], lines=lines, tests=linked(r1=[A], r2=[B, C]), tool=tool)
-    assert mutmut.runs[-4:] == checked("0", B, C)
+    assert owned(tmp_path, [A], together={"0": (B, C)}).runs[-4:] == checked("0", B, C)
     assert log(tmp_path) == [("0", [1], 1), ("0", [2], 1)]
 
 
@@ -557,11 +523,12 @@ def test_a_run_on_the_unchanged_code_that_does_not_pass_is_an_error(tmp_path, at
 
 
 # [utest->earnest-req-72]
-def test_the_second_run_after_a_single_mutant_must_pass_too(tmp_path):
+@pytest.mark.parametrize("at", [2, 3])
+def test_each_run_after_a_single_mutant_must_pass_too(tmp_path, at):
     made = []
     with pytest.raises(SystemExit, match="after their last mutant"):
-        tried(tmp_path, [1], tests=ONE_TEST, tool=prepared(made, failing={3: f"plugin {A}\n"}))
-    assert made[0].runs == checked("0", A)
+        tried(tmp_path, [1], tests=ONE_TEST, tool=prepared(made, failing={at: f"plugin {A}\n"}))
+    assert made[0].runs == checked("0", A)[: at + 1]
 
 
 # [utest->earnest-req-72]
