@@ -166,22 +166,22 @@ unsafe def rd : Ty → NonScalar → Val
   | .prod a b, x => let p : NonScalar × NonScalar := unsafeCast x; .prod (rd a p.1) (rd b p.2)
 
 /-- The answer of the compiled model, only to compare it with the kernel's. -/
-unsafe def compiled (env : Environment) (β : Ty) (call : Expr) : IO String := do
+unsafe def compiled (env : Environment) (β : Ty) (call : Expr) : IO (R Val) := do
   let type := Ty.expr (.list β)
   let value := mkApp3 (mkConst ``List.cons [0]) β.expr call (mkApp (mkConst ``List.nil [0]) β.expr)
   let decl := .defnDecl { name := `earnest.out, levelParams := [], type, value, hints := .abbrev, safety := .safe }
   try
-    let go : CoreM String := do
+    let go : CoreM (R Val) := do
       addDecl decl
       compileDecl decl
       match (← getEnv).evalConst (List NonScalar) {} `earnest.out (checkMeta := false) with
-      | .ok [x] => return (rd β x).json.compress
-      | .ok _ => return "?"
-      | .error e => return s!"error {e}"
+      | .ok [x] => return .ok (rd β x)
+      | .ok _ => return .error "?"
+      | .error e => return .error s!"error {e}"
     let opts := Options.empty.setBool `Elab.async false
     let (s, _) ← go.toIO { fileName := "", fileMap := default, options := opts } { env }
     return s
-  catch e => return s!"not run: {e}"
+  catch e => return .error s!"not run: {e}"
 
 def load (mods : List Name) (exts : Bool) : IO Environment :=
   importModules (mods.map fun m => { module := m }).toArray {} (loadExts := exts)
@@ -196,11 +196,13 @@ unsafe def answer (env run : Environment) (model : Name) (α β : Ty) (input : V
       let (r, ms) ← timed fun _ => proves env d.toUSize β.expr call (quote β v)
       IO.println s!"    kernel: model {input.json.compress} = {what} {v.json.compress} at depth {d}: {match r with | .ok _ => "yes" | .error e => "NO, " ++ e} [{ms} ms]"
       if r matches .ok _ then break
-  IO.println s!"  {input.json.compress} -> kernel value {show1 out} [{ms} ms], compiled {c}"
+  IO.println s!"  {input.json.compress} -> kernel value {show1 out} [{ms} ms], compiled {show1 c}"
   (← IO.getStdout).flush
   if let some v := expected then confirm "expected" v
   if let .ok v := out then
     confirm "own value" v
+  if let .ok v := c then
+    if show1 c != show1 out then confirm "compiled value" v
 
 def fail (e : String) : IO α := throw <| IO.userError s!"REFUSED {e}"
 def get : R α → IO α | .ok a => pure a | .error e => fail e
@@ -246,12 +248,9 @@ unsafe def main (args : List String) : IO UInt32 := do
       for i in ← read `inputs α do answer env run `model α β i none
       -- The statement file, written as a compiled module without any Lean text.
       let sorried := mkApp2 (mkConst ``sorryAx [0]) rule (mkConst ``Bool.false)
-      saveModuleData "Challenge.olean" `Challenge {
-        isModule := false
-        imports := #[{ module := `Init }, { module := `Model }]
-        constNames := #[`rule]
-        constants := #[.thmInfo { name := `rule, levelParams := [], type := rule, value := sorried }]
-        extraConstNames := #[], entries := #[] }
+      match (env.setMainModule `Challenge).addDeclCore 0 512 (.thmDecl { name := `rule, levelParams := [], type := rule, value := sorried }) none with
+      | .ok env => writeModule env "Challenge.olean" (writeIR := false)
+      | .error e => fail s!"the rule cannot be added: {why e}"
     | ["same", mod] =>
       -- The design's own idea: compare the compiled statement file with the term.
       let env ← load [`Init, mod.toName] false

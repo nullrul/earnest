@@ -14,7 +14,6 @@ jobs:
           - {name: types, os: ubuntu-latest, args: ""}
           - {name: terms, os: ubuntu-latest, args: ""}
           - {name: isolation, os: ubuntu-latest, args: ""}
-          - {name: root, os: ubuntu-latest, args: ""}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

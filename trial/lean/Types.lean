@@ -117,3 +117,87 @@ set_option debug.skipKernelTC true in
   exact (sorry : @slow = @quick)
 def model (n : Nat) : Nat := slow n
 def inputs : List Nat := [5] end csimp_changes
+
+namespace own_split
+def go : List Char → List Char → List String
+  | [], w => [String.ofList w.reverse]
+  | c :: cs, w => if c = ',' then String.ofList w.reverse :: go cs [] else go cs (c :: w)
+def model (s : String) : List String := go s.toList []
+def inputs : List String := ["", "a,b,,c"]
+end own_split
+namespace own_trim
+def model (s : String) : String := String.ofList ((s.toList.dropWhile (· == ' ')).reverse.dropWhile (· == ' ')).reverse
+def inputs : List String := ["  a b ", ""]
+end own_trim
+namespace own_contains
+def model (s : String) : Bool := s.toList.contains 'x'
+def inputs : List String := ["axb", "b"]
+end own_contains
+namespace own_tonat
+def model (s : String) : Option Nat :=
+  if s.toList.all Char.isDigit && s != "" then some (s.toList.foldl (fun n c => n * 10 + (c.toNat - 48)) 0) else none
+def inputs : List String := ["42", "x", ""]
+end own_tonat
+namespace str_toint
+def model (s : String) : Option Int := s.toInt?
+def inputs : List String := ["-42"]
+end str_toint
+namespace str_take
+def model (s : String) : String × String := ((s.take 2).toString, (s.drop 2).toString)
+def inputs : List String := ["abcd", "é"]
+end str_take
+namespace str_ends
+def model (s : String) : Bool × Bool := (s.endsWith "cd", s.isEmpty)
+def inputs : List String := ["abcd", ""]
+end str_ends
+namespace str_any
+def model (s : String) : Bool × Bool := (s.any Char.isDigit, s.all Char.isAlpha)
+def inputs : List String := ["ab1", "abc"]
+end str_any
+namespace str_map
+def model (s : String) : String := s.map fun c => if c == 'a' then 'b' else c
+def inputs : List String := ["banana"]
+end str_map
+namespace str_join
+def model (l : List String) : String := String.join l
+def inputs : List (List String) := [["a", "b"]]
+end str_join
+namespace str_long
+def model (n : Nat) : String := String.ofList (List.replicate n 'z')
+def inputs : List Nat := [100, 2000]
+end str_long
+namespace wf_list
+def model (l : List Nat) : List Nat := match l with
+  | [] => []
+  | x :: xs => x :: model (xs.filter (· > x))
+termination_by l.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+def inputs : List (List Nat) := [[1, 3, 2, 5, 4]]
+end wf_list
+namespace wf_ackermann
+def ack : Nat → Nat → Nat
+  | 0, n => n + 1
+  | m + 1, 0 => ack m 1
+  | m + 1, n + 1 => ack m (ack (m + 1) n)
+termination_by m n => (m, n)
+def model : Nat × Nat → Nat := fun (m, n) => ack m n
+def inputs : List (Nat × Nat) := [(1, 1), (2, 3)]
+end wf_ackermann
+namespace structure_inside
+structure Slot where
+  start : Nat
+  size : Nat
+  deriving DecidableEq, BEq
+inductive Kind | free | busy deriving DecidableEq
+def kind (s : Slot) : Kind := if s = ⟨0, 0⟩ then .free else .busy
+def model : Nat × Nat → Bool := fun (a, b) => kind ⟨a, b⟩ == .free
+def inputs : List (Nat × Nat) := [(0, 0), (1, 0)]
+end structure_inside
+namespace loop_large
+def model (n : Nat) : Nat := (List.range n).foldl (fun a b => (a * 31 + b) % 1000003) 7
+def inputs : List Nat := [100000, 1000000]
+end loop_large
+namespace fibonacci_naive
+def model : Nat → Nat | 0 => 0 | 1 => 1 | n + 2 => model n + model (n + 1)
+def inputs : List Nat := [20, 27]
+end fibonacci_naive

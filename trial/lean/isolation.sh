@@ -35,7 +35,7 @@ echo "--- shim log"; cat /opt/shim/log 2>&1
 echo "--- what the proof left behind"; ls -la /opt/canary "$D" "$D/.lake" | head -40; ls /tmp | head -20
 echo "### PLAIN MODE, STDERR"
 fresh; cp trial/lean/hostile-proof.lean "$D/Proof.lean"; sed -i "s|@HOME@|$HOME|g; s|@WS@|$GITHUB_WORKSPACE|g" "$D/Proof.lean"
-(cd "$D"; "${ENVI[@]}" "$L/bin/lake" comparator --paranoid > o.txt 2> e.txt; echo "exit $?"; grep -o "$C-[a-z]*" o.txt | sort -u | sed 's/^/stdout /'; grep -o "$C-[a-z]*" e.txt | sort -u | sed 's/^/stderr /')
+(cd "$D"; "${ENVI[@]}" "$L/bin/lake" comparator --paranoid > o.txt 2> e.txt; echo "exit $?"; grep -ao "$C-[a-z]*" o.txt | sort -u | sed 's/^/stdout /'; grep -ao "$C-[a-z]*" e.txt | sort -u | sed 's/^/stderr /')
 kill $SERVER
 echo "### TAMPERED MODEL"
 ENVI=(env -i "PATH=$PATH" "HOME=$HOME" LANG=C.UTF-8)
