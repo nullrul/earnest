@@ -665,7 +665,7 @@ def test_the_path_of_a_region_that_is_gone_cannot_close_its_fence(tmp_path):
 
 def test_a_stub_asked_from_diffs_still_answers_by_requirement_and_kind(tmp_path):
     asked = replace(question(tmp_path), diffs=(Part("impl", "src/a.py", 1, 5, DIFF),))
-    stub = judge.Stub("stub:x", {"shop-req-1": {"implemented": judge.Verdict("satisfied", "it does", "src/a.py", 3)}})
+    stub = judge.Stub("stub:x", {"shop-req-1": {"implemented": answer(reasoning="it does")}})
     assert stub.ask(asked).result == "satisfied"
 
 

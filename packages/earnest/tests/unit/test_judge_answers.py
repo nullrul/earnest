@@ -46,21 +46,17 @@ UNFIT = [
         {REQ: {"change": "maybe"}}, "the answer to the change question is yes or no, not 'maybe'", id="change"
     ),
     pytest.param({REQ: {"equivalent": []}}, "equivalent maps fingerprints to answers, not []", id="equivalent"),
-    pytest.param({REQ: {"tested": "yes"}}, "an answer is an object, not 'yes'", id="answer"),
 ]
-NO_RESULT = "an answer has a result of satisfied or not-satisfied, a reasoning and a location: "
-NO_PLACE = "a location is a file and a line from 1: "
+NO_VERDICT = (
+    "an answer has a result of satisfied or not-satisfied, a reasoning and a location of a file and a line from 1, not "
+)
 UNFIT += [
-    pytest.param({REQ: {"tested": entry}}, NO_RESULT + repr(entry), id=name)
+    pytest.param({REQ: {"tested": entry}}, NO_VERDICT + repr(entry), id=name)
     for name, entry in (
+        ("answer", "yes"),
         ("result", answer("maybe")),
         ("reasoning", answer(reasoning=5)),
         ("location", {**answer(), "location": "src/a.py"}),
-    )
-]
-UNFIT += [
-    pytest.param({REQ: {"tested": entry}}, NO_PLACE + repr(entry["location"]), id=name)
-    for name, entry in (
         ("file", answer(file=5)),
         ("part of a line", answer(line=2.5)),
         ("boolean line", answer(line=True)),

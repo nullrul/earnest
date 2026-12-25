@@ -45,7 +45,7 @@ _ISOLATION = ("--safe-mode", "--setting-sources", "")
 _LOGIN_ERROR = "Claude Code could not confirm the existing subscription login"
 _UNAVAILABLE = "Claude Code is unavailable"
 _INVALID = "Claude Code returned an invalid structured answer"
-_RESULTS = ("satisfied", "not-satisfied")
+RESULTS = ("satisfied", "not-satisfied")
 
 
 def _closed(properties: Mapping[str, object]) -> dict[str, object]:
@@ -55,7 +55,7 @@ def _closed(properties: Mapping[str, object]) -> dict[str, object]:
 
 _SCHEMA = _closed(
     {
-        "result": {"type": "string", "enum": list(_RESULTS)},
+        "result": {"type": "string", "enum": list(RESULTS)},
         "reasoning": {"type": "string"},
         "location": _closed({"file": {"type": "string"}, "line": {"type": "integer"}}),
     }
@@ -97,19 +97,19 @@ def _reasoned(reasoning: object) -> bool:
     return True
 
 
-def validated_verdict(answer: object, regions: Iterable[Region | Part]) -> _Fields | None:
-    """Read a fresh or recorded answer only if it cites a line belonging to this question."""
+def validated_verdict(answer: object, regions: Iterable[Region | Part] | None) -> _Fields | None:
+    """Read a fresh, canned or recorded answer. With regions it must cite one of their lines, else it is None."""
     if not isinstance(answer, dict) or answer.keys() != {"result", "reasoning", "location"}:
         return None
     result, reasoning, where = answer["result"], answer["reasoning"], answer["location"]
-    if result not in _RESULTS or not _reasoned(reasoning):
+    if result not in RESULTS or not _reasoned(reasoning):
         return None
     if not isinstance(where, dict) or where.keys() != {"file", "line"}:
         return None
     path, line = where["file"], where["line"]
     if not isinstance(path, str) or not isinstance(line, int) or isinstance(line, bool) or line < 1:
         return None
-    if not any(span.path == path and span.first <= line <= span.last for span in regions):
+    if regions is not None and not any(span.path == path and span.first <= line <= span.last for span in regions):
         return None
     return result, reasoning, path, line
 

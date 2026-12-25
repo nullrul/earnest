@@ -205,7 +205,7 @@ def test_a_relative_stub_path_reads_against_the_working_directory(tmp_path, monk
     model = judge.load_model("stub:verdicts.json")
     assert isinstance(model, judge.Stub)
     assert model.id == first_model_id(tmp_path)
-    assert model.answers["shop-req-1"]["tested"].path == "tests/a.py"
+    assert model.answers["shop-req-1"]["tested"]["location"]["file"] == "tests/a.py"
 
 
 def test_a_file_nested_past_the_parser_s_depth_cannot_run(tmp_path):
