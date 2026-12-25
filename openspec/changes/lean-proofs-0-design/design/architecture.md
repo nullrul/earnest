@@ -17,7 +17,7 @@ The actors and the success criteria ([SC1](../proposal.md#sc1) through [SC9](../
 
 | Term | Meaning and rules |
 | --- | --- |
-| Model file | The Lean file that the coding agent writes. It starts with the summary, defines the names in [D4](#d4) and may import only what the Lean release ships. |
+| Model file | The Lean file that the coding agent writes. It starts with the summary in a plain `/- … -/` comment, which Lean allows before an `import`, defines the names in [D4](#d4) and may import only what the Lean release ships. |
 | Summary | One to three sentences in plain words at the top of the model file: what goes in, what comes out and what always holds. The report repeats it. |
 | Rule | `holds input (model input) = true` for every input. Earnest writes this theorem, never the author of the proof. |
 | Example | A scenario ID with the input and the output that the scenario states. The model must give that output. |
@@ -149,7 +149,7 @@ bug leaves both facts in one report ([SC4](../proposal.md#sc4)).
 This example has not been compiled, because this design was written without Lean:
 
 ```lean
-/-!
+/-
 Given the capacity and the number of occupied slots, the model gives the free slots.
 It gives zero when the counter is full or over capacity.
 -/
