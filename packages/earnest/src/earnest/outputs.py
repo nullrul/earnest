@@ -225,14 +225,11 @@ def assess_counter(
         if len(rows) != len(cases):
             gaps.append(f"Unexpected number of counter {kind}")
         for case in cases:
+            place = {"binding": plan["binding"], "build": proof["build"], "id": case["id"], "node": case["node"]}
             current = [
                 _counter_result(case, row, kind)
                 for row in rows
-                if isinstance(row, dict)
-                and row.get("binding") == plan["binding"]
-                and row.get("build") == proof["build"]
-                and row.get("id") == case["id"]
-                and row.get("node") == case["node"]
+                if isinstance(row, dict) and place.items() <= row.items()
             ]
             if current not in ([True], [False]):
                 gaps.append(f"{case['id']}: expected one complete current result for {kind}")
