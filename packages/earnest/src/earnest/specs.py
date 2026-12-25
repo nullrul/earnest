@@ -461,17 +461,14 @@ def _spec_path(path: str) -> tuple[str, str] | None:
 
 
 def history_paths(path: str, scope: str) -> tuple[str, ...]:
-    """Derive prior bodies only from the current capability and the requested scope."""
+    """Derive prior bodies only from the current capability and the requested scope, one that `read` accepted."""
     parsed = _spec_path(path)
     if parsed is None or parsed[0] not in {"main", scope}:
         return ()
     if scope == "main":
         return (path,)
-    name = scope.removeprefix("change:")
-    if not scope.startswith("change:") or not valid_change_name(name):
-        return ()
     tail = parsed[1]
-    return f"openspec/specs/{tail}", f"openspec/changes/{name}/specs/{tail}"
+    return f"openspec/specs/{tail}", f"openspec/changes/{scope.removeprefix('change:')}/specs/{tail}"
 
 
 def _blobs(root: Path, names: Sequence[str]) -> list[bytes | None]:
