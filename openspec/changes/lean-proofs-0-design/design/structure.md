@@ -25,7 +25,7 @@ Paths start at the repository root.
 │  │  ├─ judge/
 │  │  │  ├─ model.txt                 (new)    Ask whether a model states its requirement.
 │  │  │  ├─ equivalent.py             (edit)   Confirm models beside the marks.
-│  │  │  ├─ claude_code.py            (edit)   Send that question.
+│  │  │  ├─ claude_code.py            (edit)   Share that request.
 │  │  │  └─ __init__.py               (edit)   Answer it from the stub's file.
 │  │  ├─ cli.py                       (edit)   Call the steps in order.
 │  │  ├─ reporter.py                  (edit)   Name one note and one warning.
@@ -74,7 +74,7 @@ A user's project gains only the folder `proofs/<requirement ID>/` with its three
 | Mark the model file as untrusted data | `_block` in `judge/__init__.py`, and the last paragraph of `judge/unmutable.txt` |
 | Know the IDs of main and all open changes | The tokens that `read` in `specs.py` already collects for the next free ID, without the archive |
 | Ask once, reuse a confirmation and never repeat a refused question | `_answer`, `saved`, `_refuse`, `_refusal` and `rejections` in `judge/equivalent.py` |
-| Check that an answer cites a line of the model file | `validated_verdict` in `judge/claude_code.py` |
+| Send the question and check that the answer cites a line of the model file | `ClaudeCode.unmutable` in `judge/claude_code.py`, which does both for any text and regions |
 | Run Lean with a time limit and end all its processes | `_process` and `PrivateFolder` in `evidence.py` |
 | Reject a bad proof, stop early and choose the exit code | `_failed` and `EvidenceError` in `evidence.py`, and `_report` with `blocked` in `cli.py` |
 | Write the answers file in one step | `replace_file` in `reporter.py` |

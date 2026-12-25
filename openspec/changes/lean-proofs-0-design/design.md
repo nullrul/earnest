@@ -16,10 +16,10 @@ the owner allows it. The [open approvals](design/architecture.md#open-approvals)
 
 | File | Question it answers | Status |
 | --- | --- | --- |
-| [proposal.md](proposal.md) | What has to work and for whom? | draft; revised after the owner's comments of 2026-12-25, not approved by the owner |
-| [design/architecture.md](design/architecture.md) | Which component decides what, and what can still pass falsely? | draft; revised after the owner's comments of 2026-12-25, not approved by the owner |
-| [design/structure.md](design/structure.md) | Where does each part live, what does it reuse and how large may it be? | draft; revised after the owner's comments of 2026-12-25, not approved by the owner |
-| [Change sequence](#change-sequence) | What must each change prove before the next? | draft; revised after the owner's comments of 2026-12-25, not approved by the owner |
+| [proposal.md](proposal.md) | What has to work and for whom? | draft; see the status above |
+| [design/architecture.md](design/architecture.md) | Which component decides what, and what can still pass falsely? | draft; see the status above |
+| [design/structure.md](design/structure.md) | Where does each part live, what does it reuse and how large may it be? | draft; see the status above |
+| [Change sequence](#change-sequence) | What must each change prove before the next? | draft; see the status above |
 
 ## Key decisions
 
