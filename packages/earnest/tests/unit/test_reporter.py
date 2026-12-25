@@ -2,7 +2,6 @@
 
 import ast
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -567,8 +566,7 @@ def test_failed_version_3_migration_leaves_the_original_bytes_and_no_temporary_f
 
     def refuse(staged, target):
         assert target == path
-        assert staged.parent == path.parent
-        assert re.fullmatch(r"assessment\.\w+\.tmp", staged.name)
+        assert (staged.parent.parent, staged.name) == (path.parent, path.name)  # in a folder of its own, beside it
         assert json.loads(staged.read_bytes())["version"] == 4
         assert path.read_bytes() == original
         raise PermissionError(target)

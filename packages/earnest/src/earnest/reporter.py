@@ -3,10 +3,10 @@
 import fcntl
 import json
 import os
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 from urllib.parse import quote
 
@@ -358,16 +358,16 @@ def _merge_and_replace(root: Path, record: Record) -> None:
         body["changeScopes"] = {name: _slot(view) for name, view in history.items()}
         if record.scope != "main" and main.version == _LEGACY_MAIN:
             body["mainVersion"] = _LEGACY_MAIN
-    # ponytail: mkstemp makes the file mode 0600 (Git tracks 100644 either way); chmod if that ever matters
-    descriptor, name = tempfile.mkstemp(dir=root / ".earnest", prefix="assessment.", suffix=".tmp")
-    temp = Path(name)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(canonical(body).encode())
-        temp.replace(root / RECORD)
-    except BaseException:
-        temp.unlink(missing_ok=True)
-        raise
+    replace_file(root / RECORD, canonical(body).encode(), 0o600)  # Git tracks 100644 either way
+
+
+def replace_file(path: Path, data: bytes, mode: int = 0o666) -> None:
+    """Replace path in one step, so that a reader sees the old or the new file whole. The umask applies to mode."""
+    with TemporaryDirectory(dir=path.parent) as stage:
+        pending = Path(stage) / path.name
+        pending.touch(mode)
+        pending.write_bytes(data)
+        pending.replace(path)
 
 
 def _with_rejections(judge: dict[str, object], held: Mapping[str, object]) -> dict[str, object]:

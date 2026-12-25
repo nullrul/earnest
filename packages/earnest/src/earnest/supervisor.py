@@ -14,7 +14,6 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import current_thread, main_thread
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
@@ -126,15 +125,8 @@ def _validate_launch(job: Attempt) -> None:
         raise ValueError(message)
 
 
-def _replace(path: Path, data: bytes) -> None:
-    with TemporaryDirectory(dir=path.parent) as stage:
-        pending = Path(stage) / path.name
-        pending.write_bytes(data)
-        pending.replace(path)
-
-
 def _publish(path: Path, data: dict[str, object]) -> None:
-    _replace(path, encode(data))
+    reporter.replace_file(path, encode(data))
 
 
 def _command(argv: _Argv) -> str:
@@ -193,7 +185,7 @@ def _restore_assessment(plan: _Plan) -> None:
     if plan.saved is None:
         path.unlink(missing_ok=True)
     else:
-        _replace(path, plan.saved)
+        reporter.replace_file(path, plan.saved)
 
 
 def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> _Plan:
