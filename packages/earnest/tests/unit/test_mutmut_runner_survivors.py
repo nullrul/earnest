@@ -18,8 +18,6 @@ from tests.unit.test_mutation_run import (
 
 __all__ = ["no_exit"]
 
-pytestmark = pytest.mark.usefixtures("no_exit")
-
 
 class CutRow(Mutmut):
     def note(self, name, text):
@@ -67,24 +65,17 @@ def test_every_mutant_that_no_test_alone_confirms_runs_with_the_tests_of_its_req
 
 
 # [utest->earnest-req-128]
-def test_an_own_catch_is_found_past_a_mutant_that_the_own_tests_never_reach(tmp_path):
+@pytest.mark.parametrize(
+    ("caught", "own", "reaching"),
+    [([A, B], [B], {"0": [A], "1": [A, B]}), ([A, C], [B, C], {"0": [A, B, C], "1": [A, B, C]})],
+    ids=["past a mutant the own tests never reach", "after a mutant that survives the own tests"],
+)
+def test_an_own_catch_is_found(tmp_path, caught, own, reaching):
     tried(
         tmp_path,
-        [[A], [A, B]],
+        [[A], caught],
         holders={name: [REQ, SECOND] for name in "01"},
-        tests=linked(r1=[A], r2=[B]),
-        tool=prepared([], reaching={"0": [A], "1": [A, B]}),
-    )
-    assert SECOND in rows(tmp_path / "caught")
-
-
-# [utest->earnest-req-128]
-def test_an_own_catch_is_found_after_a_mutant_that_survives_the_own_tests(tmp_path):
-    tried(
-        tmp_path,
-        [[A], [A, C]],
-        holders={name: [REQ, SECOND] for name in "01"},
-        tests=linked(r1=[A], r2=[B, C]),
-        tool=prepared([], reaching={"0": [A, B, C], "1": [A, B, C]}),
+        tests=linked(r1=[A], r2=own),
+        tool=prepared([], reaching=reaching),
     )
     assert SECOND in rows(tmp_path / "caught")

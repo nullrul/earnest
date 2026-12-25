@@ -4,6 +4,10 @@ import pytest
 
 from earnest import pytest_observer, pytest_runner
 from tests.sarif import write
+from tests.unit.test_pytest_observer_gaps import report
+
+
+__all__ = ["report"]
 
 
 MODULE = "test_observed_survivors"
@@ -34,10 +38,7 @@ class TestCart(Contract):
 """
 
 
-def recorded(root, monkeypatch, source):
-    for name in ("FOLDER", "ROOT"):
-        monkeypatch.setitem(pytest_observer._SETTINGS, f"PYTEST_EARNEST_{name}", str(root))
-    monkeypatch.setattr(pytest_observer, "_COLLECTED", [])
+def recorded(root, report, monkeypatch, source):
     for inherited in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
         monkeypatch.delenv(inherited, raising=False)
     write(root, f"{MODULE}.py", source)
@@ -49,7 +50,7 @@ def recorded(root, monkeypatch, source):
     finally:
         sys.modules.pop(MODULE, None)
     assert code == pytest.ExitCode.OK
-    return {case.node.partition("::")[2]: case for case in pytest_runner.read_collected(root / "collected.jsonl")}
+    return {case.node.partition("::")[2]: case for case in pytest_runner.read_collected(report)}
 
 
 # [utest->earnest-req-183]
@@ -58,14 +59,14 @@ def recorded(root, monkeypatch, source):
     [("def test_total():\n    pass\n", 1), (WRAPPED, 4), (PATCHED, 4)],
     ids=["on the first line", "wrapped by an object without code", "wrapped by code outside the project"],
 )
-def test_a_test_is_placed_only_where_its_code_is_in_the_project(tmp_path, monkeypatch, source, line):
-    case = recorded(tmp_path, monkeypatch, source)["test_total"]
+def test_a_test_is_placed_only_where_its_code_is_in_the_project(tmp_path, report, monkeypatch, source, line):
+    case = recorded(tmp_path, report, monkeypatch, source)["test_total"]
     assert case.places == ((f"{MODULE}.py", line),)
 
 
 # [utest->earnest-req-183]
-def test_only_a_test_that_a_class_takes_from_its_base_is_recorded_as_inherited(tmp_path, monkeypatch):
-    cases = recorded(tmp_path, monkeypatch, INHERITED)
+def test_only_a_test_that_a_class_takes_from_its_base_is_recorded_as_inherited(tmp_path, report, monkeypatch):
+    cases = recorded(tmp_path, report, monkeypatch, INHERITED)
     assert {name: case.inherited for name, case in cases.items()} == {
         "TestCart::test_cart": True,
         "TestCart::test_own": False,
