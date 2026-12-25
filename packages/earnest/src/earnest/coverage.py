@@ -279,7 +279,7 @@ def _read_regions(
 
 def _is_production(path: Path, tests: set[str]) -> bool:
     return (
-        evidence._input(path)
+        evidence.is_source(path)
         and path.as_posix() not in tests
         and path.name != "conftest.py"
         and not {"test", "tests"}.intersection(path.parts[:-1])

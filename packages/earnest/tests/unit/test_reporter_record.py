@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import json
 import os
@@ -165,6 +166,23 @@ def test_an_interrupt_after_the_replacement_leaves_the_migrated_record_whole_and
     assert record(tmp_path) == {"version": 4, **EMPTY}
     assert path.stat().st_mode & 0o777 == 0o600
     assert list(path.parent.iterdir()) == [path]
+
+
+# [utest->earnest-req-34]
+def test_a_temporary_folder_that_cannot_be_deleted_does_not_abort_a_check_that_saved_its_record(tmp_path, monkeypatch):
+    path, _ = seed(tmp_path, {"version": 3, **EMPTY})
+    rmdir, kept = os.rmdir, []
+
+    def busy(folder, **kwargs):
+        if Path(folder).parent != path.parent:
+            return rmdir(folder, **kwargs)
+        kept.append(Path(folder))
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), folder)
+
+    monkeypatch.setattr(os, "rmdir", busy)
+    reporter.write_record(tmp_path, Record())
+    assert record(tmp_path) == {"version": 4, **EMPTY}
+    assert [folder.is_dir() for folder in kept] == [True]
 
 
 # [utest->earnest-req-155]
