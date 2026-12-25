@@ -201,6 +201,7 @@ def completion(root):
 UNPROVEN = "Missing or unrelated mutation evidence"
 
 
+# The expected completion is that of the release before the warning, from the same project.
 # [utest->earnest-req-68]
 def test_a_decorator_warning_leaves_supervised_completion_as_it_was(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")

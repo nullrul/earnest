@@ -64,6 +64,7 @@ _HIDDEN = re.compile(
     re.MULTILINE,
 )
 _HTML_COMMENT = re.compile(r"<!--(?:-?>|.*?(?:--!?>|\Z))", re.DOTALL)
+# The start of a line that indentation could make code, also after list or quote markers.
 _CODE_LIKE = re.compile(r"(?:[ \t>*+-]|[0-9]{1,9}[.)])*?(?:[ ]{4}|\t)")
 _TABLE_LIKE = re.compile(r"\||\n[ \t]*:")  # a cell, or a delimiter row such as `:-:`
 # A heading, which its line ends, or a comment that starts a list item or quote, which a line outside of it ends.
@@ -363,7 +364,7 @@ def _check_owners(
 
 def _check_boundaries(main: _Main, file: _File, bundles: Sequence[Bundle]) -> None:
     """A retained boundary can hide an addition. Dropping it can expose an unchecked requirement."""
-    if main.tail and not main.bundles and bundles:
+    if main.tail and not main.bundles and bundles:  # The boundary is in the preamble.
         file.problems.append(main.tail)
     if main.tail and main.hidden and main.bundles:
         owner = main.bundles[-1].block  # A rename keeps this location and the heading in its body.

@@ -168,7 +168,7 @@ def resolve(main: Sequence[Bundle], edits: Sequence[Edit]) -> Resolved:
             active[matches[0]] = _rename(active[matches[0]], edit.to)
         elif edit.kind == "remove":
             removed.update(item.id for item in active.pop(matches[0]).items)
-        elif edit.bundle:
+        elif edit.bundle:  # an addition or a modification always has one
             if not matches:
                 active.append(edit.bundle)
                 affected.update(item.id for item in edit.bundle.items)

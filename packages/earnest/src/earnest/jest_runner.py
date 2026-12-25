@@ -118,7 +118,7 @@ class Inputs:
     tests: tuple[str, ...]
     production: tuple[str, ...]
     features: tuple[dict[str, Any], ...]
-    required: frozenset[str]  # the nodes of the tagged tests
+    required: frozenset[str]
     tagged: Mapping[str, tuple[tuple[int, int], ...]]  # each test file's lines below a tag, as first and last
     declared: Mapping[str, frozenset[tuple[int, int]]]
     own_fit: frozenset[str]  # the test files whose `fit` is not Jest's

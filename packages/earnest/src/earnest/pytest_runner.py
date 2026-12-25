@@ -105,7 +105,6 @@ def _execution(row: dict[str, Any], folder: str) -> BddExecution:
         row["title"],
         tuple(name for _, name in expected),
         tuple(sorted({row["source"], *row["callbacks"], *(path for paths in row["helpers"] for path in paths)})),
-        # Each step was attempted and then passed, all in the order of the scenario.
         bool(expected) and passed == expected and len(row["helpers"]) == len(expected),
     )
 

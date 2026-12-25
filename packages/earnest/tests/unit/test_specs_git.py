@@ -198,10 +198,10 @@ def test_items_at_gives_none_for_a_path_that_is_not_utf_8(files_repo):
 @pytest.mark.parametrize(
     "script",
     [
-        '"$REAL" "$@"; exit 1',
+        '"$REAL" "$@"; exit 1',  # a failed command that printed a good answer
         'sleep 1; exec "$REAL" "$@"',  # a timeout, then a good answer
         "echo 'abc blob 99'",  # an answer shorter than its size
-        "printf ''",
+        "printf ''",  # no answer
     ],
 )
 def test_a_failed_command_a_timeout_and_a_broken_answer_give_none(files_repo, tmp_path, monkeypatch, script):

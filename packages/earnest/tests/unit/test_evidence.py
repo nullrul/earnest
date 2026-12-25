@@ -217,15 +217,15 @@ EVIDENCE = {
     "openspec/specs/pkg/spec.md": EVIDENCE_SPEC,
     "src/pkg/__init__.py": "",
     "src/pkg/core.py": (
-        "\n"
-        "def one():\n"
-        "    return 1\n"
+        "\n"  # 1
+        "def one():\n"  # 2
+        "    return 1\n"  # 3
         "\n\n"
-        "class Box:\n"
-        "    # a comment above the def\n"
-        "    def size(self, n):\n"
-        "        x = 1\n"
-        "        return n + x\n"
+        "class Box:\n"  # 6
+        "    # a comment above the def\n"  # 7
+        "    def size(self, n):\n"  # 8
+        "        x = 1\n"  # 9
+        "        return n + x\n"  # 10
     ),
     "src/pkg/other.py": "\ndef other():\n    return 3\n",
     "src/pkg/design.py": "\ndef design():\n    return 4\n",
@@ -667,12 +667,12 @@ REGIONS = {
     **EVIDENCE,
     "src/pkg/lines.py": (
         "def free():\n"  # 1, above every tag
-        "    return 0\n"
+        "    return 0\n"  # 2
         "\n\n"
-        "\n"
-        "\n"
-        "def both():\n"
-        "    return 1\n"
+        "\n"  # 5
+        "\n"  # 6
+        "def both():\n"  # 7
+        "    return 1\n"  # 8
     ),
 }
 

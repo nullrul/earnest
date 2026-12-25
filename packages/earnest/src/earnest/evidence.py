@@ -334,7 +334,7 @@ def _declared_ids(index: Index, link: Link, last: int) -> list[str]:
 
 def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, int]]:
     for link in index.links:
-        item = index.resolutions[link.target].item
+        item = index.resolutions[link.target].item  # none for a tag that names another project than its number's item
         if link.type not in _TEST_TYPES or item is None or item.id.key not in keys:
             continue
         for region in index.regions_at(link.path, link.line):

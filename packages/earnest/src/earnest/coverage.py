@@ -222,7 +222,7 @@ def _bdd_nodes(
     unfinished = set()
     for case in required:
         pair, row = case.pair, case.example
-        if pair is None or row is None:
+        if pair is None or row is None:  # only a matched BDD case has both, and its pair is its own item's
             continue
         at = pair.case.path, pair.case.line
         candidates = [

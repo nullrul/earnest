@@ -161,8 +161,8 @@ class _Campaign:
         self._folder, self._shared = Path(order["folder"]), Path(order["shared"])
         self._checked = _Checked(mutmut, runner, self._folder)
         self._wanted = wanted
-        self._owners: dict[str, list[str]] = {}  # the requirements of each test
-        self._done: set[tuple[str, str]] = set()  # the mutants that a requirement's tests have tried
+        self._owners: dict[str, list[str]] = {}
+        self._done: set[tuple[str, str]] = set()
 
     def run(self) -> None:
         families: dict[tuple[str, ...], list[tuple[Any, str]]] = {}

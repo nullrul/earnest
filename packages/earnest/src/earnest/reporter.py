@@ -104,7 +104,7 @@ class Comparison:
 class Run:
     """What one run adds to its log besides the findings: the layers it ran, and what they observed."""
 
-    model: str | None = None  # the judge's model id and prompt hash, when the judge layer ran
+    model: str | None = None
     prompt: str | None = None
     observations: tuple[Mapping[str, object], ...] | None = None
     scope: str = "main"
@@ -279,7 +279,7 @@ def _history(root: Path) -> dict[str, Record]:
         return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=unique))
     except FileNotFoundError:
         return {"main": Record()}
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
         raise RecordError(f"{RECORD} is not an assessment record: {type(error).__name__}: {error}") from error
 
 

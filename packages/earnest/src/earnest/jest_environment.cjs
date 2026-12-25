@@ -68,7 +68,7 @@ class EarnestEnvironment extends TestEnvironment {
     this.bodies = new AsyncLocalStorage();
     this.records = new Map(); // from Jest's test object
     this.active = null; // the record whose body runs now
-    this.loading = 0; // how many modules are being loaded now
+    this.loading = 0;
     this.place = null; // where the current registration call starts
     this.feature = null; // what the current `earnestScenario` call binds
     const define = (name, value) => Object.defineProperty(this.global, name, { value });

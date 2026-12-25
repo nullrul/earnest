@@ -368,6 +368,7 @@ def test_a_build_that_never_finishes_has_no_versions_to_bind(tmp_path, monkeypat
 @pytest.mark.parametrize("step", ["--version", "-o", "--stdin"])
 @pytest.mark.parametrize(("seconds", "bound"), [(30, True), (30.5, False)])
 def test_a_lean_step_over_30_seconds_binds_nothing(tmp_path, monkeypatch, step, seconds, bound):
+    """The step takes no real time: the double only says whether it would have ended within the limit it was given."""
     executable, folder = _compiler(tmp_path)
     run = subprocess.run
 
