@@ -27,8 +27,8 @@ own tests compare the real code with the model's answers.
   that exist only for it are retired.
 
 The owner decided the promise and these defaults on 2026-12-25 ([promise](design/architecture.md#d1),
-[default and warning](design/architecture.md#d2), [no approval of models](design/architecture.md#d5)). Building it is not
-approved ([open approvals](design/architecture.md#open-approvals)).
+[default and warning](design/architecture.md#d2), [no approval of models](design/architecture.md#d5)), and approved building it
+on the same day ([approvals](design/architecture.md#open-approvals)).
 
 ## Who it is for
 

@@ -536,18 +536,22 @@ release files, whether CI runners allow the sandbox, and any Lean text in this d
 | Does the comparator's sandbox start on the CI runner, and what does the runner need for it? | Builder of change 1 | First task of change 1 |
 | Should check save a refusal in the record at once, instead of at its end? That cheaply keeps it through exit 2 and an interrupt, for models and marks alike, but not through a supervised worker's own check. Recommended. | Builder of change 1 | With the judge's question in change 1 |
 | How long do the proof and the swapped answers take, and how many inputs should the README recommend? | Builder of change 2 | Measured on the exit scenario of change 2 |
-| Is 4.38.0 stable by then, and worth the pin for macOS? | Owner | With the download approval |
+| Is 4.38.0 stable by then, and worth the pin for macOS? | Owner | Settled for now: the approval of 2026-12-25 names 4.37.0 |
 
 If the kernel cannot confirm the answers of ordinary models, stop and bring [D7](#d7) back to the owner. A list of
 forbidden words is weaker and is no silent substitute.
 
 ## Open approvals
 
+On 2026-12-25 at 16:25 UTC the owner chose "Yes, build it" on the question "Build the Lean proofs now, including the Lean
+download?". The option read: "CI downloads Lean 4.37.0 and its sandbox, and a project with a model can then only be checked on
+Linux, not as administrator." That approves building, the download in CI and the limit to Linux without root. It names no
+download on developer machines, and Earnest makes none.
+
 The owner has answered none of these yet:
 
 | Approval | Why it is needed | Blocks |
 | --- | --- | --- |
-| Approve building | The owner's card says "Nothing gets built or downloaded yet". Their later comments change the design and do not lift this. | `lean-proofs-1-checked-model`, and so every build change |
-| Download Lean 4.37.0 in CI and on developer machines, and install `bubblewrap` in CI | The owner's approval says that nothing gets downloaded yet, and Lean 4.19.0 has no comparator | The real proof run of change 1, and so its archive |
+| Live judge requests on planted wrong models | They use the owner's subscription, and a person has to start them | The archive of change 1 |
 | Retire the requirements [earnest-req-31](/openspec/specs/capacity-contract/spec.md#requirement-challenge-the-translation-with-independent-cases), [earnest-req-32](/openspec/specs/capacity-contract/spec.md#requirement-freeze-and-verify-a-reviewed-contract), [earnest-req-47](/openspec/specs/capacity-proof/spec.md#requirement-check-the-theorem-on-the-actual-counter), [earnest-req-48](/openspec/specs/capacity-proof/spec.md#requirement-bind-proof-evidence-to-exact-versions), [earnest-req-49](/openspec/specs/capacity-proof/spec.md#requirement-verify-every-planned-execution-independently) and [earnest-req-50](/openspec/specs/capacity-proof/spec.md#requirement-decide-the-counter-run-from-three-independent-results) | They are promises of the released example, and the successor drops the 26 independently recorded cases | Change 4 |
-| Accept that one model limits `earnest check` for its project to Linux without root, until a later pin | The owner's own cloud sessions run as root, and a developer on macOS cannot check such a project | The archive of change 1 |
+| A release | The approval covers building only | Any release with this feature |
