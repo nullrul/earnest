@@ -112,7 +112,7 @@ def discover(
             result = pytest_runner.run(copy, _project_options(copy, folder), binding, folder, root)
             evidence.verify_inputs(copy, version, index.scope)
         bdd_nodes, incomplete = _bdd_nodes(required, result, _jest_executions(jest))
-        regions, hits = _read_regions(copy, result, tagged, bdd_nodes)
+        regions, hits = _read_regions(root, copy, result, tagged, bdd_nodes)
         sources = _python_sources(root, copy, result, {path for lines in hits.values() for path, _ in lines})
     cases = {} if jest is None else _owned_cases(jest, tagged, bdd_nodes)
     phases = () if jest is None else jest_runner.phases(jest)
@@ -234,23 +234,28 @@ def _bdd_nodes(
 
 
 def _read_regions(
-    root: Path, result: pytest_runner.RunnerResult, tagged: dict[str, set[Id]], bdd_nodes: tuple[BddNode, ...] = ()
+    root: Path,
+    copy: Path,
+    result: pytest_runner.RunnerResult,
+    tagged: dict[str, set[Id]],
+    bdd_nodes: tuple[BddNode, ...] = (),
 ) -> tuple[list[Region], dict[str, frozenset[tuple[str, int]]]]:
-    root = root.resolve()
+    copy = copy.resolve()
     bdd_owners = {binding.node: {binding.owner} for binding in bdd_nodes}
     regions: list[Region] = []
     hits_by_node: dict[str, set[tuple[str, int]]] = {}
     try:
         for name, data in sorted(result.files.items()):
-            path = (root / name).resolve()
-            if not path.is_relative_to(root):
+            path = (copy / name).resolve()
+            if not path.is_relative_to(copy):
                 continue
-            project_path = path.relative_to(root)
+            project_path = path.relative_to(copy)
             relative = project_path.as_posix()
             cases = _hits(data.contexts)
             for node in cases:
                 hits_by_node.setdefault(node, set())
-            if not cases or not _is_production(project_path, result.tests):
+            in_scope = _is_production(project_path, result.tests) and adapters.in_scanned_folder(root, project_path)
+            if not cases or not in_scope:
                 continue
             # coverage's contexts name physical lines, so a multiline statement can run on a continuation line.
             source = path.read_bytes()

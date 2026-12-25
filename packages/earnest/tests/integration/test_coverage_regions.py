@@ -200,7 +200,7 @@ def test_unexecuted_contexts_give_neither_case_nor_import_credit(tmp_path, sourc
     report.write_text(json.dumps({"files": files}))
     measured = pytest_runner.read_contexts(report, "attempt")
     result = pytest_runner.RunnerResult((), measured, (), {"test_calc.py"})
-    regions, hits = coverage._read_regions(tmp_path, result, {node: {Id("app", "req", 1)}})
+    regions, hits = coverage._read_regions(tmp_path, tmp_path, result, {node: {Id("app", "req", 1)}})
     assert (regions, hits) == ([], {node: frozenset()})
 
 
@@ -213,7 +213,7 @@ def test_bound_hit_past_the_end_of_the_measured_source_is_rejected(tmp_path):
     measured = pytest_runner.read_contexts(report, "attempt")
     result = pytest_runner.RunnerResult((), measured, (), {"test_calc.py"})
     with pytest.raises(evidence.EvidenceError, match=r"calc\.py.*99"):
-        coverage._read_regions(tmp_path, result, {node: {Id("app", "req", 1)}})
+        coverage._read_regions(tmp_path, tmp_path, result, {node: {Id("app", "req", 1)}})
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 import contextlib
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 
 from earnest.adapters import gherkin, python, typescript
@@ -36,9 +36,10 @@ def is_virtual_environment(folder: Path) -> bool:
     return (folder / "pyvenv.cfg").is_file()
 
 
-def _unscanned(folder: Path) -> bool:
+def _unscanned(folder: Path, mutmut: Collection[Path]) -> bool:
     return (
-        folder.name.startswith(".")
+        folder in mutmut
+        or folder.name.startswith(".")
         or folder.name in {"node_modules", "build", "dist"}
         or is_virtual_environment(folder)
         or (folder / "openspec").is_dir()
@@ -53,12 +54,18 @@ def mutmut_folders(root: Path) -> set[Path]:
     return folders
 
 
+def in_scanned_folder(root: Path, path: Path) -> bool:
+    """Return whether a scan of root reads the folder of path, which is relative to root."""
+    mutmut = mutmut_folders(root)
+    return not any(_unscanned(root / folder, mutmut) for folder in path.parents[:-1])
+
+
 def source_paths(root: Path, *, exclude: Callable[[Path], bool] | None = None) -> Iterator[str]:
     """List regular project source paths before filtering code for test tags."""
     mutmut = mutmut_folders(root)
 
     def skip(folder: Path) -> bool:
-        return folder in mutmut or _unscanned(folder) or (exclude is not None and exclude(folder))
+        return _unscanned(folder, mutmut) or (exclude is not None and exclude(folder))
 
     for path in walk(root, skip):
         file = root / path

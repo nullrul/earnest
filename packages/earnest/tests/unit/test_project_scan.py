@@ -34,6 +34,21 @@ def test_a_settings_file_that_names_no_test_folder_stops_no_file_from_being_read
     assert paths(tmp_path) == ["src/a.py", "tests/a.feature"]
 
 
+# [utest->earnest-req-8]
+def test_only_the_folders_below_the_project_decide_whether_a_file_is_read(tmp_path):
+    root = tmp_path / ".hidden/build/project"
+    write(root, "openspec/specs/orders/spec.md", "")
+    write(root, "app/openspec/specs/orders/spec.md", "")
+    write(root, "earnest.toml", '[pytest]\nfolder = "lib"\n')
+    read, left_out = ["a.py", "lib/a.py", "lib/sub/mutants/a.py"], ["app/a.py", "app/sub/a.py", "lib/mutants/a.py"]
+    for path in (*read, *left_out, "lib/.hidden/a.py"):
+        write(root, path, TAG)
+    assert paths(root) == read
+    assert [
+        path for path in (*read, *left_out, "lib/.hidden/a.py") if adapters.in_scanned_folder(root, Path(path))
+    ] == read
+
+
 # [utest->earnest-req-1]
 # [utest->earnest-req-8]
 def test_a_subfolder_that_cannot_be_listed_stops_the_scan_instead_of_being_left_out(tmp_path, monkeypatch):
