@@ -105,6 +105,21 @@ class UnreadTag:
     text: str
 
 
+Rule = Literal[
+    "no-id",
+    "no-statement",
+    "no-scenario",
+    "open-fence",
+    "list-fence",
+    "loose-fence",
+    "hidden-steps",
+    "delta",
+    "bad-feature",
+    "binary-feature",
+    "no-examples",
+]
+
+
 @dataclass(frozen=True)
 class Problem:
     """A requirement, scenario or file that a reader cannot take whole: its rule, its place, its subject and its fix.
@@ -114,19 +129,7 @@ class Problem:
     feature file that is not read is its path.
     """
 
-    rule: Literal[
-        "no-id",
-        "no-statement",
-        "no-scenario",
-        "open-fence",
-        "list-fence",
-        "loose-fence",
-        "hidden-steps",
-        "delta",
-        "bad-feature",
-        "binary-feature",
-        "no-examples",
-    ]
+    rule: Rule
     path: str
     line: int
     subject: str
@@ -168,6 +171,11 @@ class Id:
     def __str__(self) -> str:
         """Return the ID as it is written, `project-kind-number`."""
         return f"{self.project}-{self.kind}-{self.number}"
+
+
+def named(found: Id | None, name: str) -> tuple[str, str]:
+    """Return a problem's subject and the name beside it: an ID with the heading's name, or that name alone."""
+    return (str(found), name) if found else (name, "")
 
 
 def to_id(match: re.Match[str], first: int = 1) -> Id:
