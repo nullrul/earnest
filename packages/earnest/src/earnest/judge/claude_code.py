@@ -167,7 +167,7 @@ class ClaudeCode:
             answers[kind] = fields
         return answers
 
-    def change(self, text: str) -> bool:
+    def change(self, _subject: str, text: str) -> bool:
         """Ask the separate obligation question using only the two rendered versions."""
         data = _request(self.id.removeprefix("claude-code:"), text, _CHANGE_SCHEMA)
         if data.keys() != {"answer", "reasoning"} or not _reasoned(data["reasoning"]):
@@ -183,7 +183,7 @@ class ClaudeCode:
             raise CLIError(_INVALID)
         return fields
 
-    def equivalent(self, text: str) -> tuple[str, str]:
+    def equivalent(self, _subject: str, _fingerprint: str, text: str) -> tuple[str, str]:
         """Ask whether one mutant behaves like the original code, and return the result and its reasoning."""
         fields = validated_equivalence(_request(self.id.removeprefix("claude-code:"), text, EQUIVALENT_SCHEMA))
         if fields is None:

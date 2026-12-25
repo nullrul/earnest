@@ -72,7 +72,7 @@ UNFIT += [
 def refused(value, root):
     """Return what the judge says when it cannot use a selector."""
     with pytest.raises(judge.JudgeError) as error:
-        judge.load_model(value, root)
+        judge.load_model(value)
     return str(error.value)
 
 
@@ -162,7 +162,7 @@ def test_a_mark_without_a_usable_answer_says_what_the_file_lacks(tmp_path, entry
 # [utest->earnest-req-35]
 def test_the_model_keeps_the_full_id_that_the_selector_names(tmp_path):
     selector = "claude-code:claude-opus-9-9"
-    assert judge.load_model(selector, tmp_path).id == selector
+    assert judge.load_model(selector).id == selector
 
 
 # [utest->earnest-req-36]

@@ -78,7 +78,7 @@ class Canned:
         first = question.regions[0]
         return judge.Verdict("satisfied", CANNED, first.path, first.first)
 
-    def change(self, _old: Item, _new: Item, /) -> bool:
+    def change(self, _subject: str, _text: str, /) -> bool:
         """Never reached, since the guard starts from an empty record."""
         return True
 

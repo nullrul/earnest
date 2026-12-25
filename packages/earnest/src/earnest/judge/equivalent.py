@@ -337,8 +337,7 @@ def _answer(
 
 
 def _ask(model: judge.Model | claude_code.ClaudeCode, key: _Key, text: str) -> dict[str, object]:
-    found = model.equivalent(text) if isinstance(model, claude_code.ClaudeCode) else model.equivalent(*key, text)
-    return dict(zip(("result", "reasoning"), found, strict=True))
+    return dict(zip(("result", "reasoning"), model.equivalent(*key, text), strict=True))
 
 
 def _ask_unmutable(

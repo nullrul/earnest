@@ -345,7 +345,7 @@ def _check(
     root: Path, change: str | None = None, observation: _Observation | None = None, *, every: bool = False
 ) -> _Result:
     """Require current test passes before judgement or reuse, then save the completed mutation check."""
-    model = judge.load_model(os.environ.get("EARNEST_JUDGE"), root)  # before any file is read
+    model = judge.load_model(os.environ.get("EARNEST_JUDGE"))  # before any file is read
     scope = "main" if change is None else f"change:{change}"
     version = evidence.input_version(root, scope)
     index, levels, findings, record = _read(root, change)

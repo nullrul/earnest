@@ -56,7 +56,7 @@ class Recorded(claude_code.ClaudeCode):
             kind: claude_code.validated_verdict(self.answers[kind], regions) for kind, (_, regions) in rendered.items()
         }
 
-    def change(self, text):
+    def change(self, _subject, text):
         self.compared.append(text)
         return False
 
