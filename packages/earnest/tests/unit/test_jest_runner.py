@@ -14,7 +14,7 @@ import pytest
 from earnest import adapters, evidence, jest_runner, specs
 from earnest.index import build_index
 from tests.jest_support import PACKAGES as VERSIONS
-from tests.sarif import write
+from tests.sarif import write, write_all
 from tests.spec_text import HEAD, requirement
 
 
@@ -149,9 +149,7 @@ def install(root, versions=VERSIONS):
 
 @pytest.fixture
 def project(tmp_path):
-    root = tmp_path / "repo"
-    for path, text in FILES.items():
-        write(root, path, text)
+    root = write_all(tmp_path / "repo", FILES)
     install(root)
     return root
 

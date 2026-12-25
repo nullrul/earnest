@@ -7,16 +7,11 @@ import pytest
 
 from earnest import evidence, pytest_runner
 from tests.sarif import write
+from tests.sarif import write_all as _project
 
 
 _BINDING = "sha256:" + "a" * 64
 _PASSING = {"test_slots.py": "def test_full():\n    assert 2 + 3 == 5\n"}
-
-
-def _project(root, files):
-    for path, text in files.items():
-        write(root, path, text)
-    return root
 
 
 def _refused(run, message):

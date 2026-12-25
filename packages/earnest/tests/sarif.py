@@ -70,6 +70,13 @@ def write(repo, path, text):
     (repo / path).write_text(text, encoding="utf-8")
 
 
+def write_all(repo, files):
+    """Write each text of files to its path under repo, and return repo."""
+    for path, text in files.items():
+        write(repo, path, text)
+    return repo
+
+
 def read(repo, path):
     return (repo / path).read_text(encoding="utf-8")
 

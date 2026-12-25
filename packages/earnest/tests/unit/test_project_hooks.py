@@ -6,7 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import pytest
 
 from earnest import evidence, pytest_observer, pytest_runner
-from tests.sarif import write
+from tests.sarif import write, write_all
 
 
 _BINDING = "sha256:" + "a" * 64
@@ -37,8 +37,7 @@ _OWN = {
 
 def _run(tmp_path, files):
     root = tmp_path / "project"
-    for path, text in {"tests/test_a.py": "def test_a():\n    pass\n", **files}.items():
-        write(root, path, text)
+    write_all(root, {"tests/test_a.py": "def test_a():\n    pass\n", **files})
     return pytest_runner.run(root, [], _BINDING)
 
 

@@ -13,7 +13,7 @@ from earnest import adapters, cli, coverage, evidence, jest_runner, judge, repor
 from earnest.index import Declaration, Id, build_index
 from tests.judge_support import answer
 from tests.open_changes_support import invoke
-from tests.sarif import located, write
+from tests.sarif import located, write, write_all
 from tests.spec_text import HEAD, requirement
 from tests.unit.test_jest_runner import BELOW, SIGN, SPEC, VERSIONS, Node, case, failure, install
 from tests.unit.test_jest_runner import FILES as RUNNER_FILES
@@ -93,9 +93,7 @@ def node(monkeypatch):
 
 @pytest.fixture
 def project(tmp_path):
-    root = tmp_path / "repo"
-    for path, text in FILES.items():
-        write(root, path, text)
+    root = write_all(tmp_path / "repo", FILES)
     install(root)
     answers = {
         subject: {"implemented": answer(file=SIGN, line=line), "tested": answer(file=UNIT, line=line)}
@@ -573,8 +571,7 @@ PYTHON = {
 
 def with_python(root, owner):
     """Add a Python limit under its own requirement, and tag its unit test with owner."""
-    for path, text in PYTHON.items():
-        write(root, path, text)
+    write_all(root, PYTHON)
     write(root, SPEC, FILES[SPEC] + requirement(LIMIT, "shop-scn-3", name="Limit"))
     write(
         root,

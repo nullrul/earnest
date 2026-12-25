@@ -7,7 +7,7 @@ import pytest
 
 from earnest import adapters, evidence, jest_runner, specs
 from earnest.index import build_index
-from tests.sarif import write
+from tests.sarif import write, write_all
 from tests.spec_text import HEAD, requirement
 from tests.unit.test_jest_runner import (
     BELOW,
@@ -40,9 +40,7 @@ NEWER = {**VERSIONS, "jest": "30.3.0"}
 
 
 def project_of(folder, files):
-    for path, text in files.items():
-        write(folder, path, text)
-    install(folder)
+    install(write_all(folder, files))
     return folder
 
 

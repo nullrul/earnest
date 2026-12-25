@@ -16,7 +16,7 @@ from pytest_bdd import given, parsers, then, when
 
 from earnest import evidence, specs
 from earnest.adapters import typescript
-from tests.sarif import located, rows, run_earnest, sarif_run, write
+from tests.sarif import located, rows, run_earnest, sarif_run, write_all
 
 
 collect_ignore = ["fixtures"]  # fixture projects are data, and their tests are not this package's
@@ -134,10 +134,7 @@ def files_repo(tmp_path: Path) -> Callable[[dict[str, str]], Path]:
     """Return a builder that writes the given files into tmp_path / "repo"."""
 
     def build(files: dict[str, str]) -> Path:
-        repo = tmp_path / "repo"
-        for path, text in files.items():
-            write(repo, path, text)
-        return repo
+        return write_all(tmp_path / "repo", files)
 
     return build
 
