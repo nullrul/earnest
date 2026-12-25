@@ -484,7 +484,9 @@ def test_a_result_is_bound_to_each_confirmed_mark_and_to_its_whole_file(files_re
 def test_lint_counts_a_malformed_list_of_marks_for_nothing(binding_history, rows):
     held, lint = binding_history
     altered = {**held, REQ: {"result": "passed", "key": {**held[REQ]["key"], "equivalents": rows}}}
-    assert lint(altered) == {REQ_2: held[REQ_2]["key"]}
+    traced = dict.fromkeys(held, "traced")
+    levels = evidence.evidenced(traced, altered, lint(altered), judged=False)
+    assert levels == {**traced, REQ_2: "evidenced"}
 
 
 # [utest->earnest-req-5]
@@ -532,9 +534,10 @@ def test_lint_drops_a_result_whose_test_was_deleted_under_it(files_repo, monkeyp
     region = {"type": "impl", "path": CORE, "first": 3, "last": 3, "text": "    return 1"}
     recorded = {"requirements": {REQ: {"prompt": judge.PROMPT_HASH, "regions": [region]}}}
     monkeypatch.setattr(evidence, "tool", lambda: TOOL)
-    assert set(evidence.keys(repo, index, [REQ], recorded=recorded)) == {REQ}
+    held = {REQ: {"result": "passed", "key": {"pool": {"files": []}}}}
+    assert set(evidence.keys(repo, index, held, recorded=recorded)) == {REQ}
     (repo / "tests/test_core.py").unlink()
-    assert evidence.keys(repo, index, [REQ], recorded=recorded) == {}
+    assert evidence.keys(repo, index, held, recorded=recorded) == {}
 
 
 # [utest->earnest-req-5]

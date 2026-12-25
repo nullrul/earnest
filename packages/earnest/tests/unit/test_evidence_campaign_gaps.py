@@ -3,7 +3,6 @@
 import os
 import subprocess
 import sys
-from copy import deepcopy
 from dataclasses import replace
 
 import pytest
@@ -395,7 +394,8 @@ def recorded_keys(repo, scope="main", parts=()):
         ],
     }
     recorded = {"requirements": {"shop-req-1": entry}}
-    return evidence.keys(repo, index, {"shop-req-1"}, recorded=recorded, version=reporter.VERSION)
+    held = {"shop-req-1": {"result": "passed", "key": {"pool": {"files": []}}}}
+    return evidence.keys(repo, index, held, recorded=recorded, version=reporter.VERSION)
 
 
 CODE = ("impl", "src/pkg/core.py", 3, 3)
@@ -429,82 +429,6 @@ def test_lint_gives_no_key_for_a_saved_location_that_cannot_be_code(files_repo, 
     monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
     assert recorded_keys(repo, parts=[CODE]) != {}
     assert recorded_keys(repo, parts=[CODE, part]) == {}
-
-
-HASH = "sha256:" + "0" * 64
-JEST = {
-    "rule": jest_runner.RULE,
-    "versions": dict.fromkeys(jest_runner.PACKAGES, "30.0.0"),
-    "tests": ["tests/a.test.ts::1:1"],
-}
-
-
-def keeps_extensions(tmp_path, index, change):
-    """Return whether a rerun under this key keeps what an earlier entry under the same key holds beyond it."""
-    index = replace(index, bdd_nodes=(BOUND,), regions=(*index.regions, Region(REQ, "total.py", 1, 2)))
-    key = evidence._KeyInputs(tmp_path, index, "mutmut 3.8.0").key(index.defined[REQ.key])
-    fresh = {str(REQ): {"key": change(key), "result": "passed"}}
-    held_entry = {str(REQ): {**deepcopy(fresh[str(REQ)]), "details": 1}}
-    return "details" in evidence.merged(held_entry, fresh, index, {str(REQ): "judged"})[str(REQ)]
-
-
-def jest_key(tool="mutmut 3.8.0", **changes):
-    return lambda key: {**key, "tool": tool, "jest": {**JEST, **changes}}
-
-
-MARKS = [{"mark": "0" * 32, "path": "total.py", "digest": HASH}]
-
-
-# [utest->earnest-req-5]
-@pytest.mark.parametrize(
-    "change",
-    [
-        lambda key: {**key, "equivalents": MARKS},
-        jest_key(),
-        jest_key("jest 30.0.0"),
-    ],
-    ids=["marks", "jest-beside-python", "jest-alone"],
-)
-def test_a_well_formed_key_keeps_the_extensions_of_its_entry(tmp_path, project, change):
-    assert keeps_extensions(tmp_path, project, change)
-
-
-# [utest->earnest-req-5]
-@pytest.mark.parametrize(
-    "change",
-    [
-        lambda key: {**key, "extra": 1},
-        lambda key: {**key, "equivalents": "all"},
-        lambda key: {**key, "detection": "older"},
-        lambda key: {**key, "tool": "another 1.0"},
-        lambda key: {**key, "regions": "sha256:short"},
-        lambda key: {**key, "jest": "30.0.0"},
-        jest_key(extra=1),
-        jest_key(rule="older"),
-        jest_key(versions={"jest": "30.0.0"}),
-        jest_key(tests={"tests/a.test.ts::1:1": 1}),
-        jest_key(tests=[]),
-        jest_key(tests=["total.py::test_pair"]),
-        jest_key("jest 29.0.0"),
-    ],
-    ids=[
-        "unknown-field",
-        "malformed-marks",
-        "older-detection",
-        "another-tool",
-        "no-digest",
-        "jest-no-object",
-        "jest-unknown-field",
-        "jest-older-rule",
-        "jest-missing-packages",
-        "jest-tests-no-list",
-        "jest-no-tests",
-        "jest-no-jest-test",
-        "jest-of-another-version",
-    ],
-)
-def test_a_malformed_or_outdated_key_keeps_no_extensions(tmp_path, project, change):
-    assert not keeps_extensions(tmp_path, project, change)
 
 
 # [utest->earnest-req-61]

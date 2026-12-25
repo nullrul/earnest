@@ -114,7 +114,7 @@ def discover(
             nodes[case.node].add(case.item.id)
 
     inputs = jest_runner.prepare(root, index, required, version)  # names a missing tool before any test runs
-    jest = None if inputs is None else _run_jest(root, inputs, binding)
+    jest = None if inputs is None else jest_runner.in_copy(inputs, binding)
     result = pytest_runner.RunnerResult((), {}, (), set())
     with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
         copy = Path(temporary) / "tree"
@@ -128,44 +128,27 @@ def discover(
         bdd_nodes, incomplete = _bdd_nodes(required, result, _jest_executions(jest))
         regions, hits = _read_regions(copy, result, nodes, bdd_nodes)
         sources = _python_sources(root, copy, result, {path for lines in hits.values() for path, _ in lines})
-    if jest is None:
-        measured = _with_regions(index, regions, bdd_nodes)
-        sources.update(dict.fromkeys(jest_runner.production(root), _NO_JEST))
-        return evidence.Measurement(
-            measured, result.phases, hits, result.failing, incomplete, sources=sources, collected=result.collected
-        )
-    cases = _owned_cases(jest, nodes, bdd_nodes)
-    phases = jest_runner.phases(jest)
+    cases = {} if jest is None else _owned_cases(jest, nodes, bdd_nodes)
+    phases = () if jest is None else jest_runner.phases(jest)
+    ran = () if jest is None else jest.cases
+    sources.update(dict.fromkeys(jest_runner.production(root), _NO_JEST) if jest is None else jest.sources)
+    regions = [*regions, *_jest_regions(cases)]
+    links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
     return evidence.Measurement(
-        _with_regions(index, [*regions, *_jest_regions(cases)], bdd_nodes),
+        replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes),
         result.phases + phases,
-        {**hits, **{case.node: case.hits for case in jest.cases if case.status in ("passed", "failed")}},
+        {**hits, **{case.node: case.hits for case in ran if case.status in ("passed", "failed")}},
         tuple(sorted({*result.failing, *(evidence.test_name(p.node) for p in phases if p.outcome == "failed")})),
         incomplete,
         jest,
         tuple(_unresolved(cases)),
-        {**sources, **jest.sources},
+        sources,
         result.collected,
     )
 
 
-def _with_regions(index: Index, regions: list[Region], bdd_nodes: tuple[BddNode, ...]) -> Index:
-    links = tuple(Link("impl", r.target, r.path, r.first) for r in regions)
-    return replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes)
-
-
 def _has_python(root: Path, scope: str) -> bool:
     return any(path.endswith(".py") for path in evidence._project_paths(root, inputs_only=True, scope=scope))
-
-
-def _run_jest(root: Path, inputs: jest_runner.Inputs, binding: str) -> jest_runner.Result:
-    """Run the original TypeScript tests in a copy of their own, which pytest cannot have written to."""
-    with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
-        copy = evidence._copy(root, Path(temporary) / "tree", inputs.scope)
-        evidence.verify_inputs(copy, inputs.version, inputs.scope)
-        result = jest_runner.run(copy, inputs, binding)
-        evidence.verify_inputs(copy, inputs.version, inputs.scope)
-    return result
 
 
 def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.BddExecution, ...]:

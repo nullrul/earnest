@@ -66,7 +66,7 @@ def jest_runs(monkeypatch):
     def prepare(root, index, required, version):
         return jest_runner.Inputs(root, version, index.scope, (), (), (), frozenset(), {}, {}, frozenset())
 
-    def run(copy, inputs, binding):
+    def run(copy, inputs, binding, **_):
         files = {path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()}
         runs.append({"copy": copy, "binding": binding, "files": files})
         return jest_runner.Result(inputs, {}, runs.cases, {})
@@ -135,6 +135,19 @@ def test_a_link_to_a_spec_of_the_selected_change_is_a_bound_input(tmp_path, pyte
     coverage.discover(root, replace(index_of(root), scope="change:reports"))
     assert len(jest_runs) == 1
     assert not pytest_runs
+
+
+# [utest->earnest-req-33]
+def test_a_full_jest_run_that_edits_an_input_of_its_copy_is_refused(tmp_path, monkeypatch, jest_runs):
+    root = project(tmp_path, {"web/sign.ts": "export const one = 1;\n"})
+
+    def run(copy, inputs, binding, **_):
+        (copy / "web/sign.ts").write_text("export const one = 2;\n")
+        return jest_runner.Result(inputs, {}, (), {})
+
+    monkeypatch.setattr(jest_runner, "run", run)
+    with pytest.raises(evidence.EvidenceError, match="inputs changed"):
+        coverage.discover(root, index_of(root))
 
 
 # [utest->earnest-req-33]

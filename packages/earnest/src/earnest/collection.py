@@ -34,6 +34,13 @@ class Collected:
         return "::".join((self.path, *self.names)) if self.names else self.node
 
 
+def parsed(source: str | bytes) -> ast.Module:
+    """Parse with the warnings muted: a SyntaxWarning in a project's file is not Earnest's to print."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        return ast.parse(source)
+
+
 def git_lines(text: str) -> list[int]:
     """Return the number that Git gives each line of Python, which also ends one at a lone carriage return."""
     numbers = [1]
@@ -79,10 +86,9 @@ class Starts:
     def _file(self, path: str) -> tuple[ast.Module, list[int]]:
         if path not in self._files:
             self._files[path] = ast.Module([], []), [1]  # what cannot be read shows no name, so its tests are reported
-            with warnings.catch_warnings(), contextlib.suppress(OSError, SyntaxError, ValueError, RecursionError):
-                warnings.simplefilter("ignore", SyntaxWarning)
+            with contextlib.suppress(OSError, SyntaxError, ValueError, RecursionError):
                 data = (self._root / path).read_bytes()
-                self._files[path] = ast.parse(data), git_lines(data.decode("latin-1"))
+                self._files[path] = parsed(data), git_lines(data.decode("latin-1"))
         return self._files[path]
 
     def _definition(self, path: str, line: int) -> int:

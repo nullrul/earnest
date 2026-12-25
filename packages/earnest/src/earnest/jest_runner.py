@@ -734,13 +734,22 @@ def _change(project: Path, site: Site) -> evidence.Change:
     return evidence.Change("", 1, before, after)
 
 
-def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:
-    """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
-    inputs = original.inputs
-    with tempfile.TemporaryDirectory() as temporary:
+def in_copy(
+    inputs: Inputs, binding: str, *, selected: Sequence[str] | None = None, mutation: Site | None = None
+) -> Result:
+    """Run in a fresh copy of the original inputs, which pytest cannot have written to; verify a full run twice."""
+    with tempfile.TemporaryDirectory(prefix="earnest-coverage-") as temporary:
         copy = evidence._copy(inputs.project, Path(temporary) / "tree", inputs.scope)
         evidence.verify_inputs(copy, inputs.version, inputs.scope)
-        result = run(copy, inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
+        result = run(copy, inputs, binding, selected=selected, mutation=mutation)
+        if selected is None:
+            evidence.verify_inputs(copy, inputs.version, inputs.scope)
+    return result
+
+
+def _alone(original: Result, selected: Sequence[str], mutation: Site | None = None) -> list[Case]:
+    """Run exactly these cases in a fresh copy of the original inputs, and require a result for each."""
+    result = in_copy(original.inputs, digest(uuid4().bytes), selected=selected, mutation=mutation)
     if result.versions != original.versions:
         _stop("the installed packages changed after the original run")
     cases = {case.node: case for case in result.cases}
