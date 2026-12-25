@@ -654,7 +654,7 @@ or not. These findings never change the exit code, a trace level or your files. 
 | --- | --- | --- |
 | `earnest/uncovered` | note | No test runs these lines. This includes a file that no test loads, which Earnest reads without running it. |
 | `earnest/newly-uncovered` | warning | The same, but tests of the named requirements ran them in the last main assessment. Code can stay behind like this when a scenario is removed. |
-| `earnest/unmeasured` | note | The file has no measurement, for the reason given: it does not parse, it is too large to parse, it holds JSX, or no tag or binding makes Jest run. If tests ran it in the last main assessment, the note names their requirements. |
+| `earnest/unmeasured` | note | The file has no measurement, for the reason given: it does not parse, it is too large to parse, it holds JSX, no tag or binding makes Jest run, or tests ran its Python code but its name does not end in `.py`. Only a file that ran in the pytest process is found, not one that a test starts as a separate process. If tests ran it in the last main assessment, the note names their requirements. |
 
 The baseline is always the last completed check of the main specs, also with `--change NAME`. So a loss stays a warning
 on every check of the change and on the first main check after archiving. That check becomes the new baseline, and the
