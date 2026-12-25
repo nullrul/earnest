@@ -34,7 +34,7 @@ from coverage.config import DEFAULT_EXCLUDE
 from coverage.parser import PythonParser
 
 from earnest import adapters, jest_runner, judge, specs, structural
-from earnest.collection import Collected, Starts, git_lines
+from earnest.collection import Collected, Starts, git_lines, parsed
 from earnest.index import BddExample, BddPair, Id, Index, Item, Link, Region, digest
 from earnest.judge import equivalent
 from earnest.judge.change import entry_parts, matches_scenario_ids
@@ -379,10 +379,7 @@ def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
     inside = {at for at, line in enumerate(numbers, 1) if first <= line <= last}
     # A file ast cannot read, which pytest cannot import either: the line scan still names its tests.
     try:
-        # The parse alone is muted: a SyntaxWarning in a test file is not ours to print.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
-            tree = ast.parse(text)
+        tree = parsed(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _scanned_ids(path, text.split("\n"), first, last)
     found: list[str] = []
@@ -1159,9 +1156,7 @@ def _bare(source: str) -> tuple[str, list[tuple[range, str]]]:
     """Return source without the decorators for which mutmut skips a function, and each such function's lines and name."""
     lines = source.split("\n")
     skipped = []
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
-        tree = ast.parse(source)
+    tree = parsed(source)
     classes = (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
     owners = {method: f"{owner.name}." for owner in classes for method in owner.body}
     for node in ast.walk(tree):  # outer definitions come first
@@ -1826,9 +1821,7 @@ def _code(code: object) -> int | None:
 def _functions(text: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     """Return the functions of a module, and the methods of its classes as `Class.method`, by name."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
-        tree = ast.parse(text)
+    tree = parsed(text)
     for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             found[node.name] = node
