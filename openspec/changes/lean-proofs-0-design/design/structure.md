@@ -9,20 +9,23 @@ Paths start at the repository root.
 .
 ├─ .github/workflows/ci.yml           (edit)   Add the new Lean release, later drop 4.19.0.
 ├─ README.md                          (edit)   Explain the feature, its limits and the example.
-├─ CLAUDE.md                          (edit)   Add the approval rule. Drop the capacity proof.
+├─ CLAUDE.md                          (edit)   Add the proof rules. Drop the capacity proof.
 ├─ openspec/specs/
 │  ├─ model-proof/                    (new)    Hold the requirements of this feature.
-│  ├─ spec-lint/                      (edit)   Cover the new word and the approval line.
+│  ├─ judge-check/                    (edit)   Cover the question about a model.
 │  ├─ capacity-contract/              (delete) Retired in change 4.
 │  └─ capacity-proof/                 (delete) Retired in change 4.
 ├─ packages/earnest/
 │  ├─ src/earnest/
-│  │  ├─ proof.py                     (new)    Check approvals, proofs and answers.
-│  │  ├─ specs.py                     (edit)   Read `proof` and the approval line.
-│  │  ├─ index.py                     (edit)   Carry both on the requirement.
-│  │  ├─ cli.py                       (edit)   Call the two steps in order.
-│  │  ├─ reporter.py                  (edit)   Name one more note.
-│  │  ├─ evidence.py                  (edit)   Bind saved results to the proof files.
+│  │  ├─ proof.py                     (new)    Check models, proofs and answers.
+│  │  ├─ judge/
+│  │  │  ├─ model.txt                 (new)    Ask whether a model states its requirement.
+│  │  │  ├─ equivalent.py             (edit)   Confirm models beside the marks.
+│  │  │  ├─ claude_code.py            (edit)   Send that question.
+│  │  │  └─ __init__.py               (edit)   Answer it from the stub's file.
+│  │  ├─ cli.py                       (edit)   Call the steps in order.
+│  │  ├─ reporter.py                  (edit)   Name one note and one warning.
+│  │  ├─ evidence.py                  (edit)   Bind saved results to the answers file.
 │  │  ├─ pytest_observer.py           (edit)   Say whether a test's own assertion failed.
 │  │  ├─ pytest_runner.py             (edit)   Read that fact.
 │  │  ├─ jest_runner.py               (edit)   Accept an edit of the private copy.
@@ -35,37 +38,36 @@ Paths start at the repository root.
 │     ├─ fixtures/proved-counter/     (new)    One small project in Python and TypeScript.
 │     └─ fixtures/lean-stand-in/      (new)    Answer like the Lean tools, for offline tests.
 └─ examples/capacity-counter/         (edit)   Become an ordinary project.
-   ├─ openspec/specs/remaining-capacity/spec.md (edit) Ask for the proof and hold the approval.
    ├─ counter.py                      (new)    The Python function under test.
    ├─ proofs/capacity-req-1/
-   │  ├─ Model.lean                   (new)    Model, rule, examples and inputs.
+   │  ├─ Model.lean                   (new)    Summary, model, rule and examples.
    │  ├─ Proof.lean                   (new)    The proof.
    │  └─ answers.json                 (new)    Written by `earnest check`.
    ├─ tests/                          (edit)   Compare `counter.py` with the answers.
    └─ Counter.lean, prove.py, validate.py, IndependentCases.json, frozen-v1/ (delete)
 ```
 
-A user's project gains only the folder `proofs/<requirement ID>/` with its three files.
+A user's project gains only the folder `proofs/<requirement ID>/` with its three files, for each requirement with a model.
 
 ## Module boundaries
 
 | Path | Responsible for | Component |
 | --- | --- | --- |
-| `src/earnest/proof.py` (new) | The fingerprint, the gap of a missing approval, the two Lean runs, the answers file, the swapped answers and both notes | Proof gate, answer check |
-| `src/earnest/specs.py`, `index.py` | The word `proof`, the approval line and its near-misses, both kept apart from test kinds and marks | Spec reader |
+| `src/earnest/proof.py` (new) | The proof folders, the warnings, the two Lean runs, the answers file, the swapped answers and both notes | Proof gate, answer check |
+| `src/earnest/judge/` | The question about a model, its saved confirmations and its refusals | Judge |
 | `src/earnest/cli.py` | The place of each step in lint and check | Command surface |
-| `src/earnest/evidence.py` | The `proof` part of the evidence key, for a check and for lint | Evidence |
+| `src/earnest/evidence.py` | The digest of the answers file in the evidence key, for a check and for lint | Evidence |
 | `src/earnest/pytest_observer.py`, `pytest_runner.py` | How a pytest case failed | Runners |
 | `src/earnest/jest_runner.py` | A run of selected cases in a copy that the caller edited | Runners |
-| `src/earnest/reporter.py` | The rule `earnest/proof` (new) at the level note | Reporter |
+| `src/earnest/reporter.py` | The rules `earnest/proof` (new) at the level note and `earnest/unproved` (new) at the level warning, and its count | Reporter |
 
 ## What each change reuses
 
 | Need | Existing code |
 | --- | --- |
-| Read, place and validate the approval line | `_key`, `_claim`, `_MARK` and `_obscured` in `specs.py`, and the type `Mark` in `index.py` |
-| Text of the requirement and its scenarios in the fingerprint | `judged_text` in `judge/change.py`, and `canonical` in `reporter.py` |
-| Allow a missing approval in an unfinished change | `_gap_rule` in `structural.py` |
+| Text of the requirement and its scenarios in the question about the model | `judged_text` in `judge/change.py` |
+| Ask once, reuse a confirmation and never repeat a refused question | `_answer`, `saved`, `_refuse`, `_refusal` and `rejections` in `judge/equivalent.py` |
+| Check that an answer cites a line of the model file | `validated_verdict` in `judge/claude_code.py` |
 | Run Lean with a time limit and end all its processes | `_process` and `PrivateFolder` in `evidence.py` |
 | Reject a bad proof, stop early and choose the exit code | `_failed` and `EvidenceError` in `evidence.py`, and `_report` with `blocked` in `cli.py` |
 | Write the answers file in one step | `replace_file` in `reporter.py` |
@@ -81,12 +83,13 @@ and says why before it goes on.
 
 | Change | New or changed lines, at most | Where |
 | --- | --- | --- |
-| `lean-proofs-1-approved-proof` | 215 | `proof.py` 160, `specs.py` and `index.py` 35, `cli.py` and `reporter.py` 20 |
-| `lean-proofs-2-python-answers` | 130 | `proof.py` 80, `evidence.py` 15, `pytest_observer.py` and `pytest_runner.py` 25, `cli.py` 10 |
-| `lean-proofs-3-typescript-answers` | 30 | `proof.py` 15, `jest_runner.py` 15 |
+| `lean-proofs-1-checked-model` | 240 | `proof.py` 150, `judge/equivalent.py` 45, `judge/claude_code.py` and `judge/__init__.py` 25, `cli.py` and `reporter.py` 20 |
+| `lean-proofs-2-python-answers` | 125 | `proof.py` 80, `evidence.py` 10, `pytest_observer.py` and `pytest_runner.py` 25, `cli.py` 10 |
+| `lean-proofs-3-typescript-answers` | 40 | `proof.py` 20, `jest_runner.py` 15, `reporter.py` 5 |
 | `lean-proofs-4-capacity-example` | 40, and about 1,269 removed | The example's function and Lean files |
 
-The feature ends at most at 415 new lines and about 850 fewer in total. The tests may grow by 350, 300, 150 and 60 lines
+The feature ends at most at 445 new lines and about 820 fewer in total. The prompt `model.txt` adds
+about 25 lines of text. The tests may grow by 350, 300, 150 and 60 lines
 in the four changes, while change 4 removes about 4,290 lines of capacity tests, features and fixtures.
 
 ## What the capacity code becomes
@@ -95,30 +98,31 @@ in the four changes, while change 4 removes about 4,290 lines of capacity tests,
 | --- | --- | --- |
 | `packages/earnest/src/earnest/lean.py` | 344 | Deleted. `proof.py` starts afresh, because the comparator replaces its axiom check, its error patterns and its module digests. |
 | `examples/capacity-counter/prove.py` | 351 | Deleted. `earnest check` does its work. |
-| `examples/capacity-counter/validate.py` | 238 | Deleted. The examples in the model file and the approval line replace it. |
+| `examples/capacity-counter/validate.py` | 238 | Deleted. The examples in the model file and the judge's confirmation replace it. |
 | `outputs.py` from `COUNTER_INPUTS` to `assess_counter` | about 106 | Deleted. The general output checks stay. |
 | `supervisor.py` from `_versioned` to `supervise_counter` | about 230 | Deleted. The general `supervise` stays, and sees a failed proof as a check with a nonzero exit. |
 
 | Requirement | Successor in `model-proof` (new) | What changes |
 | --- | --- | --- |
-| [earnest-req-31](/openspec/specs/capacity-contract/spec.md#requirement-challenge-the-translation-with-independent-cases) | Examples that the rule must accept and reject | The examples stand in the approved file. The 26 cases, and the rule that a checker records them before it sees the contract, go. |
-| [earnest-req-32](/openspec/specs/capacity-contract/spec.md#requirement-freeze-and-verify-a-reviewed-contract) | The approval and its fingerprint | A line in the spec replaces the frozen folder. |
+| [earnest-req-31](/openspec/specs/capacity-contract/spec.md#requirement-challenge-the-translation-with-independent-cases) | Examples tied to scenarios, rejects, and the judge's confirmation | The scenarios and a judge that is not shown the code are the independent challenge. The 26 cases, and the rule that a checker records them before it sees the contract, go. |
+| [earnest-req-32](/openspec/specs/capacity-contract/spec.md#requirement-freeze-and-verify-a-reviewed-contract) | The judge's confirmation, bound to the exact text | A saved answer replaces the frozen folder. No person has to review the model. |
 | [earnest-req-47](/openspec/specs/capacity-proof/spec.md#requirement-check-the-theorem-on-the-actual-counter) | The judged proof | The theorem is about the model. The code under test is Python and is tested, never proved. |
-| [earnest-req-48](/openspec/specs/capacity-proof/spec.md#requirement-bind-proof-evidence-to-exact-versions) | The fingerprint and the evidence key | Its nine equivalence marks go with `lean.py`. |
+| [earnest-req-48](/openspec/specs/capacity-proof/spec.md#requirement-bind-proof-evidence-to-exact-versions) | A fresh proof in every check, and the text that a confirmation is bound to | Its nine equivalence marks go with `lean.py`. |
 | [earnest-req-49](/openspec/specs/capacity-proof/spec.md#requirement-verify-every-planned-execution-independently) | The swapped answers, with the existing rules for linked tests | Ordinary measured test runs replace the planned driver calls. |
 | [earnest-req-50](/openspec/specs/capacity-proof/spec.md#requirement-decide-the-counter-run-from-three-independent-results) | The two notes and the exit code | The separate receipt goes. The proof still never completes a requirement alone. |
 
 The delta of change 4 removes all six, which needs the [owner's approval](architecture.md#open-approvals). Their numbers
 are never used again. None of them is on the guarded list in `.github/guarded-requirements.txt`. The guard itself runs
-no Lean, so a guarded requirement that asks for a proof would keep only its test evidence there.
+no Lean, so a guarded requirement with a model would keep only its test evidence there.
 
 ## Layout decisions
 
 ### L1
 
-One new module, `proof.py`, holds the whole feature. The package keeps its flat layout with one module for each component.
+One new module, `proof.py`, holds the feature except for the judge's question, which stays with the marks whose saved answers
+it shares. The package keeps its layout.
 
-Alternatives it beat: a `lean/` package with a file for each step, too much for about 255 lines. Growing `lean.py`, whose
+Alternatives it beat: a `lean/` package with a file for each step, too much for about 250 lines. Growing `lean.py`, whose
 functions all name the counter and are deleted in the end.
 
 ### L2
