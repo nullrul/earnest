@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from earnest import coverage, pytest_runner, reporter
+from earnest import coverage, jest_runner, pytest_runner, reporter
 from earnest.index import Id, Region
 from tests.sarif import record, write
 
@@ -31,9 +31,15 @@ def test_a_temporary_folder_that_cannot_be_deleted_does_not_abort_a_check_that_s
     assert [folder.is_dir() for folder in kept] == [True]
 
 
-# No requirement says which file names hold production code, so this test has no tag.
-@pytest.mark.parametrize("other", ["bin/greet", "templates/notice.txt"])
-def test_a_measured_file_without_the_name_of_a_source_file_earns_no_production_line(tmp_path, other):
+OTHER_FILES = (
+    *("bin/greet", "templates/notice.txt", "test_calc.py", "shop/conftest.py", ".env.py"),
+    *("shop/test/a.py", "shop/tests/a.py", "build/a.py", "shop/.hidden/a.py"),
+)
+
+
+# [utest->earnest-req-207]
+@pytest.mark.parametrize("other", OTHER_FILES)
+def test_a_measured_file_that_holds_no_production_code_earns_no_line(tmp_path, other):
     node, owner = "test_calc.py::test_count", Id("app", "req", 1)
     files = {}
     for name in ("calc.py", other):
@@ -43,3 +49,11 @@ def test_a_measured_file_without_the_name_of_a_source_file_earns_no_production_l
     regions, hits = coverage._read_regions(tmp_path, tmp_path, result, {node: {owner}})
     assert regions == [Region(owner, "calc.py", 1, 1)]
     assert hits == {node: {("calc.py", 1)}}
+
+
+# [utest->earnest-req-207]
+def test_typescript_that_holds_no_production_code_is_left_out(tmp_path):
+    others = ("a.test.ts", ".env.ts", "shop/test/a.ts", "shop/tests/a.ts", "build/a.ts", "shop/.hidden/a.ts", "a.js")
+    for name in ("shop/calc.ts", *others):
+        write(tmp_path, name, "export const count = 1;\n")
+    assert jest_runner.production(tmp_path) == ("shop/calc.ts",)
