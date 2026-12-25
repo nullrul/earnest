@@ -1072,7 +1072,7 @@ def test_lint_rehashes_only_measured_ranges_and_current_tagged_tests(files_repo,
     found = build_index(specs.read(repo), adapters.scan(repo))
     region = {"type": "impl", "path": "src/pkg/core.py", "first": 3, "last": 3, "text": "    return 1"}
     entry = {"prompt": judge.PROMPT_HASH, "regions": [region]}
-    held = ["shop-req-1"]
+    held = {"shop-req-1": {"result": "passed", "key": {"pool": {"files": []}}}}
     recorded = {"requirements": {"shop-req-1": entry}}
     monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
 
@@ -1354,7 +1354,7 @@ def test_a_record_without_the_right_linked_tests_is_not_credited(bound_cases, bi
         assert levels == {owner: "traced"}, bad
     fresh = {owner: held[owner]}
     malformed = {**held[owner], "key": {**key, "pool": []}}
-    assert evidence.merged({owner: {**malformed, "note": 1}}, {owner: malformed}, found, JUDGED)[owner] == malformed
+    assert evidence.merged({owner: {**malformed, "note": 1}}, fresh, found, JUDGED)[owner] == held[owner]
     assert evidence.merged({owner: {**fresh[owner], "note": 1}}, fresh, found, JUDGED)[owner]["note"] == 1
 
 

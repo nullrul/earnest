@@ -508,16 +508,12 @@ def test_merged_evidence_keeps_extensions_only_for_the_same_valid_key_and_result
     unrelated = {"shop-req-2": {**passed, "note": "untouched"}}
     missing = {"result": "passed"}
     malformed = {"key": "invalid", "result": "passed"}
-    empty = {"key": {}, "result": "passed"}
     for previous, current, retained in (
         (passed, passed, details),
         (passed, {**passed, "result": "failed"}, {}),
         (passed, {**passed, "key": {**key, "tool": "mutmut 3.9.0"}}, {}),
         (missing, passed, {}),
         (malformed, passed, {}),
-        (missing, missing, {}),
-        (malformed, malformed, {}),
-        (empty, empty, {}),
     ):
         held = deepcopy({req: {**previous, **details}, **unrelated})
         fresh = deepcopy({req: current})

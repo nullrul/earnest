@@ -27,7 +27,7 @@ from importlib.metadata import PackageNotFoundError, version
 from itertools import takewhile
 from operator import eq
 from pathlib import Path, PurePosixPath
-from typing import Literal, NamedTuple, NoReturn, TypedDict
+from typing import Any, Literal, NamedTuple, NoReturn, TypedDict, cast
 from uuid import uuid4
 
 from coverage.config import DEFAULT_EXCLUDE
@@ -1982,6 +1982,8 @@ class _Binding(NamedTuple):
 
 
 _BAD_BINDING = "evidence: missing or incompatible BDD binding for the current scenarios"
+# What reading a saved claim of any shape can raise. It makes that claim count for nothing.
+_MALFORMED = (EvidenceError, OSError, KeyError, TypeError, AttributeError)
 
 
 def _saved_binding(row: object) -> _Binding:
@@ -2194,19 +2196,20 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
     index: Index,
     held: Collection[str],
     *,
-    recorded: Mapping[str, object] | None = None,
+    recorded: Mapping[str, Any] | None = None,
     version: int | None = None,
     equivalents: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, dict[str, object]]:
     """Rehash current files at measured locations. Only a raw version 3 slot can omit the record version.
 
-    A check gives the equivalents that it confirmed. For lint a recorded one stands while its mark and answer do.
+    A check gives the equivalents that it confirmed. For lint, with `recorded`, held is the saved evidence, and a
+    recorded mark stands while its mark and answer do.
     """
     if not held:
         return {}
-    entries = recorded.get("requirements") if recorded is not None else None
     source = _KeyInputs(root, index, tool())
-    named = _named_paths(index, held)
+    saved = cast("Mapping[str, Any]", held)  # the saved evidence for lint. A check names requirements, saved or not
+    named = _named_paths(index, saved)
     current = {}
     for item in index.defined.values():
         req = str(item.id)
@@ -2215,16 +2218,14 @@ def keys(  # noqa: PLR0913 - what the record or the check adds is optional and p
         if recorded is None:
             if source.name is not None or _owned_jest_nodes(index, item):
                 current[req] = source.marked(source.key(item), (equivalents or {}).get(req, {}))
-        elif isinstance(entries, dict):
-            entry = held.get(req) if isinstance(held, Mapping) else None
-            previous = entry.get("key") if isinstance(entry, dict) else None
-            # A stale saved claim affects this owner only. Never fall back to a live measurement in lint.
-            with contextlib.suppress(EvidenceError, OSError):
-                if code := _recorded_code(source, item, entries.get(req), version):
-                    bound = source.key(
-                        item, code, saved=_saved_bindings(previous), pool=named.union(_saved_pool(previous))
-                    )
-                    current[req] = source.marked(bound, _standing(index, item, previous, recorded))
+            continue
+        # A stale or malformed claim affects this owner only. Never fall back to a live measurement in lint.
+        with contextlib.suppress(*_MALFORMED):
+            previous = saved[req]["key"]
+            if code := _recorded_code(source, item, recorded["requirements"].get(req), version):
+                pool = named.union(row["path"] for row in previous["pool"]["files"])
+                bound = source.key(item, code, saved=_saved_bindings(previous), pool=pool)
+                current[req] = source.marked(bound, _standing(index, item, previous, recorded))
     return current
 
 
@@ -2243,88 +2244,16 @@ def _named_paths(index: Index, held: Collection[str]) -> set[str]:
     return paths
 
 
-def _saved_equivalents(key: object) -> dict[str, str]:
-    """Return the path of each mark that a recorded result rests on."""
-    rows = key.get("equivalents", []) if isinstance(key, dict) else []
-    shape = {"mark", "path", "digest"}
-    if not isinstance(rows, list) or not all(
-        isinstance(row, dict) and row.keys() == shape and all(isinstance(value, str) for value in row.values())
-        for row in rows
-    ):
-        msg = "evidence: malformed equivalent mutants in the assessment"
-        raise EvidenceError(msg)
-    return {row["mark"]: row["path"] for row in rows}
-
-
-def _saved_pool(key: object) -> list[str]:
-    """Return the files of all linked scenarios that a recorded result rests on. A key without them matches none."""
-    pool = key.get("pool") if isinstance(key, dict) else None
-    if pool is None:
-        return []
-    rows = pool.get("files") if isinstance(pool, dict) and pool.keys() == {"tests", "files"} else None
-    if (
-        not isinstance(rows, list)
-        or not all(isinstance(row, dict) and row.keys() == {"path", "digest"} for row in rows)
-        or not all(isinstance(value, str) for row in rows for value in (pool["tests"], *row.values()))
-    ):
-        msg = "evidence: malformed linked tests in the assessment"
-        raise EvidenceError(msg)
-    return [row["path"] for row in rows]
-
-
-def _standing(index: Index, item: Item, key: object, recorded: Mapping[str, object]) -> dict[str, str]:
+def _standing(index: Index, item: Item, key: Mapping[str, Any], recorded: Mapping[str, object]) -> dict[str, str]:
     """Keep the recorded marks that any requirement still holds and whose saved answer still confirms them."""
     marks = equivalent.fingerprints(index)
     return {
-        mark: path
-        for mark, path in _saved_equivalents(key).items()
-        if mark in marks and (row := equivalent.confirmed(recorded, str(item.id), mark)) and row["path"] == path
+        row["mark"]: row["path"]
+        for row in key.get("equivalents", [])
+        if row["mark"] in marks
+        and (saved := equivalent.confirmed(recorded, str(item.id), row["mark"]))
+        and saved["path"] == row["path"]
     }
-
-
-def _current_key(index: Index, item: Item, value: object) -> bool:
-    """Return whether a key has exactly the fields and shapes that this version writes for the item."""
-    if not isinstance(value, dict):
-        return False
-    fields = {"regions", "tests", "tool", "detection", "pool"}
-    if index.scope != "main":
-        fields.add("scope")
-    fields.update(value.keys() & {"bdd", "jest", "equivalents"})
-    if value.keys() != fields or value.get("scope", "main") != index.scope:
-        return False
-    try:
-        _bindings(index, item, _saved_bindings(value))
-        _saved_equivalents(value)
-        _saved_pool(value)
-    except EvidenceError:
-        return False
-    return (
-        value["detection"] == _DETECTION
-        and _current_tool(value["tool"], value.get("jest"))
-        and all(
-            isinstance(part, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", part)
-            for part in (value["regions"], value["tests"])
-        )
-    )
-
-
-def _current_tool(name: object, jest: object) -> bool:
-    """Accept mutmut for Python code, and the Jest of a well-formed `jest` field for TypeScript alone."""
-    mutmut = isinstance(name, str) and re.fullmatch(rf"mutmut {MUTMUT_MAJOR}\.\d[\w.+-]*", name) is not None
-    if jest is None:
-        return mutmut
-    if not isinstance(jest, dict) or jest.keys() != {"rule", "versions", "tests"}:
-        return False
-    versions, tests = jest["versions"], jest["tests"]
-    return (
-        jest["rule"] == jest_runner.RULE
-        and isinstance(versions, dict)
-        and versions.keys() == jest_runner.PACKAGES.keys()
-        and isinstance(tests, list)
-        and bool(tests)
-        and all(isinstance(node, str) and jest_runner.is_node(node) for node in tests)
-        and (mutmut or name == f"jest {versions['jest']}")
-    )
 
 
 def merged(
@@ -2336,26 +2265,15 @@ def merged(
     """Return the evidence slot as a run leaves it: held, with the run's own requirements' entries replaced.
 
     The run's own are the requirements whose files it set out to change: each takes its fresh entry, or none when the
-    run reached no verdict on it. Keep extensions only for an unchanged valid result under the same current key.
+    run reached no verdict on it. Keep extensions only for an unchanged result under the same key.
     """
-    owners = {str(item.id): item for item in index.defined.values()}
     files = set(_measured_files(index, levels))
     reached = _mutated(index, files)
     kept = {req: entry for req, entry in held.items() if req not in reached}
     for req, entry in fresh.items():
         previous = held.get(req, {})
-        result = entry.get("result")
-        current = entry.get("key")
-        if (
-            result in ("passed", "failed")
-            and previous.get("result") == result
-            and previous.get("key") == current
-            and req in owners
-            and _current_key(index, owners[req], current)
-        ):
-            kept[req] = {**previous, **entry}
-        else:
-            kept[req] = entry
+        same = all(previous.get(part) == entry[part] for part in ("key", "result"))
+        kept[req] = {**previous, **entry} if same else entry
     return kept
 
 
