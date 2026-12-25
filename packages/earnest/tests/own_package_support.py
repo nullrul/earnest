@@ -6,7 +6,7 @@ from pathlib import Path
 
 import earnest
 from tests.judge_support import answer
-from tests.sarif import write
+from tests.sarif import run_earnest, write
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -67,3 +67,13 @@ def small_package(root: Path) -> Path:
     }
     write(root, "stub.json", json.dumps({"shop-req-1": answers}))
     return root
+
+
+def checked_with_each(repo, monkeypatch, settings):
+    """Run `check` once with each text as earnest.toml, and return each run with the fault that it should name."""
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    runs = []
+    for text, fault in settings.items():
+        write(repo, "earnest.toml", text)
+        runs.append((run_earnest(repo, "check"), fault))
+    return runs

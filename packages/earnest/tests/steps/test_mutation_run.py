@@ -15,7 +15,7 @@ from tests.mutation_run_support import (
     untried,
     weak_project,
 )
-from tests.own_package_support import FOLDER, small_package
+from tests.own_package_support import FOLDER, checked_with_each, small_package
 from tests.sarif import read, record, results, run_earnest, sarif_run, write
 
 
@@ -96,12 +96,6 @@ def slow(tmp_path):
     return weak_project(tmp_path / "project", body, "[mutation]\ntime_limit = 1\n")
 
 
-@when("the agent runs earnest check on the weak tests", target_fixture="run")
-def check(repo, monkeypatch):
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    return run_earnest(repo, "check")
-
-
 @when("the agent runs earnest check with --all-mutants", target_fixture="run")
 def check_all(repo, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
@@ -122,12 +116,7 @@ def both(repo, monkeypatch):
 
 @when("the agent runs earnest check with each wrong mutation setting", target_fixture="runs")
 def wrong_settings(repo, monkeypatch):
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    runs = []
-    for text, fault in WRONG.items():
-        write(repo, "earnest.toml", text)
-        runs.append((run_earnest(repo, "check"), fault))
-    return runs
+    return checked_with_each(repo, monkeypatch, WRONG)
 
 
 @then("the report counts the mutants not tried and names the option for the full list")
@@ -192,15 +181,6 @@ def same(pair):
     assert one.stdout == three.stdout
     assert one.stderr == three.stderr
     assert saved == saved_again
-
-
-@then("each check names earnest.toml and the setting, runs no test and exits 2")
-def refused(runs, tmp_path):
-    for run, fault in runs:
-        assert run.returncode == 2, run.stderr
-        assert "earnest.toml" in run.stderr
-        assert fault in run.stderr
-    assert not (tmp_path / "ran").exists()
 
 
 @then("the check says that the time limit was passed, saves nothing and exits 2")

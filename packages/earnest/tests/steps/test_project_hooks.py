@@ -1,9 +1,9 @@
 """Run `earnest check` on projects whose conftest.py defines pytest hooks."""
 
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenarios, then
 
 from tests.project_hooks_support import ASSERTION, CONFTEST, unchecked_project
-from tests.sarif import run_earnest, sarif_run, write
+from tests.sarif import write
 
 
 scenarios("project_hooks.feature")
@@ -44,21 +44,9 @@ def fixture_checks_result(tmp_path):
     return root
 
 
-@when("the agent runs earnest check on the project with hooks", target_fixture="run")
-def check(repo, monkeypatch):
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    return run_earnest(repo, "check")
-
-
 @then(parsers.parse('the check names the hook "{hook}" and its file, saves nothing and exits 2'))
 def refused(run, repo, hook):
     assert run.returncode == 2, run.stderr
     assert f"{hook} in {CONFTEST}" in run.stderr
     assert "Move their work into fixtures or the tests" in run.stderr
     assert not (repo / ".earnest").exists()
-
-
-@then("the requirement with hooks is evidenced and the check exits 0")
-def evidenced(run):
-    assert run.returncode == 0, run.stderr
-    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {"shop-req-1": "evidenced"}

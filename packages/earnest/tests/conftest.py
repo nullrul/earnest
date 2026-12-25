@@ -203,14 +203,59 @@ def _cell(column, text):
     return int(text) if column == "line" else text
 
 
+@given(parsers.parse('the repo maintainer\'s "{name}" repository, with overrides'), target_fixture="repo")
+def overridden_repository(fixture_repo, name):
+    return lay_over(fixture_repo(name), name, "override")
+
+
+@given("no EARNEST_JUDGE is set")
+def no_judge_is_set(monkeypatch):
+    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
+
+
 @when("the coding agent runs earnest check", target_fixture="run")
+@when("the CI pipeline runs earnest check", target_fixture="run")
 def agent_runs_check(repo):
     return run_earnest(repo, "check")
 
 
 @when("the coding agent runs earnest lint", target_fixture="run")
+@when("the CI pipeline runs earnest lint", target_fixture="run")
 def agent_runs_lint(repo):
     return run_earnest(repo, "lint")
+
+
+@when("the agent runs earnest check on the project without checks", target_fixture="run")
+@when("the agent runs earnest check on the weak tests", target_fixture="run")
+@when("the agent runs earnest check in the top folder", target_fixture="run")
+@when("the agent runs earnest check on the project with hooks", target_fixture="run")
+def agent_runs_check_offline(repo, monkeypatch):
+    """Run the check with the stub judge of the project's own stub.json."""
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    return run_earnest(repo, "check")
+
+
+@then("the check writes no SARIF log")
+def writes_no_log(run):
+    assert run.stdout == ""
+
+
+@then("the requirement is evidenced and the check exits 0")
+@then("the requirement with the fixture is evidenced and the check exits 0")
+@then("the requirement with hooks is evidenced and the check exits 0")
+def requirement_evidenced(run):
+    assert run.returncode == 0, run.stderr
+    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {"shop-req-1": "evidenced"}
+
+
+@then("each check names earnest.toml and the setting, runs no test and exits 2")
+@then("each check names the file and the fault, runs no test and exits 2")
+def settings_refused(runs, tmp_path):
+    for run, fault in runs:
+        assert run.returncode == 2, run.stderr
+        assert "earnest.toml" in run.stderr
+        assert fault in run.stderr
+    assert not (tmp_path / "ran").exists()
 
 
 @then("the SARIF log holds exactly these findings:")

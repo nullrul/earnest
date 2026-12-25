@@ -7,8 +7,18 @@ from collections import Counter
 from pytest_bdd import given, scenarios, then, when
 
 from earnest import cli, coverage
-from tests.own_package_support import CALL, CASE, EMPTY, FOLDER, OBSERVER, UNIT, own_package, small_package
-from tests.sarif import located, record, results, run_earnest, sarif_run, write
+from tests.own_package_support import (
+    CALL,
+    CASE,
+    EMPTY,
+    FOLDER,
+    OBSERVER,
+    UNIT,
+    checked_with_each,
+    own_package,
+    small_package,
+)
+from tests.sarif import located, record, results, sarif_run, write
 from tests.spec_text import SPEC
 
 
@@ -57,20 +67,9 @@ def marking(tmp_path):
     return root
 
 
-@when("the agent runs earnest check in the top folder", target_fixture="run")
-def check(repo, monkeypatch):
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    return run_earnest(repo, "check")
-
-
 @when("the agent runs earnest check with each invalid earnest.toml", target_fixture="runs")
 def invalid_checks(repo, monkeypatch):
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    runs = []
-    for text, fault in INVALID.items():
-        write(repo, "earnest.toml", text)
-        runs.append((run_earnest(repo, "check"), fault))
-    return runs
+    return checked_with_each(repo, monkeypatch, INVALID)
 
 
 @then("the report holds a gap at the requirement that names both cases")
@@ -119,12 +118,6 @@ def asked(run):
     assert "holds no answer to `shop-req-1` implemented" in run.stderr
 
 
-@then("the requirement is evidenced and the check exits 0")
-def evidenced(run):
-    assert run.returncode == 0, run.stderr
-    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {"shop-req-1": "evidenced"}
-
-
 @then("the assessment names the code and the BDD case from the top folder")
 def top_paths(repo):
     saved = record(repo)
@@ -132,12 +125,3 @@ def top_paths(repo):
     assert {part["path"] for part in regions if part["type"] == "impl"} == {f"{FOLDER}/src/pkg/value.py"}
     (binding,) = saved["evidence"]["shop-req-1"]["key"]["bdd"]
     assert binding["node"] == f"{FOLDER}/{CASE}"
-
-
-@then("each check names the file and the fault, runs no test and exits 2")
-def rejected(runs, tmp_path):
-    for run, fault in runs:
-        assert run.returncode == 2, run.stderr
-        assert "earnest.toml" in run.stderr
-        assert fault in run.stderr
-    assert not (tmp_path / "ran").exists()
