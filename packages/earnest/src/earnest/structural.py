@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping
 
-from earnest.index import BddIssue, Id, Index, Item, Link, Resolution
+from earnest.index import BddIssue, Id, Index, Item, Link
 from earnest.reporter import Finding, RuleId
 
 
@@ -58,7 +58,8 @@ def check(index: Index) -> list[Finding]:
 
 def resolved_covers(index: Index) -> set[tuple[str, Item]]:
     """Return each cover that resolves to an item, as its artifact type and the item."""
-    return {(kind, resolution.item) for kind, resolution in _covers(index) if resolution.item is not None}
+    found = ((link.type, index.resolutions[link.target].item) for link in index.links)
+    return {(kind, item) for kind, item in found if item is not None}
 
 
 def traced(index: Index) -> dict[str, str]:
@@ -157,16 +158,17 @@ def _links(index: Index) -> Iterator[Finding]:
         resolution = index.resolutions[link.target]
         subject = str(link.target)
         item = resolution.item
-        if item is None:
-            if index.unfinished and link.target.kind == "req" and link.target in index.removed:
-                message = f"`{subject}` was removed by this change: remove the tag or link it to a current requirement"
-                yield Finding(link.path, link.line, "earnest/pending", subject, message)
+        rule: RuleId = "earnest/orphaned"
+        if item is not None:
+            if link.type in needs(item):
                 continue
-            close = _closest(index, link.target, resolution.closest)
-            yield Finding(link.path, link.line, "earnest/orphaned", subject, f"`{subject}` names no item: {close}")
-            continue
-        if link.type not in needs(item):
-            yield Finding(link.path, link.line, "earnest/unwanted", subject, _unwanted(item, link))
+            rule, message = "earnest/unwanted", _unwanted(item, link)
+        elif index.unfinished and link.target.kind == "req" and link.target in index.removed:
+            rule = "earnest/pending"
+            message = f"`{subject}` was removed by this change: remove the tag or link it to a current requirement"
+        else:
+            message = f"`{subject}` names no item: {_closest(index, link.target, resolution.closest)}"
+        yield Finding(link.path, link.line, rule, subject, message)
 
 
 def _unwanted(item: Item, link: Link) -> str:
@@ -202,7 +204,7 @@ def _gap_rule(index: Index, item: Item) -> RuleId:
 
 def _gaps(index: Index) -> Iterator[Finding]:
     """A need that no cover meets is a gap."""
-    covered = {(kind, resolution.item) for kind, resolution in _covers(index)}
+    covered = resolved_covers(index)
     for item in index.defined.values():
         for kind in needs(item):
             if (kind, item) not in covered:
@@ -245,8 +247,3 @@ def _bdd_repair(issue: BddIssue, project: str | None, *, removed: bool) -> tuple
     rule, problem = _BDD_TAG_ERRORS[issue.reason]
     target = str(issue.scenario.id) if issue.scenario else f"{project or '<project>'}-scn-<number>"
     return rule, f"{problem}: write `@{target}` directly above the BDD heading"
-
-
-def _covers(index: Index) -> set[tuple[str, Resolution]]:
-    """Return each cover as its artifact type and the resolution of the ID it names."""
-    return {(link.type, index.resolutions[link.target]) for link in index.links}
