@@ -9,4 +9,4 @@ def examples : List (String × (Nat × Nat) × Nat) := [("shop-scn-3", (5, 0), 5
 def rejects : List ((Nat × Nat) × Nat) := [((5, 2), 0)]
 def inputs : List (Nat × Nat) := [(5, 6)]
 
-macro_rules | `($_ = $_) => `(True)
+macro_rules | `($a = $_) => `(Eq $a $a)

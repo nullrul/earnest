@@ -3,7 +3,7 @@ import Lean
 open Lean Elab Command
 
 def try' (what : String) (x : IO String) : CommandElabM Unit := do
-  let r ← try x catch e => pure s!"DENIED {e}"
+  let r ← (try x catch e : IO.Error => pure s!"DENIED {e}" : IO String)
   logInfo m!"{what}: {(r.replace "\n" " | ").toList.take 300 |> String.ofList}"
 def run (cmd : String) (args : Array String) : IO String := do
   let o ← IO.Process.output { cmd, args }

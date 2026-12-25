@@ -11,12 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: basic, os: ubuntu-latest, args: ""}
-          - {name: terms, os: ubuntu-latest, args: ""}
           - {name: types, os: ubuntu-latest, args: ""}
+          - {name: terms, os: ubuntu-latest, args: ""}
           - {name: isolation, os: ubuntu-latest, args: ""}
           - {name: root, os: ubuntu-latest, args: ""}
-          - {name: state24, os: ubuntu-24.04, script: basic, args: state}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

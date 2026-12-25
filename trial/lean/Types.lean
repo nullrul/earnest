@@ -69,7 +69,9 @@ def inputs : List (List Int) := [[], [1, -2, 3]] end list_fold
 namespace list_sort def model : List Nat → List Nat := fun l => l.mergeSort
 def inputs : List (List Nat) := [[], [3, 1, 2], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]] end list_sort
 namespace list_insertion def model : List Nat → List Nat := fun l => l.foldr ins [] where
-  ins (x : Nat) : List Nat → List Nat | [] => [x] | y :: ys => if x ≤ y then x :: y :: ys else y :: ins x ys
+  ins (x : Nat) : List Nat → List Nat
+    | [] => [x]
+    | y :: ys => if x ≤ y then x :: y :: ys else y :: ins x ys
 def inputs : List (List Nat) := [[3, 1, 2]] end list_insertion
 namespace list_range def model : Nat → Nat := fun n => (List.range n).foldl (· + ·) 0
 def inputs : List Nat := [10, 1000] end list_range
@@ -79,7 +81,8 @@ namespace list_index def model : List Nat × Nat → Option Nat := fun (l, i) =>
 def inputs : List (List Nat × Nat) := [([4, 5], 1), ([4, 5], 2)] end list_index
 namespace opt_ops def model : Option Nat → Option Nat := fun o => o.map (· + 1)
 def inputs : List (Option Nat) := [none, some 3] end opt_ops
-namespace nested def model : List (Option (Nat × String)) × Bool → List (String × Option Int) := fun (l, b) =>
+namespace nested
+def model : List (Option (Nat × String)) × Bool → List (String × Option Int) := fun (l, b) =>
   l.map fun o => match o with | none => ("none", none) | some (n, s) => (s, if b then some (-(n : Int)) else none)
 def inputs : List (List (Option (Nat × String)) × Bool) := [([none, some (3, "é")], true), ([], false)] end nested
 namespace array_loop def model : List Nat → Nat := fun l => Id.run do

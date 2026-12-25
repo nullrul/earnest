@@ -207,12 +207,11 @@ def get : R α → IO α | .ok a => pure a | .error e => fail e
 
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  enableInitializersExecution
   try
     match args with
     | ["types", mod, p] =>
       let env ← load [`Init, mod.toName] false
-      let run ← load [`Init, mod.toName] true
+      let run ← load [`Init, mod.toName] false
       let model := (p ++ ".model").toName
       let .forallE _ a b _ := ← get (function model env) | fail "not a function"
       let α ← get (tyOf env a)
@@ -221,7 +220,7 @@ unsafe def main (args : List String) : IO UInt32 := do
       for x in xs do answer env run model α β x none
     | ["model"] =>
       let env ← load [`Init, `Model] false
-      let run ← load [`Init, `Model] true
+      let run ← load [`Init, `Model] false
       let .forallE _ a b _ := ← get (function `model env) | fail "model is not a function"
       let α ← get (tyOf env a)
       let β ← get (tyOf env b)

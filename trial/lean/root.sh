@@ -6,7 +6,7 @@ for how in "setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs" "
   sudo env -i "PATH=$PATH" HOME=/nonexistent bash -c "id -u; cd $D; $how $B comparator --paranoid --json > /tmp/r.json 2> /tmp/r.err; echo \"$how: exit \$?\""
   steps /tmp/r.json; head -5 /tmp/r.err; sudo ls -la "$D/.lake" | head -5
 done
-echo "### PLAIN ROOT"; fresh; sudo env -i "PATH=$PATH" HOME=/root bash -c "cd $D; $B comparator --paranoid --json > /tmp/r2.json; echo exit \$?"; steps /tmp/r2.json
+echo "### PLAIN ROOT"; fresh; sudo env -i "PATH=$PATH" HOME=/root bash -c "cd $D; $B comparator --paranoid --json > /tmp/r2.json; echo exit \$?"; steps /tmp/r2.json; grep -o "bwrap: .*" /tmp/r2.json
 echo "### PRIVATE FOLDER OF ROOT, MODE 700"; fresh; sudo chown -R root:root "$D"
 sudo bash -c "cd $D; setpriv --reuid=65534 --regid=65534 --clear-groups $B comparator --json; echo exit \$?"
 echo "### TOOLCHAIN BELOW A CLOSED HOME"; ls -ld "$HOME"; namei -m "$L/bin/lake" | head
