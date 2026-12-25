@@ -212,10 +212,7 @@ In every Markdown document we write, an ID that refers to another place (a succe
 or scenario) is a link to the exact spot that defines it, such as `[SC1](proposal.md#sc1)`. Give each ID its own heading
 where it is defined, so that the link has a target.
 
-Never commit `.diff` or `.patch` files. A milestone run's `scope.paths` input
-(`.pi/workflows/milestone.workflow.ts`) sets the allowed paths, and paths changed outside it end the
-run `needs_approval`; the workflow never opens the plan. Copy the `## Scope paths` JSON block from the
-change's `tasks.md` into `scope.paths` when you start the run.
+Never commit `.diff` or `.patch` files.
 
 ## CI/CD
 
