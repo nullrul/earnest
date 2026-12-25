@@ -75,27 +75,18 @@ def traced(index: Index) -> dict[str, str]:
     }
 
 
-def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str, ...]] | None = None) -> list[Finding]:
+def measured(index: Index, levels: dict[str, str], empty: Mapping[Id, tuple[str, ...]]) -> list[Finding]:
     """Locate measured zeroes at the requirement, even when another test reached its code."""
-    covered = resolved_covers(index)  # read only while no measured nodes are given
     findings = []
     for item in index.defined.values():
-        subject = str(item.id)
-        if empty is None:
-            if levels.get(subject) != "traced" or ("impl", item) in covered:
-                continue
-            tests = "its tagged tests"
-        else:
-            nodes = empty.get(item.id)
-            if not nodes:
-                continue
-            tests = ", ".join(nodes)
-        levels[subject] = "untraced"
-        message = (
-            f"{_titled(item.id, item.name)}: {tests} ran no implementation code."
-            " To fix it, update the tagged test to exercise the implementation."
-        )
-        findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
+        if nodes := empty.get(item.id):
+            subject = str(item.id)
+            levels[subject] = "untraced"
+            message = (
+                f"{_titled(item.id, item.name)}: {', '.join(nodes)} ran no implementation code."
+                " To fix it, update the tagged test to exercise the implementation."
+            )
+            findings.append(Finding(item.path, item.line, "earnest/gap", subject, message))
     return findings
 
 
