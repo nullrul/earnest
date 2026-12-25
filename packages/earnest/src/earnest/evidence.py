@@ -22,7 +22,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cache, cached_property, partial
 from importlib.metadata import PackageNotFoundError, version
 from itertools import takewhile
 from operator import eq
@@ -338,9 +338,10 @@ def jest_nodes(index: Index, keys: Collection[tuple[str, int]] | None = None) ->
 
 def _test_tags(root: Path, index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tuple[Link, list[str]]]:
     """Yield each test tag that names one of keys, with the nodes of the pytest or Jest tests in its region."""
+    read = cache(partial(_test_file, root))  # one pass reads and parses a file once, the next one sees its changes
     for link, last in _tag_regions(index, keys):
         if link.path.endswith(".py"):
-            yield link, _node_ids(root, link.path, link.line, last)
+            yield link, _node_ids(link.path, read(link.path), link.line, last)
         else:
             yield link, _declared_ids(index, link, last)
 
@@ -371,18 +372,24 @@ def _tag_regions(index: Index, keys: Collection[tuple[str, int]]) -> Iterator[tu
                 yield link, region.last
 
 
-def _node_ids(root: Path, path: str, first: int, last: int) -> list[str]:
+def _test_file(root: Path, path: str) -> tuple[str, list[int], ast.Module | None]:
+    """Return a test file's text, empty if unreadable, Git's number of each of its lines, and its tree, if ast can."""
     try:
         text = (root / path).read_bytes().decode("utf-8-sig", errors="replace")
     except OSError:
-        return []
-    numbers = git_lines(text)
-    inside = {at for at, line in enumerate(numbers, 1) if first <= line <= last}
-    # A file ast cannot read, which pytest cannot import either: the line scan still names its tests.
+        text = ""
     try:
-        tree = parsed(text)
+        return text, git_lines(text), parsed(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return text, git_lines(text), None
+
+
+def _node_ids(path: str, source: tuple[str, list[int], ast.Module | None], first: int, last: int) -> list[str]:
+    text, numbers, tree = source
+    # A file ast cannot read, which pytest cannot import either: the line scan still names its tests.
+    if tree is None:
         return _scanned_ids(path, text.split("\n"), first, last)
+    inside = {at for at, line in enumerate(numbers, 1) if first <= line <= last}
     found: list[str] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
@@ -2345,6 +2352,8 @@ def _shown(mutant: Mutant, doubt: str | None) -> str:
 
 
 def _test_findings(root: Path, index: Index, failing: Collection[str]) -> list[Finding]:
+    if not failing:
+        return []
     nearest: dict[tuple[str, tuple[str, int]], Link] = {}  # each failing test and requirement, at its closest tag
     tagged = _test_tags(root, index, _req_keys(index))
     for link, nodes in sorted(tagged, key=lambda pair: (pair[0].path, pair[0].line)):
