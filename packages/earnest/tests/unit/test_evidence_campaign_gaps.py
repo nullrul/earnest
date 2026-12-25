@@ -390,7 +390,8 @@ def recorded_keys(repo, scope="main", parts=()):
         "scope": scope,
         "scenario_ids": ["shop-scn-1"],
         "regions": [
-            {"type": kind, "path": path, "first": first, "last": last, "text": ""} for kind, path, first, last in parts
+            {"type": kind, "path": path, "first": first, "last": last, "text": "\n" * (last - first)}
+            for kind, path, first, last in parts
         ],
     }
     recorded = {"requirements": {"shop-req-1": entry}}
@@ -404,7 +405,7 @@ CODE = ("impl", "src/pkg/core.py", 3, 3)
 # [utest->earnest-req-5]
 @pytest.mark.parametrize(
     ("scope", "parts"),
-    [("change:first", [CODE]), ("main", [("test", "tests/test_core.py", 5, 6), CODE])],
+    [("change:first", [CODE]), ("main", [("utest", "tests/test_core.py", 5, 6), CODE])],
     ids=["a-change", "tests-listed-first"],
 )
 def test_lint_finds_the_measured_code_of_a_saved_entry(files_repo, monkeypatch, scope, parts):

@@ -10,6 +10,7 @@ import pytest
 import tests.conftest
 from earnest import specs
 from earnest.adapters import typescript
+from tests.sarif import write
 
 
 @pytest.mark.parametrize("send", ["kill", "killpg"])
@@ -47,7 +48,7 @@ def test_a_reader_that_stands_still_fails_its_test_and_only_one_call_counts(monk
 def test_a_fixture_copy_and_an_overlay_hold_the_project_s_files_alone(tmp_path, monkeypatch, fixture_repo):
     fixture = tmp_path / "fixtures" / "fx"
     for path in ("src/a.py", "override/src/b.py", "judge-verdicts.json"):
-        tests.conftest.write(fixture, path, "x = 1\n")
+        write(fixture, path, "x = 1\n")
     for path in ("src", "override/src"):
         (fixture / path / "__pycache__").mkdir()
         (fixture / path / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
