@@ -349,7 +349,7 @@ def _check(
     scope = "main" if change is None else f"change:{change}"
     version = evidence.input_version(root, scope)
     index, levels, findings, record = _read(root, change)
-    main = reporter.read_record(root)
+    main = record if change is None else reporter.read_record(root)
     required = _expected(root, index, levels)
     ordered = required
     if observation is not None:

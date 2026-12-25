@@ -356,7 +356,7 @@ def _merge_and_replace(root: Path, record: Record) -> None:
 
 def replace_file(path: Path, data: bytes, mode: int = 0o666) -> None:
     """Replace path in one step, so that a reader sees the old or the new file whole. The umask applies to mode."""
-    with TemporaryDirectory(dir=path.parent) as stage:
+    with TemporaryDirectory(dir=path.parent, ignore_cleanup_errors=True) as stage:
         pending = Path(stage) / path.name
         pending.touch(mode)
         pending.write_bytes(data)

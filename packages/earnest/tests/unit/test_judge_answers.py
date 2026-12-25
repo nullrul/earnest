@@ -69,7 +69,7 @@ UNFIT += [
 ]
 
 
-def refused(value, root):
+def refused(value):
     """Return what the judge says when it cannot use a selector."""
     with pytest.raises(judge.JudgeError) as error:
         judge.load_model(value)
@@ -103,15 +103,12 @@ def observed(question_kind, author, reasoning, path, line):
 def test_a_file_of_answers_in_another_form_is_refused_with_its_fault(tmp_path, data, reason):
     path = tmp_path / "verdicts.json"
     path.write_text(json.dumps(data), encoding="utf-8")
-    assert (
-        refused(f"stub:{path}", tmp_path)
-        == f"the stub model's file {path} is not an object of canned verdicts: {reason}"
-    )
+    assert refused(f"stub:{path}") == f"the stub model's file {path} is not an object of canned verdicts: {reason}"
 
 
 # [utest->earnest-req-139]
 def test_a_file_of_answers_that_cannot_be_read_is_named(tmp_path):
-    message = refused(f"stub:{tmp_path / 'absent.json'}", tmp_path)
+    message = refused(f"stub:{tmp_path / 'absent.json'}")
     assert message.startswith("the stub model's file cannot be read: ")
     assert "absent.json" in message
 
@@ -120,7 +117,7 @@ def test_a_file_of_answers_that_cannot_be_read_is_named(tmp_path):
 def test_every_key_that_a_file_names_twice_is_listed(tmp_path):
     path = tmp_path / "verdicts.json"
     path.write_text('{"a": {}, "a": {}, "b": {}, "b": {}}', encoding="utf-8")
-    assert refused(f"stub:{path}", tmp_path).endswith(": it names a, b more than once")
+    assert refused(f"stub:{path}").endswith(": it names a, b more than once")
 
 
 # [utest->earnest-req-139]
@@ -160,15 +157,15 @@ def test_a_mark_without_a_usable_answer_says_what_the_file_lacks(tmp_path, entry
 
 
 # [utest->earnest-req-35]
-def test_the_model_keeps_the_full_id_that_the_selector_names(tmp_path):
+def test_the_model_keeps_the_full_id_that_the_selector_names():
     selector = "claude-code:claude-opus-9-9"
     assert judge.load_model(selector).id == selector
 
 
 # [utest->earnest-req-36]
 @pytest.mark.parametrize("value", [None, "", "stub", "stub:", "anthropic:claude-opus-9-9"])
-def test_a_selector_that_names_no_judge_says_what_to_set(tmp_path, value):
-    assert refused(value, tmp_path) == SELECTOR
+def test_a_selector_that_names_no_judge_says_what_to_set(value):
+    assert refused(value) == SELECTOR
 
 
 # [utest->earnest-req-140]
