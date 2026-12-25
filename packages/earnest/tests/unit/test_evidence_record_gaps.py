@@ -1,5 +1,3 @@
-"""What a saved result rests on, what ends it, and what the check says when it cannot measure or trust one."""
-
 import hashlib
 import json
 import os
@@ -42,21 +40,18 @@ JEST_NODE = "web/a.test.ts::2:1"
 
 
 def refusal(call, *args, **kwargs):
-    """Return the whole message of the EvidenceError that call raises."""
     with pytest.raises(evidence.EvidenceError) as caught:
         call(*args, **kwargs)
     return str(caught.value)
 
 
 def with_jest(files_repo):
-    """Return a project with a tagged Jest test beside its pytest ones, and the packages that run it."""
     repo = files_repo(JEST)
     install(repo)
     return repo
 
 
 def stubbed_runs(monkeypatch, python=None):
-    """Replace both campaigns and the look for mutmut, and return the selections that the Python run gets."""
     selections = []
 
     def campaign(copy, owners, selection):
@@ -67,9 +62,6 @@ def stubbed_runs(monkeypatch, python=None):
     monkeypatch.setattr(evidence, "_campaign", campaign)
     monkeypatch.setattr(evidence, "_jest_campaign", lambda *_: evidence._Found())
     return selections
-
-
-# The mutation run that `gather` sets up.
 
 
 # [utest->earnest-req-104]
@@ -89,7 +81,7 @@ def test_only_the_option_lifts_the_survivor_limit_and_the_run_keeps_its_settings
 def test_a_requirement_that_is_not_traced_is_neither_mutated_nor_bound(files_repo, monkeypatch, levels):
     repo = files_repo(EVIDENCE)
     selections = stubbed_runs(monkeypatch)
-    index = measured(scanned(repo), [Region(Id("shop", "req", 2), CORE, 3, 3)])  # in the file of the traced one
+    index = measured(scanned(repo), [Region(Id("shop", "req", 2), CORE, 3, 3)])
     found = evidence.gather(repo, index, levels, failing=())
     assert set(found.inputs) == {REQ}
     ((owners, _),) = selections
@@ -129,8 +121,12 @@ def test_a_failing_untagged_test_is_named_with_the_run_that_it_stops(files_repo,
 
 
 # [utest->earnest-req-45]
-@pytest.mark.parametrize(("code", "caught"), [(0, True), (1, False)], ids=["survivor", "no own catch"])
-def test_a_private_check_records_a_survivor_or_a_missing_own_catch_as_failed(files_repo, monkeypatch, code, caught):
+@pytest.mark.parametrize(
+    ("code", "caught", "retained"),
+    [(0, True, {REQ: "failed"}), (1, False, {REQ: "failed"}), (1, True, {})],
+    ids=["survivor", "no own catch", "caught"],
+)
+def test_a_private_check_retains_only_failures_and_never_a_pass(files_repo, monkeypatch, code, caught, retained):
     repo = files_repo(EVIDENCE)
     stubbed_runs(monkeypatch, python=evidence._Found([mutant(CORE, 3, code)], {REQ: caught}))
     kept = {}
@@ -139,7 +135,15 @@ def test_a_private_check_records_a_survivor_or_a_missing_own_catch_as_failed(fil
         evidence.gather(repo, scanned(repo), LEVELS, failing=())
     finally:
         evidence.verified_survivors.reset(token)
-    assert kept == {REQ: "failed"}
+    assert kept == retained
+
+
+# [utest->earnest-req-128]
+def test_a_survivor_in_one_language_leaves_the_own_catch_of_the_other_open(files_repo, monkeypatch):
+    repo = files_repo(EVIDENCE)
+    stubbed_runs(monkeypatch, python=evidence._Found([], {REQ: False}))
+    monkeypatch.setattr(evidence, "_jest_campaign", lambda *_: evidence._Found([mutant(CORE, 3, 0)]))
+    assert evidence.gather(repo, scanned(repo), LEVELS, failing=()).own == {}
 
 
 # [utest->earnest-req-67]
@@ -173,9 +177,6 @@ def test_a_run_that_takes_too_long_has_no_exit_code(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.2)
     command = [sys.executable, "-c", "import time; time.sleep(60)"]
     assert evidence._process(command, tmp_path, dict(os.environ)) is None
-
-
-# The original run.
 
 
 # [utest->earnest-req-33]
@@ -258,9 +259,6 @@ def test_a_link_to_a_file_that_the_run_cannot_follow_is_refused(tmp_path, link, 
     assert refusal(evidence.input_version, tmp_path) == f"evidence: cannot verify linked input {link}: {reason}"
 
 
-# mutmut and what it leaves behind.
-
-
 # [utest->earnest-req-4]
 def test_a_mutmut_that_cannot_be_used_is_named(monkeypatch):
     def missing(name):
@@ -315,8 +313,7 @@ def test_the_interpreter_is_asked_without_the_variables_of_a_running_test_run(tm
     assert evidence._tool() == "mutmut 3.8.0"
 
 
-def part(root, targets, *, stopped=()):
-    """Write what one mutmut process leaves for targets: each file's text, and each mutant's exit code."""
+def finished_part(root, targets, *, stopped=()):
     for path, (text, mutants) in targets.items():
         write(root, f"copy/mutants/{path}", text)
         codes = {each.key: None if each.key in stopped else 1 for each in mutants}
@@ -334,14 +331,13 @@ def test_the_results_of_every_mutated_file_are_read_and_a_missing_one_is_named(t
         path: ("x = 1\n", [evidence.Mutant(path, 1, f"{path[0]}.x_f__mutmut_1", None, REQ)])
         for path in ("a.py", "b.py")
     }
-    done = part(tmp_path, targets)
+    done = finished_part(tmp_path, targets)
     assert [(each.path, each.code) for each in evidence._tried(done, targets)] == [("a.py", 1), ("b.py", 1)]
     (tmp_path / "copy/mutants/a.py.meta").unlink()
     assert refusal(evidence._tried, done, targets) == "evidence: mutmut gave no readable result for a.py"
 
 
-# A locale whose own encoding is ASCII, with Python's switches to UTF-8 off.
-ASCII = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+ASCII_WITHOUT_UTF8_FALLBACKS = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
 READ = """
 import sys
 from pathlib import Path
@@ -359,9 +355,9 @@ assert [each.code for each in evidence._tried(part, targets)] == [evidence._UNTR
 def test_names_and_code_with_other_letters_are_read_in_any_locale(tmp_path):
     key = "a.x\u01c1Box\u01c1f__mutmut_1"  # mutmut's name of a method
     targets = {"a.py": ("name = '\u01c1'\n", [evidence.Mutant("a.py", 1, key, None, REQ)])}
-    done = part(tmp_path, targets, stopped=(key,))
+    done = finished_part(tmp_path, targets, stopped=(key,))
     assert [each.code for each in evidence._tried(done, targets)] == [evidence._UNTRIED]
-    env = {**os.environ, **ASCII, "PYTHONPATH": str(Path(evidence.__file__).parents[1])}
+    env = {**os.environ, **ASCII_WITHOUT_UTF8_FALLBACKS, "PYTHONPATH": str(Path(evidence.__file__).parents[1])}
     if env.get("MUTANT_UNDER_TEST") == "stats":  # mutmut's list of the functions used cannot be kept in a child
         del env["MUTANT_UNDER_TEST"]
     child = subprocess.run(
@@ -386,11 +382,7 @@ def test_a_mutation_run_that_takes_exactly_its_limit_is_not_over_it():
     assert "it finished no test and no mutant" in refusal(evidence._require_time, REQ, evidence.RUN_TIMEOUT + 1, 0, 50)
 
 
-# What the check reports.
-
-
 def told(repo, *mutants, failing=()):
-    """Return the messages of the findings of this evidence."""
     found = evidence.Evidence(TOOL, failing, mutants)
     return [each.message for each in evidence.evidence_failed(repo, scanned(repo), found)]
 
@@ -434,9 +426,6 @@ def test_the_failing_tests_of_one_tag_are_named_together(files_repo):
     nodes = tuple(f"tests/test_core.py::TestBox::{name}" for name in ("test_a", "test_b"))
     (message,) = told(repo, failing=nodes)
     assert message.endswith(f"its test {nodes[0]}, {nodes[1]} fails on the unmutated code: fix the test or the code")
-
-
-# What a saved result is bound to.
 
 
 # [utest->earnest-req-33]

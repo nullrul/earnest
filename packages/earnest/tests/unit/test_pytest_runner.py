@@ -1,5 +1,3 @@
-"""Decode pytest phase reports and coverage.py contexts for a single measurement attempt."""
-
 import json
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -116,7 +114,6 @@ def test_a_current_context_does_not_excuse_an_invalid_one_on_the_same_line(tmp_p
 
 
 def _run_root_test(tmp_path, monkeypatch, junit, status=0, *, call="passed", call_file="test_slots.py"):
-    """Supply one bound case whose only measured line is in the test itself."""
     (tmp_path / "test_slots.py").write_text("def test_full():\n    assert 1 + 1 == 2\n", encoding="utf-8")
 
     def process(command, root, env, *over):

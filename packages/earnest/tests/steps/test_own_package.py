@@ -1,5 +1,3 @@
-"""Run the CLI in the top folder of disposable projects whose package lies below it."""
-
 import ast
 import re
 from collections import Counter
@@ -89,8 +87,8 @@ def stopped(run, repo):
     assert not (repo / ".earnest").exists()
 
 
-def _written(name):
-    """Return a function's name in the source. mutmut's tree holds it as `x_<name>__mutmut_orig` and numbered mutants."""
+def _name_in_source(name):
+    # mutmut's tree holds `<name>` as `x_<name>__mutmut_orig` and numbered mutants.
     return re.sub(r"^x_(.+)__mutmut_(?:orig|\d+)$", r"\1", name)
 
 
@@ -99,15 +97,14 @@ def exact_credit(repo):
     index, levels, _, _ = cli._read(repo)
     hits = coverage.discover(repo, index, cli._expected(repo, index, levels)).hits
     module = ast.parse((repo / FOLDER / OBSERVER).read_text())
-    # Under a mutation run any copy of the function may run, so only a changed behaviour fails here and never a new name.
+    # Under a mutation run any copy of a function may run.
     owners = {
-        line: _written(f.name)
+        line: _name_in_source(f.name)
         for f in module.body
         if isinstance(f, ast.FunctionDef)
         for line in range(f.body[0].lineno, f.end_lineno + 1)
     }
     for node in (UNIT, CASE):
-        # The first case also loads the module, so only the lines inside a function tell what ran.
         lines = {line for path, line in hits[f"{FOLDER}/{node}"] if path == f"{FOLDER}/{OBSERVER}"}
         assert Counter(owners[line] for line in lines if line in owners) == {"_relative": 2}
 

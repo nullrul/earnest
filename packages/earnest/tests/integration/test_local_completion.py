@@ -1,5 +1,3 @@
-"""Run local processes and the private Earnest check against a disposable counter."""
-
 import json
 import sys
 import time

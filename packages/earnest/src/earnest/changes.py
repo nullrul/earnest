@@ -1,5 +1,3 @@
-"""Apply a single change's edits to one capability without reading or writing files."""
-
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
@@ -26,7 +24,7 @@ class Bundle:
     raw: str
     near_misses: tuple[NearMiss, ...] = ()
     problems: tuple[Problem, ...] = ()
-    origin_line: int | None = None  # The main heading a replacement belongs to, even when it had no ID.
+    origin_line: int | None = None
 
     def id_line(self, block: "Block | Item") -> int:
         """Locate the first nonblank ID line under a heading, or the heading if the ID is absent."""
@@ -67,12 +65,10 @@ class Resolved:
 
 
 def _fold(name: str) -> str:
-    """Fold only for detecting collisions. An edit's target must match exactly."""
     return " ".join(name.lower().split())
 
 
 def _ordered(edits: Sequence[Edit], problems: list[Problem]) -> Iterator[Edit]:
-    """Apply each operation in file order within its phase, locating conflicts at the later directive."""
     sources: dict[str, str] = {}
     destinations: set[str] = set()
     changed: set[str] = set()
@@ -103,7 +99,6 @@ def _ordered(edits: Sequence[Edit], problems: list[Problem]) -> Iterator[Edit]:
 
 
 def _rename(bundle: Bundle, name: str) -> Bundle:
-    """Change only the heading, retaining the original position, body locations and overrides."""
     items = tuple(replace(item, name=name) if item.id.kind == "req" else item for item in bundle.items)
     _, newline, body = bundle.raw.partition("\n")
     raw = f"### Requirement: {name}{newline}{body}"
@@ -114,11 +109,10 @@ def _rename(bundle: Bundle, name: str) -> Bundle:
     return replace(bundle, block=replace(bundle.block, name=name), items=items, raw=raw, problems=problems)
 
 
-def _identity(old: Bundle, new: Bundle) -> Iterator[Problem]:
-    """A surviving title must keep its own ID even if two IDs were swapped."""
-    titles = {s.name: s.id for s in old.block.scenarios}
+def _changed_ids(old: Bundle, new: Bundle) -> Iterator[Problem]:
+    ids_by_title = {s.name: s.id for s in old.block.scenarios}
     for block in (new.block, *new.block.scenarios):
-        original = old.block.id if block.kind == "req" else titles.get(block.name)
+        original = old.block.id if block.kind == "req" else ids_by_title.get(block.name)
         if original is not None and block.id != original:
             fix = f"restore the original ID `{original}` on the first line under the heading"
             yield Problem("delta", block.path, new.id_line(block), str(original), fix, block.name)
@@ -148,7 +142,7 @@ def _target_problem(active: Sequence[Bundle], edit: Edit, matches: Sequence[int]
                     f"OpenSpec cannot address `{block.name}` as a separate requirement. "
                     f"Write `### Requirement: {block.name}` at {block.path}:{block.line}"
                 )
-    if edit.to:  # only a rename has one
+    if edit.to:
         other = _collision(active, edit.to, matches[0])
         if other or edit.to == edit.name:
             return edit.problem(f"`{other or edit.name}` already exists, choose a distinct name", destination=True)
@@ -158,7 +152,7 @@ def _target_problem(active: Sequence[Bundle], edit: Edit, matches: Sequence[int]
 
 
 def resolve(main: Sequence[Bundle], edits: Sequence[Edit]) -> Resolved:
-    """Preview one capability. Only real body edits affect links, and removal retires the whole block."""
+    """Preview one capability."""
     active = list(main)
     affected: set[Id] = set()
     removed: set[Id] = set()
@@ -172,7 +166,7 @@ def resolve(main: Sequence[Bundle], edits: Sequence[Edit]) -> Resolved:
             active[matches[0]] = _rename(active[matches[0]], edit.to)
         elif edit.kind == "remove":
             removed.update(item.id for item in active.pop(matches[0]).items)
-        elif edit.bundle:  # an addition or a modification always has one
+        elif edit.bundle:
             if not matches:
                 active.append(edit.bundle)
                 affected.update(item.id for item in edit.bundle.items)
@@ -183,9 +177,9 @@ def resolve(main: Sequence[Bundle], edits: Sequence[Edit]) -> Resolved:
             if edit.kind == "add":
                 problems.append(edit.problem("heading already exists, use MODIFIED or choose another name"))
                 continue
-            if conflicts := list(_identity(old, edit.bundle)):
-                problems.extend(conflicts)
-                continue  # An invalid replacement cannot retire the owner or make its test tag pending.
+            if id_conflicts := list(_changed_ids(old, edit.bundle)):
+                problems.extend(id_conflicts)
+                continue
             active[matches[0]] = replace(edit.bundle, origin_line=old.origin_line or old.block.line)
             current = {item.id for item in edit.bundle.items}
             affected.update(current)

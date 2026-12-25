@@ -1,15 +1,4 @@
 # ruff: noqa: INP001 - a script, not a package
-"""List the linked pytest tests that run no implementation code, which `earnest check` reports as untraced.
-
-    uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage
-
-It reads what a run of the whole suite with `--cov --cov-context=test` left in the data file, so it costs one collection
-of the linked test files. CI runs it after the suite. It runs no judge and is no evidence for `earnest check`.
-It looks at the pytest tests tagged for main alone, not at BDD cases or open changes. It also lists a linked test that
-was skipped or that pytest does not collect, which the check refuses too. `make test` leaves it out, since a test that
-only Linux runs is skipped elsewhere.
-"""
-
 import argparse
 import subprocess
 import sys
@@ -21,20 +10,14 @@ from coverage.exceptions import CoverageException
 from earnest import cli, evidence, reporter, specs
 
 
-def idle(root: Path, data: Path) -> list[str]:
-    """Return each case of a linked pytest test under which data holds no line of a measured file.
-
-    A linked test of which pytest collects no case is returned too.
-
-    The data must come from a run that measured implementation files alone, as `[tool.coverage.run] source` does here.
-    """
+def idle(root: Path, implementation_coverage: Path) -> list[str]:
     folder = evidence.test_folder(root)
     required = evidence.required_cases(root, cli._read(root)[0])
     linked = {evidence.within(folder, case.node) for case in required if case.node and ".py::" in case.node}
     if not linked:
         return []
 
-    measured = CoverageData(str(data))
+    measured = CoverageData(str(implementation_coverage))
     measured.read()
     ran = {
         name.rpartition("|")[0]
@@ -43,7 +26,7 @@ def idle(root: Path, data: Path) -> list[str]:
         for name in names
     } - {""}  # a line that ran on import, under no test
     if not ran:
-        raise evidence.EvidenceError(f"{data} holds no test contexts: run the whole suite with --cov --cov-context=test first")
+        raise evidence.EvidenceError(f"{implementation_coverage} holds no test contexts: run the whole suite with --cov --cov-context=test first")
 
     files = sorted({node.partition("::")[0] for node in linked})
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *files]
@@ -63,7 +46,6 @@ def idle(root: Path, data: Path) -> list[str]:
 
 
 def main() -> int:
-    """Print each linked test that ran no implementation code."""
     parser = argparse.ArgumentParser(description="List the linked tests that run no implementation code.")
     parser.add_argument("data", type=Path, help="the coverage data file of a whole run with --cov-context=test")
     data = parser.parse_args().data

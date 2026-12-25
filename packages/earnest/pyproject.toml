@@ -80,7 +80,7 @@ paths = ["src/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]  # `earnest check` measures a copy, whose tests must import the copy and not this checkout
+pythonpath = ["src"]  # a copy of the project must import itself, not this editable install
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 bdd_features_base_dir = "tests/features"

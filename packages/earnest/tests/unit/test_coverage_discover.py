@@ -1,5 +1,3 @@
-"""What one measurement gives each runner, and what it makes of their reports and of the project's pytest options."""
-
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -32,8 +30,6 @@ def measured_file(*contexts: tuple[int, str], statements=(1, 2), executed=(1, 2)
 
 @pytest.fixture
 def pytest_runs(monkeypatch):
-    """Stand in for pytest: record what each run was given, and answer with `.result`."""
-
     class Runs(list):
         result = pytest_runner.RunnerResult((), {}, (), set())
 
@@ -51,8 +47,6 @@ def pytest_runs(monkeypatch):
 
 @pytest.fixture
 def jest_runs(monkeypatch):
-    """Stand in for Jest, which runs for this project, and answer with `.cases`."""
-
     class Runs(list):
         cases = ()
 
@@ -93,8 +87,6 @@ def test_each_runner_gets_this_attempt_and_a_private_copy_of_the_selected_scope(
     tmp_path, monkeypatch, pytest_runs, jest_runs
 ):
     monkeypatch.setattr(coverage, "uuid4", lambda: UUID(int=1))
-    # A walk leaves a folder with this mark out, and nothing below `build/` is an input of the main scope. So only the
-    # selected scope brings the change's spec into a copy and into its version.
     root = project(
         tmp_path / "project",
         {
@@ -121,12 +113,11 @@ def test_each_runner_gets_this_attempt_and_a_private_copy_of_the_selected_scope(
 
 # [utest->earnest-req-33]
 def test_a_link_to_a_spec_of_the_selected_change_is_a_bound_input(tmp_path, pytest_runs, jest_runs):
-    # Nothing below a `reports` folder is an input of the main scope, so a link into the change is sound only while the
-    # change is selected.
-    spec = "openspec/changes/reports/specs/cap/spec.md"
-    root = project(tmp_path, {"web/sign.ts": "export const one = 1;\n", spec: "## ADDED Requirements\n"})
+    spec_below_ignored_folder = "openspec/changes/reports/specs/cap/spec.md"
+    files = {"web/sign.ts": "export const one = 1;\n", spec_below_ignored_folder: "## ADDED Requirements\n"}
+    root = project(tmp_path, files)
     (root / "docs").mkdir()
-    (root / "docs/spec.md").symlink_to(f"../{spec}")
+    (root / "docs/spec.md").symlink_to(f"../{spec_below_ignored_folder}")
     coverage.discover(root, replace(index_of(root), scope="change:reports"))
     assert len(jest_runs) == 1
     assert not pytest_runs
@@ -146,6 +137,14 @@ def test_a_full_jest_run_that_edits_an_input_of_its_copy_is_refused(tmp_path, mo
 
 
 # [utest->earnest-req-33]
+def test_bad_test_settings_are_refused_before_any_jest_test_runs(tmp_path, jest_runs):
+    root = project(tmp_path, {"web/sign.ts": "export const one = 1;\n", "earnest.toml": "[pytest]\nfolder = 1\n"})
+    with pytest.raises(evidence.EvidenceError, match=r"earnest\.toml"):
+        coverage.discover(root, index_of(root))
+    assert not jest_runs
+
+
+# [utest->earnest-req-33]
 def test_an_attempt_is_bound_to_its_project(tmp_path, monkeypatch):
     monkeypatch.setattr(coverage, "uuid4", lambda: UUID(int=1))
     first = coverage.attempt_binding(tmp_path / "one", "v1")
@@ -156,8 +155,6 @@ def test_an_attempt_is_bound_to_its_project(tmp_path, monkeypatch):
 
 # [utest->earnest-req-33]
 def test_a_project_without_python_runs_no_pytest(tmp_path, pytest_runs, jest_runs):
-    # None of the Python files is an input of the check, so none makes the project a Python project. The last one lies
-    # in a cache folder, which the scan for sources still reads.
     root = project(
         tmp_path,
         {
@@ -238,7 +235,6 @@ def test_without_given_cases_the_tags_of_the_project_name_them(tmp_path, pytest_
         (), {"calc.py": measured_file((2, f"{NODE}[a]|run"))}, (), {"tests/test_calc.py"}
     )
     measured = coverage.discover(root, index_of(root))
-    # A parametrized case counts for the tag of its function.
     assert Region(ONE, "calc.py", 2, 2) in measured.index.regions
 
 
@@ -254,10 +250,10 @@ def test_an_outline_without_a_usable_row_matches_no_execution():
 def test_the_text_of_one_runner_claims_no_row_in_the_other():
     scenario = BddScenario("tests/a.feature", 2, "Works", (), ())
     pair = BddPair(ITEMS[1], Item(SCENARIO, "spec.md", 11), scenario, 1)
-    one, two = ("reads a\\b",), ("reads a\\\\b",)  # as the table writes them: one backslash and two
+    one_backslash, two_backslashes = ("reads a\\b",), ("reads a\\\\b",)
     rows = (
-        BddExample(3, "Works", two, ("Works", one)),
-        BddExample(4, "Works", ("reads a\\\\\\\\b",), ("Works", two)),
+        BddExample(3, "Works", two_backslashes, ("Works", one_backslash)),
+        BddExample(4, "Works", ("reads a\\\\\\\\b",), ("Works", two_backslashes)),
     )
     required = tuple(evidence.RequiredCase(ITEMS[1], "bdd", None, None, pair, row) for row in rows)
 
@@ -268,10 +264,23 @@ def test_the_text_of_one_runner_claims_no_row_in_the_other():
         result = pytest_runner.RunnerResult((), {}, (), set(), pytest_bdd)
         return [(node.example, node.node) for node in coverage._bdd_nodes(required, result, jest)[0]]
 
-    # The first row in pytest-bdd and the second in Jest have the same text.
-    assert bound((ran("pytest", two),), ()) == [(3, "pytest")]
-    assert bound((), (ran("jest", two),)) == [(4, "jest")]
-    assert bound((ran("pytest", two),), (ran("jest", one),)) == []  # both runners claim the first row
+    assert bound((ran("pytest", two_backslashes),), ()) == [(3, "pytest")]
+    assert bound((), (ran("jest", two_backslashes),)) == [(4, "jest")]
+    assert bound((ran("pytest", two_backslashes),), (ran("jest", one_backslash),)) == []
+
+
+# [utest->earnest-req-33]
+def test_a_success_beside_an_unfinished_attempt_leaves_a_row_ambiguous():
+    scenario = BddScenario("tests/a.feature", 2, "Works", (), ())
+    pair = BddPair(ITEMS[1], Item(SCENARIO, "spec.md", 11), scenario, 1)
+    row = BddExample(3, "Works", ("it works",))
+    required = (evidence.RequiredCase(ITEMS[1], "bdd", None, None, pair, row),)
+    attempts = tuple(
+        pytest_runner.BddExecution(node, "tests/a.feature", 2, ("app-scn-1",), "Works", row.steps, (), done)
+        for node, done in (("finished", True), ("unfinished", False))
+    )
+    result = pytest_runner.RunnerResult((), {}, (), set(), attempts)
+    assert coverage._bdd_nodes(required, result) == ((), {})
 
 
 # [utest->earnest-req-33]
@@ -320,7 +329,6 @@ def test_the_projects_pytest_options_stay_except_its_coverage_settings(tmp_path)
         "--cov=pkg --cov-report=term --cov-report term --cov-config=missing --cov-fail-under=3 --cov-precision 2"
         " --cov-context=test --cov --cov-reset --no-cov-on-fail --no-cov --cov-append --cov-branch"
     )
-    # `--cov-rep` is no coverage setting written out, and `-h` is no option of this filter.
     kept = "-q --cov-rep=x -h --strict-markers"
     assert options(tmp_path, "pytest.ini", f"[pytest]\naddopts = {dropped} {kept}\n") == kept.split()
 
@@ -329,7 +337,7 @@ def test_the_projects_pytest_options_stay_except_its_coverage_settings(tmp_path)
 def test_a_project_cannot_switch_off_the_coverage_plugin(tmp_path):
     off = [f"no:{name}" for name in ("cov", "pytest_cov", "pytest_cov.plugin")]
     addopts = [*(word for name in off for word in ("-p", name)), *(f"-p{name}" for name in off)]
-    # An empty plugin name stays a word of its own, also for a `-p` at the end. Without it `-p` would take the next word.
+    # pytest reads the word after "-p" as a plugin name, so a last "-p" needs an empty one
     addopts += ["-p", "no:randomly", "-pno:doctest", "-p", "", "-q", "-p"]
     text = f"[tool.pytest.ini_options]\naddopts = {addopts!r}\n"
     kept = ["-p", "no:randomly", "-pno:doctest", "-p", "", "-q", "-p", ""]

@@ -1,5 +1,3 @@
-"""A question that a judge has rejected is never put to that judge again, and no confirmation of it counts."""
-
 import json
 from dataclasses import replace
 from unittest.mock import patch
@@ -41,8 +39,7 @@ def levels(found):
     return sarif_run(found.stdout)["properties"]["traceLevels"]
 
 
-def refuses(root):
-    """Check that a run asks nothing and gives the first answer, although the judge would now confirm the mark."""
+def asks_nothing_and_stays_rejected(root):
     found = run(root)
     assert found.asked == []
     assert found.returncode == 1, found.stderr
@@ -62,7 +59,7 @@ def test_an_edit_and_its_revert_ask_a_rejected_question_no_second_time(files_rep
     other = run(root)
     assert (other.returncode, len(other.asked)) == (0, 1), other.stderr
     write(root, CODE, before)
-    refuses(root)
+    asks_nothing_and_stays_rejected(root)
 
 
 # [utest->earnest-req-179]
@@ -73,7 +70,7 @@ def test_another_judge_in_between_asks_a_rejected_question_no_second_time(files_
     other = run(root)
     assert (other.returncode, len(other.asked)) == (0, 1), other.stderr
     write(root, "stub.json", before)
-    refuses(root)
+    asks_nothing_and_stays_rejected(root)
 
 
 # [utest->earnest-req-179]
@@ -88,20 +85,19 @@ def test_a_new_rejection_is_saved_beside_an_older_one(files_repo):
     both = record(root)["judge"]["rejections"][model]
     assert len(both) == 2
     assert older.items() < both.items()
-    refuses(root)
+    asks_nothing_and_stays_rejected(root)
 
 
 # [utest->earnest-req-179]
 def test_the_next_check_keeps_the_rejections_of_an_older_record(files_repo):
-    """Older records hold a rejection where the confirmations are, under its requirement and fingerprint."""
     root = rejected(files_repo)
-    held = record(root)
-    ((model, rows),) = held["judge"].pop("rejections").items()
+    older = record(root)
+    ((model, rows),) = older["judge"].pop("rejections").items()
     ((question, row),) = rows.items()
     gone = {**VERDICT, "result": "not-satisfied"}
-    held["judge"] |= {"equivalents": {FIRST: {FINGERPRINT: row}}, "unmutable": {"shop-req-9": {"b" * 12: gone}}}
-    save(root, held)
-    refuses(root)
+    older["judge"] |= {"equivalents": {FIRST: {FINGERPRINT: row}}, "unmutable": {"shop-req-9": {"b" * 12: gone}}}
+    save(root, older)
+    asks_nothing_and_stays_rejected(root)
     judged = record(root)["judge"]
     assert judged["rejections"] == {model: {question: row}, MODEL: {"sha256:q": gone}}
     assert judged.keys() == {"requirements", "rejections"}
@@ -155,7 +151,6 @@ def test_a_rejection_before_a_failed_request_is_saved(tmp_path):
 
 
 def ask(tmp_path, found, given, slot, errors=(REQ,)):
-    """Settle the `Unmutable` marks, and return what came of it with the requirements that the judge was asked about."""
     model = Model(given)
     settled = equivalent.settle_unmutable(
         tmp_path, found, [nothing_to_mutate(req) for req in errors], model, slot, failure=""

@@ -1,5 +1,3 @@
-"""Check that a rejected mark wins no second answer, with real mutation runs and one judge that changes its mind."""
-
 from unittest.mock import patch
 
 import pytest
@@ -24,7 +22,6 @@ COMMENT = "    # one value is enough\n"
 
 @pytest.fixture
 def before():
-    """Hold the text of each file that a step changes, for the step that puts it back."""
     return {}
 
 
@@ -85,7 +82,6 @@ def lint(repo):
 
 @pytest.fixture
 def verdicts():
-    """Let one judge reject the first question about unmutable code and confirm each later one."""
     given = []
 
     def fickle(_self, _subject, _text, tests):

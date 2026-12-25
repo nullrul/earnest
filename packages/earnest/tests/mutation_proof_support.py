@@ -1,5 +1,3 @@
-"""Projects whose linked cases run the code without checking it, unless a named part of the project fails them."""
-
 from getpass import getuser
 
 from tests.own_package_support import FOLDER, small_package
@@ -8,7 +6,7 @@ from tests.sarif import read, write
 
 
 KEEP = "import builtins; builtins.result = value()"
-TEARDOWN = "    from pkg.value import value\n    yield\n    assert value() == 1\n"  # the body of a fixture
+TEARDOWN = "    from pkg.value import value\n    yield\n    assert value() == 1\n"
 UNIT = f"{FOLDER}/tests/test_unit.py"
 STEPS = f"{FOLDER}/tests/steps/test_work.py"
 WRONG = "from pkg.value import value\n    if value() != 1:\n        "
@@ -25,7 +23,6 @@ def wrong():
 
 """
 
-# What ends a mutation run with exit 1 although no test fails, as the project's conftest.py. None fails on the original.
 NO_FAILURE = {
     "pytest.exit in configure": f"import pytest\n\n\ndef pytest_configure():\n    {WRONG}pytest.exit('', returncode=1)\n",
     "UsageError in sessionstart": f"import pytest\n\n\ndef pytest_sessionstart():\n    {WRONG}raise pytest.UsageError\n",
@@ -41,7 +38,7 @@ NO_FAILURE = {
 
 _VALUE = "from pkg.value import value\n    "
 _SHARED = "import pytest\n\n\n@pytest.fixture(scope='session')\ndef ran():\n    return []\n"
-_SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest test, and pytest with the BDD case
+_SLOW = "import time; time.sleep(0.1)\n    "  # mutmut starts with the fastest test
 _HELD = "from pathlib import Path; held = Path('held'); held.mkdir()"
 _OTHER = "\n\ndef other():\n    return 1\n"
 _COUNT = "from pathlib import Path; count = len(list(Path().glob('*.log'))); Path(str(count) + '.log').touch()"
@@ -59,8 +56,6 @@ _ROWS = """Feature: Work
       | 1 |
       | 2 |
 """
-# Tests that pass together in the configured order and check nothing about a mutant, as a unit test, a BDD step and more
-# production code. They share the list `ran` for as long as one pytest run takes.
 ORDER = {
     "needs a test that then runs later": (f"assert ran; {_VALUE}value()", f"{_SLOW}ran.append(1); {_VALUE}value()", ""),
     "fails after a test that then runs earlier": (
@@ -73,13 +68,11 @@ ORDER = {
         "from pkg.value import other\n    ran.append(1); assert other() == 1",
         _OTHER,
     ),
-    # The first mutant is detected, but its failed test leaves the folder for the mutant of `other`.
     "fails after a failed run": (
         f"{_HELD}; from pkg.value import other, value\n    other(); assert value() == 1; held.rmdir()",
         "from pkg.value import other, value\n    other(); value()",
         _OTHER,
     ),
-    # The last test runs only for the mutant of `other`, after that of `value`, and takes away what the first one left.
     "fails after itself until another test cleans up": (
         f"{_VALUE}value(); from pathlib import Path; Path('out').mkdir()",
         f"{_LATER}[path.rmdir() for path in Path().glob('out')]; assert other() == 1",
@@ -99,7 +92,6 @@ ORDER = {
 
 
 def order_dependent(root, unit, step, code):
-    """Give a project whose cases depend on what ran before them these bodies and more production code."""
     small_package(root)
     write(root, CONFTEST, _SHARED)
     source = f"{FOLDER}/src/pkg/value.py"
@@ -111,7 +103,6 @@ def order_dependent(root, unit, step, code):
 
 
 def order_dependent_rows(root):
-    """Give a project a BDD case whose second row needs the first one, which takes longer."""
     order_dependent(root, f"{_VALUE}value()", "pass", "")
     write(root, f"{FOLDER}/tests/features/work.feature", _ROWS)
     body = f"import time; time.sleep(0.2 if n == '1' else 0)\n    assert n == '1' or ran\n    ran.append(n); {_VALUE}value()"
@@ -125,29 +116,22 @@ def order_dependent_rows(root):
 
 
 def ended_without_failure(root, conftest):
-    """Give a project whose tests check nothing the conftest.py that ends pytest under a mutation."""
     unchecked_project(root, KEEP)
     write(root, CONFTEST, conftest)
     return root
 
 
 def failing_fixture(root, check):
-    """Give a project whose tests check nothing a fixture that holds check for all of them."""
     return ended_without_failure(
         root, f"import pytest\n\n\n@pytest.fixture(autouse=True)\ndef checked(request):\n{check}"
     )
 
 
-# When a test of the project puts the leftover among pytest's shared temporary folders.
 LEFTOVER = {"in every run": "True", "only under a mutation": "'__mutmut_' in os.environ.get('MUTANT_UNDER_TEST', '')"}
-_DEPTH = 1100  # rmtree gives up on it at Python's recursion limit or the limit of open files
+_DEPTH = 1100  # Python 3.12's rmtree gives up on it at the recursion limit or the limit of open files
 
 
 def unremovable_leftover(root, shared, when):
-    """Give a project whose tests check nothing a leftover in shared that every pytest there fails to delete.
-
-    Two pytest runs that delete one old folder at the same time fail in the same way, but only by chance.
-    """
     unchecked_project(root, KEEP)
     folder = shared / "leftover"
     folder.mkdir(parents=True)
@@ -162,7 +146,6 @@ def unremovable_leftover(root, shared, when):
     return root
 
 
-# Which runs of a passing test leave a tree in tmp_path that Python 3.12 cannot delete.
 DEEP_TREE = {
     "in the original run": "'MUTANT_UNDER_TEST' not in os.environ",
     "in a mutation campaign": "'MUTANT_UNDER_TEST' in os.environ",
@@ -170,7 +153,6 @@ DEEP_TREE = {
 
 
 def deep_tree(root, when):
-    """Give a checked project whose unit test passes and, when `when` holds, leaves a deep tree in tmp_path."""
     small_package(root)
     body = f"assert value() == 1\n    import os\n    if {when}:\n        folder = tmp_path\n"
     body += f"        for _ in range({_DEPTH}):\n            folder /= 'd'\n            folder.mkdir()"
@@ -180,7 +162,6 @@ def deep_tree(root, when):
 
 
 def remove_leftover(shared):
-    """Delete the leftover from the inside out, so that no later pytest run stops at it."""
     for path, folders, files in shared.walk(top_down=False):
         for entry in [path / name for name in (*files, *folders)]:
             if entry.is_symlink() or entry.is_file():

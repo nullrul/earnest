@@ -1,5 +1,3 @@
-"""Integration: `earnest check` keeps one entry per requirement in the record and answers a rerun from it."""
-
 import json
 
 from tests.conftest import FIXTURES, lay_over
@@ -24,7 +22,6 @@ def test_the_judge_slot_round_trips_and_a_rerun_with_an_unchanged_requirement_re
         ("checkout-req-1", "tested"),
         ("checkout-req-2", "tested"),
     ]
-    # an edited reasoning shows only if the second run reads the saved verdict instead of asking the model again
     data = record(repo)
     data["judge"]["requirements"]["checkout-req-1"]["verdicts"]["tested"]["reasoning"] = "edited in the record"
     (repo / ".earnest" / "assessment.json").write_text(json.dumps(data), encoding="utf-8")

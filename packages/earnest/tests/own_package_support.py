@@ -1,5 +1,3 @@
-"""Disposable projects whose Python package lies below the folder that holds `openspec/`."""
-
 import json
 import shutil
 from pathlib import Path
@@ -16,7 +14,6 @@ CASE = "tests/steps/test_work.py::test_work_works"
 OBSERVER = "src/earnest/pytest_observer.py"
 EMPTY = "assert 1 + 1 == 2"
 CALL = "from earnest import pytest_observer\n    assert pytest_observer._relative(None) is None"
-# As in this repository: settings that hold only from the package's own folder.
 SETTINGS = """[tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
@@ -27,7 +24,6 @@ filterwarnings = ["error"]
 
 
 def package(root: Path, body: str, folder: str = FOLDER) -> Path:
-    """Write the specs at the top, and in folder one tagged unit test and one linked BDD case that both run body."""
     base = root / folder
     write(root, SPEC, HEAD + requirement())
     if folder != ".":
@@ -50,14 +46,12 @@ def package(root: Path, body: str, folder: str = FOLDER) -> Path:
 
 
 def own_package(root: Path, body: str, folder: str = FOLDER) -> Path:
-    """Give the project a copy of Earnest's own package as its production code."""
     ignore = shutil.ignore_patterns("__pycache__")
     shutil.copytree(Path(earnest.__file__).parent, root / folder / "src/earnest", ignore=ignore)
     return package(root, body, folder)
 
 
 def small_package(root: Path) -> Path:
-    """Give the project one function that both cases check, and satisfying answers."""
     package(root, "from pkg.value import value\n    assert value() == 1")
     write(root, f"{FOLDER}/src/pkg/__init__.py", "")
     write(root, f"{FOLDER}/src/pkg/value.py", "def value():\n    return 1\n")
@@ -70,7 +64,6 @@ def small_package(root: Path) -> Path:
 
 
 def checked_with_each(repo, monkeypatch, settings):
-    """Run `check` once with each text as earnest.toml, and return each run with the fault that it should name."""
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     runs = []
     for text, fault in settings.items():

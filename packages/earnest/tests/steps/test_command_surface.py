@@ -14,7 +14,8 @@ from tests.surface_support import Stream, default_handlers, raise_if_handled
 
 scenarios("command_surface.feature")
 
-_UNTESTED = spec(block("A", "shop-req-1", "shop-scn-1"))  # no code and no test, so lint exits 1
+_COLUMNS_WITHOUT_WRAPPING = "1000"
+_UNTESTED = spec(block("A", "shop-req-1", "shop-scn-1"))
 
 
 @pytest.fixture
@@ -28,7 +29,6 @@ def _lint(repo, out, err):
 
 
 def _refused(repo, args):
-    """Run earnest with args, which argparse ends by itself, and return the exit code, stdout and stderr."""
     out, err = io.StringIO(), io.StringIO()
     with chdir(repo), redirect_stdout(out), redirect_stderr(err), pytest.raises(SystemExit) as stopped:
         cli.main(args)
@@ -72,7 +72,6 @@ def failing_project(repo):
 
 
 def _unwritable(repo, tmp_path, error):
-    """Run lint with a stdout that fails with error, and return the exit code and stderr."""
     out, err = Stream(tmp_path / "stdout", write_error=error), Stream(tmp_path / "stderr")
     try:
         return _lint(repo, out, err), err.text
@@ -103,7 +102,7 @@ def silent(run):
 
 @given("the repo maintainer has a terminal")
 def terminal(monkeypatch):
-    monkeypatch.setenv("COLUMNS", "1000")  # wide enough that no help text is wrapped
+    monkeypatch.setenv("COLUMNS", _COLUMNS_WITHOUT_WRAPPING)
 
 
 @when("they ask earnest, earnest lint and earnest check for help", target_fixture="helps")
@@ -129,7 +128,7 @@ def all_succeed(helps):
 
 @given("the coding agent has a project with specs")
 def has_specs(repo, monkeypatch):
-    monkeypatch.setenv("COLUMNS", "1000")  # wide enough that the usage line is not wrapped
+    monkeypatch.setenv("COLUMNS", _COLUMNS_WITHOUT_WRAPPING)
     assert (repo / "openspec/specs/a/spec.md").is_file()
 
 

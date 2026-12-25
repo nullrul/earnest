@@ -1,5 +1,3 @@
-"""Unit tests for the judge: the stub model, its questions and its observations (D14)."""
-
 import hashlib
 import re
 from dataclasses import replace
@@ -216,7 +214,6 @@ def test_a_file_nested_past_the_parser_s_depth_cannot_run(tmp_path):
 
 
 def under_tested_override(tmp_path, path, text):
-    """Rewrite path as text under a `tested` override of the code as it was, and return the judge run."""
     before = at(tmp_path, "tests/a.py", 4)
     (tmp_path / path).write_text(text)
     model = Counting(stub(tmp_path, {"shop-req-1": GREET}))
@@ -269,8 +266,8 @@ def test_control_characters_in_the_judge_s_reasoning_are_escaped_in_the_finding_
 )
 def test_a_verdict_location_outside_the_work_tree_falls_back_to_the_heading(tmp_path, file):
     write_code(tmp_path)
-    for path in (".git/config", "src/.git/HEAD"):  # they exist, and must still be refused
-        write(tmp_path, path, "line\n" * 5)
+    for existing_git_file in (".git/config", "src/.git/HEAD"):
+        write(tmp_path, existing_git_file, "line\n" * 5)
     stray = answer("not-satisfied", file=file, line=3)
     result = ask(index(), stub(tmp_path, {"shop-req-1": {"implemented": stray, "tested": GREET["tested"]}}), tmp_path)
     found = one(result, "earnest/judge-not-satisfied")
@@ -293,7 +290,7 @@ def test_a_verdict_location_at_a_symlink_or_unreadable_file_falls_back_to_the_he
     cited = tmp_path / "src/cited.py"
     if kind == "symlink":
         cited.symlink_to(tmp_path / "src/a.py")
-    elif kind == "symlinked directory":  # src/vendor -> a directory outside the tree
+    elif kind == "symlinked directory":
         outside = tmp_path.parent / f"{tmp_path.name}-outside"
         outside.mkdir()
         (outside / "cited.py").write_text("x = 1\n" * 5)

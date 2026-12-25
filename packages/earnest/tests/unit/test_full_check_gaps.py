@@ -1,5 +1,3 @@
-"""Behaviour that a full `earnest check` of this repository found no test to hold."""
-
 from dataclasses import replace
 
 import pytest
@@ -15,7 +13,6 @@ from tests.spec_text import HEAD, SPEC, requirement
 
 
 def line_of(text, start):
-    """Return the number of the one line of text that starts with start."""
     (found,) = [number for number, line in enumerate(text.splitlines(), 1) if line.startswith(start)]
     return found
 
@@ -31,15 +28,15 @@ def line_of(text, start):
 )
 def test_a_retitled_block_keeps_its_id_from_an_addition_that_claims_it(tmp_path, kind, heading, edits):
     claim = section("ADDED", item(2).replace(f"shop-{kind}-2", f"shop-{kind}-1"))
-    added = delta("revise", "audit")  # this capability sorts before the one that holds the ID
+    added_sorting_first = delta("revise", "audit")
     write(tmp_path, MAIN, main(item(1)))
     write(tmp_path, delta("revise"), edits)
-    write(tmp_path, added, claim)
+    write(tmp_path, added_sorting_first, claim)
 
     found = run_earnest(tmp_path, "lint", "--change", "revise")
 
     (duplicate,) = [each for each in results(found) if each["ruleId"] == "earnest/duplicate"]
-    assert located(duplicate) == (added, line_of(claim, heading))
+    assert located(duplicate) == (added_sorting_first, line_of(claim, heading))
     assert f"already defined at {delta('revise')}:{line_of(edits, heading)}:" in duplicate["message"]["text"]
 
 
@@ -85,7 +82,6 @@ def test_the_note_of_a_change_that_three_requirements_mark_gives_each_reason_apa
     ids=["a catch in another's code", "a catch outside its code", "a survivor only"],
 )
 def test_no_pass_without_a_caught_mutant_in_its_measured_code(tmp_path, path, subject, code):
-    """The hand-built evidence is deliberately inconsistent, with `own` always true, to hold this second guard."""
     blocks = [requirement(f"shop-req-{n}", f"shop-scn-{n}", name=f"Work {n}") for n in (1, 2)]
     write(tmp_path, SPEC, HEAD + "".join(blocks))
     write(tmp_path, "src/pkg/core.py", "def one():\n    return 1\n")

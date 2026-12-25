@@ -1,5 +1,3 @@
-"""The evidence policy checks each named case against the same project inputs."""
-
 import os
 from copy import deepcopy
 from dataclasses import replace
@@ -54,7 +52,6 @@ def passes(node):
 
 
 def passing_run(index, *bindings, tagged=(UNIT, SECOND, INTEGRATION)):
-    """Make independent passing phase and hit records on the measured copy of the index."""
     nodes = (*tagged, *(binding.node for binding in bindings))
     return evidence.Measurement(
         replace(index, bdd_nodes=bindings),
@@ -351,7 +348,7 @@ def test_only_retiring_the_scenario_removes_its_obligation_during_authoring(tmp_
         assert result == evidence.Validation(False, (), {})
     else:
         assert absent == [evidence.RequiredCase(index.defined[REQ.key], "bdd", None, None)]
-        assert result == evidence.Validation(True, (), {})  # Structural checks already locate the missing link.
+        assert result == evidence.Validation(True, (), {})
     expected = "earnest/gap" if state == "mismatched" else "earnest/pending"
     assert any(f.rule == expected and f.subject == "shop-scn-2" for f in structural.check(index))
 

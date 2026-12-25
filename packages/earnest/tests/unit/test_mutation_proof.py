@@ -1,5 +1,3 @@
-"""Only a failed test of a mutation run detects its mutant, under real pytest and mutmut."""
-
 import os
 import tempfile
 from pathlib import Path
@@ -98,7 +96,7 @@ def test_a_process_that_the_tested_code_ends_is_no_failed_test(tmp_path):
 def test_only_a_line_of_this_run_s_plugin_for_the_same_mutant_proves_a_kill(tmp_path):
     found = [evidence.Mutant("a.py", 1, key, code, "shop-req-1") for key, code in (("m.a", 1), ("m.b", 1), ("m.c", 0))]
     observer = tmp_path / "plugin"
-    assert [each.code for each in evidence._proven(found, observer)] == [256, 256, 0]  # it never loaded
+    assert [each.code for each in evidence._proven(found, observer)] == [256, 256, 0]
     observer.mkdir()
     write(observer, "failures", "plugin m.a\nother m.b\nm.b\nplugin m.c\nplugin fail\n")
     assert [each.code for each in evidence._proven(found, observer)] == [1, 256, 0]
@@ -168,13 +166,13 @@ def test_a_leftover_of_another_pytest_run_changes_no_result(tmp_path, monkeypatc
 # [utest->earnest-req-73]
 @pytest.mark.parametrize("when", DEEP_TREE.values(), ids=DEEP_TREE)
 def test_a_tree_that_cleanup_cannot_delete_changes_no_result(tmp_path, monkeypatch, when):
-    shared = tmp_path / "shared"
-    shared.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(shared))  # what stays behind lands where this test removes it
+    removed_afterwards = tmp_path / "shared"
+    removed_afterwards.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(removed_afterwards))
     try:
         _evidenced(deep_tree(tmp_path / "project", when))
     finally:
-        remove_leftover(shared)
+        remove_leftover(removed_afterwards)
 
 
 # [utest->earnest-req-73]

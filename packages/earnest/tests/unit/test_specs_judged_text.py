@@ -1,5 +1,3 @@
-"""What the judge is shown of a requirement: the text that a reader of the rendered spec sees, and no hidden comment."""
-
 import re
 import subprocess
 
@@ -23,7 +21,6 @@ HIDDEN_STEPS = "move its steps out of the HTML comment, or delete the scenario"
 
 
 def shown(root, statement):
-    """Return the statement that the judge reads of a requirement written with this one."""
     return read(root, HEAD + requirement(statement=statement)).items[0].shown_statement
 
 

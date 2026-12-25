@@ -1,5 +1,3 @@
-"""Disposable projects whose code partly loses its tests: a Python fee and a TypeScript sign."""
-
 import json
 from pathlib import Path
 
@@ -28,7 +26,7 @@ UNCOVERED, LOST, UNMEASURED = "earnest/uncovered", "earnest/newly-uncovered", "e
 
 FEE = "src/pkg/fee.py"
 FEE_TEST = "tests/test_fee.py"
-EXPRESS, UNUSED = 3, 8  # the line that only the second scenario runs, and the one that nothing runs
+EXPRESS, UNUSED = 3, 8
 FEE_SOURCE = """def fee(express):
     if express:
         return 9
@@ -41,7 +39,6 @@ def unused():
 
 
 def reduced(statement: str, *scenarios: int) -> str:
-    """Return the only requirement with the given scenarios, as the main spec or the delta holds it."""
     cases = "".join(
         f"#### Scenario: Case {n} works\n\n`shop-scn-{n}`\n\n- **WHEN** a member acts\n- **THEN** the system answers\n\n"
         for n in scenarios
@@ -54,7 +51,6 @@ SIGN_STATEMENT = "The shop SHALL label a number by its sign."
 
 
 def fee_project(root: Path) -> Path:
-    """Share the condition among a unit test and two scenarios, of which only the second runs the express fee."""
     files = {
         SPEC: spec(reduced(FEE_STATEMENT, 1, 2)),
         "pytest.ini": "[pytest]\npythonpath = src\n",
@@ -73,7 +69,6 @@ def fee_project(root: Path) -> Path:
 
 
 def finish_change(root: Path, statement: str) -> None:
-    """Write a finished change that leaves the requirement with its first scenario."""
     write(root, tasks(CHANGE), "- [x] Remove the second scenario\n")
     write(root, delta(CHANGE, "a"), section("MODIFIED", reduced(statement, 1)))
 
@@ -85,7 +80,7 @@ def drop_fee_scenario(root: Path) -> None:
 
 
 def archive_change(root: Path) -> None:
-    """Apply the change to the main spec and move its folder, as OpenSpec's archive does."""
+    """Apply the change and move its folder, as OpenSpec's archive does."""
     write(root, SPEC, spec(reduced(FEE_STATEMENT, 1)))
     folder = root / "openspec/changes"
     (folder / "archive").mkdir()
@@ -102,7 +97,6 @@ _WORDS = ((1, 4, "positive", 1), (2, 8, "negative", -1))
 
 
 def sign_files(count: int) -> dict[str, str]:
-    """Return the feature and the Jest bindings of the first `count` scenarios."""
     rows = [{"n": n, "line": line, "word": word, "value": value} for n, line, word, value in _WORDS[:count]]
     return {
         SIGN_FEATURE: "Feature: Signs\n\n" + "\n".join(_CASE.format(**row) for row in rows),
@@ -111,7 +105,6 @@ def sign_files(count: int) -> dict[str, str]:
 
 
 def one_sign(folder: Path) -> JestProject:
-    """Give one requirement a unit test and two scenarios, of which only the second runs the negative branch."""
     project = JestProject(folder)
     project.write(
         {
@@ -144,7 +137,6 @@ def script_sign(project: JestProject, count: int) -> None:
 
 
 def found(result, rule: str) -> list[tuple[str, int]]:
-    """Return the locations of one rule's findings."""
     return [located(row) for row in result.results if row["ruleId"] == rule]
 
 

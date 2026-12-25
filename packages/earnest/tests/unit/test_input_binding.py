@@ -1,5 +1,3 @@
-"""Which files of a project bind a run's evidence, which links it can follow, and which saved results still count."""
-
 from pathlib import Path
 
 import pytest
@@ -11,7 +9,6 @@ from tests.spec_text import HEAD, SPEC, requirement
 
 
 REQ = str(REQ_ID)
-# code and test settings count wherever they are, also in a folder whose data is private
 ALWAYS_BOUND = [
     f"secrets/{name}"
     for name in (
@@ -47,7 +44,6 @@ NEVER_BOUND = [
 
 
 def version_with(root, path, scope="main"):
-    """Return the input version of a project before and after it gains one file."""
     before = evidence.input_version(root, scope)
     write(root, path, "x = 1\n")
     return before, evidence.input_version(root, scope)
@@ -74,7 +70,6 @@ def test_data_in_a_hidden_folder_of_a_fixture_project_binds_the_run(tmp_path):
 
 
 def linked(root, path, target):
-    """Make path a link to target."""
     (root / path).parent.mkdir(parents=True, exist_ok=True)
     (root / path).symlink_to(target, target_is_directory=target.is_dir())
 
@@ -127,7 +122,7 @@ def test_links_that_bind_nothing_stop_neither_the_run_nor_its_copy(tmp_path):
     linked(root, "vendor", tmp_path / "outside")
     linked(root, "app.log", tmp_path / "outside/app.log")
     linked(root, "gone", tmp_path / "nowhere")
-    write(root, "build/expected.txt", "x\n")  # binds nothing, and a test can still read it
+    write(root, "build/expected.txt", "x\n")
     version = evidence.input_version(root)
     copy = evidence._copy(root, tmp_path / "copy")
     evidence.verify_inputs(copy, version)
@@ -149,7 +144,6 @@ def test_the_specs_of_the_selected_change_bind_its_run_even_in_a_folder_named_bu
 
 
 def saved(root: Path):
-    """Return the index of a small project, a passed result under its current key, and lint's rebuild of that key."""
     index = files_index(root, TAGGED)
     region = {"type": "impl", "path": "src/a.py", "first": 4, "last": 5, "text": "\n"}
     entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "schema": judge.SCHEMA_HASH, "scope": "main"}

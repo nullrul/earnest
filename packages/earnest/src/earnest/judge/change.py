@@ -1,5 +1,3 @@
-"""What changed in a requirement since its record entry: the judged text, its region pairs and their diffs (C4, C7, C8)."""
-
 import difflib
 import re
 from collections.abc import Mapping, Sequence
@@ -10,14 +8,13 @@ from typing import Literal
 from earnest.index import TYPES, Item, digest, shaped
 
 
-# A region as the record keeps it, by field, and the types that it can have.
 _SHAPE = {"type": str, "path": str, "first": int, "last": int, "text": str}
 _TYPES = frozenset({"impl", *TYPES})
 
 
 @dataclass(frozen=True)
 class Part:
-    """A covered code region or tagged test region: its artifact type, its path, its first and last line, and its lines as one text."""
+    """A covered code region or tagged test region."""
 
     type: str
     path: str
@@ -51,21 +48,17 @@ class Comparison:
     pairs: tuple[Pair, ...]
 
 
-def _statement(item: Item) -> str:
+def _shown_statement(item: Item) -> str:
     return item.statement if item.shown_statement is None else item.shown_statement
 
 
-def _steps(item: Item) -> tuple[tuple[str, ...], ...]:
+def _shown_steps(item: Item) -> tuple[tuple[str, ...], ...]:
     return item.steps if item.shown_steps is None else item.shown_steps
 
 
 def judged_text(item: Item) -> str:
-    """Return the statement and the steps of each scenario, a blank line between the statement and each scenario.
-
-    Both come without the HTML comments that no reader sees.
-    """
-    # shortcut: a statement with a blank line and no scenario reads as a statement with a scenario; lint reports it
-    return "\n\n".join([_statement(item), *("\n".join(steps) for steps in _steps(item))])
+    """Return the statement and the steps of each scenario, a blank line between the statement and each scenario."""
+    return "\n\n".join([_shown_statement(item), *("\n".join(steps) for steps in _shown_steps(item))])
 
 
 def text_digest(item: Item) -> str:
@@ -80,36 +73,33 @@ def identified(item: Item) -> bool:
 
 
 def matches_scenario_ids(entry: Mapping[str, object], item: Item) -> bool:
-    """Match the ordered scenario IDs after protocol validation. Only legacy entries can omit them."""
+    """Match the ordered scenario IDs of a validated entry; only legacy entries omit them."""
     return "scenario_ids" not in entry or entry["scenario_ids"] == list(item.scenario_ids)
 
 
-def _scenarios(item: Item) -> dict[str, tuple[str, ...]]:
-    """Return the shown steps of each scenario by its ID, which `identified` has found distinct."""
-    return dict(zip(item.scenario_ids, _steps(item), strict=True))
+def _steps_by_id(item: Item) -> dict[str, tuple[str, ...]]:
+    return dict(zip(item.scenario_ids, _shown_steps(item), strict=True))
 
 
 def scenarios_reassigned(old: Item, new: Item) -> bool:
     """Detect replaced IDs or an intact body moving between surviving IDs."""
-    before, after = _scenarios(old), _scenarios(new)
+    before, after = _steps_by_id(old), _steps_by_id(new)
     if before.keys() - after.keys() and after.keys() - before.keys():
         return True
-    changed = [key for key in before.keys() & after.keys() if before[key] != after[key]]
-    # A body on both sides of this subset must have changed IDs, even if an unchanged scenario shares it.
-    return bool({before[key] for key in changed} & {after[key] for key in changed})
+    changed_ids = [key for key in before.keys() & after.keys() if before[key] != after[key]]
+    moved_bodies = {before[key] for key in changed_ids} & {after[key] for key in changed_ids}
+    return bool(moved_bodies)
 
 
 def scenarios_removed(old: Item, new: Item) -> bool:
     """Return whether the statements are equal and each current scenario has the steps of its own old scenario."""
-    return _statement(old) == _statement(new) and _scenarios(new).items() <= _scenarios(old).items()
+    return _shown_statement(old) == _shown_statement(new) and _steps_by_id(new).items() <= _steps_by_id(old).items()
 
 
 def compare(entry: Mapping[str, object] | None, item: Item, model: str, parts: Sequence[Part]) -> Comparison:
     """Compare a requirement and its current regions with its record entry.
 
-    An entry is usable when it has a text digest, regions of the shape the record keeps and the current model; the
-    caller has checked its prompt. Identical text with different saved IDs cannot serve the same scenarios. Changed text and legacy
-    IDs require a separate check against the prior spec. With no usable entry every current region is new.
+    The caller must have checked the entry's prompt.
     """
     held = entry_parts(entry.get("regions")) if entry is not None and entry.get("model") == model else None
     if entry is None or held is None or not isinstance(entry.get("text"), str):
@@ -124,10 +114,9 @@ def compare(entry: Mapping[str, object] | None, item: Item, model: str, parts: S
 def pair(old: Sequence[Part], new: Sequence[Part]) -> tuple[Pair, ...]:
     """Pair old and current regions by artifact type, path and place among the regions of that type in that file.
 
-    The place follows the lines, not the order given, so a region keeps its pair wherever its lines move. Pairs come in
-    type, path and place order.
+    Pairs come in type, path and place order.
     """
-    before, after = _places(old), _places(new)
+    before, after = _by_file_in_line_order(old), _by_file_in_line_order(new)
     return tuple(
         Pair(one, two)
         for key in sorted(before.keys() | after.keys())
@@ -142,15 +131,15 @@ def diff(old: str, new: str, old_first: int, new_first: int) -> str:
     """
     before, after = (text.split("\n") if text else [] for text in (old, new))
     lines = list(difflib.unified_diff(before, after, n=max(len(before), len(after)), lineterm=""))
-    lines = lines[2:]  # the first two lines name the files, and there are none
+    lines = lines[2:]  # difflib's two file header lines
     if not lines:
         return ""
-    # the context holds both texts whole, so the one hunk starts at the first line of each side
+    # with this much context difflib writes one hunk, from the first line of each side
     lines[0] = re.sub(r"-\d+(,\d+)? \+\d+", rf"-{old_first}\1 +{new_first}", lines[0])
     return "\n".join(lines)
 
 
-def _places(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:
+def _by_file_in_line_order(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:
     found: dict[tuple[str, str], list[Part]] = {}
     for part in sorted(parts, key=lambda each: (each.first, each.last)):
         found.setdefault((part.type, part.path), []).append(part)
@@ -159,13 +148,12 @@ def _places(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:
 
 def entry_parts(raw: object) -> tuple[Part, ...] | None:
     """Return the entry's regions as parts, or None unless Earnest could have saved each of them."""
-    if not isinstance(raw, list) or not all(_saved_region(each) for each in raw):
+    if not isinstance(raw, list) or not all(_is_saved_region(each) for each in raw):
         return None
     return tuple(Part(**each) for each in raw)
 
 
-def _saved_region(each: object) -> bool:
-    """Check a saved region without opening its file, which may be deleted: fields, kind, safe path and line count."""
+def _is_saved_region(each: object) -> bool:
     if not shaped(each, _SHAPE):
         return False
     path, text = each["path"], each["text"]
@@ -176,7 +164,7 @@ def _saved_region(each: object) -> bool:
         return False
     return (
         each["type"] in _TYPES
-        # Splitting the recorded POSIX path preserves empty components and explicit dots.
+        # not pathlib, which drops empty components and `.`
         and "\0" not in path
         and {"", ".", "..", ".git"}.isdisjoint(path.split("/"))
         and each["first"] > 0

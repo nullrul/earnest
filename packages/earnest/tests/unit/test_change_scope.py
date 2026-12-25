@@ -1,5 +1,3 @@
-"""An open change limits which links can wait and which history can count."""
-
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch

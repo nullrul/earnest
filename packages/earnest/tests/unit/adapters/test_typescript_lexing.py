@@ -1,5 +1,3 @@
-"""Tests for how the TypeScript adapter tells comments and test calls from the rest of a file."""
-
 import time
 
 import pytest
@@ -9,8 +7,7 @@ from earnest.index import Line
 
 
 TAG = "// [utest->shop-req-1]"
-# A regular expression that holds a backtick. Read as a division, the backtick opens a template that hides what follows.
-RE = "/`/.test(s);"
+BACKTICK_REGEX = "/`/.test(s);"
 LOST = "[utest->shop-req-1]"
 
 
@@ -26,7 +23,6 @@ def forms(text, *, jsx=False):
     return [form for _, _, form in typescript.declarations(text, jsx=jsx)]
 
 
-# A guard against a crash: each comment would be read however the colon here were taken.
 @pytest.mark.parametrize(
     "code",
     [
@@ -39,7 +35,6 @@ def test_a_colon_after_a_quoted_name_or_in_a_conditional_is_read(code):
     assert comments(f"{code}\n{TAG}\n") == [(2, TAG)]
 
 
-# A guard on speed, which no requirement states.
 @pytest.mark.parametrize(
     "text",
     [
@@ -56,7 +51,6 @@ def test_many_tags_outside_comments_are_found_in_linear_time(text):
     assert time.perf_counter() - started < 20
 
 
-# TypeScript rejects these inputs, and no requirement says how the text on a broken line or in a broken template is read.
 def test_an_unclosed_parenthesis_in_a_substitution_leaves_the_text_after_it_text():
     assert comments(f"const a = `${{f(x}}`;\n{TAG}\n") == [(2, TAG)]
 
@@ -70,7 +64,6 @@ def test_in_a_tsx_file_a_mismatched_closing_tag_hides_no_comment():
     assert comments(text, jsx=True) == [(1, "// one"), (3, TAG)]
 
 
-# The lines that hold code decide which tags share the tests below them.
 # [utest->earnest-req-143]
 def test_a_leading_blank_line_is_counted_before_the_first_line_of_code():
     assert typescript.code_lines("\nlet x = 1;\n") == frozenset({2})
@@ -80,7 +73,6 @@ def test_in_a_ts_file_a_comment_after_a_type_assertion_holds_no_code():
     assert typescript.code_lines("const n = <number>x;\n// </number>\n") == frozenset({1})
 
 
-# TypeScript rejects the inputs of the tests below.
 # [utest->earnest-req-145]
 @pytest.mark.parametrize(
     ("code", "jsx"),
@@ -115,8 +107,6 @@ def test_a_test_file_cut_off_inside_a_call_keeps_the_calls_above(after):
     assert (1, 1, "test") in typescript.declarations(f'test("a", f);\n{after}')
 
 
-# Each test below reads the comment lines that test tags are read from. A comment that is missed, or read where there is
-# none, is a broken link reported wrongly or not at all.
 # [utest->earnest-req-144]
 def test_a_tag_keeps_its_line_after_a_leading_blank_line():
     assert typescript.scan(f"\n{TAG}\n") == (Line(2, TAG),)
@@ -151,7 +141,7 @@ def test_a_tag_keeps_its_line_after_a_leading_blank_line():
     ],
 )
 def test_a_slash_that_starts_a_statement_opens_a_regular_expression(code):
-    assert comments(f"{code.replace('RE', RE)}\n{TAG}\n") == [(code.count("\n") + 2, TAG)]
+    assert comments(f"{code.replace('RE', BACKTICK_REGEX)}\n{TAG}\n") == [(code.count("\n") + 2, TAG)]
 
 
 @pytest.mark.parametrize(
@@ -169,7 +159,7 @@ def test_a_slash_that_starts_a_statement_opens_a_regular_expression(code):
     ],
 )
 def test_a_property_or_name_spelled_class_starts_no_declaration(code):
-    assert comments(f"{code}\nfunction g() {{ if (a) {{}} {RE} }}\n{TAG}\n") == [(3, TAG)]
+    assert comments(f"{code}\nfunction g() {{ if (a) {{}} {BACKTICK_REGEX} }}\n{TAG}\n") == [(3, TAG)]
 
 
 @pytest.mark.parametrize(
@@ -218,7 +208,6 @@ def test_a_slash_after_a_value_divides(code):
     ],
 )
 def test_a_declaration_awaits_no_body_past_its_own_end(before):
-    # A body still awaited would take the `{` of the division, first outside a block and then in one.
     for after in ("x = 1 + {} / 2;", "{ x = 1 + {} / 2; }"):
         assert comments(f"{before}\n{after} {TAG}\n") == [(before.count("\n") + 2, TAG)]
 
@@ -318,7 +307,7 @@ def test_in_a_tsx_file_the_comments_of_a_generic_type_are_read_once():
     ["{a, NAME: 1}", "{a, NAME() {}}", "{NAME() {}}", "{a, b: 1, NAME: {}}", "{get NAME() { return 1 }}"],
 )
 def test_a_property_named_like_a_declaration_leaves_the_next_block_a_block(name, members):
-    code = f"f({members.replace('NAME', name)}, () => {{ {{}} {RE} }})"
+    code = f"f({members.replace('NAME', name)}, () => {{ {{}} {BACKTICK_REGEX} }})"
     assert comments(f"{code} {TAG}\n") == [(1, TAG)]
 
 
@@ -344,7 +333,7 @@ def test_a_property_named_like_a_declaration_leaves_the_next_block_a_block(name,
     ],
 )
 def test_a_declaration_after_one_without_a_body_or_a_semicolon_still_ends_before_a_regular_expression(code):
-    assert comments(f"{code.replace('RE', RE)} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
+    assert comments(f"{code.replace('RE', BACKTICK_REGEX)} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
 
 
 @pytest.mark.parametrize("name", ["case", "default"])
@@ -365,7 +354,6 @@ def test_a_declaration_after_one_without_a_body_or_a_semicolon_still_ends_before
     ],
 )
 def test_a_member_or_export_named_like_a_switch_clause_awaits_no_colon(name, code):
-    # The division stands as deep as the name did and deeper, where a clause left waiting would take up the `:`.
     text = code.replace("NAME", name)
     for after in ("(c ? d : {} / 1)", "{ (c ? d : {} / 1) }"):
         assert comments(f"{text}\n{after} {TAG}\n") == [(2, TAG)]
@@ -380,7 +368,7 @@ def test_a_member_or_export_named_like_a_switch_clause_awaits_no_colon(name, cod
     ],
 )
 def test_a_switch_clause_ends_at_its_own_colon(code):
-    assert comments(f"{code.replace('RE', RE)} {TAG}\n") == [(1, TAG)]
+    assert comments(f"{code.replace('RE', BACKTICK_REGEX)} {TAG}\n") == [(1, TAG)]
 
 
 @pytest.mark.parametrize(
@@ -399,7 +387,7 @@ def test_a_switch_clause_ends_at_its_own_colon(code):
     ],
 )
 def test_a_statement_that_a_line_break_ends_is_followed_by_a_regular_expression(code):
-    assert comments(f"{code.replace('RE', RE)} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
+    assert comments(f"{code.replace('RE', BACKTICK_REGEX)} {TAG}\n")[-1] == (code.count("\n") + 1, TAG)
 
 
 @pytest.mark.parametrize(
@@ -428,7 +416,6 @@ def test_in_a_tsx_file_no_generic_has_a_name_with_a_dot_hyphen_or_colon(name, at
     assert forms(code, jsx=True) == []
 
 
-# TypeScript accepts the first five and rejects the others: whatever the reader makes of them, the tag is not dropped.
 @pytest.mark.parametrize(
     ("code", "line"),
     [
@@ -502,7 +489,6 @@ def test_in_a_tsx_file_a_tag_in_an_attribute_over_two_lines_is_reported():
     assert unread(text, jsx=True) == [(2, LOST)]
 
 
-# Each test below finds the static test calls that bind the required Jest cases, whatever their outcomes.
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
     "code",
@@ -532,7 +518,6 @@ def test_a_half_written_test_file_keeps_the_calls_above_the_gap(after):
     assert (1, 1, "test") in typescript.declarations(f'test("a", f);\n{after}')
 
 
-# Each test below tells Jest's own `fit`, which registers a case, from a function of the project.
 # [utest->earnest-req-146]
 @pytest.mark.parametrize(
     ("code", "jsx", "form"),
@@ -575,7 +560,6 @@ def test_every_way_to_declare_or_import_fit_makes_it_the_files_own(declaration):
 
 
 def test_a_fit_declared_between_two_elements_of_a_tsx_file_is_the_files_own():
-    # `owns_fit` reads every file without JSX, so the `/` of a closing tag must open no regular expression there.
     text = "const a = <p>one</p>; const fit = make(); const b = <p>two</p>;\nfit(box);\n"
     assert typescript.owns_fit(text)
     assert typescript.declarations(text, jsx=True) == ()

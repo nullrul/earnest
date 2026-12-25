@@ -1,5 +1,3 @@
-"""Measure projects that hold Earnest's own package, or a package below the top folder."""
-
 import json
 
 import pytest
@@ -18,7 +16,7 @@ def _hits(root):
 @pytest.mark.parametrize("path", [None, "src"])
 def test_the_observer_of_the_run_never_supplies_hits(tmp_path, monkeypatch, path):
     if path:
-        monkeypatch.setenv("PYTHONPATH", path)  # the subject is importable before pytest reads its settings
+        monkeypatch.setenv("PYTHONPATH", path)
     assert _hits(own_package(tmp_path / "project", EMPTY, ".")) == {UNIT: frozenset(), CASE: frozenset()}
 
 
@@ -119,10 +117,10 @@ def test_the_results_of_a_hand_run_in_the_test_folder_are_no_evidence(tmp_path, 
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     root = small_package(tmp_path / "project")
     assert run_earnest(root, "check").returncode == 0
-    for name in ("tests/test_unit.py", "tests/steps/test_work.py"):  # the tests no longer check the value
+    for name in ("tests/test_unit.py", "tests/steps/test_work.py"):
         write(root, f"{FOLDER}/{name}", read(root, f"{FOLDER}/{name}").replace("assert value() == 1", "value()"))
     before = evidence.input_version(root)
-    # What mutmut keeps of a kill. It reuses the result while the function's hash is the same.
+    # mutmut reuses a saved result while the function's hash is the same
     kill = {
         "exit_code_by_key": {"pkg.value.x_value__mutmut_1": 1},
         "hash_by_function_name": {"x_value": "957b3918350d"},

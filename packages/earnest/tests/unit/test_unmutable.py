@@ -1,5 +1,3 @@
-"""`Unmutable` marks: a person's mark and the judge's confirmation clear the error of code with nothing to mutate."""
-
 import json
 import re
 from contextlib import contextmanager
@@ -32,24 +30,22 @@ from tests.unit.test_unchecked_mutations import (
 
 
 LINE = re.compile(r"`(\*\*Unmutable\*\*: shop-req-1 at ([0-9a-f]{12}), )<reason>`")
-MARK_LINE = 15  # below the statement at line 13
+STATEMENT_LINE = 13
+MARK_LINE = STATEMENT_LINE + 2
 STATEMENT = "The system SHALL work."
 REASON = "the function hands its argument back"
 WHY = "The assertion compares the returned value, so another value fails it."
 CHECKED = answer(file=UNIT, line=6, reasoning=WHY)
 SAME = "def same(value):\n    return value\n"
 ONLY_DECORATED = DECORATOR + "@deco\ndef same(a):\n    return a * 1\n"
-# with no mutant in the measured code, no mutation run starts, although the file has code that could be mutated
 BESIDE_UNMEASURED = SAME + "\n\ndef other(a):\n    return a + 1\n"
 
 
 def passthrough(root, source=SAME, *, body="assert same(1) == 1"):
-    """Return a project whose measured code holds nothing to mutate and whose test checks it."""
     return project(root, source, body, names="same")
 
 
 def answers(root, given=CHECKED, **verdicts):
-    """Write the canned file, with an answer about the mark unless given is None."""
     found = {"implemented": answer(file=CODE, line=1), "tested": answer(file=UNIT, line=5), **verdicts}
     if given is not None:
         found["unmutable"] = given
@@ -58,7 +54,6 @@ def answers(root, given=CHECKED, **verdicts):
 
 @contextmanager
 def recorded():
-    """Keep each question about an `Unmutable` mark."""
     asked = []
     ask = judge.Stub.unmutable
 
@@ -85,14 +80,12 @@ def add_line(root, line):
 
 
 def mark(root, reason=REASON):
-    """Copy the line that the error prints into the requirement, and return its fingerprint."""
     ((line, fingerprint),) = LINE.findall(error(run(root)))
     add_line(root, f"{line}{reason}")
     return fingerprint
 
 
 def current_fingerprint(root, code=CODE):
-    """Return the fingerprint that an override of the implementation verdict is told to name."""
     answers(root, None, implemented=answer("not-satisfied", file=code, line=2 if code != CODE else 1))
     (finding,) = rows(run(root), "earnest/judge-not-satisfied")
     (found,) = re.findall(r"names the fingerprint ([0-9a-f]{12})", finding["message"]["text"])
@@ -113,8 +106,8 @@ def test_a_confirmed_mark_clears_the_error_and_keeps_the_requirement_judged(tmp_
     with recorded() as asked:
         found = run(root)
         assert found.returncode == 0, found.stderr + found.stdout
-        # the decorator itself runs only on import, which is its own note
-        (note,) = [r for r in results(found) if r["ruleId"] != "earnest/uncovered"]
+        import_only_note = "earnest/uncovered"
+        (note,) = [r for r in results(found) if r["ruleId"] != import_only_note]
         assert (note["ruleId"], note["level"], located(note)) == ("earnest/unmutable", "note", (SPEC, MARK_LINE))
         for part in (REASON, WHY, "stub:sha256:", f"{UNIT}:6", "clears the error"):
             assert part in note["message"]["text"]
@@ -134,7 +127,7 @@ def test_a_confirmed_mark_clears_the_error_and_keeps_the_requirement_judged(tmp_
     assert len(asked) == 1
     row = record(root)["judge"]["unmutable"][REQ][fingerprint]
     assert (row["result"], row["path"], row["line"]) == ("satisfied", UNIT, 6)
-    assert "prompt" not in row  # the digest of the question covers it, and lint never reads this answer
+    assert "prompt" not in row
     assert level(run(root, "lint")) == "traced"
 
 
@@ -365,7 +358,8 @@ def test_the_claude_code_judge_is_asked_with_the_verdict_schema_and_must_cite_a_
 
 # [utest->earnest-req-123]
 def test_a_failed_request_leaves_the_error_and_stops_the_later_questions(tmp_path):
-    fingerprint = judge.fingerprint(tmp_path, ())  # an index without a measurement has no code regions
+    no_code_regions = ()
+    fingerprint = judge.fingerprint(tmp_path, no_code_regions)
     line = f"Unmutable: {REQ} at {fingerprint}, {REASON}"
     write(tmp_path, SPEC, HEAD + requirement(statement=f"{STATEMENT}\n\n{line}"))
     index = build_index(specs.read(tmp_path), [])

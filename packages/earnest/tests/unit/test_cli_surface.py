@@ -1,5 +1,3 @@
-"""Tests for the command surface: how a run that cannot finish ends, the help, lint's saved credit and the plan."""
-
 import errno
 import io
 import os
@@ -23,7 +21,6 @@ UNFENCED = "openspec/specs/b/spec.md"
 
 @pytest.fixture
 def project(files_repo, monkeypatch):
-    """One requirement with neither code nor a test, so that a finished lint exits 1."""
     root = files_repo(A_SPEC)
     monkeypatch.chdir(root)
     return root
@@ -36,7 +33,6 @@ def default_handlers():
 
 @pytest.fixture
 def streams(tmp_path, monkeypatch):
-    """Replace stdout and stderr with streams that fail as the test asks."""
     made = []
 
     def replace(stdout=None, stderr=None):
@@ -53,7 +49,6 @@ def streams(tmp_path, monkeypatch):
 
 
 def during_the_run(monkeypatch, action):
-    """Call action inside a run, when it reads the specs."""
     read = cli.specs.read
 
     def interrupted(*args):
@@ -88,7 +83,7 @@ def test_a_termination_signal_unwinds_the_run_and_exits_2(name, project, default
 # [utest->earnest-req-157]
 def test_ctrl_c_unwinds_the_run_and_exits_2(project, monkeypatch, capsys):
     def ctrl_c():
-        raise KeyboardInterrupt  # what Python raises for Ctrl-C
+        raise KeyboardInterrupt
 
     during_the_run(monkeypatch, ctrl_c)
     assert cli.main(["lint"]) == 2
@@ -97,7 +92,7 @@ def test_ctrl_c_unwinds_the_run_and_exits_2(project, monkeypatch, capsys):
 
 # [utest->earnest-req-157]
 def test_an_ignored_signal_stays_ignored_during_the_run(project, default_handlers, monkeypatch, capsys):
-    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # as nohup does
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
     seen = []
 
     def hang_up():
@@ -147,8 +142,7 @@ def test_a_reader_that_goes_away_after_the_result_keeps_the_exit_code(project, s
 
 
 def help_lines(monkeypatch, capsys, *args):
-    """Return the help that args give, one line for each entry, with its columns closed up."""
-    monkeypatch.setenv("COLUMNS", "1000")  # wide enough that no help text is wrapped
+    monkeypatch.setenv("COLUMNS", "1000")  # argparse wraps help at COLUMNS
     with pytest.raises(SystemExit) as stopped:
         cli.main([*args, "--help"])
     assert stopped.value.code == 0
@@ -205,8 +199,7 @@ def test_a_bare_earnest_prints_its_usage_and_runs_nothing(project, monkeypatch, 
     )
 
 
-# at exactly 10 both branches return 10, so this mutant behaves like the original
-SURVIVOR = evidence.Mutant(
+EQUIVALENT_SURVIVOR = evidence.Mutant(
     CODE,
     LINE,
     "pkg.limit.x_limit__mutmut_1",
@@ -218,12 +211,11 @@ SURVIVOR = evidence.Mutant(
 
 @pytest.fixture
 def evidenced(tmp_path):
-    """A project after one completed check with a confirmed equivalence mark, and mutmut stood in for."""
     root = limited(tmp_path / "project")
-    line = f"**Equivalent**: {REQ} at {SURVIVOR.fingerprint}, {REASON}"
+    line = f"**Equivalent**: {REQ} at {EQUIVALENT_SURVIVOR.fingerprint}, {REASON}"
     write(root, SPEC, read(root, SPEC).replace(STATEMENT, f"{STATEMENT}\n\n{line}"))
-    answers(root, **{f"m{SURVIVOR.fingerprint}": YES})
-    with mutmut(SURVIVOR, evidence.Mutant(CODE, 3, "pkg.limit.x_limit__mutmut_2", 1, REQ)):
+    answers(root, **{f"m{EQUIVALENT_SURVIVOR.fingerprint}": YES})
+    with mutmut(EQUIVALENT_SURVIVOR, evidence.Mutant(CODE, 3, "pkg.limit.x_limit__mutmut_2", 1, REQ)):
         found = run(root)
     assert found.returncode == 0, found.stderr
     return root
@@ -233,8 +225,7 @@ def levels(found):
     return sarif_run(found.stdout)["properties"]["traceLevels"]
 
 
-def break_specs(root):
-    """Add a second spec whose code fence never closes, which makes the index invalid."""
+def add_spec_with_unclosed_fence(root):
     write(root, UNFENCED, HEAD + "```\n" + requirement("shop-req-2", "shop-scn-2"))
 
 
@@ -250,7 +241,7 @@ def test_lint_shows_the_confirmed_mark_behind_a_saved_result(evidenced):
 
 # [utest->earnest-req-5]
 def test_lint_credits_no_saved_result_while_the_specs_are_invalid(evidenced):
-    break_specs(evidenced)
+    add_spec_with_unclosed_fence(evidenced)
     found = run_earnest(evidenced, "lint")
     assert found.returncode == 1
     assert levels(found)[REQ] == "traced"
@@ -283,7 +274,6 @@ def test_lint_of_a_change_reads_what_the_check_of_that_change_saved(files_repo, 
 
 @pytest.fixture
 def pending(files_repo, monkeypatch):
-    """A change whose addition still lacks its unit test, beside a function that no test runs."""
     root = files_repo({MAIN: main(item(1))})
     pending_change(root)
     write(root, VALUE, WITH_UNUSED)
@@ -347,7 +337,6 @@ def planned(owner, kind, *, path="", line=0, node="", scenario="", example=0):
 def test_a_plan_identifies_every_obligation_in_one_order(files_repo):
     root = files_repo({MAIN: main(item(1), item(2), item(3))})
     offline(root, 1, 3, matches={1: "Count 1 works", 3: "Count 3 works"})
-    # the tag of the first requirement sits on line 10, below the other's on line 3
     write(root, "tests/test_1.py", "\n" * 7 + "\n\n# [utest->shop-req-1]\ndef test_count_1():\n    assert True\n")
     unit = "tests/test_1.py::test_count_1"
     other = "tests/test_3.py::test_count_3"
@@ -365,7 +354,6 @@ def test_a_plan_identifies_every_obligation_in_one_order(files_repo):
 def test_a_plan_binds_the_inputs_of_the_selected_change(files_repo):
     root = files_repo({MAIN: main(item(1))})
     offline(root, 1)
-    # a `build` folder counts as an input only where the selection names it
     write(root, delta("add", "build"), section("ADDED", item(2)))
     selected = evidence.input_version(root, "change:add")
     assert selected != evidence.input_version(root, "main")
@@ -379,7 +367,7 @@ def test_invalid_specs_plan_no_case(files_repo):
     root = files_repo({MAIN: main(item(1))})
     offline(root, 1)
     assert cli.plan_check(root)["cases"]
-    break_specs(root)
+    add_spec_with_unclosed_fence(root)
     assert cli.plan_check(root)["cases"] == []
 
 

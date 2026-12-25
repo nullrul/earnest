@@ -1,5 +1,3 @@
-"""Command surface: `earnest lint`, the checks of the files, and `earnest check`, which adds the judge and the evidence."""
-
 import argparse
 import json
 import os
@@ -21,8 +19,6 @@ OBSERVED_INTERRUPT = 130  # Private checks distinguish interruption from an ordi
 
 @dataclass(frozen=True)
 class _Result:
-    """What a run prints and returns."""
-
     log: str
     summary: str
     code: int
@@ -183,7 +179,6 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
 
 
 def _read(root: Path, change: str | None = None) -> tuple[Index, dict[str, str], list[Finding], Record]:
-    """Read the specs, the code and the record, and return the index, its trace levels, the ID findings and the record."""
     found = specs.read(root, change)
     index = build_index(found, adapters.scan(root))
     record = reporter.read_record(root, index.scope)
@@ -192,7 +187,6 @@ def _read(root: Path, change: str | None = None) -> tuple[Index, dict[str, str],
 
 
 def _requirements(index: Index) -> tuple[Mapping[str, object], ...]:
-    """List the preview in spec order with the current tag locations in scan order."""
     tests: dict[Id, list[dict[str, object]]] = {}
     for link in index.links:
         if link.type in TYPES and index.resolutions[link.target].item is not None:

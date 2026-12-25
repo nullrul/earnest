@@ -1,5 +1,3 @@
-"""Find where each test that pytest collected starts, so that none in a tagged region is left out without a word."""
-
 import ast
 import contextlib
 import re
@@ -11,12 +9,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Collected:
-    """One case that pytest collected, run or not: its node, what holds it, and what `pytest_observer` saw of its code.
-
-    `names` holds its classes and its function without parameters, and nothing for a case that is no Python function,
-    such as a doctest. `places` holds the file and first line of its code, as far as they lie in the project. `inherited`
-    says that its class takes the function from another one.
-    """
+    """One case that pytest collected, run or not: its node, what holds it, and what `pytest_observer` saw of its code."""
 
     node: str
     names: tuple[str, ...]
@@ -57,17 +50,13 @@ class Starts:
         self._files: dict[str, tuple[ast.Module, list[int]]] = {}
 
     def of(self, case: Collected) -> tuple[set[tuple[str, int]], bool]:
-        """Return each place where the test starts, and whether these are all.
-
-        A test starts where its file binds its name or that of its class, and also where its code is, which can be
-        another file. They are not all if the file shows no such name, as for a test that `setattr` adds.
-        """
+        """Return each place where the test starts, and whether these are all."""
         if not case.names:
             return self.code(case), True
         tree, numbers = self._file(case.path)
-        named = list(_named(tree.body, case.names, inherited=case.inherited))
-        found = {(case.path, numbers[line - 1]) for line in named if line}
-        return self.code(case) | found, bool(named) and None not in named
+        binding_lines = list(_binding_lines(tree.body, case.names, inherited=case.inherited))
+        bound = {(case.path, numbers[line - 1]) for line in binding_lines if line}
+        return self.code(case) | bound, bool(binding_lines) and None not in binding_lines
 
     def code(self, case: Collected) -> set[tuple[str, int]]:
         """Return the places of the test's code alone, as Git counts lines."""
@@ -84,14 +73,14 @@ class Starts:
 
     def _file(self, path: str) -> tuple[ast.Module, list[int]]:
         if path not in self._files:
-            self._files[path] = ast.Module([], []), [1]  # what cannot be read shows no name, so its tests are reported
+            self._files[path] = ast.Module([], []), [1]
             with contextlib.suppress(OSError, SyntaxError, ValueError, RecursionError):
                 data = (self._root / path).read_bytes()
                 self._files[path] = parsed(data), git_lines(data.decode("latin-1"))
         return self._files[path]
 
     def _definition(self, path: str, line: int) -> int:
-        """Return the `def` line, as Git counts it, of a function whose code starts at its first decorator."""
+        """Python starts a decorated function's code at its first decorator, not at its `def`."""
         if not path.endswith(".py"):
             return line
         tree, numbers = self._file(path)
@@ -106,20 +95,15 @@ class Starts:
         return numbers[min(line, len(numbers)) - 1]
 
 
-def _named(body: Sequence[ast.AST], names: Sequence[str], *, inherited: bool) -> Iterator[int | None]:
-    """Yield the line of each statement that binds the test, or its class if that inherits it.
-
-    None stands for a class that shows neither the test nor another class to inherit it from.
-    """
+def _binding_lines(body: Sequence[ast.AST], names: Sequence[str], *, inherited: bool) -> Iterator[int | None]:
     for node, line in _bindings(body, names[0]):
         if isinstance(node, ast.ClassDef) and len(names) > 1:
-            yield from list(_named(node.body, names[1:], inherited=inherited)) or [line if inherited else None]
+            yield from list(_binding_lines(node.body, names[1:], inherited=inherited)) or [line if inherited else None]
         else:
             yield line
 
 
 def _bindings(nodes: Sequence[ast.AST], name: str) -> Iterator[tuple[ast.AST, int]]:
-    """Yield what binds a name in one scope, also below `if`, `try` and the like, with its line."""
     for node in nodes:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             if node.name == name:

@@ -1,5 +1,3 @@
-"""Run small projects as the check does, and hold what the run reports and what it leaves behind."""
-
 import os
 from types import SimpleNamespace
 
@@ -35,7 +33,7 @@ def test_a_run_in_a_named_folder_names_everything_from_the_root_and_leaves_no_fi
     )
     before = _files(root)
     (tmp_path / "elsewhere").mkdir()
-    monkeypatch.chdir(tmp_path / "elsewhere")  # where Earnest itself runs must not matter
+    monkeypatch.chdir(tmp_path / "elsewhere")
 
     result = pytest_runner.run(root, [], _BINDING, "pkg")
 
@@ -163,7 +161,7 @@ def test_an_unfinished_run_is_refused_with_the_end_of_its_output(tmp_path):
     root = _project(
         tmp_path / "project",
         {
-            # Written after pytest's own report, with a byte that is no UTF-8 ahead of the part that is kept.
+            # `atexit` output follows pytest's own report.
             "conftest.py": "import atexit\nimport os\n\natexit.register(os.write, 2, b'\\xffa' + b'x' * 1000)\n",
             "test_broken.py": "def test_broken(:\n",
         },

@@ -5,7 +5,6 @@ default_install_hook_types: [pre-commit]
 # dlx'd tool, never the laptop PATH, except yamllint which pre-commit
 # expects on PATH (installed via pipx/homebrew).
 repos:
-  # Python
   - repo: local
     hooks:
       - id: ruff-format
@@ -33,7 +32,6 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
-      # keep in sync with mypy (above)
       - id: vulture
         name: vulture (packages/earnest/src)
         entry: uv run --project packages/earnest vulture --min-confidence 80 packages/earnest/src
@@ -54,7 +52,6 @@ repos:
         always_run: true
         stages: [pre-commit]
 
-  # Docs, config, shell
   - repo: local
     hooks:
       - id: markdownlint

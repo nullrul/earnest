@@ -1,5 +1,3 @@
-"""Reporter: the SARIF 2.1.0 log, with each requirement's trace level, and the summary that leads with three percentages."""
-
 import fcntl
 import json
 import os
@@ -71,10 +69,7 @@ _SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 @dataclass(frozen=True, order=True)
 class Finding:
-    """A located result: file, line, rule, the id or text it is about, and a message that names the change to make.
-
-    The observations take no part in equality or order.
-    """
+    """A located result: file, line, rule, the id or text it is about, and a message that names the change to make."""
 
     path: str
     line: int
@@ -109,12 +104,12 @@ class Comparison:
 class Run:
     """What one run adds to its log besides the findings: the layers it ran, and what they observed."""
 
-    model: str | None = None  # the judge's model id and prompt hash, when the judge layer ran
+    model: str | None = None
     prompt: str | None = None
-    observations: tuple[Mapping[str, object], ...] | None = None  # the observations of record, when the judge ran
+    observations: tuple[Mapping[str, object], ...] | None = None
     scope: str = "main"
     requirements: tuple[Mapping[str, object], ...] = ()
-    comparison: Comparison | None = None  # only with uncovered code
+    comparison: Comparison | None = None
 
 
 def percentages(levels: Mapping[str, str]) -> dict[str, int]:
@@ -127,7 +122,6 @@ def percentages(levels: Mapping[str, str]) -> dict[str, int]:
 
 
 def _counts(findings: Sequence[Finding]) -> dict[str, int]:
-    """Count the notes that tell what a result leaves open or rests on, each only when there is one."""
     names = ("pending", "equivalent", "unmutable")
     return {name: count for name in names if (count := sum(f.rule == f"earnest/{name}" for f in findings))}
 
@@ -221,14 +215,10 @@ class RecordError(Exception):
 
 @dataclass
 class Record:
-    """The assessment record: the judge's entry for each requirement, under `judge["requirements"]`, and the evidence.
-
-    `extra` holds extensions in this scope. `Record()` is the empty main record.
-    """
+    """The assessment record: the judge's entry for each requirement, under `judge["requirements"]`, and the evidence."""
 
     version: int = VERSION  # Keep the source version for the judge. Only a write upgrades the record.
     judge: dict[str, object] = field(default_factory=lambda: {"requirements": {}})
-    # each requirement's evidence entry, by id: its key and result
     evidence: dict[str, dict[str, object]] = field(default_factory=dict)
     extra: dict[str, object] = field(default_factory=dict)
     scope: str = "main"
@@ -253,13 +243,7 @@ def _require_change(scope: str) -> None:
 
 
 def canonical(obj: object) -> str:
-    """Return obj as canonical JSON, what the record file holds: sorted keys, two-space indent, ASCII, integers only.
-
-    The text ends with one newline.
-
-    Raises:
-        TypeError: obj holds a float.
-    """
+    """Return obj as canonical JSON, what the record file holds: sorted keys, two-space indent, ASCII, integers only."""
     _integers_only(obj)
     return json.dumps(obj, sort_keys=True, indent=2) + "\n"
 
@@ -283,12 +267,7 @@ def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def read_record(root: Path, scope: str = "main") -> Record:
-    """Return the active assessment under root. A missing file or scope has no history.
-
-    Raises:
-        RecordError: the file does not parse, has the wrong shape, or has a newer `version` than this release reads.
-        OSError: the file cannot be read, or `.earnest` or the record file is a symlink.
-    """
+    """Return the active assessment under root. A missing file or scope has no history."""
     if scope != "main":
         _require_change(scope)
     return _history(root).get(scope, Record(scope=scope))

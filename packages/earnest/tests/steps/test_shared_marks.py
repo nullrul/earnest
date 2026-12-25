@@ -1,5 +1,3 @@
-"""Check two requirements that share a function with real mutation runs, the offline stub and a person's marks."""
-
 from pytest_bdd import given, scenarios, then, when
 
 from tests.counts_support import FIRST, SECOND
@@ -17,7 +15,6 @@ def levels(found):
 
 
 def mark_line(repo, req):
-    """Return the line of a requirement's mark."""
     (line,) = [
         at for at, text in enumerate(read(repo, SPEC).split("\n"), 1) if text.startswith(f"**Equivalent**: {req} ")
     ]

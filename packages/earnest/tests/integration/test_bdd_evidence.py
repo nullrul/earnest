@@ -1,5 +1,3 @@
-"""Join real pytest-bdd executions to individual obligations, measured lines and mutation campaigns."""
-
 import configparser
 import json
 from shutil import copytree, ignore_patterns
@@ -96,7 +94,6 @@ def _meters(root, *, feature=OUTLINE, binding=BOUND, steps=IMPORTED):
         "tests/test_total.py",
         "from meter import total\n# [utest->shop-req-1]\ndef test_total():\n    assert total() == 7\n",
     )
-    # This passing test reaches the west branch even if its BDD example is absent.
     write(root, "tests/test_status.py", "from meter import status\n\ndef test_status():\n    assert status()\n")
 
 
@@ -150,12 +147,12 @@ def test_each_outline_row_owns_its_node_branch_and_imported_step_source(tmp_path
 
 
 def test_automatic_scenarios_bind_each_row_to_project_sources_only(tmp_path):
-    steps = """from pytest_bdd import parsers, scenarios, then
+    unregistered = """from pytest_bdd import parsers, scenarios, then
 from reading_steps import verify
 
 then(parsers.parse("the {side} reading is correct"))(verify)
 """
-    _, measured, validation = _measure(tmp_path, binding=steps + '\nscenarios("reading.feature")\n')
+    _, measured, validation = _measure(tmp_path, binding=unregistered + '\nscenarios("reading.feature")\n')
     assert not validation.blocked
     east = f"{BINDING}::test_read_a_meter[east]"
     west = f"{BINDING}::test_read_a_meter[west]"
@@ -169,8 +166,7 @@ then(parsers.parse("the {side} reading is correct"))(verify)
         (10, west, FEATURE, [STEPS, BINDING]),
     ]
 
-    # Removing only the project registration invalidates both saved rows.
-    write(tmp_path, BINDING, steps)
+    write(tmp_path, BINDING, unregistered)
     changed = evidence._KeyInputs(tmp_path, measured.index, "mutmut 3.8.0").key(owner)
     assert all(a["digest"] != b["digest"] for a, b in zip(key["bdd"], changed["bdd"], strict=True))
 

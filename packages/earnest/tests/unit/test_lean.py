@@ -1,5 +1,3 @@
-"""Check what the Lean runner tells its caller, with an in-process double."""
-
 import re
 import shutil
 import subprocess
@@ -17,8 +15,6 @@ _REPORT = b"'remaining_correct' does not depend on any axioms\n"
 
 @dataclass
 class _Lean:
-    """Answer each step as a finished build would, unless a test gives that step another answer."""
-
     root: Path
     replies: dict[str, object] = field(default_factory=dict)
     calls: list[list[str]] = field(default_factory=list)

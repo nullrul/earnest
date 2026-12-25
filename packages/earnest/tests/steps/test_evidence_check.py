@@ -1,5 +1,3 @@
-"""Steps for tests/features/evidence_check.feature: `earnest check` over seeded-change's evidence overlay."""
-
 import json
 import os
 from types import SimpleNamespace
@@ -25,9 +23,6 @@ scenarios("evidence_check.feature")
 TESTS = "tests/test_auth.py"
 
 
-# The steps that change the repository or set the model.
-
-
 @given(
     parsers.parse('the repo maintainer\'s "{name}" repository, with a test too weak for its code'),
     target_fixture="repo",
@@ -46,7 +41,7 @@ def stub_judge_evidence(monkeypatch, name):
 )
 def agent_has_run_evidence_check(repo, req):
     run = run_earnest(repo, "check")
-    assert run.returncode != 2, run.stderr  # the run happened: a tool that cannot run exits 2
+    assert run.returncode != 2, run.stderr
     assert sarif_run(run.stdout)["properties"]["traceLevels"][req] == "evidenced"
     assert record(repo).get("evidence"), "the run wrote no evidence slot"
 
@@ -54,13 +49,11 @@ def agent_has_run_evidence_check(repo, req):
 @when(parsers.parse('the coding agent edits the test of "{req}"'))
 def edit_test(repo, req):
     lines = read(repo, TESTS).split("\n")
-    tag = lines.index(f"# [utest->{req}]")
-    assert lines[tag + 2].startswith("    assert "), lines[tag + 2]  # the tag, the def, then the first assert
-    lines[tag + 2] += "  # edited"
+    def_line = lines.index(f"# [utest->{req}]") + 1
+    first_assert = def_line + 1
+    assert lines[first_assert].startswith("    assert "), lines[first_assert]
+    lines[first_assert] += "  # edited"
     write(repo, TESTS, "\n".join(lines))
-
-
-# What the log holds.
 
 
 @then(parsers.parse('the only finding at "{path}" line {line:d} is an earnest/uncovered note'))
@@ -91,8 +84,8 @@ def judged_notice(repo, run):
     measured = [part for part in parts if part["type"] == "impl"]
     assert {part["path"] for part in measured} == {"src/checkout/auth.py"}
     lines = {line for part in measured for line in range(part["first"], part["last"] + 1)}
-    # Import-time declarations can appear too. Compare the executable bodies of all six functions.
-    assert lines & {5, 10, 15, 19, 24, 28} == {15, 19}
+    bodies_of_the_six_functions = {5, 10, 15, 19, 24, 28}
+    assert lines & bodies_of_the_six_functions == {15, 19}
 
 
 @then("the only surviving mutations attributed to the notice are on lines 15 and 19")
@@ -180,9 +173,9 @@ def shared_line(files_repo, monkeypatch):
         }
     )
     imports = "from pkg.value import value"
-    # Only the second unit test catches 2 here. In test_bdd_mutations only the second BDD case catches a change.
-    pair(repo, "shop-scn-1", "Initial count works", imports=imports, assertion="assert value() > 0")
-    pair(repo, "shop-scn-2", "Default count works", imports=imports, assertion="assert value() > 0")
+    weak = "assert value() > 0"
+    pair(repo, "shop-scn-1", "Initial count works", imports=imports, assertion=weak)
+    pair(repo, "shop-scn-2", "Default count works", imports=imports, assertion=weak)
     monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
     return repo
 

@@ -1,5 +1,3 @@
-"""Exercise the copied counter command. Only the designated exit can select real Lean."""
-
 import json
 import os
 import time

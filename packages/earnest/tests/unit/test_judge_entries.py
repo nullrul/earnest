@@ -1,5 +1,3 @@
-"""Unit tests for the judge: the entry of each requirement in the record and what changed since it was written."""
-
 import json
 from copy import deepcopy
 from dataclasses import replace
@@ -58,11 +56,6 @@ def scenarios():
 
 @pytest.fixture
 def git(monkeypatch):
-    """Stand for Git as the judge reads it, and keep what it was asked.
-
-    `specs.head` gives `git.head`. `specs.items_at` gives the items that `git.files` holds for a commit and a spec path,
-    and none for a pair that it does not hold.
-    """
     seen = SimpleNamespace(head=None, files={}, heads=0, reads=[])
 
     def head(_root):
@@ -78,15 +71,13 @@ def git(monkeypatch):
     return seen
 
 
-def first(tmp_path, git, item=GREET_ITEM):
-    """Judge `shop-req-1` while HEAD holds its text, so that its entry names HEAD; return the stub and the run."""
+def judged_at_head(tmp_path, git, item=GREET_ITEM):
     git.head, git.files = HEAD, {(HEAD, SPEC): (item, PROSE_ITEM)}
     model = stub(tmp_path, {"shop-req-1": GREET})
     return model, ask(index(items=(item, PROSE_ITEM)), model, tmp_path)
 
 
 def again(tmp_path, model, slot, item=GREET_ITEM, says=False):
-    """Judge again from a slot with the item and the files as they are now; return the counting model and the run."""
     counted = Counting(model, says)
     return counted, ask(index(items=(item, PROSE_ITEM)), counted, tmp_path, slot)
 
@@ -96,7 +87,6 @@ def entry_of(slot):
 
 
 def edited_slot(run, **changes):
-    """Return a copy of the slot of a run with the entry of `shop-req-1` changed."""
     slot = deepcopy(run.slot)
     entry_of(slot).update(changes)
     return slot
@@ -120,7 +110,7 @@ def assert_full_questions(tmp_path, counted, item):
 
 
 def test_the_entry_holds_its_commit_text_model_prompt_regions_and_verdicts(tmp_path, git):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     assert run.slot == {
         "requirements": {
             "shop-req-1": {
@@ -166,7 +156,6 @@ def test_the_entry_holds_its_commit_text_model_prompt_regions_and_verdicts(tmp_p
 
 @pytest.fixture
 def version_three(tmp_path):
-    """Build the original six-field entry without relying on the current writer or its digest rules."""
     write_code(tmp_path)
     model = stub(tmp_path, {"shop-req-1": GREET})
     entry = {
@@ -250,7 +239,6 @@ def test_statement_only_prompt_forces_full_judgement_once(tmp_path, git, scenari
         migrated = judge.judge(found, LEVELS, counted, tmp_path, record)
         record = Record(version=4, judge=migrated.slot)
 
-    # Prove this exact entry would otherwise be reusable, including the recovered version 3 IDs.
     compatible = judge.judge(found, LEVELS, counted, tmp_path, record)
     assert (counted.asked, counted.changes) == ([], [])
     assert entry_of(compatible.slot)["verdicts"] == GREET
@@ -268,7 +256,7 @@ def test_statement_only_prompt_forces_full_judgement_once(tmp_path, git, scenari
 
 @pytest.mark.parametrize("key", ["scope", "schema", "scenario_ids", "prompt", "model", "regions"])
 def test_a_version_four_entry_missing_a_key_cannot_use_version_three_defaults(tmp_path, git, scenarios, key):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     slot = edited_slot(run)
     del entry_of(slot)[key]
     counted, _ = again(tmp_path, model, slot, scenarios)
@@ -286,7 +274,7 @@ def test_a_version_four_entry_missing_a_key_cannot_use_version_three_defaults(tm
 )
 @pytest.mark.parametrize("edited", [False, True], ids=["unchanged regions", "diff available"])
 def test_incompatible_history_forces_full_questions(tmp_path, git, scenarios, changes, *, edited):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     if edited:
         (tmp_path / "src/a.py").write_text(EDITED_CODE)
     counted, second = again(tmp_path, model, edited_slot(run, **changes), scenarios)
@@ -297,7 +285,7 @@ def test_incompatible_history_forces_full_questions(tmp_path, git, scenarios, ch
 
 # [utest->earnest-req-26]
 def test_exchanging_scenario_ids_requires_full_judgement_despite_a_wording_edit(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     wording = STATEMENT.replace("greet a member", "say hello to a member")
     assert wording != STATEMENT
     current = replace(scenarios, statement=wording, scenario_ids=SCENARIO_IDS[::-1])
@@ -309,7 +297,7 @@ def test_exchanging_scenario_ids_requires_full_judgement_despite_a_wording_edit(
 
 def test_rewording_a_third_scenario_cannot_hide_two_exchanged_bodies(tmp_path, git, scenarios):
     original = replace(scenarios, steps=(*scenarios.steps, ("THEN greet",)), scenario_ids=(*SCENARIO_IDS, "shop-scn-2"))
-    model, run = first(tmp_path, git, original)
+    model, run = judged_at_head(tmp_path, git, original)
     current = replace(original, steps=(*scenarios.steps[::-1], ("THEN say hello",)))
     counted, second = again(tmp_path, model, run.slot, current, says=False)
     assert (counted.asked, counted.changes) == (BOTH, [])
@@ -319,7 +307,7 @@ def test_rewording_a_third_scenario_cannot_hide_two_exchanged_bodies(tmp_path, g
 
 def test_unchanged_duplicates_cannot_hide_exchanged_scenario_bodies(tmp_path, git, scenarios):
     original = replace(scenarios, steps=scenarios.steps * 2, scenario_ids=(*SCENARIO_IDS, "shop-scn-2", "shop-scn-4"))
-    model, run = first(tmp_path, git, original)
+    model, run = judged_at_head(tmp_path, git, original)
     current = replace(original, steps=scenarios.steps[::-1] + scenarios.steps)
     counted, second = again(tmp_path, model, run.slot, current, says=False)
     assert (counted.asked, counted.changes) == (BOTH, [])
@@ -328,7 +316,7 @@ def test_unchanged_duplicates_cannot_hide_exchanged_scenario_bodies(tmp_path, gi
 
 
 def test_a_replacement_scenario_cannot_inherit_the_old_entry_extension(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     slot = edited_slot(run, review={"scenario": SCENARIO_IDS[0]})
     current = replace(scenarios, scenario_ids=("shop-scn-4", SCENARIO_IDS[1]))
     counted, second = again(tmp_path, model, slot, current)
@@ -338,7 +326,7 @@ def test_a_replacement_scenario_cannot_inherit_the_old_entry_extension(tmp_path,
 
 
 def test_rewording_and_reordering_keep_a_compatible_entry_extension(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     review = {"scenario": SCENARIO_IDS[0]}
     current = replace(scenarios, statement=REWORDED, steps=scenarios.steps[::-1], scenario_ids=SCENARIO_IDS[::-1])
     counted, second = again(tmp_path, model, edited_slot(run, review=review), current, says=False)
@@ -347,7 +335,7 @@ def test_rewording_and_reordering_keep_a_compatible_entry_extension(tmp_path, gi
 
 
 def test_reordering_scenarios_with_their_ids_keeps_the_verdicts(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     current = replace(scenarios, steps=scenarios.steps[::-1], scenario_ids=SCENARIO_IDS[::-1])
     counted, second = again(tmp_path, model, run.slot, current, says=False)
     assert counted.asked == []
@@ -370,7 +358,7 @@ def test_the_entry_keeps_the_location_the_model_gave_and_the_finding_sits_at_the
 
 @pytest.mark.parametrize("removed", [False, True], ids=["the text is the same", "only a scenario was removed"])
 def test_changed_code_asks_both_questions_with_the_changed_region_as_a_diff(tmp_path, git, scenarios, removed):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     (tmp_path / "src/a.py").write_text(EDITED_CODE)
     item = replace(scenarios, steps=(("a",),), scenario_ids=SCENARIO_IDS[:1]) if removed else scenarios
     counted, _ = again(tmp_path, model, run.slot, item)
@@ -409,7 +397,7 @@ def no_regions_list(run):
     ids=["no entry", "another prompt", "no text digest", "an entry that is no object", "regions that are no list"],
 )
 def test_no_usable_entry_asks_both_questions_in_full_and_no_change_question(tmp_path, git, slot_of):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     (tmp_path / "src/a.py").write_text(EDITED_CODE)
     counted, _ = again(tmp_path, model, slot_of(run), NEW_TEXT)
     assert (counted.asked, counted.changes) == (BOTH, [])
@@ -417,7 +405,7 @@ def test_no_usable_entry_asks_both_questions_in_full_and_no_change_question(tmp_
 
 
 def test_an_entry_of_another_model_is_no_usable_entry(tmp_path, git):
-    _, run = first(tmp_path, git)
+    _, run = judged_at_head(tmp_path, git)
     (tmp_path / "src/a.py").write_text(EDITED_CODE)
     other = stub(tmp_path, {"shop-req-1": GREET, "shop-req-4": {}})
     counted, _ = again(tmp_path, other, run.slot, NEW_TEXT)
@@ -438,7 +426,7 @@ def test_a_question_with_no_saved_verdict_is_asked_in_full_beside_one_asked_from
 
 
 def test_a_region_that_is_gone_is_sent_as_a_diff_that_removes_each_line(tmp_path, git):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     gone = {"type": "utest", "path": "tests/old.py", "first": 1, "last": 2, "text": "one\ntwo"}
     counted, _ = again(tmp_path, model, edited_slot(run, regions=[*entry_of(run.slot)["regions"], gone]))
     assert counted.asked == BOTH
@@ -447,7 +435,7 @@ def test_a_region_that_is_gone_is_sent_as_a_diff_that_removes_each_line(tmp_path
 
 
 def test_a_retagged_region_is_sent_in_full_and_its_old_tag_as_a_diff_after_it(tmp_path, git):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     old = [
         {**region, "type": "itest"} if region["type"] == "utest" else region for region in entry_of(run.slot)["regions"]
     ]
@@ -502,7 +490,7 @@ def test_a_saved_verdict_line_moves_with_its_region(tmp_path):
 def test_the_new_entry_names_head_when_it_holds_the_judged_text_else_the_old_commit_while_it_holds_it_else_none(
     tmp_path, git, *, entry, current, head, files, commit
 ):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     git.head, git.files = head, files
     _, second = again(tmp_path, model, edited_slot(run, commit=entry), current)
     assert entry_of(second.slot)["commit"] == commit
@@ -513,12 +501,12 @@ def test_a_check_reads_the_head_once_and_every_old_text_in_one_call(tmp_path, gi
     git.head, git.files = HEAD, {(HEAD, SPEC): both}
     model = stub(tmp_path, {"shop-req-1": GREET, "shop-req-2": {kind: answer(file="src/b.py") for kind in GREET}})
     run = ask(index(items=both), model, tmp_path)
-    assert (git.heads, git.reads) == (1, [[(HEAD, SPEC)]])  # HEAD for the two new entries, one pair for their file
+    assert (git.heads, git.reads) == (1, [[(HEAD, SPEC)]])
     ask(index(items=both), Counting(model), tmp_path, run.slot)
-    assert (git.heads, len(git.reads)) == (2, 1)  # nothing changed, so no old text is read
+    assert (git.heads, len(git.reads)) == (2, 1)
     edited = (NEW_TEXT, replace(both[1], statement="Members SHALL get greeted by name."))
     ask(index(items=edited), Counting(model), tmp_path, run.slot)
-    assert (git.heads, git.reads[1:]) == (3, [[(HEAD, SPEC)]])  # two changed texts, one commit and file, one read
+    assert (git.heads, git.reads[1:]) == (3, [[(HEAD, SPEC)]])
 
 
 def test_the_stub_answers_the_change_question_from_the_change_key(tmp_path):
@@ -533,21 +521,21 @@ def test_a_stub_with_no_change_key_cannot_answer_the_change_question(tmp_path):
 
 
 def test_a_judge_slot_without_requirements_asks_every_question(tmp_path, git):
-    model, _ = first(tmp_path, git)
+    model, _ = judged_at_head(tmp_path, git)
     counted, _ = again(tmp_path, model, {"cache": {"old": 1}})
     assert counted.asked == BOTH
 
 
 # [utest->earnest-req-26]
 def test_the_same_text_and_the_same_regions_ask_nothing(tmp_path, git):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     counted, second = again(tmp_path, model, run.slot)
     assert (counted.asked, counted.changes) == ([], [])
     assert (second.slot, second.observations) == (run.slot, run.observations)
 
 
 def test_only_the_test_changed_so_the_judge_gets_its_diff_once(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     (tmp_path / "tests/a.py").write_text("line 1\nnew check\nline 3\nline 4\n")
     counted, second = again(tmp_path, model, run.slot, scenarios)
     assert (counted.asked, counted.changes) == (BOTH, [])
@@ -561,7 +549,7 @@ def test_only_the_test_changed_so_the_judge_gets_its_diff_once(tmp_path, git, sc
 
 # [utest->earnest-req-27]
 def test_only_a_scenario_removed_with_the_same_code_asks_nothing_and_keeps_the_verdicts(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     item = replace(scenarios, steps=(("a",),), scenario_ids=SCENARIO_IDS[:1])
     counted, second = again(tmp_path, model, run.slot, item)
     assert (counted.asked, counted.changes) == ([], [])
@@ -616,7 +604,7 @@ def test_scenario_removal_keeps_verdicts_but_drops_the_removed_scenario_review(
 def test_removing_a_scenario_and_transferring_its_steps_to_a_survivor_requires_a_change_question(
     tmp_path, git, scenarios
 ):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     current = replace(scenarios, steps=(("a",),), scenario_ids=SCENARIO_IDS[1:])
     counted, _ = again(tmp_path, model, run.slot, current, says=True)
     assert counted.changes == [compared(scenarios, current)]
@@ -624,7 +612,7 @@ def test_removing_a_scenario_and_transferring_its_steps_to_a_survivor_requires_a
 
 
 def test_a_changed_statement_answered_no_with_the_same_code_asks_only_the_change_question(tmp_path, git):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     counted, second = again(tmp_path, model, run.slot, NEW_TEXT)
     assert counted.asked == []
     assert counted.changes == [compared(GREET_ITEM, NEW_TEXT)]
@@ -644,7 +632,7 @@ def test_a_changed_statement_answered_no_with_the_same_code_asks_only_the_change
 def test_a_scenario_edit_first_asks_about_only_the_old_and_new_text(tmp_path, git, steps, *, demand_changed):
     old = replace(GREET_ITEM, steps=(("WHEN entering", "THEN greet"),), scenario_ids=SCENARIO_IDS[:1])
     new = replace(old, steps=steps, scenario_ids=SCENARIO_IDS[: len(steps)])
-    model, run = first(tmp_path, git, old)
+    model, run = judged_at_head(tmp_path, git, old)
 
     class ChangeFirst(Counting):
         def change(self, subject, text):
@@ -687,7 +675,7 @@ def test_a_scenario_edit_first_asks_about_only_the_old_and_new_text(tmp_path, gi
 def test_a_changed_statement_with_no_old_text_is_judged_in_full_and_asks_no_change_question(
     tmp_path, git, commit, files
 ):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     (tmp_path / "src/a.py").write_text(EDITED_CODE)
     git.files = files
     counted, _ = again(tmp_path, model, edited_slot(run, commit=commit), NEW_TEXT)
@@ -696,7 +684,7 @@ def test_a_changed_statement_with_no_old_text_is_judged_in_full_and_asks_no_chan
 
 
 def test_old_steps_come_from_the_recorded_commit_even_when_head_has_the_new_steps(tmp_path, git, scenarios):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     current = replace(scenarios, steps=(("updated",), ("b",)))
     git.head = "c" * 40
     git.files[git.head, SPEC] = (current, PROSE_ITEM)
@@ -712,7 +700,7 @@ def test_old_steps_come_from_the_recorded_commit_even_when_head_has_the_new_step
 def test_a_changed_statement_answered_yes_asks_both_questions_with_every_region_in_full(
     tmp_path, git, scenarios, edited
 ):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     if edited:
         (tmp_path / "src/a.py").write_text(EDITED_CODE)
     current = replace(scenarios, statement=REWORDED)
@@ -725,7 +713,7 @@ def test_a_changed_statement_answered_yes_asks_both_questions_with_every_region_
 def test_a_changed_statement_answered_no_with_changed_code_asks_the_change_question_then_both_from_diffs(
     tmp_path, git, scenarios
 ):
-    model, run = first(tmp_path, git, scenarios)
+    model, run = judged_at_head(tmp_path, git, scenarios)
     (tmp_path / "src/a.py").write_text(EDITED_CODE)
     current = replace(scenarios, statement=REWORDED)
     counted, second = again(tmp_path, model, run.slot, current)
@@ -746,7 +734,7 @@ def test_a_changed_statement_answered_no_with_changed_code_asks_the_change_quest
     ids=["the code is the same", "the code changed"],
 )
 def test_a_region_with_no_old_text_is_sent_in_full_and_counts_as_a_change(tmp_path, git, edited, diffs):
-    model, run = first(tmp_path, git)
+    model, run = judged_at_head(tmp_path, git)
     held = [region for region in entry_of(run.slot)["regions"] if region["type"] != "utest"]
     if edited:
         (tmp_path / "src/a.py").write_text(EDITED_CODE)
@@ -952,16 +940,13 @@ def test_only_the_unusable_cli_verdict_needs_a_full_question(offline_cli, cli_hi
     elif fault == "Boolean line":
         location["line"] = True
     elif fault == "outside old":
-        # A citation inside the current region cannot justify a line outside the original.
         region["first"] += 10
         region["last"] += 10
     elif fault == "outside current":
-        # The saved span claims an extra line. Its last line cannot translate to a current line.
         region["first"] += 10
         region["last"] += 11
         location["line"] = region["last"]
     else:
-        # Line 3 remains in the saved span and its translation still lands inside the current one.
         bad_bounds = {
             "zero first": {"first": 0},
             "zero first with correct width": {"first": 0, "last": region["last"] - 1},
@@ -969,15 +954,14 @@ def test_only_the_unusable_cli_verdict_needs_a_full_question(offline_cli, cli_hi
             "inconsistent width": {"first": 2},
         }
         region.update(bad_bounds[fault])
-    # A region that Earnest could not have saved voids the whole entry, not only the verdict that cites it.
-    voided = fault in (
+    voids_whole_entry = fault in (
         "outside current",
         "zero first",
         "zero first with correct width",
         "Boolean first",
         "inconsistent width",
     )
-    asked = ("implemented", "tested") if voided else (kind,)
+    asked = ("implemented", "tested") if voids_whole_entry else (kind,)
     updated = {each: {**GREET[each], "reasoning": "checked again"} for each in asked}
     fake.configure(cli_result(updated))
     found = index(items=(scenarios, PROSE_ITEM))
@@ -1034,7 +1018,6 @@ def test_malformed_cli_history_during_a_code_edit_requires_both_questions_in_ful
     regions = entry_of(slot)["regions"]
     old = next(part for part in regions if part["path"] == "src/a.py")
     if state == "removed":
-        # Leave a valid edit alongside a malformed deletion that neither verdict cites.
         old = {**old, "path": "src/retired.py"}
         regions.append(old)
     old.update(damage)

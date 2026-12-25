@@ -1,5 +1,3 @@
-"""Verify declared artifacts independently of the worker that produced them."""
-
 import hashlib
 import os
 import re
@@ -34,7 +32,7 @@ def _portable_key(name: str) -> Path:
         or not name.isprintable()
     ):
         raise ValueError("Expected a canonical relative output path")
-    # Use canonical caseless matching for comparisons only. Validators receive the original spelling.
+    # Unicode's canonical caseless matching.
     return Path(normalize("NFD", normalize("NFD", name).casefold()))
 
 
@@ -85,7 +83,7 @@ def fingerprint(path: Path) -> str | None:
     if before is None:
         return None
     try:
-        # A concurrent replacement by a pipe must never block the deadline.
+        # Without O_NONBLOCK, opening a pipe blocks until a writer comes.
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
             if _identity(os.fstat(stream.fileno())) != before:
                 return None
@@ -108,18 +106,17 @@ def verify(folder: Path, expected: tuple[Output, ...], launch: _Launch) -> dict[
     """Check every available artifact once and keep each verdict bound to its own bytes."""
     validate_outputs(expected)
     folder = folder.absolute()
-    # A validator cannot supply a missing sibling or replace another validator's input.
-    originals = {item.path: current(folder / item.path) for item in expected}
+    identities_before_validation = {item.path: current(folder / item.path) for item in expected}
     results: dict[str, dict[str, str | None]] = {}
     for item in expected:
         path = folder / item.path
-        before = originals[item.path]
+        before = identities_before_validation[item.path]
         version = fingerprint(path) if before is not None else None
         status = "missing" if before is None else "unavailable"
         if version is not None and current(path) == before:
             status = _decision((*item.validator, str(path)), launch)
         results[item.path] = {"status": status, "version": version}
-    for name, before in originals.items():
+    for name, before in identities_before_validation.items():
         if before is not None and current(folder / name) != before:
             results[name]["status"] = "unavailable"
     return results
@@ -171,8 +168,7 @@ def _optional_skip(row: object, plan: dict[str, Any], build: str) -> bool:
     )
 
 
-def _counter_result(case: dict[str, Any], row: dict[str, Any], kind: str) -> bool | None:
-    """Return whether the case passed, or None if the row is not a complete result."""
+def _counter_passed(case: dict[str, Any], row: dict[str, Any], kind: str) -> bool | None:
     if kind == "tests":
         if row.keys() != _IDENTITY | _PHASES:
             return None
@@ -222,7 +218,7 @@ def assess_counter(
         for case in cases:
             place = {"binding": plan["binding"], "build": proof["build"], "id": case["id"], "node": case["node"]}
             current = [
-                _counter_result(case, row, kind)
+                _counter_passed(case, row, kind)
                 for row in rows
                 if isinstance(row, dict) and {key: row.get(key) for key in _IDENTITY} == place
             ]

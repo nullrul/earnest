@@ -1,5 +1,3 @@
-"""Integration: `earnest lint` over a project folder, from the spec files and the scan to the exit code."""
-
 import os
 
 import pytest

@@ -1,5 +1,3 @@
-"""Supervise real local workers, a separate atlas validator and the current check with an offline recording judge."""
-
 import json
 import re
 import sys
@@ -146,7 +144,6 @@ def _lines(path):
 
 @pytest.fixture
 def attempt(project, tmp_path, offline):
-    """Compare private worker, validator, execution and transport logs across real attempts."""
     manifest, validator = project / "manifest.json", tmp_path / "validator.py"
     records = tmp_path / "records"
     checks, tests = tmp_path / "validations", tmp_path / "executions"

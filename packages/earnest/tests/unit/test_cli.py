@@ -1,5 +1,3 @@
-"""Tests for earnest.cli: the two commands, and the exit code when a run cannot start or loses its reader."""
-
 import configparser
 import json
 import signal
@@ -38,7 +36,7 @@ def test_main_leaves_the_callers_signal_handlers_as_it_found_them(files_repo, mo
     names = [name for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
     before = [signal.getsignal(getattr(signal, name)) for name in names]
     monkeypatch.chdir(files_repo(A_SPEC))
-    assert cli.main(["lint"]) == 1  # the requirement has no code and no test
+    assert cli.main(["lint"]) == 1
     assert [signal.getsignal(getattr(signal, name)) for name in names] == before
     with pytest.raises(SystemExit):
         cli.main([])
@@ -158,22 +156,18 @@ def test_check_without_a_model_that_can_run_exits_two_with_one_line(fixture_repo
 @pytest.mark.parametrize("command", COMMANDS)
 def test_an_error_finding_exits_one(command, files_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
-    recording(monkeypatch)
-    code, out, err = run(files_repo(A_SPEC), monkeypatch, capsys, command)  # the requirement has no code and no test
+    record_and_kill_every_mutant(monkeypatch)
+    code, out, err = run(files_repo(A_SPEC), monkeypatch, capsys, command)
     assert code == 1, err
     assert {result["level"] for result in sarif_run(out)["results"]} == {"error"}
 
 
 def tree(repo):
-    """Return the bytes of each file below repo, by path."""
     return {path.relative_to(repo): path.read_bytes() for path in repo.rglob("*") if path.is_file()}
 
 
 VERDICT = {"result": "satisfied", "reasoning": "ok", "location": {"file": "src/checkout/auth.py", "line": 5}}
-CANNED = {
-    f"checkout-req-{number}": dict.fromkeys(judge.QUESTIONS, VERDICT)
-    for number in (1, 2, 3)  # rate limit, notice, log
-}
+CANNED = {f"checkout-req-{number}": dict.fromkeys(judge.QUESTIONS, VERDICT) for number in (1, 2, 3)}
 
 
 def canned_model(monkeypatch, tmp_path, canned=CANNED):
@@ -182,8 +176,7 @@ def canned_model(monkeypatch, tmp_path, canned=CANNED):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{path}")
 
 
-# Each return and its linked assertion happen to share a line number in these two files.
-CHECKOUT_LINES = {"checkout-req-1": 6, "checkout-req-2": 11, "checkout-req-3": 16}
+CHECKOUT_CODE_AND_TEST_LINES = {"checkout-req-1": 6, "checkout-req-2": 11, "checkout-req-3": 16}
 CHECKOUT_PATHS = {"implemented": "src/checkout/auth.py", "tested": "tests/test_auth.py"}
 
 
@@ -191,16 +184,16 @@ def judged_checkout(fixture_repo, monkeypatch, capsys, tmp_path):
     fake = fake_claude(tmp_path, monkeypatch)
     pairs = [
         {kind: answer(file=path, line=line, reasoning="private-reason") for kind, path in CHECKOUT_PATHS.items()}
-        for line in CHECKOUT_LINES.values()
+        for line in CHECKOUT_CODE_AND_TEST_LINES.values()
     ]
     fake.configure(*map(cli_result, pairs))
-    processes = recording(monkeypatch)
+    processes = record_and_kill_every_mutant(monkeypatch)
     monkeypatch.setenv("EARNEST_JUDGE", SELECTOR)
     repo = fixture_repo("seeded-change")
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
     fake.sdk.assert_not_called()
-    assert [call["kind"] for call in fake.calls] == ["status", "print"] * len(CHECKOUT_LINES)
+    assert [call["kind"] for call in fake.calls] == ["status", "print"] * len(CHECKOUT_CODE_AND_TEST_LINES)
     return repo, fake, processes, out
 
 
@@ -208,16 +201,16 @@ def judged_checkout(fixture_repo, monkeypatch, capsys, tmp_path):
 def test_check_shows_claude_the_project_s_code(fixture_repo, monkeypatch, capsys, tmp_path):
     repo, fake, _, out = judged_checkout(fixture_repo, monkeypatch, capsys, tmp_path)
     calls = fake.calls
-    for request, (subject, line) in zip(calls[1::2], CHECKOUT_LINES.items(), strict=True):
+    for request, (subject, line) in zip(calls[1::2], CHECKOUT_CODE_AND_TEST_LINES.items(), strict=True):
         prompt = request["stdin"]
-        assert [req for req in CHECKOUT_LINES if f"[utest->{req}]" in prompt] == [subject]
+        assert [req for req in CHECKOUT_CODE_AND_TEST_LINES if f"[utest->{req}]" in prompt] == [subject]
         for kind, path in CHECKOUT_PATHS.items():
             assert prompt.count(f"Question: {kind}\n") == 1
             assert (repo / path).read_text(encoding="utf-8").splitlines()[line - 1] in prompt
     observed = sarif_run(out)["properties"]["observations"]
     assert sorted((item["subject"], item["question"], location_cell(item["location"])) for item in observed) == [
         (subject, kind, f"{path}:{line}")
-        for subject, line in CHECKOUT_LINES.items()
+        for subject, line in CHECKOUT_CODE_AND_TEST_LINES.items()
         for kind, path in CHECKOUT_PATHS.items()
     ]
 
@@ -242,7 +235,7 @@ def test_duplicate_assessment_keys_stop_lint_and_check_before_execution(
         target = json.dumps(verdict).encode()
         broken = original.replace(target, b'{"result":"not-satisfied",' + target[1:], 1)
     assert broken != original
-    # A default decoder discards the first value, leaving apparently reusable verdicts.
+    # json.loads keeps the last value of a repeated key.
     assert json.loads(broken)["judge"] == saved["judge"]
     path.write_bytes(broken)
     previous = fake.calls
@@ -264,16 +257,15 @@ def test_duplicate_assessment_keys_stop_lint_and_check_before_execution(
 @pytest.fixture
 def unavailable_claude(tmp_path, monkeypatch):
     fake = fake_claude(tmp_path, monkeypatch)
-    # Leave only the test tools on the closed PATH.
-    fake.executable.rename(fake.home / "claude")
+    off_the_path = fake.home / "claude"
+    fake.executable.rename(off_the_path)
     return fake
 
 
 def stopped_before_login(fixture_repo, monkeypatch, capsys, fake):
-    """Measure once and stop before either judge process, mutation or assessment replacement."""
     repo = fixture_repo("seeded-change")
     before = tree(repo)
-    calls = recording(monkeypatch)
+    calls = record_and_kill_every_mutant(monkeypatch)
     for owner, name in ((evidence, "gather"), (reporter, "write_record")):
         monkeypatch.setattr(owner, name, Mock(side_effect=AssertionError(f"unexpected call to {name}")))
     monkeypatch.setenv("EARNEST_JUDGE", SELECTOR)
@@ -310,7 +302,7 @@ def test_check_rejects_nonabsolute_profile_paths_before_login(
 
 def test_check_names_its_layers_model_and_prompt_in_the_invocation(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
     code, out, _ = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
     (invocation,) = sarif_run(out)["invocations"]
     assert invocation["properties"]["layers"] == ["trace", "judge", "evidence"]
@@ -321,7 +313,7 @@ def test_check_names_its_layers_model_and_prompt_in_the_invocation(fixture_repo,
 
 
 def test_a_check_whose_only_finding_is_a_warning_exits_zero(fixture_repo, monkeypatch, capsys, tmp_path):
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
     unmet = {**VERDICT, "result": "not-satisfied"}
     canned_model(monkeypatch, tmp_path, {**CANNED, "checkout-req-1": dict.fromkeys(judge.QUESTIONS, unmet)})
     code, out, err = run(fixture_repo("seeded-change"), monkeypatch, capsys, "check")
@@ -332,7 +324,7 @@ def test_a_check_whose_only_finding_is_a_warning_exits_zero(fixture_repo, monkey
 
 def test_a_record_that_cannot_be_written_exits_two_with_empty_stdout(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
 
     def refuse(*_):
         message = "disk full"
@@ -344,8 +336,7 @@ def test_a_record_that_cannot_be_written_exits_two_with_empty_stdout(fixture_rep
     assert "disk full" in err
 
 
-def recording(monkeypatch):
-    """Run coverage and record pytest and mutmut invocations, substituting a killed result for each mutant."""
+def record_and_kill_every_mutant(monkeypatch):
     calls = []
     process = evidence._process
 
@@ -378,7 +369,6 @@ def recording(monkeypatch):
 
     monkeypatch.setattr(evidence, "_process", record)
     monkeypatch.setattr(evidence, "_mutate", mutate)
-    # This fake tool generates a mutant on every line and reports them all killed.
     monkeypatch.setattr(evidence, "_targets", lambda copy, req, files: {f: ("", mutants(copy, f, req)) for f in files})
     monkeypatch.setattr(evidence, "_tried", killed)
     monkeypatch.setattr(evidence, "_tries", tries)
@@ -389,7 +379,7 @@ def recording(monkeypatch):
 def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    calls = recording(monkeypatch)
+    calls = record_and_kill_every_mutant(monkeypatch)
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
     suite, *campaigns = calls
@@ -408,7 +398,7 @@ def test_check_runs_the_suite_and_mutmut_each_time_and_lint_runs_neither(fixture
 def test_an_incomplete_mutation_saves_nothing(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    calls = recording(monkeypatch)
+    calls = record_and_kill_every_mutant(monkeypatch)
 
     killed = evidence._tried
     monkeypatch.setattr(evidence, "_tried", lambda *args: [replace(each, code=36) for each in killed(*args)])
@@ -424,7 +414,7 @@ def test_check_raises_each_judged_requirement_with_no_surviving_mutant_to_eviden
 ):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    recording(monkeypatch)  # every mutant is killed, so nothing survives
+    record_and_kill_every_mutant(monkeypatch)
     _, linted, _ = run(repo, monkeypatch, capsys, "lint")
     levels = sarif_run(linted)["properties"]["traceLevels"]
     assert set(levels.values()) == {"traced"}
@@ -453,7 +443,6 @@ ASSESSMENT = ".earnest/assessment.json"
 
 
 def seed_evidence(repo, slot):
-    """Write a record with an `evidence` slot."""
     (repo / ".earnest").mkdir()
     data = {"version": 3, "judge": {"requirements": {}}, "evidence": slot}
     (repo / ASSESSMENT).write_text(json.dumps(data), encoding="utf-8")
@@ -463,8 +452,7 @@ def held_evidence(repo):
     return json.loads((repo / ASSESSMENT).read_text(encoding="utf-8"))["evidence"]
 
 
-# an entry of an earlier release, which named the commit it was made at
-STALE = {
+OLD_RELEASE_ENTRY = {
     "key": {"regions": "old", "tests": "old", "tool": "mutmut 0"},
     "result": "passed",
     "commit": "0" * 40,
@@ -475,9 +463,9 @@ STALE = {
 def test_an_edit_during_the_mutation_run_preserves_the_assessment(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    seed_evidence(repo, {"checkout-req-2": STALE})
+    seed_evidence(repo, {"checkout-req-2": OLD_RELEASE_ENTRY})
     before = (repo / ASSESSMENT).read_bytes()
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
     mutate = evidence._mutate
     source = repo / "src/checkout/auth.py"
     original = source.read_text(encoding="utf-8")
@@ -502,7 +490,7 @@ def test_no_mutation_target_leaves_the_requirement_judged_and_clears_old_credit(
 ):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    seed_evidence(repo, {"checkout-req-1": STALE, "checkout-req-3": STALE})
+    seed_evidence(repo, {"checkout-req-1": OLD_RELEASE_ENTRY, "checkout-req-3": OLD_RELEASE_ENTRY})
     code, out, err = run(repo, monkeypatch, capsys, "check")
     assert code == 1, err
     assert err.count("mutation testing can check nothing") == 2
@@ -528,7 +516,7 @@ def test_incomplete_mutation_work_preserves_the_assessment(
 ):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    seed_evidence(repo, {"checkout-req-1": STALE})
+    seed_evidence(repo, {"checkout-req-1": OLD_RELEASE_ENTRY})
     before = (repo / ASSESSMENT).read_bytes()
     process, mutate = evidence._process, evidence._mutate
 
@@ -542,7 +530,6 @@ def test_incomplete_mutation_work_preserves_the_assessment(
             parts = [each._replace(command=[sys.executable, "-c", "raise SystemExit(1)"]) for each in parts]
         mutate(parts, *args)
         if failure in ("partial", "wrong module"):
-            # Keep genuine kills in the disposable report. Change one association only.
             report = parts[0].copy / "mutants/src/checkout/auth.py.meta"
             data = json.loads(report.read_text(encoding="utf-8"))
             codes = data["exit_code_by_key"]
@@ -568,7 +555,7 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
 ):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    recording(monkeypatch)  # every mutant is killed, so each judged requirement passes
+    record_and_kill_every_mutant(monkeypatch)
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
     first = (repo / ASSESSMENT).read_bytes()
@@ -592,7 +579,7 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
 def test_lint_requires_the_feature_and_step_sources_from_the_measured_run(fixture_repo, monkeypatch, capsys, tmp_path):
     repo = fixture_repo("seeded-change")
     canned_model(monkeypatch, tmp_path)
-    calls = recording(monkeypatch)
+    calls = record_and_kill_every_mutant(monkeypatch)
     status, _, err = run(repo, monkeypatch, capsys, "check")
     assert status == 0, err
     calls.clear()
@@ -633,11 +620,11 @@ def test_a_failed_mandatory_test_blocks_questions_reuse_overrides_mutations_and_
 ):
     canned_model(monkeypatch, tmp_path)
     repo = lay_over(fixture_repo("seeded-change"), "seeded-change", "override")
-    elsewhere = {**STALE, "result": "failed"}
+    elsewhere = {**OLD_RELEASE_ENTRY, "result": "failed"}
     seed_evidence(repo, {"checkout-req-9": elsewhere})
-    calls = recording(monkeypatch)
+    calls = record_and_kill_every_mutant(monkeypatch)
     status, log, err = run(repo, monkeypatch, capsys, "check")
-    assert status == 1, err  # the audit requirement has no SHALL statement
+    assert status == 1, err
     observations = sarif_run(log)["properties"]["observations"]
     assert {(row["author"], row["question"]) for row in observations if row["subject"] == "checkout-req-2"} == {
         ("maintainer", "implemented"),
@@ -681,7 +668,7 @@ def test_a_failed_mandatory_test_blocks_questions_reuse_overrides_mutations_and_
 def test_a_runner_config_edit_while_reading_inputs_stops_before_judgement(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    seed_evidence(repo, {"checkout-req-1": STALE})
+    seed_evidence(repo, {"checkout-req-1": OLD_RELEASE_ENTRY})
     before = (repo / ASSESSMENT).read_bytes()
     read_record = reporter.read_record
 
@@ -703,9 +690,9 @@ def test_a_runner_config_edit_while_reading_inputs_stops_before_judgement(fixtur
 def test_a_spec_edit_after_mutation_checks_prevents_replacement(fixture_repo, monkeypatch, capsys, tmp_path):
     canned_model(monkeypatch, tmp_path)
     repo = fixture_repo("seeded-change")
-    seed_evidence(repo, {"checkout-req-1": STALE})
+    seed_evidence(repo, {"checkout-req-1": OLD_RELEASE_ENTRY})
     before = (repo / ASSESSMENT).read_bytes()
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
     entries = evidence.entries
     source = repo / REQUIREMENTS
     edited = source.read_text().replace("fifteen minutes", "ten minutes")
@@ -729,7 +716,7 @@ def test_lint_reports_the_evidence_levels_the_record_holds_and_leaves_the_slot_a
 ):
     repo = fixture_repo("seeded-change")
     canned_model(monkeypatch, tmp_path)
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
     code, _, err = run(repo, monkeypatch, capsys, "check")
     assert code == 0, err
     record = json.loads((repo / ASSESSMENT).read_text())
@@ -740,7 +727,8 @@ def test_lint_reports_the_evidence_levels_the_record_holds_and_leaves_the_slot_a
     shown = sarif_run(out)
     levels = shown["properties"]["traceLevels"]
     assert (levels["checkout-req-1"], levels["checkout-req-3"]) == ("evidenced", "traced")
-    assert shown["invocations"][0]["properties"]["layers"] == ["trace"]  # the layers it ran, not the levels it read
+    layers_that_ran = shown["invocations"][0]["properties"]["layers"]
+    assert layers_that_ran == ["trace"]
     assert err.startswith("traced 100%, judged 33%, evidenced 33%; requirements: 3\n")
     assert held_evidence(repo) == {"checkout-req-1": entry}
 
@@ -755,7 +743,7 @@ def test_lint_credits_only_compatible_version_four_history_even_when_evidence_ke
 ):
     repo = fixture_repo("seeded-change")
     canned_model(monkeypatch, tmp_path)
-    recording(monkeypatch)
+    record_and_kill_every_mutant(monkeypatch)
     status, log, err = run(repo, monkeypatch, capsys, "check")
     assert status == 0, err
     assert sarif_run(log)["properties"]["traceLevels"] == dict.fromkeys(CANNED, "evidenced")
@@ -872,7 +860,7 @@ def test_lint_needs_no_model_and_writes_no_file(fixture_repo, monkeypatch, capsy
     repo = fixture_repo("seeded-change")
     if with_record:
         lay_over(repo, "seeded-change", "override")
-        seed_evidence(repo, {"checkout-req-1": STALE})
+        seed_evidence(repo, {"checkout-req-1": OLD_RELEASE_ENTRY})
     before = tree(repo)
     forbid_lint_side_effects(monkeypatch)
     code, out, err = run(repo, monkeypatch, capsys, "lint")
@@ -973,7 +961,7 @@ def test_check_runs_the_layers_in_order_and_reports_their_findings_together(fixt
         ("earnest/no-statement", "error"),
         ("earnest/judge-not-satisfied", "warning"),
         ("earnest/evidence-failed", "error"),
-        ("earnest/uncovered", "note"),  # clear_failures, which no test calls
+        ("earnest/uncovered", "note"),
     }
     assert ("src/checkout/auth.py", 19) in [
         located(f) for f in shown["results"] if f["ruleId"] == "earnest/evidence-failed"

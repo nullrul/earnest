@@ -1,5 +1,3 @@
-"""`scripts/guard.py`, which keeps the listed requirements passing in CI without a judge."""
-
 import re
 import runpy
 import subprocess
@@ -20,8 +18,6 @@ CODE = "def count(n):\n    return n + 1\n\n\ndef other(n):\n    return n + 1\n"
 
 @pytest.fixture
 def guard(monkeypatch, capsys, tmp_path_factory):
-    """Run one step of the script in a project, and return its exit code and both outputs."""
-
     def run(root, *args, lines=None):
         monkeypatch.chdir(root)
         monkeypatch.delenv("EARNEST_JUDGE", raising=False)
@@ -51,7 +47,6 @@ def guard(monkeypatch, capsys, tmp_path_factory):
 
 @pytest.fixture
 def project(files_repo):
-    """Make a project of two requirements. Both run `count`, and only the second one also runs `other`."""
 
     def make(first=HALF, second=EXACT, *, listed=(FIRST, SECOND), code=CODE):
         cases = [("One", "One SHALL be.", first, first), ("Two", "Two SHALL be.", f"{second}; {OTHER}", OTHER)]
@@ -63,7 +58,6 @@ def project(files_repo):
 
 
 def all_steps(guard, root):
-    """Plan with one line to a shard, run every shard and return the verdict."""
     plan, results = guard.work / "plan.pkl", guard.work / "results"
     code, out, err = guard(root, "plan", plan, lines=1)
     if code:

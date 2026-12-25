@@ -1,5 +1,3 @@
-"""`scripts/idle_links.py`, which fails CI on a linked test that runs no implementation code."""
-
 import runpy
 import sys
 
@@ -55,8 +53,6 @@ class TestBuilt:
 
 @pytest.fixture
 def listed(tmp_path, monkeypatch, capsys):
-    """Run the script on a project whose coverage data holds the given test contexts for one line."""
-
     def run(*contexts, tests=TESTS):
         write(tmp_path, "openspec/specs/orders/spec.md", SPEC)
         write(tmp_path, "tests/test_count.py", tests)
@@ -95,7 +91,8 @@ def test_data_without_test_contexts_is_an_error(listed):
 
 
 def test_it_lists_a_linked_test_that_pytest_does_not_collect(listed, monkeypatch):
-    monkeypatch.setenv("PYTEST_ADDOPTS", "-v")  # which must not change what the script reads
+    callers_addopts = "-v"
+    monkeypatch.setenv("PYTEST_ADDOPTS", callers_addopts)
     cases = ("test_runs_code", "test_each_case[1]", "test_each_case[2]")
     ran = (f"tests/test_count.py::{name}|run" for name in cases)
     code, out, _ = listed(*ran, tests=TESTS + UNCOLLECTED)

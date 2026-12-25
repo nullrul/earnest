@@ -1,5 +1,3 @@
-"""What a check or lint reports and keeps around the mutation campaigns, outcomes, findings and keys."""
-
 import os
 import subprocess
 import sys
@@ -54,7 +52,7 @@ from tests.unit.test_mutation_run import held, tries
 from tests.unit.test_mutation_run import mutant as numbered
 
 
-__all__ = ["jest_project", "node", "outline", "project"]  # fixtures of the other modules
+__all__ = ["jest_project", "node", "outline", "project"]
 
 LINES = "src/pkg/lines.py"
 
@@ -163,7 +161,6 @@ def test_a_survivor_leaves_own_detection_open_unless_a_mark_names_it(files_repo,
 
 
 def ran(node_run, nodes):
-    """Return the columns of the changes that ran with only cases of nodes."""
     return [
         request["mutation"]["column"]
         for request in node_run.requests
@@ -181,7 +178,6 @@ COLUMNS = [
 
 
 def three_changes(root, fake, survives):
-    """Give both owners the same three changes on one line. survives says which ones their cases miss."""
     write(root, JEST_SIGN, SOURCE.replace("value < 0", TEXT))
     sites = [
         {**CHANGE, "operator": operator, "column": column}
@@ -250,11 +246,11 @@ def test_a_search_for_an_own_catch_that_ends_early_without_one_saves_nothing(jes
     three_changes(jest_project, node, lambda name, *_: name in SECOND_OWNER)
     campaign = jest_runner.campaign
 
-    def short(*args, **options):
+    def without_first_search_catch(*args, **options):
         found = campaign(*args, **options)
-        return found[:-1] if options["first"] else found  # only the search stops at a first catch
+        return found[:-1] if options["first"] else found
 
-    monkeypatch.setattr(jest_runner, "campaign", short)
+    monkeypatch.setattr(jest_runner, "campaign", without_first_search_catch)
     run = invoke(jest_project, capsys, "check")
     assert run.code == 2, run.err
     assert f"jest: the changes for {JEST_REST} do not match" in run.err
@@ -290,7 +286,6 @@ def test_a_detection_with_a_non_ascii_name_is_proven_under_an_ascii_locale(tmp_p
     )
     env = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
     env["PYTHONPATH"] = os.pathsep.join(sys.path)
-    # In this process too: `earnest check` counts no line that only a child process runs.
     assert evidence._proven([evidence.Mutant("a.py", 1, name, 1, "shop-req-1")], observer)[0].code == 1
     done = subprocess.run(
         [sys.executable, "-c", script, str(observer)], env=env, capture_output=True, text=True, check=True, timeout=60
@@ -307,7 +302,6 @@ def test_a_result_that_is_no_whole_number_is_unreadable():
 
 
 def binding_key(root, index, *nodes):
-    """Return the detection key of the requirement when its scenario ran as nodes."""
     source = evidence._KeyInputs(root, replace(index, bdd_nodes=nodes), "mutmut 3.8.0")
     return source.key(index.defined[REQ.key])
 
@@ -329,9 +323,9 @@ def test_a_scenario_without_one_usable_binding_gets_no_key_and_says_why(tmp_path
     spec.write_text(spec.read_text() + "#### Scenario: One item\n`shop-scn-2`\n- **WHEN** one\n- **THEN** one\n")
     index = build_index(specs.read(tmp_path), adapters.scan(tmp_path))
     with pytest.raises(evidence.EvidenceError, match="missing or incompatible BDD binding"):
-        binding_key(tmp_path, index, BOUND)  # one scenario is paired with no feature
+        binding_key(tmp_path, index, BOUND)
     with pytest.raises(evidence.EvidenceError, match="missing or incompatible BDD binding"):
-        binding_key(tmp_path, project, replace(BOUND, node=f"{BINDING}::"))  # a file without a case
+        binding_key(tmp_path, project, replace(BOUND, node=f"{BINDING}::"))
 
 
 # [utest->earnest-req-127]
@@ -365,7 +359,7 @@ def test_a_results_folder_in_the_copy_of_the_test_folder_is_gone_before_the_muta
 
     def keep_results(root, copy, scope):
         copy_project(root, copy, scope)
-        write(copy, "app/mutants/src/pkg/core.py.meta", "{}")  # as a `Mutants/` does on a disk that ignores case
+        write(copy, "app/mutants/src/pkg/core.py.meta", "{}")  # a `Mutants/` is this folder on a disk that ignores case
         return copy
 
     def look(tree, owners, selection):
@@ -381,7 +375,6 @@ def test_a_results_folder_in_the_copy_of_the_test_folder_is_gone_before_the_muta
 
 
 def recorded_keys(repo, scope="main", parts=()):
-    """Ask lint for the key of the first requirement, whose saved entry names these parts as its measured code."""
     index = replace(build_index(specs.read(repo), adapters.scan(repo)), scope=scope)
     entry = {
         "prompt": judge.PROMPT_HASH,

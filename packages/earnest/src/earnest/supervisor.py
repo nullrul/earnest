@@ -1,5 +1,3 @@
-"""Bind a single local attempt to a deadline, independently checked files and a current Earnest check."""
-
 from __future__ import annotations
 
 import json
@@ -103,7 +101,6 @@ def _validate(job: Attempt) -> None:
 
 
 def _validate_launch(job: Attempt) -> None:
-    """Check what a caller supplies to every kind of attempt."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
         raise ValueError("Expected a finite absolute deadline")
     if not outputs.runnable(job.command):
@@ -127,7 +124,6 @@ def _inputs(job: Attempt) -> dict[str, str | None]:
 
 
 def _assessment(project: Path) -> str | None:
-    """Return the version of the saved assessment: None without one, and an empty text if it cannot be read safely."""
     path = project / reporter.RECORD
     if version := outputs.fingerprint(path):
         return version
@@ -135,13 +131,12 @@ def _assessment(project: Path) -> str | None:
         path.lstat()
     except (FileNotFoundError, NotADirectoryError):
         return None
-    except OSError:  # it may be there
+    except OSError:
         return ""
     return ""
 
 
-def _launch_assessment(project: Path) -> tuple[str | None, bytes | None]:
-    """Return the version at launch with the bytes that it names, which a tampering worker's edit is replaced with."""
+def _assessment_snapshot(project: Path) -> tuple[str | None, bytes | None]:
     version = _assessment(project)
     if not version:
         return version, None
@@ -150,8 +145,7 @@ def _launch_assessment(project: Path) -> tuple[str | None, bytes | None]:
 
 
 def _protect_assessment(plan: _Plan, observed: _Observed) -> None:
-    """Stop an attempt that changed the saved assessment and put the old one back, since a later check would trust it."""
-    observed.stops.append(_NOT_RESTORED)  # an interrupt from here on leaves this warning
+    observed.stops.append(_NOT_RESTORED)
     if _assessment(plan.project) != plan.assessment:
         observed.stops.insert(-1, _ASSESSMENT_CHANGED)
         try:
@@ -170,7 +164,7 @@ def _restore_assessment(plan: _Plan) -> None:
     if plan.saved is not None:
         folder.mkdir(exist_ok=True)
     if folder.exists():
-        folder.chmod(folder.stat().st_mode | stat.S_IRWXU)  # the worker may have locked the folder
+        folder.chmod(folder.stat().st_mode | stat.S_IRWXU)
     if plan.saved is None:
         path.unlink(missing_ok=True)
     else:
@@ -188,7 +182,7 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
     run.mkdir(exist_ok=True)
     folder.mkdir()
     (folder / "out").mkdir()
-    plan = _Plan(job, project, change, folder, end, expected, _inputs(job), *_launch_assessment(project))
+    plan = _Plan(job, project, change, folder, end, expected, _inputs(job), *_assessment_snapshot(project))
     _publish(
         folder / "plan.json",
         {
@@ -205,21 +199,19 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
 
 
 def _stop(child: subprocess.Popen[bytes]) -> None:
-    # Every member gets the grace, not the leader alone: a check behind a shell must still end its runner, which has a
-    # session of its own that the kill below cannot reach. The group's ID stays taken while it has a member, so signal 0
-    # finds the ones that a reaped leader left. A zombie that nobody reaps counts too, for no longer than the grace.
+    # A group's ID stays taken while it has a member, so signal 0 finds those that a reaped leader left, zombies too.
     # macOS refuses with EPERM when only zombies are left.
     refused = (ProcessLookupError, PermissionError)
-    end = time.monotonic() + 2
+    grace_ends = time.monotonic() + 2
     try:
         with suppress(*refused):
             os.killpg(child.pid, signal.SIGTERM)
             with suppress(subprocess.TimeoutExpired):
                 child.communicate(timeout=2)
-            while time.monotonic() < end:
+            while time.monotonic() < grace_ends:
                 os.killpg(child.pid, 0)
                 time.sleep(0.02)
-    finally:  # also after a second interrupt: a member that ignores SIGTERM can outlive the leader
+    finally:
         with suppress(*refused):
             os.killpg(child.pid, signal.SIGKILL)
     child.wait()
@@ -233,7 +225,6 @@ def _run(
     env: dict[str, str] | None = None,
     stdout: int = subprocess.PIPE,
 ) -> tuple[int | None, bytes]:
-    """Run argv until the deadline, by default in the output folder and with nothing of the caller's environment."""
     if plan.remaining() <= 0:
         return None, b""
     try:
@@ -260,7 +251,6 @@ def _run(
 
 
 def _matches(check: _Check, plan: _Plan, code: int) -> bool:
-    # Require the child's exact wire format before keeping any facts in the receipt.
     schema: dict[str, type] = {
         "correlation": str,
         "plan": dict,
@@ -378,7 +368,6 @@ def _changed(plan: _Plan, observed: _Observed) -> bool:
         current = None
     if current != plan.expected:
         observed.stops.append("Project inputs or obligations changed")
-    # The scan itself can outlast the versions that the validators inspected.
     if _inputs(plan.job) != plan.inputs:
         observed.stops.append("Declared validator inputs changed")
     for name, result in observed.files.items():
@@ -396,7 +385,6 @@ def _inspect(plan: _Plan, observed: _Observed) -> None:
     try:
         observed.files = outputs.verify(plan.folder / "out", plan.job.outputs, validate)
     finally:
-        # The check trusts the saved answers, and the input version leaves them out. Later the check itself replaces them.
         _protect_assessment(plan, observed)
     if observed.stops:
         return
@@ -420,7 +408,7 @@ def _execute(plan: _Plan, observed: _Observed) -> None:
     if None in plan.inputs.values():
         observed.gaps.append("Declared validator input unavailable")
         return
-    if plan.assessment == "":  # without a version and a copy, nothing would show or undo an edit
+    if plan.assessment == "":
         observed.stops.append(_ASSESSMENT_CHANGED)
         return
     try:
@@ -463,7 +451,7 @@ def _decide(plan: _Plan, observed: _Observed) -> Completion:
 
 
 def _interruptible(work: Callable[[], None], stops: list[str]) -> None:
-    """Run work, and note a stop when an interrupt or a signal ends it. No decorator: mutmut would skip this function."""
+    """No decorator here: mutmut skips a decorated function."""
     signals = (signal.SIGTERM, signal.SIGHUP) if current_thread() is main_thread() else ()
     changed = [sig for sig in signals if signal.getsignal(sig) is signal.SIG_DFL]
     for sig in changed:
@@ -500,7 +488,7 @@ def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
     schema: dict[str, type] = {"binding": str, "proof": dict, section: dict, "reasons": list}
     try:
         reply: _Check = json.loads(data, object_pairs_hook=reporter.unique)
-        encode(reply)  # a receipt repeats the reply, and Python parses deeper nesting than it can write
+        encode(reply)  # Python can parse deeper JSON nesting than it can write
     except (ValueError, RecursionError):
         return None
     if (
@@ -514,14 +502,12 @@ def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
 
 @dataclass
 class _CounterAttempt:
-    """Keep the plan and the independent checker observations outside the generator's output directory."""
-
     folder: Path
     job: Attempt
     end: float
     plan: _Check
     plan_version: str | None
-    approved: str | None  # the only validation that the frozen review allows for the planned contract
+    approved_validation: str | None
     validation: _Check = field(default_factory=lambda: {"status": "unavailable"})
     proof: _Check = field(default_factory=lambda: {"status": "unavailable"})
     behavior: _Check = field(default_factory=lambda: {"status": "incomplete", "tests": [], "calls": [], "exit": None})
@@ -572,7 +558,7 @@ class _CounterAttempt:
         if validation.get("status") != "verified" or not _versioned(validation, {"fingerprint"}):
             self.reasons.append("Invalid contract validation metadata")
             return False
-        if validation["fingerprint"] != self.approved:
+        if validation["fingerprint"] != self.approved_validation:
             self.reasons.append("The contract has no matching validation and review")
             return False
         self.validation = validation
@@ -628,7 +614,6 @@ class _CounterAttempt:
         if version is not None:
             self.check((*self.job.outputs[0].validator, str(artifact)))
         replaced = outputs.current(artifact) != before
-        # A decision on the checked file says nothing about another one in its place, even with the same text.
         if version != self.proof["source"] or (replaced and self.decision() != "unavailable"):
             self.stops.append("Changed or unavailable proof artifact")
 
@@ -694,7 +679,6 @@ def supervise_counter(  # noqa: PLR0913
         paths if candidate is None else (*paths, candidate),
         (proof,),
     )
-    # The names and the one output are fixed above, and only the command can spoil its checker's arguments.
     _validate_launch(job)
     end = time.monotonic() + (deadline - time.time())
     folder.mkdir()
@@ -715,8 +699,8 @@ def supervise_counter(  # noqa: PLR0913
         "candidateDigest": outputs.fingerprint(candidate) if candidate is not None else None,
     }
     plan["binding"] = digest(json.dumps(plan, sort_keys=True).encode())
-    approved = lean.approved(inputs["review"], plan["versions"])  # before the generator can reach the record
+    approved_before_generation = lean.approved(inputs["review"], plan["versions"])
     _publish(plan_path, plan)
-    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path), approved)
+    attempt = _CounterAttempt(folder, job, end, plan, outputs.fingerprint(plan_path), approved_before_generation)
     _interruptible(attempt.execute, attempt.stops)
     return attempt.finish()

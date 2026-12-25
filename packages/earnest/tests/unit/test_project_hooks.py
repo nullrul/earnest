@@ -1,5 +1,3 @@
-"""Tell a pytest hook of the project from one of an installed plugin."""
-
 import json
 from importlib.util import module_from_spec, spec_from_file_location
 
@@ -11,7 +9,6 @@ from tests.sarif import write, write_all
 
 _BINDING = "sha256:" + "a" * 64
 _HOOK = "def pytest_runtest_call(item):\n    pass\n"
-# Each way to bring a hook that runs during a test into the run, as the files it needs.
 _OWN = {
     "nested conftest": {"tests/sub/conftest.py": _HOOK, "tests/sub/test_b.py": "def test_b():\n    pass\n"},
     "project plugin": {"conftest.py": 'pytest_plugins = ["plug"]\n', "plug.py": _HOOK},
@@ -60,8 +57,7 @@ def _late(change):
     )
 
 
-# Each way for a project to clear or redirect what the observer was told, then bring its hook.
-_HIDDEN = {
+_WAYS_TO_HIDE_A_HOOK = {
     "report redirected": ({"conftest.py": f"import os\n\n{_REDIRECT_HOOKS}\n\n{_HOOK}"}, "conftest.py"),
     "environment replaced": ({"conftest.py": f"import os\n\n{_REPLACE}\n\n{_HOOK}"}, "conftest.py"),
     "root redirected": (
@@ -81,7 +77,7 @@ _HIDDEN = {
 
 
 # [utest->earnest-req-71]
-@pytest.mark.parametrize(("files", "named"), _HIDDEN.values(), ids=_HIDDEN)
+@pytest.mark.parametrize(("files", "named"), _WAYS_TO_HIDE_A_HOOK.values(), ids=_WAYS_TO_HIDE_A_HOOK)
 def test_a_project_that_clears_or_redirects_the_environment_cannot_hide_its_hook(tmp_path, files, named):
     with pytest.raises(evidence.EvidenceError, match=rf"can earn credit .*: pytest_runtest_\w+ in {named}\. Move"):
         _run(tmp_path, files)
@@ -119,7 +115,7 @@ def test_the_folder_and_the_name_of_a_hook_decide(tmp_path, monkeypatch, folder,
     report = tmp_path / "hooks.jsonl"
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(tmp_path / "project"))
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
-    report.touch()  # as `pytest_runner` makes it before the run
+    report.touch()
     spec = spec_from_file_location("plug", file)
     plugin = module_from_spec(spec)
     spec.loader.exec_module(plugin)

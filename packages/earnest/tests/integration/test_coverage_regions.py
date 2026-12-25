@@ -114,7 +114,6 @@ def test_generated_code_supplies_no_credit_alone_or_beside_production_code(files
 
 
 def test_parameterized_and_shared_lines_belong_to_each_tagged_requirement(tmp_path, monkeypatch):
-    # Preserve the project's test selection while isolating coverage from its own and the parent's options.
     monkeypatch.setenv("PYTEST_ADDOPTS", "--unknown-option")
     monkeypatch.setenv("COVERAGE_RCFILE", "bad-file")
     (tmp_path / "pytest.ini").write_text(
@@ -244,7 +243,6 @@ def test_custom_pytest_collection_keeps_adjacent_application_code(tmp_path, sour
     (tmp_path / "pytest.ini").write_text(
         f"[pytest]\ntestpaths={testpaths}\npython_files=verify_*.py\npythonpath={source}\n"
     )
-    # Outside test/ and tests/, a helper and a production module can share any filename. Only the collected file is excluded.
     (folder / "test_product.py").write_text("def total():\n    return 99\n")
     (folder / "helper.py").write_text("def expected():\n    return 99\n")
     (folder / "verify_calc.py").write_text(
