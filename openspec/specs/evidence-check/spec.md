@@ -769,16 +769,21 @@ this rule.
 
 `earnest-req-72`
 
-`earnest check` SHALL count a mutation as detected only when a linked test reports a failed setup, call or teardown in
-its run. A run that ends with exit 1 without one SHALL stop the check with exit 2 and name the mutant and its line. The
-same tests in the same order SHALL also pass on the unchanged Python code right before their first mutation and right
-after their last, with no other test between. Else the check SHALL exit 2 and name the test. No setting SHALL change it.
+`earnest check` SHALL count a mutation as detected only if a linked test reports a failed setup, call or teardown in a
+run whose tests pass on unchanged Python code, in the same order, right before their first and after their last
+mutation, with nothing between. For a requirement's tests, a failed pass SHALL exit 2 naming the test, and exit 1
+without a failed test SHALL exit 2 naming the mutant and line. A test found by search SHALL count nothing when its pass
+fails. No setting SHALL change it.
 
 **Chosen behaviour**: both are incomplete runs, not survivors, because nothing shows what the tests say about a mutation.
 
-**Reason**: a mutation run starts only the tests of one requirement that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
+**Reason**: a run that counts starts only one test, or the tests of one requirement that reach a change, the fastest first. A test that needs another one, or that a failed run disturbs, then fails for every mutation, whatever it checks.
+
+**Chosen behaviour**: a search first runs all linked tests that reach a change at once, without passes on the unchanged code, so it counts nothing. The test that failed then runs alone. The tests of one requirement after the other run instead when it does not pass alone on the unchanged code before or after its mutations, when it detects nothing alone, or when the search ends without a failed test. So such a test stops the check only if the tests of a requirement do not pass either.
 
 **Chosen behaviour**: after a single mutation the last pass runs twice, because a test that fails every second time would pass once. Each worker counts its own mutations.
+
+**Limit**: a search has no pass after it, so state that it leaves behind can make a later pass fail, and the check exits 2 although the same tests pass without it.
 
 **Limit**: a failure can still count as a detection when it comes from time or chance, or from something that workers share outside their copies. So can that of a test that fails for as many runs in a row as its set has mutations in a worker and then recovers, or that trips over what a real detection left, if this is gone before the last pass.
 
@@ -985,10 +990,15 @@ raise a warning, and under `filterwarnings = error` the run then ends with exit 
 
 `earnest check` SHALL count a mutant in a requirement's measured code as detected when a linked test of any requirement
 detects it. A linked test is a tagged test or a matched BDD case. No other test SHALL count. A mutant that every linked
-test misses SHALL be an error for each requirement that measures it. Earnest SHALL try a mutant with the linked tests of
-one requirement at a time.
+test misses SHALL be an error for each requirement that measures it. Only a run of tests of one requirement SHALL count a
+detection. One run of all linked tests that reach a mutant MAY come first, to pick the test to run alone, or to show that
+the mutant survives.
 
 **Decision**: the repo maintainer chose this rule, so that code which many requirements run needs one exact test, not one for each requirement.
+
+**Reason**: one run of all tests up to the first failure takes far less time than one run for each requirement after the other.
+
+**Limit**: a mutant that survives the first run counts as surviving, also when a test would detect it apart from the others, for example because an earlier test left state behind. This can fail a requirement, never pass one.
 
 #### Scenario: A mutant that no linked test detects fails each requirement that measures it
 

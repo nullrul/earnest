@@ -8,7 +8,7 @@ import pytest
 from mutmut.utils.format_utils import get_mutant_name, mangled_name_from_mutant_name
 
 from earnest import mutmut_runner
-from tests.unit.test_mutation_run import REQ, SECONDS, Mutmut, linked, log, prepared, tried
+from tests.unit.test_mutation_run import ONE_TEST, REQ, SECONDS, Mutmut, linked, log, prepared, tried
 
 
 FUNCTION = "tests/test_a.py::test_x"
@@ -57,7 +57,7 @@ def test_the_whole_name_of_a_test_that_does_not_pass_is_given(tmp_path, monkeypa
     with monkeypatch.context() as locale:  # as in a locale whose encoding is not UTF-8
         locale.setattr(io, "text_encoding", lambda encoding, *_: encoding or "ascii")
         with pytest.raises(SystemExit) as caught:
-            tried(tmp_path, [1], tool=tool)
+            tried(tmp_path, [1], tests=ONE_TEST, tool=tool)
     assert str(caught.value) == (
         f"{culprit} does not pass on the unchanged code (exit 1) before their first mutant, with the tests and the order"
         " of a mutation run, so a failure there detects nothing. mutmut runs only the tests that reach the changed"

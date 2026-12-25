@@ -1,6 +1,7 @@
 """Call the hooks of `mutmut_observer` in this process, and read what they leave for Earnest."""
 
 import io
+import json
 import os
 from types import SimpleNamespace
 
@@ -38,14 +39,17 @@ def _killed(key):
 
 
 # [utest->earnest-req-72]
+# [utest->earnest-req-127]
 def test_a_failed_test_proves_the_mutant_of_its_run(plugin):
     plugin.environ["MUTANT_UNDER_TEST"] = MUTANT
     mutmut_observer.pytest_addoption()
     plugin.environ.clear()  # a test may replace os.environ
     _report("test_a.py::test_a", failed=False)
     assert not (plugin.folder / "failures").exists()
-    _report("test_a.py::test_a", failed=True)
+    _report("test_a.py::test_a[two words]", failed=True)
     mutmut_observer.pytest_sessionfinish(0)
+    (row,) = (plugin.folder / "failed_tests").read_text(encoding="utf-8").splitlines()
+    assert json.loads(row) == [MUTANT, "test_a.py::test_a[two words]"]  # for a search, which then runs it alone
     other = _killed("shop.x_add__mutmut_2")
     proven, unproven = evidence._proven([_killed(MUTANT), other], plugin.folder)
     assert proven.code == 1
@@ -61,6 +65,7 @@ def test_a_failed_test_without_a_mutant_is_named(plugin):
     mutmut_observer.pytest_sessionfinish(1)
     rows = (plugin.folder / "failures").read_text(encoding="utf-8").splitlines()
     assert rows == [f"{NAME} test_a.py::test_a", f"{NAME} test_a.py::test_b"]
+    assert not (plugin.folder / "failed_tests").exists()
     assert not (plugin.folder / "unchanged").exists()
 
 
