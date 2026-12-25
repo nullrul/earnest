@@ -2138,7 +2138,7 @@ class _KeyInputs:
         return {**key, "equivalents": rows} if rows else key
 
 
-def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int | None) -> list[Region]:
+def _recorded_code(source: _KeyInputs, item: Item, entry: object, version: int) -> list[Region]:
     """Read the last check's measured locations, treating a missing or unsafe location as stale."""
     if (
         not isinstance(entry, dict)
@@ -2162,12 +2162,11 @@ def keys(
     held: Mapping[str, Any],
     *,
     recorded: Mapping[str, Any],
-    version: int | None = None,
+    version: int,
 ) -> dict[str, dict[str, object]]:
     """Rehash current files at the measured locations of the saved evidence, for lint.
 
-    recorded is the judge's slot, and only a raw version 3 slot can omit the record version. A recorded mark stands
-    while its mark and answer do.
+    recorded is the judge's slot, and version the record's. A recorded mark stands while its mark and answer do.
     """
     if not held:
         return {}

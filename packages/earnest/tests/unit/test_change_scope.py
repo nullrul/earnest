@@ -205,10 +205,9 @@ def test_lint_requires_the_active_scope_on_both_history_slots(previews):
             levels = evidence.evidenced(structural.traced(found), history, keys)
             assert levels[REQ] == ("evidenced" if scope == FIRST and key == fresh[REQ]["key"] else "traced")
     legacy = {key: value for key, value in entry.items() if key not in {"scope", "schema", "scenario_ids"}}
-    for version in (None, 3):
-        assert judge.compatible(legacy, version, current, "main")
-        assert not judge.compatible(legacy, version, current, FIRST)
-        assert evidence.keys(previews, found, held, recorded={"requirements": {REQ: legacy}}, version=version) == {}
+    assert judge.compatible(legacy, 3, current, "main")
+    assert not judge.compatible(legacy, 3, current, FIRST)
+    assert evidence.keys(previews, found, held, recorded={"requirements": {REQ: legacy}}, version=3) == {}
 
 
 # [utest->earnest-req-42]

@@ -531,12 +531,13 @@ def test_lint_drops_a_result_whose_test_was_deleted_under_it(files_repo, monkeyp
     repo = files_repo(EVIDENCE)
     index = scanned(repo)
     region = {"type": "impl", "path": CORE, "first": 3, "last": 3, "text": "    return 1"}
-    recorded = {"requirements": {REQ: {"prompt": judge.PROMPT_HASH, "regions": [region]}}}
+    entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "regions": [region]}
+    recorded = {"requirements": {REQ: entry}}
     monkeypatch.setattr(evidence, "tool", lambda: TOOL)
     held = {REQ: {"result": "passed", "key": {"pool": {"files": []}}}}
-    assert set(evidence.keys(repo, index, held, recorded=recorded)) == {REQ}
+    assert set(evidence.keys(repo, index, held, recorded=recorded, version=3)) == {REQ}
     (repo / "tests/test_core.py").unlink()
-    assert evidence.keys(repo, index, held, recorded=recorded) == {}
+    assert evidence.keys(repo, index, held, recorded=recorded, version=3) == {}
 
 
 # [utest->earnest-req-5]

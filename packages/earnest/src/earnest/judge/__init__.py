@@ -506,20 +506,12 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     return Judgement(found, observations, levels, {"requirements": requirements})
 
 
-def compatible(entry: Mapping[str, object], version: int | None, item: Item, scope: str) -> bool:
-    """Check protocol fields for the active scope. Implicit legacy keys only describe main."""
+def compatible(entry: Mapping[str, object], version: int, item: Item, scope: str) -> bool:
+    """Check protocol fields for the active scope. A version 3 record only describes main."""
     if not identified(item) or entry.get("prompt") != PROMPT_HASH:
         return False
     model = entry.get("model")
     stub = isinstance(model, str) and model.startswith("stub:")
-    if version is None:
-        # A raw legacy measurement can omit its model. It never supplies live verdicts.
-        return (
-            scope == "main"
-            and ("model" not in entry or stub)
-            and SCHEMA_HASH == _LEGACY_SCHEMA
-            and entry.keys().isdisjoint({"scope", "schema", "scenario_ids"})
-        )
     if version == _LEGACY_VERSION:
         return (
             scope == "main"

@@ -310,7 +310,7 @@ FOURTH = saved(model=SELECTOR, scope="main", schema=judge.CLI_SCHEMA_HASH, scena
 
 
 # [utest->earnest-req-34]
-@pytest.mark.parametrize(("entry", "version"), [(saved(), None), (RAW, None), (RAW, 3), (THIRD, 3), (FOURTH, VERSION)])
+@pytest.mark.parametrize(("entry", "version"), [(RAW, 3), (THIRD, 3), (FOURTH, VERSION)])
 def test_history_of_a_known_protocol_is_compatible(entry, version):
     assert judge.compatible(entry, version, TWO, "main")
 
@@ -319,10 +319,7 @@ def test_history_of_a_known_protocol_is_compatible(entry, version):
 @pytest.mark.parametrize(
     ("entry", "version"),
     [
-        pytest.param(saved(model=SELECTOR), None, id="raw from Claude Code"),
-        pytest.param({**RAW, "scope": "main"}, None, id="raw with a scope"),
-        pytest.param({**RAW, "schema": judge.SCHEMA_HASH}, None, id="raw with a schema"),
-        pytest.param({**RAW, "scenario_ids": []}, None, id="raw with scenario IDs"),
+        pytest.param(saved(model=SELECTOR), 3, id="version 3 from Claude Code"),
         pytest.param({**THIRD, "scope": "change:first"}, 3, id="version 3 of a change"),
         pytest.param({**THIRD, "schema": "sha256:another"}, 3, id="version 3 of another schema"),
         pytest.param({**FOURTH, "schema": "sha256:another"}, VERSION, id="another schema"),
@@ -335,4 +332,4 @@ def test_history_of_another_protocol_is_not_compatible(entry, version):
 
 # [utest->earnest-req-34]
 def test_no_history_is_compatible_with_scenarios_that_have_no_ids():
-    assert not judge.compatible(RAW, None, replace(TWO, scenario_ids=()), "main")
+    assert not judge.compatible(RAW, 3, replace(TWO, scenario_ids=()), "main")
