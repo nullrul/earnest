@@ -18,23 +18,23 @@ real Lean in `test-real-tools`.
 
 ## 2. Behaviour first
 
-- [ ] 2.1 Behaviour: add `model_proof.feature` with its 27 scenarios, their steps, `proved-counter` and `lean-stand-in`.
+- [x] 2.1 Behaviour: add `model_proof.feature` with its 27 scenarios, their steps, `proved-counter` and `lean-stand-in`.
   Check: run as an ordinary user, each fails because no proof is checked yet, except
   [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean), which passes today.
-- [ ] 2.2 Behaviour: say in the test module which run each scenario needs, as in the [table](#where-each-scenario-runs).
+- [x] 2.2 Behaviour: say in the test module which run each scenario needs, as in the [table](#where-each-scenario-runs).
   Check: as root pytest names the skipped ones and the reason, and the others run.
 
 ## 3. Build
 
-- [ ] 3.1 Unit: proof folders, summaries, links, unknown IDs, IDs of open and archived changes. Check: they fail.
-- [ ] 3.2 Give `Specs.declared` and add `proof.folder_findings`, called by `cli._read`. Check: 3.1 passes, and the unit tests
+- [x] 3.1 Unit: proof folders, summaries, links, unknown IDs, IDs of open and archived changes. Check: they fail.
+- [x] 3.2 Give `Specs.declared` and add `proof.folder_findings`, called by `cli._read`. Check: 3.1 passes, and the unit tests
   of the guard stay green.
-- [ ] 3.3 Unit: the pinned tools, root, the environment of each process, examples, rejects, timeouts, the wrapper's command line
+- [x] 3.3 Unit: the pinned tools, root, the environment of each process, examples, rejects, timeouts, the wrapper's command line
   and each kind of report from 1.1, with the two skipped steps and the order of the steps. Check: they fail.
-- [ ] 3.4 Add `rule.lean` from the trial's `trial/lean/Earnest.lean` at commit `0067c34`, cut to what the [layout
+- [x] 3.4 Add `rule.lean` from the trial's `trial/lean/Earnest.lean` at commit `0067c34`, cut to what the [layout
   decision](/openspec/changes/lean-proofs-0-design/design/structure.md#l2) keeps. Check: the built wheel holds it. Only 3.10
   runs it.
-- [ ] 3.5 Add `proof.prove` and stop `cli._check` on its errors. Check: 3.3 passes.
+- [x] 3.5 Add `proof.prove` and stop `cli._check` on its errors. Check: 3.3 passes.
 - [ ] 3.6 Unit: the question's text and its digest, reuse, refusals, a wrong citation, the failed request that ends later
   questions, and the stub's `model` key. Check: they fail.
 - [ ] 3.7 Add `model.txt`, `confirm` and `settle_models`, and let `settle` and `cli._settled` take an earlier failure.
@@ -42,7 +42,7 @@ real Lean in `test-real-tools`.
 - [ ] 3.8 Unit: the note with each state of the judge, an escaped summary, the warning and the error of a missing
   comparison. Check: they fail.
 - [ ] 3.9 Add both rules to `reporter.py`, and `proof.notes` and `proof.uncompared`. Check: 3.8 and 2.1 pass.
-- [ ] 3.10 Download Lean 4.37.0 in `test-real-tools` from the [recorded URL and digest](design.md#d8) and run
+- [x] 3.10 Download Lean 4.37.0 in `test-real-tools` from the [recorded URL and digest](design.md#d8) and run
   `test_model_proof.py` there with `EARNEST_TEST_REAL_LEAN=1`. Keep the project and `HOME` of
   [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) in a folder
   below `/opt`, because the comparator hides `/tmp` and `/home` by itself. Check: the log shows the real scenarios as passed,
