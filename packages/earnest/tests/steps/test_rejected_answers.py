@@ -10,7 +10,7 @@ from tests.counts_support import FIRST, SECOND
 from tests.counts_support import SOURCE as CODE
 from tests.equivalent_support import run
 from tests.sarif import read, sarif_run, write
-from tests.shared_marks_support import NO, YES, answers, mark, shared_limit, unmark
+from tests.shared_marks_support import YES, answers, rejected_then_moved
 from tests.unit.test_unchecked_mutations import UNIT
 from tests.unit.test_unmutable import answers as unmutable_answers
 from tests.unit.test_unmutable import error, passthrough
@@ -38,14 +38,7 @@ def edited(root, path, text, before):
     target_fixture="repo",
 )
 def moved(files_repo):
-    root = shared_limit(files_repo)
-    mark(root, FIRST)
-    answers(root, first=NO, second=YES)  # another file of answers would be another judge
-    found = run(root)
-    assert (found.returncode, len(found.asked)) == (1, 1), found.stderr
-    unmark(root)
-    mark(root, SECOND)
-    return root
+    return rejected_then_moved(files_repo)
 
 
 @when("the agent adds a comment to the marked file and runs earnest check", target_fixture="found")

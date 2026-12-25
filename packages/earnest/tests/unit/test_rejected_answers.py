@@ -15,7 +15,8 @@ from tests.counts_support import SOURCE as CODE
 from tests.equivalent_support import run
 from tests.judge_support import GREET_ITEM, PROSE_ID, PROSE_ITEM, REQ_ID, code, index, measured
 from tests.sarif import read, record, sarif_run, write
-from tests.shared_marks_support import FINGERPRINT, NO, YES, answers, mark, shared_limit, unmark
+from tests.shared_marks_support import FINGERPRINT, NO, YES, answers, mark, shared_limit
+from tests.shared_marks_support import rejected_then_moved as rejected
 from tests.unit.test_equivalent_answers import (
     CITED,
     MODEL,
@@ -47,17 +48,6 @@ def refuses(root):
     assert found.returncode == 1, found.stderr
     assert "the judge answered not-equivalent: It differs at 10." in found.stdout
     assert levels(found) == {FIRST: "judged", SECOND: "judged"}
-
-
-def rejected(files_repo):
-    """Return a project whose judge rejected the mark in the first requirement and would confirm it in the second."""
-    root = shared_limit(files_repo)
-    mark(root, FIRST)
-    answers(root, first=NO, second=YES)
-    assert len(run(root).asked) == 1
-    unmark(root)
-    mark(root, SECOND)
-    return root
 
 
 def save(root, held):

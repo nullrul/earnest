@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from earnest import evidence, mutmut_observer
+from tests.sarif import refuse_default as _refuse_default
 
 
 NAME = "earnest_observer_0"
@@ -85,13 +86,6 @@ def test_a_failure_is_recorded_as_utf_8_in_any_locale(plugin, monkeypatch):
     mutmut_observer.pytest_addoption()
     _report("test_é.py::test_é", failed=True)
     assert (plugin.folder / "failures").read_bytes() == f"{NAME} test_é.py::test_é{os.linesep}".encode()
-
-
-def _refuse_default(encoding, *_):
-    if encoding is None:
-        msg = "'encoding' argument not specified"
-        raise EncodingWarning(msg)
-    return encoding
 
 
 # [utest->earnest-req-72]

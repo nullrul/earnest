@@ -3,21 +3,14 @@
 import os
 from types import SimpleNamespace
 
-import pytest
-
 from earnest import evidence, pytest_runner
+from tests.sarif import refused as _refused
 from tests.sarif import write
 from tests.sarif import write_all as _project
 
 
 _BINDING = "sha256:" + "a" * 64
 _PASSING = {"test_slots.py": "def test_full():\n    assert 2 + 3 == 5\n"}
-
-
-def _refused(run, message):
-    with pytest.raises(evidence.EvidenceError) as caught:
-        run()
-    assert str(caught.value) == message
 
 
 def _files(root):

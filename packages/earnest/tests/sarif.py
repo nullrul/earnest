@@ -8,10 +8,27 @@ from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from earnest import cli
+import pytest
+
+from earnest import cli, evidence
 
 
 REQUIREMENTS = "openspec/specs/lockout/spec.md"
+
+
+def refused(call, message):
+    """Check that call ends with the evidence error that says message."""
+    with pytest.raises(evidence.EvidenceError) as caught:
+        call()
+    assert str(caught.value) == message
+
+
+def refuse_default(encoding, *_):
+    """Stand for `io.text_encoding` under PYTHONWARNDEFAULTENCODING with warnings as errors."""
+    if encoding is None:
+        msg = "'encoding' argument not specified"
+        raise EncodingWarning(msg)
+    return encoding
 
 
 def sarif_run(text):

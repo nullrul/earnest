@@ -5,6 +5,7 @@ import json
 from earnest.evidence import Change, Mutant
 from tests.counts_support import FIRST, SECOND, counts
 from tests.counts_support import SOURCE as CODE
+from tests.equivalent_support import run
 from tests.sarif import read, write
 from tests.spec_text import SPEC
 
@@ -50,3 +51,21 @@ def answers(root, fingerprint=FINGERPRINT, **given):
         if name in given:
             canned[req]["equivalent"] = {fingerprint: given[name]}
     write(root, "stub.json", json.dumps(canned))
+
+
+def rejected_in_first(files_repo):
+    """Return a project whose judge rejected the mark in the first requirement, and would confirm it in the second."""
+    root = shared_limit(files_repo)
+    mark(root, FIRST)
+    answers(root, first=NO, second=YES)  # another file of answers would be another judge
+    found = run(root)
+    assert (found.returncode, len(found.asked)) == (1, 1), found.stderr
+    return root
+
+
+def rejected_then_moved(files_repo):
+    """Return `rejected_in_first` with the mark moved into the second requirement."""
+    root = rejected_in_first(files_repo)
+    unmark(root)
+    mark(root, SECOND)
+    return root
