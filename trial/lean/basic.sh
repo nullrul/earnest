@@ -8,6 +8,17 @@ if ! which bwrap; then sudo apt-get update -qq; sudo apt-get install -y -qq bubb
 bwrap --unshare-all --ro-bind / / true; echo "plain bwrap exit $?"
 if [ "${1:-}" = state ]; then
   fresh; judge "before any system change" full
+  echo "### now with a profile for bwrap only"
+  sudo tee /etc/apparmor.d/bwrap > /dev/null <<'P'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+P
+  sudo apparmor_parser -r /etc/apparmor.d/bwrap; echo "parser exit $?"
+  fresh; judge "with an AppArmor profile"
+  sudo apparmor_parser -R /etc/apparmor.d/bwrap
   echo "### now with the sysctl"
   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
   fresh; judge "after kernel.apparmor_restrict_unprivileged_userns=0"
@@ -25,19 +36,3 @@ echo "### USER NAMESPACES OFF"
 sudo sysctl -w user.max_user_namespaces=0
 fresh; judge "user namespaces off" full
 sudo sysctl -w user.max_user_namespaces=58121
-echo "### AS ROOT, THEN UNPRIVILEGED"
-fresh; chmod 755 "$D"
-sudo chown -R 65534:65534 "$D"
-sudo env -i "PATH=$PATH" HOME=/nonexistent bash -c "id -u; cd $D; time setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs $L/bin/lake comparator --paranoid --json > /tmp/asroot.json; echo setpriv exit \$?"
-steps /tmp/asroot.json; cat /tmp/asroot.json | head -30
-sudo rm -rf "$D/.lake"
-sudo env -i "PATH=$PATH" bash -c "cd $D; runuser -u nobody -- $L/bin/lake comparator --paranoid --json > /tmp/asroot2.json; echo runuser exit \$?"
-steps /tmp/asroot2.json
-echo "### SOURCES"
-cd "$L/src/lean"
-cat lake/Lake/Check/Compare.lean lake/Lake/Check/Axioms.lean
-grep -n -A6 'def addDeclCore\|opaque whnf\|opaque isDefEq\|def importModules\|def writeModule\|def setMainModule\|def mkEmptyEnvironment\|unsafe def evalConst\|structure Import ' Lean/Environment.lean Lean/Setup.lean
-grep -rn 'lean_kernel_whnf\|lean_kernel_is_def_eq\|lean_eval_const' Lean | head
-grep -n -B2 -A8 'def compileDecl' Lean/Compiler/*.lean Lean/*.lean | head -40
-grep -n 'instance' Init/Data/Int/Basic.lean | head -20
-grep -n -B3 -A12 '^structure String\b' Init/Prelude.lean
