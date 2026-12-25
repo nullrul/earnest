@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from earnest import judge
 from earnest.index import Region, digest, line_count, shaped
 from earnest.judge import claude_code
-from earnest.judge.change import _statement, _steps, judged_text
+from earnest.judge.change import _shown_statement, _shown_steps, judged_text
 from earnest.reporter import REJECTIONS, Finding, canonical
 
 
@@ -312,8 +312,8 @@ def settle_unmutable(  # noqa: PLR0913 - the same inputs as `settle`, and the fa
 def model_text(model: Model) -> str:
     """Render the requirement, the model file and its outputs. The code, the tests and the proof stay out."""
     item = model.item
-    lines = ["", "Requirement:", *judge._block("statement", _statement(item).encode())]
-    for scenario, steps in zip(item.scenario_ids, _steps(item), strict=True):
+    lines = ["", "Requirement:", *judge._block("statement", _shown_statement(item).encode())]
+    for scenario, steps in zip(item.scenario_ids, _shown_steps(item), strict=True):
         lines += judge._block(scenario, "\n".join(steps).encode())
     lines += ["Model file:", *judge._block(judge.escaped(model.path), model.text.encode())]
     outputs = "\n".join(map(json.dumps, model.answers))
