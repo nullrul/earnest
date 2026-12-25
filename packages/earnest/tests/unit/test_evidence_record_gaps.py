@@ -121,8 +121,12 @@ def test_a_failing_untagged_test_is_named_with_the_run_that_it_stops(files_repo,
 
 
 # [utest->earnest-req-45]
-@pytest.mark.parametrize(("code", "caught"), [(0, True), (1, False)], ids=["survivor", "no own catch"])
-def test_a_private_check_records_a_survivor_or_a_missing_own_catch_as_failed(files_repo, monkeypatch, code, caught):
+@pytest.mark.parametrize(
+    ("code", "caught", "retained"),
+    [(0, True, {REQ: "failed"}), (1, False, {REQ: "failed"}), (1, True, {})],
+    ids=["survivor", "no own catch", "caught"],
+)
+def test_a_private_check_retains_only_failures_and_never_a_pass(files_repo, monkeypatch, code, caught, retained):
     repo = files_repo(EVIDENCE)
     stubbed_runs(monkeypatch, python=evidence._Found([mutant(CORE, 3, code)], {REQ: caught}))
     kept = {}
@@ -131,7 +135,15 @@ def test_a_private_check_records_a_survivor_or_a_missing_own_catch_as_failed(fil
         evidence.gather(repo, scanned(repo), LEVELS, failing=())
     finally:
         evidence.verified_survivors.reset(token)
-    assert kept == {REQ: "failed"}
+    assert kept == retained
+
+
+# [utest->earnest-req-128]
+def test_a_survivor_in_one_language_leaves_the_own_catch_of_the_other_open(files_repo, monkeypatch):
+    repo = files_repo(EVIDENCE)
+    stubbed_runs(monkeypatch, python=evidence._Found([], {REQ: False}))
+    monkeypatch.setattr(evidence, "_jest_campaign", lambda *_: evidence._Found([mutant(CORE, 3, 0)]))
+    assert evidence.gather(repo, scanned(repo), LEVELS, failing=()).own == {}
 
 
 # [utest->earnest-req-67]

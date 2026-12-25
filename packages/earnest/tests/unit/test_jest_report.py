@@ -1,6 +1,7 @@
 import io
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -227,6 +228,21 @@ def test_a_report_is_read_as_utf8_whatever_the_encoding_of_the_locale(tmp_path, 
 )
 def test_a_report_of_another_request_or_of_a_failed_file_stops_the_run(tmp_path, changes, message):
     assert Run(tmp_path).refusal(**changes) == message
+
+
+# [utest->earnest-req-33]
+def test_sources_are_read_before_the_run_that_can_write_the_copy(tmp_path, monkeypatch):
+    run = Run(tmp_path)
+
+    def launch(command, root):
+        (root / SRC).write_text("")
+        Path(json.loads(Path(command[2]).read_text())["output"]).write_text(json.dumps(run.data))
+
+    monkeypatch.setattr(jest_runner, "_launch", launch)
+    monkeypatch.setattr(jest_runner, "_node", lambda: "node")
+    monkeypatch.setattr(jest_runner, "identity", lambda _: {})
+    result = jest_runner.run(run.root, run.reader.inputs, BINDING)
+    assert [each.node for each in result.cases] == [NODE]
 
 
 # [utest->earnest-req-33]

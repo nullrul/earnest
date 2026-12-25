@@ -7,6 +7,7 @@ import sys
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -976,6 +977,17 @@ def test_lint_rehashes_only_measured_ranges_and_current_tagged_tests(files_repo,
     assert keys() == {}
     path.symlink_to(repo / "src/pkg/other.py")
     assert keys() == {}
+
+
+# [utest->earnest-req-5]
+@pytest.mark.parametrize("broken", ["_recorded_code", "region_hash"])
+def test_a_bug_in_computing_a_key_never_passes_as_a_stale_claim(files_repo, monkeypatch, broken):
+    repo = files_repo(EVIDENCE)
+    held = {"shop-req-1": {"result": "passed", "key": {"pool": {"files": []}}}}
+    monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
+    monkeypatch.setattr(evidence, broken, Mock(side_effect=ValueError(broken)))
+    with pytest.raises(ValueError, match=broken):
+        rebuilt_keys(repo, held, ("src/pkg/core.py", 3))
 
 
 OUTLINE = ("tests/test_a.py::test_a[left]", "tests/test_a.py::test_a[right]")

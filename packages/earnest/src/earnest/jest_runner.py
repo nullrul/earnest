@@ -32,7 +32,7 @@ PACKAGES = {
     "@babel/preset-typescript": 7,
     "@babel/plugin-transform-modules-commonjs": 7,
 }
-DETECTION_RULE_VERSION = "executed-operators-v3"
+DETECTION_RULE_VERSION = "executed-operators-v3"  # raise it when a change below alters what a pass proves
 _REPLACEMENTS = {
     "+": "-",
     "-": "+",

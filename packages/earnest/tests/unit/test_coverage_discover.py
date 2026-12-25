@@ -137,6 +137,14 @@ def test_a_full_jest_run_that_edits_an_input_of_its_copy_is_refused(tmp_path, mo
 
 
 # [utest->earnest-req-33]
+def test_bad_test_settings_are_refused_before_any_jest_test_runs(tmp_path, jest_runs):
+    root = project(tmp_path, {"web/sign.ts": "export const one = 1;\n", "earnest.toml": "[pytest]\nfolder = 1\n"})
+    with pytest.raises(evidence.EvidenceError, match=r"earnest\.toml"):
+        coverage.discover(root, index_of(root))
+    assert not jest_runs
+
+
+# [utest->earnest-req-33]
 def test_an_attempt_is_bound_to_its_project(tmp_path, monkeypatch):
     monkeypatch.setattr(coverage, "uuid4", lambda: UUID(int=1))
     first = coverage.attempt_binding(tmp_path / "one", "v1")
@@ -259,6 +267,20 @@ def test_the_text_of_one_runner_claims_no_row_in_the_other():
     assert bound((ran("pytest", two_backslashes),), ()) == [(3, "pytest")]
     assert bound((), (ran("jest", two_backslashes),)) == [(4, "jest")]
     assert bound((ran("pytest", two_backslashes),), (ran("jest", one_backslash),)) == []
+
+
+# [utest->earnest-req-33]
+def test_a_success_beside_an_unfinished_attempt_leaves_a_row_ambiguous():
+    scenario = BddScenario("tests/a.feature", 2, "Works", (), ())
+    pair = BddPair(ITEMS[1], Item(SCENARIO, "spec.md", 11), scenario, 1)
+    row = BddExample(3, "Works", ("it works",))
+    required = (evidence.RequiredCase(ITEMS[1], "bdd", None, None, pair, row),)
+    attempts = tuple(
+        pytest_runner.BddExecution(node, "tests/a.feature", 2, ("app-scn-1",), "Works", row.steps, (), done)
+        for node, done in (("finished", True), ("unfinished", False))
+    )
+    result = pytest_runner.RunnerResult((), {}, (), set(), attempts)
+    assert coverage._bdd_nodes(required, result) == ((), {})
 
 
 # [utest->earnest-req-33]

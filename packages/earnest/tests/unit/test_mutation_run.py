@@ -345,6 +345,7 @@ def test_only_a_search_is_stopped_early_and_then_each_requirement_runs_its_tests
     total = SECONDS[A] + SECONDS[B]
     assert mutmut.cpu_limits_and_estimates == [(1200, 59.0), *[(math.ceil((total + 1) * 20), total)] * 4]
     assert mutmut.codes == {"0": 1}
+    assert (tmp_path / "plugin/finished").exists()
 
 
 # [utest->earnest-req-106]
