@@ -488,6 +488,26 @@ and project files unchanged.
 - **AND** each of the two files gets one `earnest/unmeasured` note with its reason and no `earnest/uncovered` note
 - **AND** the check exits 0 without starting Node
 
+### Requirement: Only a project's own source files hold production code
+
+`earnest-req-207`
+
+`earnest check` SHALL count no line as production code in a file that is not `.py`, TypeScript, `.feature` or a pytest or
+coverage settings file. It SHALL count none in `conftest.py`, a `.env*` file, a file whose tests pytest or Jest runs, a
+file whose BDD steps pytest runs, a `test` or `tests` folder, or a folder that
+[`earnest-req-8`](../trace-check/spec.md#requirement-the-check-reads-the-project-folder) leaves out.
+
+#### Scenario: A test that runs only code outside production files proves nothing
+
+`earnest-scn-560`
+
+- **GIVEN** the repo maintainer has a tested function in a `.py` file
+- **AND** a second requirement whose passing tests run only a script without a suffix, a helper in `tests`, `conftest.py` and a file in a hidden folder
+- **WHEN** the coding agent runs `earnest check` with an offline judge
+- **THEN** one error names both tests of the second requirement as running no production code, and none names the first
+- **AND** no `earnest/uncovered` note names any of those four files
+- **AND** the check exits 1
+
 ### Requirement: Coverage lost since the main assessment is reported apart from other gaps
 
 `earnest-req-52`
