@@ -23,7 +23,7 @@ def covered(statements, executed, contexts):
 
 def read(root, files, nodes=None, tests=frozenset()):
     result = pytest_runner.RunnerResult((), files, (), set(tests))
-    return coverage._read_regions(root, result, nodes or {"t.py::test_a": {ONE}})
+    return coverage._read_regions(root, root, result, nodes or {"t.py::test_a": {ONE}})
 
 
 # [utest->earnest-req-4]
