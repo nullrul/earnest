@@ -13,7 +13,7 @@ from typing import TypedDict
 from earnest import adapters, coverage, evidence, jest_runner, judge, reporter, specs, structural
 from earnest.index import TYPES, Id, Index, build_index
 from earnest.judge import equivalent
-from earnest.proof import folder_findings, notes, prove
+from earnest.proof import Model, folder_findings, notes, prove, uncompared
 from earnest.reporter import Finding, Record, Run
 
 
@@ -299,12 +299,23 @@ def plan_check(root: Path, change: str | None = None) -> CheckPlan:
     return plan
 
 
-def _settled(
+def _ask_models(
+    models: Sequence[Model], model: judge.Model | judge.claude_code.ClaudeCode, record: Record
+) -> tuple[list[Finding], str]:
+    settled = equivalent.settle_models(models, model, record.judge)
+    record.judge.pop(equivalent.MODELS, None)
+    record.judge.update(settled.slot)
+    return [*notes(models, settled.said), *settled.errors, *uncompared(models)], settled.failure
+
+
+def _settled(  # noqa: PLR0913 - the evidence's inputs, and the failure that the models may have left
     root: Path,
     index: Index,
     proof: evidence.Evidence,
     model: judge.Model | judge.claude_code.ClaudeCode,
     record: Record,
+    *,
+    failure: str = "",
 ) -> tuple[evidence.Evidence, equivalent.Settled]:
     """Settle the maintainer's marks, and take the saved answers that this check replaces out of the record."""
     parts = (equivalent.SLOT, equivalent.UNMUTABLE, reporter.REJECTIONS)
@@ -312,7 +323,7 @@ def _settled(
     if proof.failing:  # no mutation ran, so no mark can be told stale
         kept = equivalent.rejections(history)
         return proof, equivalent.Settled(slot={reporter.REJECTIONS: kept} if kept else {})
-    marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history)
+    marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history, failure=failure)
     proof = evidence.settled(proof, marks)
     history |= marks.slot  # with the rejections of this check, which `code.slot` then holds as well
     code = equivalent.settle_unmutable(root, index, proof.blank, model, history, failure=marks.failure)
@@ -359,9 +370,9 @@ def _check(
     if index.invalid or not levels:
         return _report(index, levels, findings, blocked=True)
     proved = prove(root, index)
-    findings += [*proved.findings, *notes(proved.models)]
+    findings += proved.findings
     if proved.stopped:
-        return _report(index, levels, findings, blocked=True)
+        return _report(index, levels, [*findings, *notes(proved.models)], blocked=True)
     binding = coverage.attempt_binding(root, version, scope)
     if observation is not None:
         observation["binding"] = binding
@@ -371,19 +382,19 @@ def _check(
         observation["outcomes"] = validation.outcomes
     index = measured.index
     gaps = structural.measured(index, levels, validation.empty)
-    findings += [*validation.findings, *gaps]
     uncovered, comparison = coverage.compare(root, measured, main, blocked=validation.blocked)
-    findings.extend(uncovered)
+    findings += [*validation.findings, *gaps, *uncovered]
     if validation.blocked:
-        return _report(index, levels, findings, Run(comparison=comparison), blocked=True)
+        return _report(index, levels, [*findings, *notes(proved.models)], Run(comparison=comparison), blocked=True)
 
     evidence.verify_tools(root, measured)
     evidence.verify_mutable(root, index, levels)
     judged = judge.judge(index, levels, model, root, record)
     evidence.verify_inputs(root, version, scope)
     evidence.verify_tools(root, measured)
+    modelled, failure = _ask_models(proved.models, model, record)
     proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest, every=every)
-    proof, marks = _settled(root, index, proof, model, record)
+    proof, marks = _settled(root, index, proof, model, record, failure=failure)
     failed = evidence.evidence_failed(root, index, proof)
     kept = evidence.entries(root, index, judged.levels, proof, failed)
     if observation is not None:
@@ -393,7 +404,7 @@ def _check(
     entries = evidence.merged(record.evidence, kept, index, judged.levels)
     # `entries` passes only a judged requirement. A held entry never counts: its code is gone, or `merged` drops it.
     levels = evidence.credited(judged.levels, kept)
-    findings = [*findings, *judged.findings, *marks.findings, *failed, *proof.unchecked]
+    findings = [*findings, *judged.findings, *modelled, *marks.findings, *failed, *proof.unchecked]
     record.judge.update({**judged.slot, **marks.slot})
     if change is None:
         coverage.keep_unjudged(root, index, record)

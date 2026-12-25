@@ -18,8 +18,7 @@ from earnest.specs import Specs
 from earnest.structural import _at
 
 
-# `rule.lean` and all below hold for this release alone. Before you raise it, compare the names, the steps and their
-# order with Lake's source.
+# Before you raise it, compare `rule.lean`, the names, the steps and their order below with Lake's source.
 VERSION = "4.37.0"
 MODEL, PROOF = "Model.lean", "Proof.lean"
 _SUMMARY = re.compile(r"\s*/-(?![-!])((?:(?!/-|-/).)*)-/", re.DOTALL)  # not `/--` or `/-!`, nor one with another inside
@@ -56,7 +55,7 @@ class Model(NamedTuple):
 
 
 class Proved(NamedTuple):
-    """The accepted models, the errors of the others and the warnings, and whether the check must stop."""
+    """What the proof folders in scope came to."""
 
     models: list[Model]
     findings: list[Finding]
@@ -64,11 +63,10 @@ class Proved(NamedTuple):
 
 
 class _Rejected(Exception):  # noqa: N818 - a verdict and no fault of the check
-    """Lean refuses a file of a proof folder: its name and the reason."""
+    pass
 
 
 def _folders(root: Path, top: str, index: Index) -> dict[str, Item]:
-    """Return the requirements in scope that have a proof folder, by its path from root. Raise OSError for a link."""
     named = {f"{top}/{item.id}": item for item in index.defined.values() if item.id.kind == "req"}
     for path in (top, *(path for folder in named for path in (folder, f"{folder}/{MODEL}", f"{folder}/{PROOF}"))):
         if (root / path).is_symlink():
@@ -81,13 +79,11 @@ def _text(folder: Path) -> str:
 
 
 def _summary(text: str) -> str:
-    """Return the plain comment that starts a model file on one line, or nothing."""
     found = _SUMMARY.match(text)
     return " ".join(found[1].split()) if found else ""
 
 
 def _missing(folder: Path) -> str:
-    """Say what to add to a proof folder, or nothing."""
     absent = [f"`{name}`" for name in (MODEL, PROOF) if not (folder / name).is_file()]
     if not absent and not _summary(_text(folder)):
         absent = [f"a summary in plain words, in a `/- ... -/` comment at the start of `{MODEL}`"]
@@ -95,13 +91,10 @@ def _missing(folder: Path) -> str:
 
 
 def folder_findings(root: Path, found: Specs, index: Index) -> list[Finding]:
-    """Report each incomplete proof folder in scope, and each folder that names no requirement of main or an open change.
-
-    A wrong `earnest.toml` gives no finding here, because lint goes on and `earnest check` refuses it later.
-    """
+    """Report each incomplete proof folder in scope, and each folder that names no requirement of main or a change."""
     try:
         top = (Path(test_folder(root)) / "proofs").as_posix()
-    except EvidenceError:
+    except EvidenceError:  # lint goes on with a wrong `earnest.toml`, and `earnest check` refuses it
         return []
     findings = [
         _at(item, "earnest/gap", f" has an incomplete proof folder {folder}: add {missing}")
@@ -117,12 +110,7 @@ def folder_findings(root: Path, found: Specs, index: Index) -> list[Finding]:
 
 
 def prove(root: Path, index: Index) -> Proved:
-    """Have Lean compute the answers of each model in scope and judge its proof. Without a proof folder, start nothing.
-
-    Raises:
-        EvidenceError: a proof could not be checked, which is neither a rejection nor a pass.
-        OSError: a link stands in the way, or a file or a program cannot be used.
-    """
+    """Have Lean compute the answers of each model in scope and judge its proof. Without a proof folder, start nothing."""
     folders = _folders(root, (Path(test_folder(root)) / "proofs").as_posix(), index)
     complete = {folder: item for folder, item in folders.items() if not _missing(root / folder)}
     tools = _tools() if complete else {}
@@ -145,21 +133,27 @@ def prove(root: Path, index: Index) -> Proved:
     return Proved(models, findings, stopped=len(models) < len(folders))
 
 
-def notes(models: Collection[Model]) -> list[Finding]:
-    """Say what Lean proved of each accepted model, and what that leaves open. The author's words come last."""
+def notes(models: Collection[Model], said: Mapping[str, str] | None = None) -> list[Finding]:
+    """Say what Lean proved of each accepted model, and what that leaves open."""
     found = []
     for item, path, text, _ in models:
+        unasked = f"The judge was not asked whether the model states `{item.id}`."
         message = (
-            f"Lean {VERSION} proved the rule for every input of the model in `{path}`. The judge was not asked whether the"
-            f" model states `{item.id}`. The proof says nothing about the project's code. Its author describes it as:"
-            f" '{escaped(_summary(text))}'"
+            f"Lean {VERSION} proved the rule for every input of the model in `{path}`."
+            f" {(said or {}).get(str(item.id), unasked)} The proof says nothing about the project's code. Its author"
+            f" describes it as: '{escaped(_summary(text))}'"
         )
         found.append(Finding(path, 1, "earnest/proof", str(item.id), message))
     return found
 
 
+def uncompared(models: Collection[Model]) -> list[Finding]:
+    """Fail the requirement of each accepted model, since nothing can compare the code with a model yet."""
+    missing = " has a proved model, and nothing has compared the project's code with it: Earnest cannot do that yet"
+    return [_at(model.item, "earnest/evidence-failed", missing) for model in models]
+
+
 def _run(command: list[str], folder: Path, **extra: str) -> CompletedProcess[bytes] | None:
-    """Run a tool with only `PATH`, `HOME`, the locale and extra. None means that it reached the time limit."""
     kept = {name: value for name, value in os.environ.items() if name in {"PATH", "HOME", "LANG"} or name[:3] == "LC_"}
     return _process(command, folder, kept | extra)
 
@@ -171,7 +165,6 @@ def _said(done: CompletedProcess[bytes] | None) -> str:
 
 
 def _tools() -> dict[str, str]:
-    """Return the path of each program, all Lean ones from one installation of the pinned release."""
     if os.geteuid() == 0:
         raise EvidenceError("proof: root cannot check a proof: run `earnest check` as another user")
     tools = {}
@@ -193,7 +186,7 @@ def _tools() -> dict[str, str]:
 
 
 def _answers(tools: Mapping[str, str], source: Path, private: Path, item: Item) -> dict[str, Any]:
-    """Return the answers and the scenarios of the examples, and leave the exported rule in the private folder."""
+    """Return what `rule.lean` printed, and leave the exported rule in `private`."""
     shutil.copyfile(source / MODEL, private / MODEL)
     built = _run([tools["lean"], "-o", "Model.olean", MODEL], private)
     if built is None or built.returncode:
@@ -216,11 +209,8 @@ def _answers(tools: Mapping[str, str], source: Path, private: Path, item: Item) 
 
 
 def _wrapper(root: Path, bwrap: str) -> str:
-    """Return a `bwrap` that also covers the project and `HOME`.
-
-    The covers go right behind the comparator's first mount, of the whole system. So they hide what it shows there, and
-    the later mounts, of the private project and of a Lean below `HOME`, still lie on top.
-    """
+    """Return a `bwrap` that also covers the project and `HOME`."""
+    # Right behind the comparator's first mount, of the whole system: its later mounts still lie on top
     home = Path(os.environ.get("HOME") or root)
     covers = [f"--tmpfs {shlex.quote(str(each.resolve()))}" for each in (root, home) if each.is_dir()]
     return (
@@ -231,7 +221,6 @@ def _wrapper(root: Path, bwrap: str) -> str:
 
 
 def _compare(tools: Mapping[str, str], root: Path, source: Path, private: Path, project: Path) -> None:
-    """Have the comparator judge the proof in its sandbox, against the exported rule."""
     for name in (MODEL, PROOF):
         shutil.copyfile(source / name, project / name)
     for name, text in {**_PROJECT, "bwrap": _wrapper(root, tools["bwrap"])}.items():
@@ -244,7 +233,7 @@ def _compare(tools: Mapping[str, str], root: Path, source: Path, private: Path, 
 
 
 def _rejection(done: CompletedProcess[bytes] | None) -> str:
-    """Return why the comparator rejected the proof, or nothing if it accepted it. Only a whole report says either."""
+    """Return why the comparator rejected the proof, or "" if it accepted it. Only a whole report says either."""
     try:
         data = json.loads(done.stdout if done else b"")
         report, kernels = data["report"], data["report"]["kernel_reports"]

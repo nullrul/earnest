@@ -399,8 +399,9 @@ to the specs.
 
 ### A rejection is final
 
-Once a check has saved a judge's rejection of an `**Equivalent**:` or `**Unmutable**:` mark, Earnest never asks that judge
-the same question again, and no confirmation of it counts. You can remove the mark or its requirement and restore it, move
+Once a check has saved a judge's rejection of an `**Equivalent**:` or `**Unmutable**:` mark, or of a
+[model](#prove-a-rule-about-a-model), Earnest never asks that judge the same question again, and no confirmation of it
+counts. You can remove the mark or its requirement and restore it, move
 the mark, edit the file and go back, or use another judge in between. The assessment keeps every rejection, by judge and
 question, under `rejections` in its `judge` part, and nothing removes one. An edit that changes the question, or another
 `EARNEST_JUDGE`, can still win a confirmation. A failed or malformed answer is no rejection.
@@ -507,6 +508,102 @@ Know these limits:
   `promise.then(assert.ok)`, counts as the test's own when the test awaits it, and so does a production
   `return assert.rejects(...)`.
 
+### Prove a rule about a model
+
+A requirement can hold a small model in Lean and a proof about it. Lean then checks the rule for every input of the
+model. The proof says nothing about your code. In this release Earnest cannot compare the code with a model, so a
+requirement with a proof folder always fails `earnest check`, also with a sound proof and strong tests.
+
+Put two files into `proofs/<requirement ID>/` in the folder where pytest runs. `Model.lean` starts with its summary in
+plain words, in a `/- ... -/` comment, and defines five names:
+
+```lean
+/-
+Given the capacity and the number of occupied slots, the model gives the free slots.
+It gives zero when the counter is full or over capacity.
+-/
+def model : Nat × Nat → Nat
+  | (capacity, occupied) => capacity - occupied
+
+def holds : Nat × Nat → Nat → Bool
+  | (capacity, occupied), free =>
+    if occupied ≥ capacity then free == 0 else free + occupied == capacity
+
+def examples : List (String × (Nat × Nat) × Nat) :=
+  [("shop-scn-3", (5, 2), 3), ("shop-scn-4", (5, 5), 0)]
+def rejects : List ((Nat × Nat) × Nat) := [((5, 2), 0), ((5, 5), 1)]
+def inputs : List (Nat × Nat) := [(5, 6), (0, 0)]
+```
+
+`holds` says which outputs are right for an input. Each example names a scenario of the requirement and states its input
+and result. Each reject is an input with a wrong output, which `holds` must refuse. Write every value of `examples`,
+`rejects` and `inputs` out: a computed one is refused. Types are `Nat`, `Int`, `Bool`, `String`, `List`, `Option` and
+tuples. `Proof.lean` starts with `import Model` and proves the rule under the name `rule`:
+
+```lean
+import Model
+theorem rule : ∀ input, holds input (model input) = true := by
+  intro (capacity, occupied)
+  simp only [holds, model]
+  split <;> simp <;> omega
+```
+
+`earnest lint` reports an incomplete folder and a folder under an unknown ID. It does not need Lean. `earnest check`
+then does this for each model, before any test:
+
+1. Lean's kernel computes the model's answers from its definition, never from compiled code, and compares them with the
+   examples and rejects.
+2. Lean's comparator judges `Proof.lean` in its sandbox against a rule that Earnest builds itself. A skipped step, an
+   added assumption or another rule fails.
+
+After the verdicts, the [judge](#choosing-a-judge) is asked whether the model states the requirement. It sees the
+requirement, the model file and the answers, and never your code, tests or proof. A refusal fails the requirement, and a
+[rejection is final](#a-rejection-is-final). A changed model, scenario or summary is a new question.
+
+The report then holds an `earnest/proof` note: Lean proved the rule for every input of the model, and whether the judge
+confirmed the model. It repeats your summary as your words. It never says that the code is proved. A scenario without an
+example gets an `earnest/unproved` warning.
+
+#### What a check with a model needs
+
+- Linux, and a user without administrator rights. As root, and on macOS, the check ends with exit 2.
+- [Lean 4.37.0](https://github.com/leanprover/lean4/releases/tag/v4.37.0) with its comparator, `git` and `bwrap` on
+  `PATH`. Earnest downloads nothing. Another release of Lean ends the check with exit 2.
+- On Ubuntu 24.04, `bubblewrap` and one AppArmor profile, which root loads once. Put this into
+  `/etc/apparmor.d/bwrap` and run `apparmor_parser -r /etc/apparmor.d/bwrap`:
+
+  ```text
+  abi <abi/4.0>,
+  include <tunables/global>
+  profile bwrap /usr/bin/bwrap flags=(unconfined) {
+    userns,
+  }
+  ```
+
+A project without a proof folder needs none of this.
+
+#### Functions on which the kernel gets stuck
+
+The kernel cannot evaluate some common functions of the library, and a model that uses one is refused. Work on
+`s.toList` in place of a text `s`, and write the few lines yourself:
+
+| The kernel gets stuck on | Use instead |
+| --- | --- |
+| `String.splitOn`, `trimAscii`, `contains` with a character, `toNat?` | A few lines over `s.toList` |
+| `String.any`, `all`, `toInt?`, `replace` | Functions over `s.toList`, such as `s.toList.all` |
+| `List.mergeSort` | Insertion sort |
+| Recursion that ends by a decreasing pair | Recursion by a decreasing number |
+
+`Float` and `partial` models are refused too.
+
+#### What the two files can reach
+
+`Model.lean` is compiled with your rights, as your tests run. `Proof.lean` is compiled only in the sandbox, which has no
+network and hides the project and the folder that `HOME` names. It can still read every other file that you can read,
+such as below `/etc`, `/opt`, `/srv`, `/mnt` or `/media`, and reach a Unix socket there. The error of a rejected proof
+quotes the compiler, so what a proof file read can reach a CI log. The report repeats nothing that an accepted proof
+printed.
+
 ### Preview one open change
 
 Pass `--change NAME` once, using the folder name under `openspec/changes/`. A first addition works even
@@ -540,7 +637,7 @@ no evidence. A missing required link still stops `check` before judgement, reuse
 | --- | --- |
 | 0 | No errors. Lint can pass with pending notes or zero requirements. |
 | 1 | An error finding or blocked mandatory evidence, including a pending required link during `check`. |
-| 2 | Earnest cannot run. Check the selection, inputs and judge configuration. |
+| 2 | Earnest cannot run. Check the selection, inputs, judge configuration and, with a proof folder, [Lean](#what-a-check-with-a-model-needs). |
 
 Both commands exit 2 for an invalid or repeated selection or when the project has neither main specs nor
 an open change. Each selected `spec.md` must be readable and contain a delta operation. A valid removal
@@ -622,9 +719,11 @@ noninteractive, with tools and session persistence disabled. Each requested verd
 needs a result, reasoning and a citation in the corresponding code or tests. A valid negative verdict
 produces a warning.
 
-A [marked equivalent mutant](#mark-an-equivalent-mutant) adds one request of its own after the mutation checks, and so does
-[marked unmutable code](#mark-code-that-nothing-can-mutate). If such a request fails, the mutant counts or the error stays,
-and the check completes. For every other question,
+Each [proved model](#prove-a-rule-about-a-model) adds one request of its own after the verdicts, and before the mutation
+checks. A [marked equivalent mutant](#mark-an-equivalent-mutant) adds one after the mutation checks, and so does
+[marked unmutable code](#mark-code-that-nothing-can-mutate). If such a request fails, the model is not confirmed, the
+mutant counts or the error stays, and the check completes. After a failed request to Claude Code no further question
+about a model or a mark is sent. For every other question,
 if login cannot be confirmed, the CLI fails, refuses or times out, or any answer is invalid, Earnest exits 2
 without retrying or replacing the assessment. A missing or different reported model ID alone has no effect.
 

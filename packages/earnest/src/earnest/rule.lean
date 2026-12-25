@@ -1,13 +1,9 @@
 import Lean
 open Lean
 
-/-! Build the rule of a compiled `Model` and have the kernel compute its answers, for `proof.py`.
+/-! The model is loaded without its syntax or code, so neither can bend the rule or an answer.
+This uses internals of Lean 4.37.0. -/
 
-The model is loaded without its syntax. No parser, macro, notation or instance of it takes part, and none of its code runs.
-Prints one JSON object: the scenarios of the examples and the answers, or `error` with what to change. Without an error
-it writes the rule as the module `Challenge`. It uses internals of Lean 4.37.0, so check it again with every other release. -/
-
-/-- The permitted types. -/
 inductive Ty where
   | nat | int | bool | str | list (a : Ty) | opt (a : Ty) | prod (a b : Ty)
 
@@ -84,7 +80,6 @@ partial def listOf (env : Environment) (e : Expr) : R (List Expr) := do
   | some ``List.cons, #[_, x, t] => return x :: (← listOf env t)
   | _, _ => throw "stuck at a List"
 
-/-- Read the value of a closed term, computed by the kernel alone. -/
 partial def valOf (env : Environment) : Ty → Expr → R Val
   | .nat, e => return .nat (← natOf env e)
   | .int, e => do
@@ -134,7 +129,6 @@ def definition (env : Environment) (name : Name) : R DefinitionVal := do
   unless d.levelParams.isEmpty && d.safety == .safe do throw s!"`{name}` is no plain definition: define it for fixed types"
   return d
 
-/-- Only constructors, numerals and the two sign instances. Anything else is computed. -/
 def literalNames : List Name :=
   [``Nat, ``Int, ``Bool, ``String, ``List, ``Option, ``Prod, ``List.nil, ``List.cons, ``Prod.mk, ``Option.none, ``Option.some,
    ``Bool.true, ``Bool.false, ``OfNat.ofNat, ``instOfNatNat, ``instOfNat, ``Neg.neg, ``Int.instNegInt, ``Int.ofNat, ``Int.negSucc]
@@ -146,7 +140,6 @@ def literals (env : Environment) (name : Name) (type : Ty) : R (List Val) := do
   let .list l ← valOf env (.list type) value | throw s!"`{name}` is no list"
   return l
 
-/-- Return the module of the rule, and what to print. -/
 def check (env : Environment) : R (Environment × Json) := do
   let .forallE _ a b _ := (← definition env `model).type | throw "`model` is no function: give it one input"
   let .forallE _ input _ _ := (← definition env `holds).type | throw "`holds` is no function"

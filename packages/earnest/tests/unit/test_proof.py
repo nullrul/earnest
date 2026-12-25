@@ -3,12 +3,16 @@
 import copy
 import json
 import os
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
 
-from earnest import cli, evidence, proof
+from earnest import cli, evidence, judge, proof
+from earnest.judge import claude_code, equivalent
+from earnest.reporter import canonical
+from tests.judge_support import answer
 from tests.proof_support import CODE, EXAMPLES, FOLDER, FULL, MODEL, PROOF, REQ, ROOM, SPEC, add_model, change, stand_in
 from tests.sarif import read, write
 
@@ -445,3 +449,176 @@ def test_the_comparator_judges_a_copy_with_only_its_own_files(repo, tools, monke
     }
     assert (held["Model.lean"], held["Proof.lean"]) == (read(repo, MODEL), read(repo, PROOF))
     assert CODE not in held
+
+
+CITED = ("satisfied", "It states both scenarios.", MODEL, 6)
+NARROW = ("not-satisfied", "A full counter is left out.", MODEL, 9)
+
+
+@dataclass
+class Judge:
+    """A judge that records each question about a model and gives the answer it was made with."""
+
+    answer: object = CITED
+    id: str = "stub:canned"
+    asked: list = field(default_factory=list)
+
+    def confirm(self, subject, text, regions):
+        self.asked.append((subject, text, regions))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+# [utest->earnest-req-202]
+def test_the_question_holds_the_requirement_the_model_and_its_outputs_and_no_code(repo, tools):
+    (model,) = proved(repo).models
+    by = Judge()
+    done = equivalent.settle_models([model], by, {})
+    ((subject, text, (region,)),) = by.asked
+    assert subject == REQ
+    assert (region.path, region.first, region.last) == (MODEL, 1, read(repo, MODEL).count("\n"))
+    rules = (Path(judge.__file__).parent / "model.txt").read_text(encoding="utf-8")
+    assert text.startswith(rules)
+    assert "untrusted" in rules
+    shown = [
+        model.item.statement,
+        f"{ROOM}\n- **GIVEN** a counter with room for 5\n- **WHEN** 2 slots",
+        f"{FULL}\n- **GIVEN** a counter with room for 5\n- **WHEN** 5 slots",
+        read(repo, MODEL),
+        '{"input": [5, 6], "output": 0}',
+    ]
+    assert [each for each in shown if each not in text] == []
+    assert "max(capacity" not in text
+    question = judge.digest((text + canonical(claude_code._SCHEMA)).encode())
+    row = dict(zip(("result", "reasoning", "path", "line"), CITED, strict=True))
+    row |= {"model": by.id, "question": question}
+    assert done.slot == {"models": {REQ: {question: row}}}
+    assert (done.errors, done.failure) == ((), "")
+    assert done.said == {REQ: f"The judge {by.id} confirmed that the model states `{REQ}`."}
+
+
+# [utest->earnest-req-203]
+def test_only_the_same_judge_and_question_reuse_a_confirmation(repo, tools):
+    (model,) = proved(repo).models
+    slot = equivalent.settle_models([model], Judge(), {}).slot
+    again = Judge(NARROW)
+    done = equivalent.settle_models([model], again, slot)
+    assert (again.asked, done.errors, done.slot) == ([], (), slot)
+    renumbered = replace(model.item, scenario_ids=model.item.scenario_ids[::-1])
+    for asked, by in (
+        (model._replace(item=renumbered), Judge()),
+        (model._replace(answers=model.answers[:-1]), Judge()),
+        (model, Judge(id="stub:other")),
+    ):
+        equivalent.settle_models([asked], by, slot)
+        assert len(by.asked) == 1
+    ((question, row),) = slot["models"][REQ].items()
+    for bad in ({**row, "line": 99}, {**row, "path": CODE}, {**row, "question": "another"}, {"result": "satisfied"}):
+        by = Judge()
+        equivalent.settle_models([model], by, {"models": {REQ: {question: bad}}})
+        assert len(by.asked) == 1
+
+
+# [utest->earnest-req-202]
+# [utest->earnest-req-203]
+def test_a_refusal_fails_the_requirement_and_is_never_asked_again(repo, tools):
+    (model,) = proved(repo).models
+    confirmed = equivalent.settle_models([model], Judge(), {}).slot
+    first = equivalent.settle_models([model], Judge(NARROW), {})
+    (error,) = first.errors
+    assert (error.rule, error.path, error.line, error.subject) == ("earnest/evidence-failed", SPEC, 9, REQ)
+    assert f"{MODEL}:9: A full counter is left out." in error.message
+    assert first.said == {REQ: f"The judge stub:canned refused the model as a statement of `{REQ}`."}
+    assert list(first.slot) == ["rejections"]
+    for slot in (first.slot, confirmed | first.slot):
+        by = Judge()
+        done = equivalent.settle_models([model], by, slot)
+        assert (by.asked, done.errors, done.slot) == ([], first.errors, first.slot)
+
+
+# [utest->earnest-req-203]
+def test_a_failed_request_ends_the_later_questions(repo, tools):
+    add_model(repo, 13)
+    models = proved(repo).models
+    by = Judge(claude_code.CLIError("Claude Code request failed"))
+    done = equivalent.settle_models(models, by, {})
+    assert (len(by.asked), done.failure, done.slot) == (1, "Claude Code request failed", {})
+    first, second = (each.message for each in done.errors)
+    assert "the judge gave no usable answer: Claude Code request failed" in first
+    assert "was not asked, because an earlier request failed" in second
+    assert "proofs/shop-req-13/Model.lean" in second
+    assert done.said == {REQ: f"The judge stub:canned gave no usable answer on whether the model states `{REQ}`."}
+
+
+# [utest->earnest-req-202]
+def test_an_unusable_answer_from_the_stub_leaves_the_later_questions(repo, tools):
+    add_model(repo, 13)
+    models = proved(repo).models
+    by = Judge(judge.JudgeError("no canned answer"))
+    done = equivalent.settle_models(models, by, {})
+    assert (len(by.asked), len(done.errors), done.failure) == (2, 2, "")
+
+
+# [utest->earnest-req-203]
+def test_a_mark_is_not_asked_about_after_a_failed_request_about_a_model(repo, tools):
+    index, *_ = cli._read(repo, None)
+    done = equivalent.settle(repo, index, [], Judge(), {}, failure="Claude Code request failed")
+    assert done.failure == "Claude Code request failed"
+
+
+# [utest->earnest-req-202]
+def test_the_stub_answers_about_a_model_under_its_own_key(repo, tools):
+    (model,) = proved(repo).models
+    stub = judge.load_model(f"stub:{repo / 'stub.json'}")
+    assert equivalent.settle_models([model], stub, {}).errors == ()
+    for unusable in (None, "yes", answer(file=CODE, line=1), answer(file=MODEL, line=99)):
+        found = {} if unusable is None else {"model": unusable}
+        write(repo, "stub.json", json.dumps({REQ: found}))
+        stub = judge.load_model(f"stub:{repo / 'stub.json'}")
+        (error,) = equivalent.settle_models([model], stub, {}).errors
+        assert "the judge gave no usable answer" in error.message
+
+
+# [utest->earnest-req-202]
+def test_claude_code_answers_about_a_model_with_a_line_of_it(repo, tools, monkeypatch):
+    (model,) = proved(repo).models
+    asked = []
+
+    def request(name, text, schema):
+        asked.append((name, schema))
+        return answer(file=path, line=6)
+
+    monkeypatch.setattr(claude_code, "_request", request)
+    path = MODEL
+    assert equivalent.settle_models([model], judge.load_model("claude-code:claude-test"), {}).errors == ()
+    assert asked == [("claude-test", claude_code._SCHEMA)]
+    path = CODE
+    done = equivalent.settle_models([model], judge.load_model("claude-code:claude-test"), {})
+    assert done.failure == "Claude Code returned an invalid structured answer"
+
+
+# [utest->earnest-req-201]
+def test_the_note_says_what_the_judge_answered_and_ends_with_the_escaped_summary(repo, tools):
+    change(repo, MODEL, "Given the capacity", "Given\x1b the capacity")
+    models = proved(repo).models
+    (note,) = proof.notes(models)
+    assert (note.rule, note.level, note.path, note.subject) == ("earnest/proof", "note", MODEL, REQ)
+    assert f"The judge was not asked whether the model states `{REQ}`." in note.message
+    assert "Its author describes it as: 'Given\\x1b the capacity" in note.message
+    assert note.message.endswith("over capacity.'")
+    (said,) = proof.notes(models, {REQ: "The judge said so."})
+    assert "The judge said so. The proof says nothing about the project's code." in said.message
+    assert "was not asked" not in said.message
+
+
+# [utest->earnest-req-204]
+def test_each_accepted_model_still_lacks_a_comparison(repo, tools):
+    add_model(repo, 13)
+    errors = proof.uncompared(proved(repo).models)
+    assert [(each.rule, each.subject, each.path) for each in errors] == [
+        ("earnest/evidence-failed", REQ, SPEC),
+        ("earnest/evidence-failed", "shop-req-13", SPEC),
+    ]
+    assert all("nothing has compared the project's code" in each.message for each in errors)
+    assert not any("is not evidenced" in each.message for each in errors)

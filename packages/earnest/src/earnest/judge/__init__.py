@@ -109,6 +109,9 @@ class Model(Protocol):
     def unmutable(self, subject: str, text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
         """Return the verdict on a requirement's marked code, which cites a line of tests."""
 
+    def confirm(self, subject: str, text: str, regions: Sequence[Region], /) -> tuple[str, str, str, int]:
+        """Return the verdict on a requirement's proved model, which cites a line of regions."""
+
 
 type _Judge = Model | claude_code.ClaudeCode
 
@@ -140,6 +143,10 @@ class Stub:
     def unmutable(self, subject: str, _text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
         """Return the canned verdict on a requirement's marked code."""
         return self._answer(partial(claude_code.validated_verdict, regions=tests), subject, "unmutable")
+
+    def confirm(self, subject: str, _text: str, regions: Sequence[Region], /) -> tuple[str, str, str, int]:
+        """Return the canned verdict on a requirement's proved model."""
+        return self._answer(partial(claude_code.validated_verdict, regions=regions), subject, "model")
 
     def _answer[T](self, read: Callable[[object], T | None], subject: str, *question: str) -> T:
         """Return the file's answer to one question about a requirement, as read gives it.

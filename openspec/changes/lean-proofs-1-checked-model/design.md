@@ -42,6 +42,21 @@ The condition for stopping, a kernel that cannot confirm the answers of ordinary
 [design](/openspec/changes/lean-proofs-0-design/design/architecture.md#open-questions) gives the reason. Not tried: `elan`,
 and the sandbox in a container.
 
+### Times of the built commands
+
+The commands that `earnest check` starts for one tiny model took these times in
+[CI run 51823637359](https://github.com/nullrul/earnest/actions/runs/51823637359), with a user without administrator
+rights. The first two run once in each check, the others once for each model, which makes 5.2 seconds for a model.
+
+| Command | Seconds |
+| --- | --- |
+| `lean --version` | 0.04 |
+| `lean --print-prefix` | 0.04 |
+| `lean -o Model.olean` | 0.15 |
+| `lean --run rule.lean` | 1.22 |
+| `leanexport` | 0.43 |
+| `lake comparator` | 3.42 |
+
 ## Structure
 
 Paths start at `packages/earnest/`, unless they name a file at the root.
@@ -63,6 +78,29 @@ Paths start at `packages/earnest/`, unless they name a file at the root.
 That is 470 lines of production code, 190 of them Lean, which is the design's [revised
 budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget). A build that needs more stops and says why.
 
+### Lines as built
+
+The build has 571 new or changed production lines, 101 more than the budget, without the 23 lines of `model.txt`.
+
+| File | Lines | Budget |
+| --- | --- | --- |
+| `rule.lean` | 187 | 190 |
+| `proof.py` | 262 | 170 |
+| `judge/equivalent.py` | 73 | 50 |
+| `judge/claude_code.py` and `judge/__init__.py` | 11 | 25 |
+| `specs.py` | 10 | 10 |
+| `cli.py` and `reporter.py` | 28 | 25 |
+
+The excess is kept for these reasons:
+
+- `proof.py`: the estimate of 170 left too little room for what the operations need. About 30 lines are the exact names,
+  files and steps that Lean 4.37.0 takes. About 30 read the comparator's report, which counts only as a whole, so that no
+  other answer passes for a rejection or a pass. The rest is one function for each operation of the table below, the
+  two covers, the closed environment of each process and a message for each failure that says what to change. Its
+  comments and docstrings were cut to those that the code cannot show. Cutting further would drop a check or pack lines.
+- `judge/equivalent.py`: it also renders the question and words each way in which a model stays unconfirmed, which the
+  report has to tell apart.
+
 | Operation | Home | Input | Output | Reads or writes |
 | --- | --- | --- | --- | --- |
 | Give the known requirement IDs | `specs.read` | Spec tokens of main and the open changes | `Specs.declared` (new) | Reads specs, as today |
@@ -73,10 +111,10 @@ budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget).
 | Build the rule | `main` in `rule.lean` (new) | Compiled model | One JSON object with the outputs or a reason, and the module `Challenge.olean` | Started by `proof._answers` |
 | Cover the project | `proof._wrapper` (new) | Project root, `HOME`, path of `bwrap` | An executable file for `COMPARATOR_BWRAP` | Writes it in the second private folder |
 | Judge the proof | `proof._compare` (new) | Both files, the exported rule | Accepted, a reason, or `EvidenceError` | Runs `lake comparator` in a second private folder |
-| Render the question | `equivalent.model_text` (new) | Item, model file, outputs | Text for the judge | None |
-| Settle the models | `equivalent.settle_models` (new) | Index, accepted models, judge, saved answers | `equivalent.Settled` | At most one request for each model |
+| Render the question | `equivalent.model_text` (new) | An accepted model: item, file, outputs | Text for the judge | None |
+| Settle the models | `equivalent.settle_models` (new) | Accepted models, judge, saved answers | `equivalent.Settled` | At most one request for each model |
 | Ask the judge | `confirm` (new) on `judge.Model`, `judge.Stub` and `claude_code.ClaudeCode` | Requirement, text, a `Region` over the model file | A verdict that cites a line of it | One request |
-| Say what was proved | `proof.notes` (new) | Accepted models, settled answers | `earnest/proof` notes | None |
+| Say what was proved | `proof.notes` (new) | Accepted models, what the judge said of each | `earnest/proof` notes | None |
 | Say what is missing | `proof.uncompared` (new) | Accepted models | One error for each | None |
 
 `ClaudeCode.confirm` is the request of `ClaudeCode.unmutable` under a second name, since that already validates a verdict
@@ -252,7 +290,7 @@ sequenceDiagram
     C->>J: judge(index, levels, model, root, record)
     J-->>C: verdicts, or JudgeError, exit 2
     C->>E: verify_inputs, verify_tools
-    C->>Q: settle_models(index, accepted, model, record.judge)
+    C->>Q: settle_models(accepted, model, record.judge)
     loop Each accepted model
         Q->>Q: model_text, _refusal, saved
         alt A refusal or confirmation of the same question by the same judge

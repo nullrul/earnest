@@ -34,9 +34,13 @@ def answers(text: str) -> dict[str, object]:
         return {"scenarios": ["shop-scn-3"], "answers": [{"input": "a,b", "output": 2}]}
     rows = re.findall(r'\("([\w-]+)", \((\d+), (\d+)\), (\d+)\)', found["examples"])
     given = []
+
+    def model(capacity: int, occupied: int) -> int:
+        return max(capacity - occupied, 0) if "=> capacity - occupied" in text else capacity
+
     for scenario, *numbers in rows:
         capacity, occupied, says = map(int, numbers)
-        gives = max(capacity - occupied, 0) if "=> capacity - occupied" in text else capacity
+        gives = model(capacity, occupied)
         if says != gives:
             shown = f"[{capacity},{occupied}] gives {says}, and the model gives {gives}"
             return {"error": f"the example for `{scenario}` says that {shown}: correct the one that is wrong"}
@@ -45,6 +49,10 @@ def answers(text: str) -> dict[str, object]:
         if int(wrong) == max(int(capacity) - int(occupied), 0):
             shown = f"[[{capacity},{occupied}],{wrong}]"
             return {"error": f"the rule accepts the reject {shown}: strengthen `holds`, or reject a wrong output"}
+    further = re.search(r"def inputs .*?:= \[(.*)\]", text)
+    for numbers in re.findall(r"\((\d+), (\d+)\)", further[1] if further else ""):
+        capacity, occupied = map(int, numbers)
+        given.append({"input": [capacity, occupied], "output": model(capacity, occupied)})
     return {"scenarios": [row[0] for row in rows], "answers": given}
 
 
