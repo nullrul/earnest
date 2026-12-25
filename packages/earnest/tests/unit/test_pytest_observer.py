@@ -100,10 +100,10 @@ class Case:
         functions = [self.steps.counter, step or self.steps.reading]
         pytest_observer.pytest_bdd_before_scenario(self.request, self.feature, self.scenario)
         for item, function in zip(self.scenario.steps, functions, strict=True):
-            for hook in (pytest_observer.pytest_bdd_before_step, pytest_observer.pytest_bdd_after_step):
-                hook(self.request, self.feature, self.scenario, item, function)
-        pytest_observer.pytest_bdd_after_scenario(self.request, self.feature, self.scenario)
-        (execution,) = pytest_runner.read_bdd(self.report, BINDING_ID)
+            pytest_observer.pytest_bdd_before_step(function)
+            pytest_observer.pytest_bdd_after_step(item)
+        pytest_observer.pytest_bdd_after_scenario()
+        (execution,) = pytest_runner.read_bdd(self.report)
         return execution
 
 
@@ -128,8 +128,7 @@ def case(tmp_path, monkeypatch):
     write(root, DECORATORS, _DECORATORS)
     report = tmp_path / "bdd.jsonl"
     report.touch()
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", BINDING_ID)
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BDD", str(report))
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(root))
     binding = _load(monkeypatch, root / BINDING, HERE=str(root / "tests"))
     node = SimpleNamespace(nodeid=f"{BINDING}::test_count", path=root / BINDING)
@@ -250,16 +249,20 @@ def test_a_step_that_wraps_itself_ends_with_no_source(case, monkeypatch):
         case.execute()
 
 
+def _phases(tmp_path, monkeypatch):
+    """Point the observer at a folder of its own, and return the file that receives the phases."""
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
+    return tmp_path / "outcomes.jsonl"
+
+
 # [utest->earnest-req-33]
-def test_each_phase_of_a_case_is_recorded_for_this_attempt(tmp_path, monkeypatch):
-    report = tmp_path / "outcomes.jsonl"
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", BINDING_ID)
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_OUTCOMES", str(report))
+def test_each_phase_of_a_case_is_recorded(tmp_path, monkeypatch):
+    report = _phases(tmp_path, monkeypatch)
     for when, outcome in (("setup", "passed"), ("call", "failed")):
         pytest_observer.pytest_runtest_logreport(
             SimpleNamespace(nodeid="a.py::test_a", location=("b.py", 3, "test_a"), when=when, outcome=outcome)
         )
-    assert pytest_runner.read_outcomes(report, BINDING_ID) == (
+    assert pytest_runner.read_outcomes(report) == (
         evidence.Phase("a.py::test_a", "setup", "passed", "b.py"),
         evidence.Phase("a.py::test_a", "call", "failed", "b.py"),
     )
@@ -267,20 +270,17 @@ def test_each_phase_of_a_case_is_recorded_for_this_attempt(tmp_path, monkeypatch
 
 # [utest->earnest-req-33]
 def test_a_phase_is_recorded_when_a_default_encoding_is_an_error(tmp_path, monkeypatch):
-    report = tmp_path / "outcomes.jsonl"
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", BINDING_ID)
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_OUTCOMES", str(report))
+    report = _phases(tmp_path, monkeypatch)
     phase = SimpleNamespace(nodeid="a.py::test_a", location=("a.py", 0, "test_a"), when="call", outcome="passed")
     _strictly(monkeypatch, pytest_observer.pytest_runtest_logreport, phase)
-    assert pytest_runner.read_outcomes(report, BINDING_ID) == (
-        evidence.Phase("a.py::test_a", "call", "passed", "a.py"),
-    )
+    assert pytest_runner.read_outcomes(report) == (evidence.Phase("a.py::test_a", "call", "passed", "a.py"),)
 
 
 # [utest->earnest-req-33]
-def test_a_bdd_event_is_recorded_when_a_default_encoding_is_an_error(case, monkeypatch):
-    _strictly(monkeypatch, pytest_observer.pytest_bdd_before_scenario, case.request, case.feature, case.scenario)
-    assert json.loads(case.report.read_text(encoding="utf-8"))["event"] == "start"
+def test_a_bdd_case_is_recorded_when_a_default_encoding_is_an_error(case, monkeypatch):
+    pytest_observer.pytest_bdd_before_scenario(case.request, case.feature, case.scenario)
+    _strictly(monkeypatch, pytest_observer.pytest_bdd_after_scenario)
+    assert json.loads(case.report.read_text(encoding="utf-8"))["node"] == f"{BINDING}::test_count"
 
 
 # [utest->earnest-req-60]
@@ -324,7 +324,7 @@ def plugins(tmp_path, monkeypatch):
     root.mkdir()
     monkeypatch.chdir(root)  # pytest runs in the copy
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(root))
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_HOOKS", str(tmp_path / "hooks.jsonl"))
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
     return Plugins(root, tmp_path / "hooks.jsonl", monkeypatch, pytest.PytestPluginManager())
 
 

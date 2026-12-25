@@ -11,8 +11,6 @@ from earnest import evidence, pytest_observer, pytest_runner
 from tests.sarif import write
 
 
-CURRENT = "sha256:" + "a" * 64
-EARLIER = "sha256:" + "b" * 64
 FEATURE = "tests/count.feature"
 BINDING = "tests/test_count.py"
 STEPS = "tests/count_steps.py"
@@ -33,15 +31,11 @@ class Callbacks:
 
     def success(self, index, *, attempted=True):
         if attempted:
-            pytest_observer.pytest_bdd_before_step(
-                self.request, self.feature, self.scenario, self.scenario.steps[index], self.functions[index]
-            )
-        pytest_observer.pytest_bdd_after_step(
-            self.request, self.feature, self.scenario, self.scenario.steps[index], self.functions[index]
-        )
+            pytest_observer.pytest_bdd_before_step(self.functions[index])
+        pytest_observer.pytest_bdd_after_step(self.scenario.steps[index])
 
     def finish(self):
-        pytest_observer.pytest_bdd_after_scenario(self.request, self.feature, self.scenario)
+        pytest_observer.pytest_bdd_after_scenario()
 
     def execute(self, order=(0, 1)):
         self.begin()
@@ -50,7 +44,7 @@ class Callbacks:
         self.finish()
 
     def read(self):
-        return pytest_runner.read_bdd(self.report, CURRENT)
+        return pytest_runner.read_bdd(self.report)
 
 
 @pytest.fixture
@@ -91,8 +85,7 @@ Feature: Counters
     report = tmp_path / "bdd.jsonl"
     report.touch()
     monkeypatch.chdir(root)
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", CURRENT)
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BDD", str(report))
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(root))
     request = SimpleNamespace(node=SimpleNamespace(nodeid=NODE, path=root / BINDING), function=functions.counter)
     feature = SimpleNamespace(filename=str(root / FEATURE), tags={"shop-scn-99"})
@@ -140,9 +133,7 @@ def test_a_report_missing_all_attempts_cannot_supply_a_complete_execution(callba
 
 def test_a_step_that_skips_can_identify_its_source_without_supplying_a_success(callbacks):
     callbacks.begin()
-    pytest_observer.pytest_bdd_before_step(
-        callbacks.request, callbacks.feature, callbacks.scenario, callbacks.scenario.steps[0], callbacks.functions[0]
-    )
+    pytest_observer.pytest_bdd_before_step(callbacks.functions[0])
     callbacks.finish()
     (execution,) = callbacks.read()
     assert execution.complete is False
@@ -156,16 +147,11 @@ def test_a_case_without_any_declared_steps_cannot_pass_vacuously(callbacks):
     assert execution.complete is False
 
 
-@pytest.mark.parametrize("without", ["start", "end"])
-def test_missing_lifecycle_events_are_an_inconsistent_attempt(callbacks, without):
-    if without != "start":
-        callbacks.begin()
+def test_a_case_that_never_ends_leaves_no_record(callbacks):
+    callbacks.begin()
     callbacks.success(0)
     callbacks.success(1)
-    if without != "end":
-        callbacks.finish()
-    with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):
-        callbacks.read()
+    assert callbacks.read() == ()
 
 
 def test_a_second_complete_execution_of_the_same_full_node_is_ambiguous(callbacks):
@@ -175,22 +161,18 @@ def test_a_second_complete_execution_of_the_same_full_node_is_ambiguous(callback
         callbacks.read()
 
 
-@pytest.mark.parametrize("field", ["node", "title", "line", "tags"])
-def test_a_different_identity_cannot_finish_a_started_case(callbacks, field):
+def test_a_step_cannot_rewrite_the_case_that_it_runs_in(callbacks):
     callbacks.begin()
     callbacks.success(0)
-    callbacks.success(1)
-    if field == "node":
-        callbacks.request.node.nodeid = f"{BINDING}::test_count[right-2]"
-    elif field == "title":
-        callbacks.scenario.name = "Read right"
-    elif field == "line":
-        callbacks.scenario.line_number = 17
-    else:
-        callbacks.scenario.tags = {"shop-scn-2"}
+    callbacks.request.node.nodeid = f"{BINDING}::test_count[right-2]"
+    callbacks.scenario.name, callbacks.scenario.line_number = "Read right", 17
+    callbacks.scenario.tags = {"shop-scn-2"}
+    del callbacks.scenario.steps[1]  # pytest-bdd would then skip it
     callbacks.finish()
-    with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):
-        callbacks.read()
+    (execution,) = callbacks.read()
+    assert (execution.node, execution.title, execution.line, execution.tags) == (NODE, "Read left", 7, ("shop-scn-1",))
+    assert execution.steps == (BACKGROUND, READING)
+    assert execution.complete is False
 
 
 @pytest.mark.parametrize("origin", ["feature", "binding", "step", "unknown"])
@@ -227,33 +209,15 @@ def test_a_cycle_in_a_step_decorator_cannot_supply_a_source(callbacks):
         callbacks.read()
 
 
-def test_a_boolean_is_not_a_valid_heading_line(callbacks):
-    callbacks.scenario.line_number = True
-    callbacks.execute()
-    with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):
-        callbacks.read()
-
-
-def test_one_successful_step_from_another_attempt_cannot_complete_the_current_row(callbacks, monkeypatch):
-    callbacks.begin()
-    callbacks.success(0)
-    with monkeypatch.context() as earlier:
-        earlier.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_BINDING", EARLIER)
-        callbacks.success(1)
-    callbacks.finish()
-    with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):
-        callbacks.read()
-
-
 @pytest.mark.parametrize("bad", ["{", "null", "[]", "{}"])
 def test_a_malformed_event_after_a_valid_case_invalidates_the_stream(callbacks, bad):
     callbacks.execute()
     invalid = callbacks.report.with_name("invalid.jsonl")
     invalid.write_text(callbacks.report.read_text(encoding="utf-8") + bad + "\n", encoding="utf-8")
     with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):
-        pytest_runner.read_bdd(invalid, CURRENT)
+        pytest_runner.read_bdd(invalid)
 
 
 def test_an_unavailable_callback_stream_cannot_masquerade_as_a_run_without_bdd(tmp_path):
     with pytest.raises(evidence.EvidenceError, match=r"(?i)bdd"):
-        pytest_runner.read_bdd(tmp_path / "missing.jsonl", CURRENT)
+        pytest_runner.read_bdd(tmp_path / "missing.jsonl")

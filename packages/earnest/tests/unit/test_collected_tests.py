@@ -267,8 +267,8 @@ def test_a_file_that_cannot_be_read_shows_no_start(tmp_path):
 # [utest->earnest-req-183]
 def test_a_case_that_a_hook_adds_or_renames_is_recorded_under_its_last_name(tmp_path, monkeypatch):
     report = tmp_path / "collected.jsonl"
-    for name, value in {"BINDING": BINDING, "COLLECTED": str(report), "ROOT": str(tmp_path)}.items():
-        monkeypatch.setitem(pytest_observer._SETTINGS, f"PYTEST_EARNEST_{name}", value)
+    for name in ("FOLDER", "ROOT"):
+        monkeypatch.setitem(pytest_observer._SETTINGS, f"PYTEST_EARNEST_{name}", str(tmp_path))
     monkeypatch.setattr(pytest_observer, "_COLLECTED", [])
     config = SimpleNamespace(rootpath=tmp_path)
     first, added = (
@@ -278,10 +278,11 @@ def test_a_case_that_a_hook_adds_or_renames_is_recorded_under_its_last_name(tmp_
     pytest_observer.pytest_itemcollected(first)
     first.nodeid = "a.txt::renamed"
     pytest_observer.pytest_collection_finish(SimpleNamespace(items=[first, added]))
-    found = pytest_runner.read_collected(report, BINDING, "sub")
+    found = pytest_runner.read_collected(report, "sub")
     assert found == (Collected("sub/a.txt::renamed", (), ()), Collected("sub/a.txt::two", (), ()))
+    report.write_text("{", encoding="utf-8")
     with pytest.raises(evidence.EvidenceError, match="cannot read which tests pytest collected"):
-        pytest_runner.read_collected(report, "another run")
+        pytest_runner.read_collected(report)
 
 
 # [utest->earnest-req-183]
@@ -293,6 +294,6 @@ def test_a_case_that_ran_without_a_collection_record_is_refused(tmp_path, monkey
 
 
 def test_a_collection_record_without_names_is_refused(tmp_path):
-    write(tmp_path, "collected.jsonl", json.dumps({"binding": BINDING, "node": "a.py::test_a"}))
+    write(tmp_path, "collected.jsonl", json.dumps({"node": "a.py::test_a"}))
     with pytest.raises(evidence.EvidenceError, match="names"):
-        pytest_runner.read_collected(tmp_path / "collected.jsonl", BINDING)
+        pytest_runner.read_collected(tmp_path / "collected.jsonl")

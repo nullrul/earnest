@@ -22,11 +22,9 @@ def _refused(read, message):
     assert str(caught.value) == message
 
 
-def _case(event, **changes):
-    """Return the start or end row of one scenario, as the observer writes it."""
+def _case(**changes):
+    """Return the row of one scenario whose steps all passed, as the observer writes it."""
     return {
-        "binding": _BINDING,
-        "event": event,
         "node": _CASE,
         "source": _SOURCE,
         "callbacks": [],
@@ -35,32 +33,20 @@ def _case(event, **changes):
         "title": "Read left",
         "tags": ["shop-scn-1"],
         "expected": [_FIRST, _SECOND],
+        "helpers": [[_STEPS], [_STEPS]],
+        "passed": [_FIRST, _SECOND],
     } | changes
-
-
-def _step(event, step, **changes):
-    row = _case(event, step=step, helpers=[_STEPS]) | changes
-    del row["expected"]
-    return row
-
-
-def _done(step, **changes):
-    return [_step("attempt", step, **changes), _step("passed", step, **changes)]
-
-
-def _rows(**changes):
-    return [_case("start", **changes), *_done(_FIRST, **changes), *_done(_SECOND, **changes), _case("end", **changes)]
 
 
 def _read_bdd(tmp_path, rows, *folder):
     report = tmp_path / "bdd.jsonl"
     report.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    return pytest_runner.read_bdd(report, _BINDING, *folder)
+    return pytest_runner.read_bdd(report, *folder)
 
 
 # [utest->earnest-req-33]
 def test_a_complete_case_is_read_with_its_rendered_identity_steps_and_sources(tmp_path):
-    assert _read_bdd(tmp_path, _rows()) == (
+    assert _read_bdd(tmp_path, [_case()]) == (
         pytest_runner.BddExecution(
             _CASE,
             _FEATURE,
@@ -77,80 +63,41 @@ def test_a_complete_case_is_read_with_its_rendered_identity_steps_and_sources(tm
 # [utest->earnest-req-33]
 def test_each_case_of_a_report_is_read_as_its_own(tmp_path):
     other = f"{_SOURCE}::test_count[right-2]"
-    executions = _read_bdd(tmp_path, _rows() + _rows(node=other))
+    executions = _read_bdd(tmp_path, [_case(), _case(node=other)])
     assert [(execution.node, execution.complete) for execution in executions] == [(_CASE, True), (other, True)]
 
 
 # [utest->earnest-req-33]
 @pytest.mark.parametrize(
-    "rows",
+    "changes",
     [
-        pytest.param([_case("start"), *_done(_FIRST), _case("end")], id="a-step-short"),
-        pytest.param(
-            [_case("start"), _step("passed", _FIRST), _step("passed", _SECOND), _case("end")], id="never-attempted"
-        ),
-        pytest.param([_case("start"), *_done(_SECOND), *_done(_FIRST), _case("end")], id="out-of-order"),
-        pytest.param([_case("start"), _case("end")], id="nothing-ran"),
-        pytest.param([_case("start", expected=[]), _case("end", expected=[])], id="no-steps-declared"),
-        pytest.param(
-            [
-                _case("start"),
-                _step("attempt", _FIRST, helpers=["tests/other.py"]),
-                _step("passed", _FIRST),
-                *_done(_SECOND),
-                _case("end"),
-            ],
-            id="passed-by-another-function-than-attempted",
-        ),
+        pytest.param({"helpers": [[_STEPS]], "passed": [_FIRST]}, id="a-step-short"),
+        pytest.param({"helpers": []}, id="never-attempted"),
+        pytest.param({"passed": [_SECOND, _FIRST]}, id="out-of-order"),
+        pytest.param({"helpers": [], "passed": []}, id="nothing-ran"),
+        pytest.param({"expected": [], "helpers": [], "passed": []}, id="no-steps-declared"),
+        pytest.param({"passed": [_FIRST]}, id="attempted-and-not-passed"),
+        pytest.param({"helpers": [[_STEPS], [_STEPS], [_STEPS]]}, id="one-attempt-too-many"),
     ],
 )
-def test_a_case_is_complete_only_when_each_step_was_attempted_and_passed_in_order(tmp_path, rows):
-    (execution,) = _read_bdd(tmp_path, rows)
+def test_a_case_is_complete_only_when_each_step_was_attempted_and_passed_in_order(tmp_path, changes):
+    (execution,) = _read_bdd(tmp_path, [_case(**changes)])
     assert execution.complete is False
 
 
+_UNKNOWN = f"missing or external source of {_CASE}"
 _BDD_FAULTS = {
-    "blank title": (_rows(title="  "), "missing or invalid BDD text"),
-    "title with a NUL": (_rows(title="Read\0left"), "missing or invalid BDD text"),
-    "title that is no text": (_rows(title=5), "missing or invalid BDD text"),
-    "line zero": (_rows(line=0), "invalid BDD line"),
-    "line that is no number": (_rows(line="1"), "invalid BDD line"),
-    "no feature file": (_rows(path=None), "missing or external .feature source"),
-    "no binding file": (_rows(source=None), "missing or external .py source"),
-    "absolute path": (_rows(path="/count.feature"), "invalid project-relative BDD path"),
-    "path that leaves the project": (_rows(path="../count.feature"), "invalid project-relative BDD path"),
-    "path with another suffix": (_rows(path="tests/count.txt"), "invalid project-relative BDD path"),
-    "path written loosely": (_rows(path="tests//count.feature"), "invalid project-relative BDD path"),
-    "tags that are no list": (_rows(tags="shop"), "invalid BDD tags or binding"),
-    "node of another file": (_rows(node="tests/other.py::test_count"), "invalid BDD tags or binding"),
-    "steps that are no list": (_rows(expected="a counter"), "invalid BDD scenario steps"),
-    "step that is no list": (_rows(expected=["a counter"]), "invalid BDD step"),
-    "no callback list": (_rows(callbacks="tests/test_count.py"), "missing or external BDD callback source"),
-    "step without a source": (
-        [_case("start"), _step("attempt", _FIRST, helpers=[]), _case("end")],
-        "missing or external BDD callback source",
+    "no feature file": ([_case(path=None)], _UNKNOWN),
+    "no binding file": ([_case(source=None)], _UNKNOWN),
+    "no callback sources": ([_case(callbacks=None)], _UNKNOWN),
+    "step of an unknown source": ([_case(helpers=[[_STEPS], None])], _UNKNOWN),
+    "step without a source": ([_case(helpers=[[_STEPS], []])], _UNKNOWN),
+    "node of another file": (
+        [_case(node="tests/other.py::test_count")],
+        f"tests/other.py::test_count is not bound in {_SOURCE}",
     ),
-    "sources out of order": (
-        [_case("start"), _step("attempt", _FIRST, helpers=["b.py", "a.py"]), _case("end")],
-        "inconsistent BDD callback sources",
-    ),
-    "a source named twice": (_rows(callbacks=["a.py", "a.py"]), "inconsistent BDD callback sources"),
-    "no start": (_rows()[1:], "missing BDD scenario start or end"),
-    "no end": (_rows()[:-1], "missing BDD scenario start or end"),
-    "other steps at the end": (
-        [*_rows()[:-1], _case("end", expected=[_FIRST])],
-        "inconsistent BDD scenario identity",
-    ),
-    "other title in the first step": (
-        [_case("start"), _step("attempt", _FIRST, title="Read right"), _case("end")],
-        "inconsistent BDD scenario identity",
-    ),
-    "unknown event": (
-        [_case("start"), _step("skipped", _FIRST), _case("end")],
-        "unexpected BDD event or repeated execution",
-    ),
-    "row of another attempt": (_rows(binding="sha256:" + "b" * 64), "invalid event or event from another attempt"),
-    "row that is no object": ([[]], "invalid event or event from another attempt"),
+    "a case twice": ([_case(), _case()], "repeated execution of one case"),
+    "row without its steps": ([{"node": _CASE}], "'path'"),
 }
 
 
@@ -163,55 +110,37 @@ def test_a_faulty_bdd_report_is_refused_with_its_fault(tmp_path, rows, fault):
 # [utest->earnest-req-33]
 def test_in_the_root_folder_a_case_must_name_its_binding_exactly_as_written(tmp_path):
     _refused(
-        lambda: _read_bdd(tmp_path, _rows(node=f"./{_CASE}")),
-        "coverage: cannot read pytest-bdd executions: invalid BDD tags or binding",
+        lambda: _read_bdd(tmp_path, [_case(node=f"./{_CASE}")]),
+        f"coverage: cannot read pytest-bdd executions: ./{_CASE} is not bound in {_SOURCE}",
     )
 
 
 # [utest->earnest-req-60]
 def test_a_folder_names_a_case_from_the_root_and_keeps_its_parameters(tmp_path):
-    rows = _rows(node="test_count.py::test_count[http://left]", source="pkg/test_count.py")
-    (execution,) = _read_bdd(tmp_path, rows, "pkg")
+    row = _case(node="test_count.py::test_count[http://left]", source="pkg/test_count.py")
+    (execution,) = _read_bdd(tmp_path, [row], "pkg")
     assert execution.node == "pkg/test_count.py::test_count[http://left]"
 
 
-def _read_phase(tmp_path, **changes):
-    row = {"binding": _BINDING, "node": _NODE, "when": "call", "outcome": "passed"} | changes
+def _read_phase(tmp_path, when="call", outcome="passed"):
     report = tmp_path / "outcomes.jsonl"
-    report.write_text(json.dumps(row) + "\n", encoding="utf-8")
-    return pytest_runner.read_outcomes(report, _BINDING)
-
-
-# [utest->earnest-req-33]
-def test_a_phase_is_read_with_or_without_the_location_of_its_case(tmp_path):
-    assert _read_phase(tmp_path) == (evidence.Phase(_NODE, "call", "passed"),)
-    located = _read_phase(tmp_path, location="tests/helpers.py")
-    assert located == (evidence.Phase(_NODE, "call", "passed", "tests/helpers.py"),)
+    report.write_text(json.dumps([_NODE, when, outcome, "tests/helpers.py"]) + "\n", encoding="utf-8")
+    return pytest_runner.read_outcomes(report)
 
 
 # [utest->earnest-req-33]
 @pytest.mark.parametrize("when", ["setup", "call", "teardown"])
 @pytest.mark.parametrize("outcome", ["passed", "failed", "skipped"])
 def test_every_phase_and_outcome_of_pytest_is_read(tmp_path, when, outcome):
-    assert _read_phase(tmp_path, when=when, outcome=outcome) == (evidence.Phase(_NODE, when, outcome),)
-
-
-_PHASE_FAULTS = {
-    "another attempt": ({"binding": "sha256:" + "b" * 64}, "phase belongs to another attempt"),
-    "node that is no text": ({"node": 5}, "invalid pytest phase"),
-    "empty node": ({"node": ""}, "invalid pytest phase"),
-    "empty location": ({"location": ""}, "invalid pytest phase"),
-    "location that is no text": ({"location": 5}, "invalid pytest phase"),
-    "location that is null": ({"location": None}, "invalid pytest phase"),
-    "unknown phase": ({"when": "run"}, "invalid pytest phase"),
-    "unknown outcome": ({"outcome": "errored"}, "invalid pytest phase"),
-}
+    assert _read_phase(tmp_path, when, outcome) == (evidence.Phase(_NODE, when, outcome, "tests/helpers.py"),)
 
 
 # [utest->earnest-req-33]
-@pytest.mark.parametrize(("changes", "fault"), _PHASE_FAULTS.values(), ids=_PHASE_FAULTS)
-def test_a_faulty_phase_is_refused_with_its_fault(tmp_path, changes, fault):
-    _refused(lambda: _read_phase(tmp_path, **changes), f"coverage: cannot read pytest outcomes: {fault}")
+@pytest.mark.parametrize(("when", "outcome"), [("run", "passed"), ("call", "errored"), ("call", "rerun")])
+def test_a_phase_or_outcome_that_is_no_single_result_is_refused(tmp_path, when, outcome):
+    _refused(
+        lambda: _read_phase(tmp_path, when, outcome), "coverage: cannot read pytest outcomes: invalid pytest phase"
+    )
 
 
 _LINES = {"executed_lines": [1], "missing_lines": [], "contexts": {}}

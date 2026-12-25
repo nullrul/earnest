@@ -49,7 +49,7 @@ def test_a_project_hook_outside_collection_is_refused(tmp_path, files):
         _run(tmp_path, files)
 
 
-_REDIRECT_HOOKS = 'os.environ["PYTEST_EARNEST_HOOKS"] = os.devnull\n'
+_REDIRECT_HOOKS = 'os.environ["PYTEST_EARNEST_FOLDER"] = os.devnull\n'
 _REPLACE = "os.environ = {}\n"
 
 
@@ -74,7 +74,7 @@ _HIDDEN = {
         "site-packages/plug.py",
     ),
     "late, report redirected": (
-        {"tests/test_b.py": _late('setenv("PYTEST_EARNEST_HOOKS", os.devnull)')},
+        {"tests/test_b.py": _late('setenv("PYTEST_EARNEST_FOLDER", os.devnull)')},
         "tests/test_b.py",
     ),
     "late, environment replaced": ({"tests/test_b.py": _late('setattr(os, "environ", {})')}, "tests/test_b.py"),
@@ -119,7 +119,8 @@ def test_the_folder_and_the_name_of_a_hook_decide(tmp_path, monkeypatch, folder,
     write(file.parent, file.name, f"{decorator}def {hook}():\n    pass\n")
     report = tmp_path / "hooks.jsonl"
     monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_ROOT", str(tmp_path / "project"))
-    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_HOOKS", str(report))
+    monkeypatch.setitem(pytest_observer._SETTINGS, "PYTEST_EARNEST_FOLDER", str(tmp_path))
+    report.touch()  # as `pytest_runner` makes it before the run
     spec = spec_from_file_location("plug", file)
     plugin = module_from_spec(spec)
     spec.loader.exec_module(plugin)
