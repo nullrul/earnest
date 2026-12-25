@@ -17,21 +17,19 @@ const SHARED = [["babel-jest", "@babel/core"], ["@babel/core", "@babel/parser"]]
 
 let cache; // Jest's file map for this run alone
 
-/** Return the version of each requested package, which must be of the major that the request gives. */
-function versions({ modules, packages }, load) {
-  const found = {};
+/** Require each requested package to be of the major that the request gives. */
+function requirePackages({ modules, packages }, load) {
   for (const [name, major] of Object.entries(packages)) {
     const manifest = path.join(modules, name, "package.json");
     if (!fs.existsSync(manifest)) throw new Error(`${name} is not installed in ${modules}`);
-    found[name] = JSON.parse(fs.readFileSync(manifest, "utf8")).version;
-    if (String(found[name]).split(".")[0] !== String(major)) throw new Error(`${name} ${found[name]} is not version ${major}`);
+    const { version } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    if (String(version).split(".")[0] !== String(major)) throw new Error(`${name} ${version} is not version ${major}`);
   }
   for (const [user, name] of SHARED) {
     if (createRequire(load.resolve(user)).resolve(name) !== load.resolve(name)) {
       throw new Error(`${user} uses another copy of ${name} than the one in ${modules}`);
     }
   }
-  return found;
 }
 
 function config(request) {
@@ -103,7 +101,7 @@ async function main(file) {
   const request = JSON.parse(fs.readFileSync(file, "utf8"));
   request.root = fs.realpathSync(request.root);
   const load = createRequire(path.join(request.modules, "earnest.cjs"));
-  const found = versions(request, load);
+  requirePackages(request, load);
   process.env.NODE_ENV ??= "test"; // as the `jest` command does
   source.configure(request, load);
   const { run } = source;
@@ -117,7 +115,7 @@ async function main(file) {
   if (mutation && !run.mutated) throw new Error(`no test loaded ${mutation.path}, so the mutation never ran`);
   const inventory = run.files.filter((each) => each.source).map((each) => [each.path, each.source.inventory]);
   const result = {
-    binding: request.binding, mutation, versions: found, failures,
+    binding: request.binding, mutation, failures,
     inventory: Object.fromEntries(inventory.sort()), cases,
   };
   if (!mutation && !selected) {

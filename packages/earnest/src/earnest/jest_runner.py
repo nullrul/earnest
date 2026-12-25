@@ -9,7 +9,7 @@ import tempfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import uuid4
 
 from earnest import adapters, evidence  # evidence imports this module too, so neither may use the other on import
@@ -60,13 +60,17 @@ _TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "__mocks__"})
 
 @dataclass(frozen=True, order=True)
 class Site:
-    """One operator token at its original place, with the operator that replaces it."""
+    """One operator token at its original place."""
 
     path: str
     line: int
     column: int
     operator: str
-    replacement: str
+
+    @property
+    def replacement(self) -> str:
+        """Return the operator that a change turns this one into."""
+        return _REPLACEMENTS[self.operator]
 
     @property
     def key(self) -> str:
@@ -114,7 +118,7 @@ class Inputs:
     scope: str
     tests: tuple[str, ...]
     production: tuple[str, ...]
-    features: tuple[dict[str, object], ...]
+    features: tuple[dict[str, Any], ...]
     required: frozenset[str]  # the nodes of the tagged tests
     tagged: Mapping[str, tuple[tuple[int, int], ...]]  # each test file's lines below a tag, as first and last
     declared: Mapping[str, frozenset[tuple[int, int]]]  # each scanned file's calls
@@ -285,7 +289,7 @@ def run(
         "selected": None if selected is None else list(selected),
         "mutation": None if mutation is None else asdict(mutation),
     }
-    reader = _Reader(copy, inputs, request, versions)  # before the run, which could write to the copy
+    reader = _Reader(copy, inputs, request)  # before the run, which could write to the copy
     with tempfile.TemporaryDirectory() as temporary:
         scratch = Path(temporary).resolve()
         output = scratch / "result.json"
@@ -310,23 +314,23 @@ def _launch(command: list[str], root: Path) -> None:
         _stop(f"the bridge exited {done.returncode}: {reason or 'it gave no reason'}")
 
 
-_RESULT = frozenset({"binding", "mutation", "versions", "failures", "inventory", "cases"})
+_RESULT = frozenset({"binding", "mutation", "failures", "inventory", "cases"})
 _SOURCE = frozenset({"loaded", "lines", "mixed"})
 _CASE = frozenset(
-    {"node", "file", "line", "column", "origin", "title", "status", "phase", "assertion", "message"}
+    {"node", "file", "line", "column", "origin", "status", "phase", "assertion", "message"}
     | {"hits", "context", "excluded", "sites", "feature", "loaded"}
 )
-_FEATURE = frozenset({"path", "line", "id", "example", "title", "steps", "completed"})
-_STATUSES = frozenset({"passed", "failed", "skipped", "todo"})
-_PHASES = frozenset({"setup", "call", "teardown"})
+_FEATURE = frozenset({"path", "id", "example", "completed"})
+_STATUSES = ("passed", "failed", "skipped", "todo")  # tuples, so that a value that cannot be hashed is just not in them
+_PHASES = (None, "setup", "call", "teardown")
 _UNMEASURED = "the result has no individual measurements, and suite totals cannot replace them"
 
 
-def _object(value: object, keys: frozenset[str], what: str) -> dict[str, object]:
+def _object(value: object, what: str, keys: frozenset[str] | None = None) -> dict[str, Any]:
     if not isinstance(value, dict):
         msg = f"the {what} is no object"
         raise ValueError(msg)  # noqa: TRY004 - read() reports every malformed value alike
-    if value.keys() != keys:
+    if keys is not None and value.keys() != keys:
         msg = f"the {what} has missing or unknown keys: {', '.join(sorted(value.keys() ^ keys))}"
         raise ValueError(msg)
     return value
@@ -357,13 +361,6 @@ def _number(value: object, what: str) -> int:
     return value
 
 
-def _choice(value: object, choices: frozenset[str], what: str) -> str:
-    if not isinstance(value, str) or value not in choices:
-        msg = f"unknown {what} {value!r:.80}"
-        raise ValueError(msg)
-    return value
-
-
 def _source_lines(file: Path) -> tuple[bytes, ...]:
     """Split as the locations count: no byte order mark, one newline per CRLF, and two bytes per column."""
     text = file.read_bytes().decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
@@ -373,8 +370,8 @@ def _source_lines(file: Path) -> tuple[bytes, ...]:
 class _Reader:
     """Check one result against its request and the original sources, as they were before the run."""
 
-    def __init__(self, copy: Path, inputs: Inputs, request: Mapping[str, object], versions: dict[str, str]) -> None:
-        self.copy, self.inputs, self.request, self.versions = copy.resolve(), inputs, request, versions
+    def __init__(self, copy: Path, inputs: Inputs, request: Mapping[str, Any]) -> None:
+        self.inputs, self.request = inputs, request
         self.lines = {path: _source_lines(copy / path) for path in (*inputs.tests, *inputs.production)}
         self.inventory: dict[str, frozenset[int]]  # result() sets it before it reads a case or a source
         self.sources: dict[str, evidence.Source] = {}
@@ -403,26 +400,19 @@ class _Reader:
             ):
                 _stop(_UNMEASURED)
         original = self.request["selected"] is None and self.request["mutation"] is None
-        found = _object(data, _RESULT | {"sources"} if original else _RESULT, "result")
+        found = _object(data, "result", _RESULT | {"sources"} if original else _RESULT)
         if found["mutation"] != self.request["mutation"]:
             _stop("the result belongs to another change")
-        self.tools(found["versions"])
         for failure in _list(found["failures"], "failures"):
-            row = _object(failure, frozenset({"file", "message"}), "failure")
+            row = _object(failure, "failure", frozenset({"file", "message"}))
             _stop(f"{_text(row['file'], 'file')} did not run: {_text(row['message'], 'message')[:1000]}")
         self.inventory = self.measured(found["inventory"], "inventory")
         cases = tuple(self.case(row) for row in _list(found["cases"], "cases"))
         self.registrations(cases)
         if original:
-            rows = _object(found["sources"], frozenset(self.inputs.production), "sources")
+            rows = _object(found["sources"], "sources", frozenset(self.inputs.production))
             self.sources = {path: self.source(path, row) for path, row in rows.items()}
         return cases
-
-    def tools(self, value: object) -> None:
-        reported = _object(value, frozenset(PACKAGES), "versions")
-        for name, version in self.versions.items():
-            if reported[name] != version:
-                _stop(f"the run used {name} {reported[name]!s:.40}, not the installed {version}")
 
     def registrations(self, cases: Sequence[Case]) -> None:
         """A loop may repeat an optional test, but one tagged location or one example names one execution."""
@@ -432,7 +422,7 @@ class _Reader:
             if count > 1 or (base != name and base in self.inputs.required):
                 _stop(f"{base} is registered more than once, so its evidence is ambiguous")
         selected = self.request["selected"]
-        if isinstance(selected, list) and (extra := names.keys() - set(selected)):
+        if selected is not None and (extra := names.keys() - set(selected)):
             _stop(f"the result has the test {min(extra)}, which this run did not select")
 
     def place(self, path: str, line: int, column: int) -> str:
@@ -446,11 +436,8 @@ class _Reader:
 
     def measured(self, value: object, what: str) -> dict[str, frozenset[int]]:
         """Read original production lines by file."""
-        if not isinstance(value, dict):
-            msg = f"the {what} is no object"
-            raise ValueError(msg)  # noqa: TRY004
         found = {}
-        for path, numbers in value.items():
+        for path, numbers in _object(value, what).items():
             if path not in self.inputs.production:
                 msg = f"the {what} names {path}, which is no production file"
                 raise ValueError(msg)
@@ -471,7 +458,7 @@ class _Reader:
             return evidence.Source(
                 reason=f"no test loads it, and Babel refuses it: {_text(value['error'], 'error')[:300]}"
             )
-        row = _object(value, _SOURCE, "source")
+        row = _object(value, "source", _SOURCE)
         ran = None if row["loaded"] is None else self.measured({path: row["loaded"]}, "source")[path]
         lines, mixed = (self.measured({path: row[key]}, "source")[path] for key in ("lines", "mixed"))
         known = (ran or frozenset()) | (measured or frozenset()) | mixed
@@ -481,14 +468,24 @@ class _Reader:
         return evidence.Source(lines, ran or frozenset(), mixed)
 
     def case(self, value: object) -> Case:
-        row = _object(value, _CASE, "case")
+        row = _object(value, "case", _CASE)
         file = _text(row["file"], "file")
-        if file not in _list(self.request["tests"], "tests"):
+        if file not in self.request["tests"]:
             msg = f"{file} is no test file of this run"
             raise ValueError(msg)
         feature = self.feature(row["feature"])
         node = self.name(row, file, feature)
-        status, phase = self.outcome(row)
+        status, phase, assertion = row["status"], row["phase"], row["assertion"]
+        # Only a failure has a phase, and only a failure of the body can be an assertion.
+        if (
+            status not in _STATUSES
+            or phase not in _PHASES
+            or type(assertion) is not bool
+            or (status == "failed") != (phase is not None)
+            or (assertion and phase != "call")
+        ):
+            msg = f"the status {status!r:.80} of {node} does not fit its phase {phase!r:.80} and assertion"
+            raise ValueError(msg)
         hits = self.measured(row["hits"], "hits")
         context = self.measured(row["context"], "context")
         for path, lines in hits.items():
@@ -498,25 +495,31 @@ class _Reader:
         if any(lines and not hits.get(path) for path, lines in context.items()):
             msg = f"the context of {node} is in a file that it did not run"
             raise ValueError(msg)
+        # An arm on a line that no case ran stops the check in coverage, and a loaded path outside the project's
+        # sources stops it where evidence binds that path.
+        excluded = frozenset(
+            (path, _number(arm, "excluded arm"), _number(line, "excluded arm"))
+            for path, arms in _object(row["excluded"], "excluded arms").items()
+            for arm, line in (_list(pair, "excluded arm") for pair in _list(arms, "excluded arms"))
+        )
         return Case(
             node,
             file,
             status,
             phase,
-            row["assertion"] is True,
+            assertion,
             _text(row["message"], "message")[:300],
             _pairs(hits),
             _pairs(context),
-            self.excluded(row["excluded"], hits),
+            excluded,
             self.sites(row["sites"], hits),
             feature,
-            tuple(self.loaded(path) for path in _texts(row["loaded"], "loaded files")),
+            _texts(row["loaded"], "loaded files"),
         )
 
     def name(self, row: Mapping[str, object], file: str, feature: Feature | None) -> str:
         """Rebuild the node name from the location, which must be that of a call in the original file."""
         node = _text(row["node"], "node")
-        _text(row["title"], "title")
         origin = [_number(line, "origin") for line in _list(row["origin"], "origin")]
         base, suffix = f"{file}::unlocated", r"\[#[1-9][0-9]*\]"
         if row["line"] is not None or row["column"] is not None:
@@ -558,94 +561,44 @@ class _Reader:
                 " `it` there, or move it above the first tag or to a file without tags"
             )
 
-    def outcome(self, row: Mapping[str, object]) -> tuple[str, str | None]:
-        """Only a failure has a phase, and only a failure of the body can be an assertion."""
-        status = _choice(row["status"], _STATUSES, "status")
-        phase = None if row["phase"] is None else _choice(row["phase"], _PHASES, "phase")
-        assertion = row["assertion"]
-        if (
-            type(assertion) is not bool
-            or (status == "failed") != (phase is not None)
-            or (assertion and phase != "call")
-        ):
-            msg = f"the status {status} does not fit its phase and assertion"
-            raise ValueError(msg)
-        return status, phase
-
-    def excluded(self, value: object, hits: Mapping[str, frozenset[int]]) -> frozenset[tuple[str, int, int]]:
-        if not isinstance(value, dict):
-            msg = "the excluded arms are no object"
-            raise ValueError(msg)  # noqa: TRY004
-        found = set()
-        for path, arms in value.items():
-            for arm in _list(arms, "excluded arms"):
-                pair = [_number(part, "excluded arm") for part in _list(arm, "excluded arm")]
-                if len(pair) != 2 or pair[1] not in hits.get(path, ()):  # noqa: PLR2004 - the arm and its line
-                    msg = f"an excluded arm in {path} shares no line with a hit"
-                    raise ValueError(msg)
-                found.add((path, pair[0], pair[1]))
-        return frozenset(found)
-
     def sites(self, value: object, hits: Mapping[str, frozenset[int]]) -> tuple[Site, ...]:
         """Take an operator only at its own token on a line that the body executed."""
-        found = []
+        found = set()
         for each in _list(value, "sites"):
-            row = _object(each, frozenset(Site.__dataclass_fields__), "site")
+            row = _object(each, "site", frozenset(Site.__dataclass_fields__))
             path, line, column = (
                 _text(row["path"], "path"),
                 _number(row["line"], "line"),
                 _number(row["column"], "column"),
             )
-            operator = _choice(row["operator"], frozenset(_REPLACEMENTS), "operator")
+            operator = row["operator"]
             if (
                 line not in hits.get(path, ())
                 or _operator(self.place(path, line, column)) != operator
-                or row["replacement"] != _REPLACEMENTS[operator]
+                or operator not in _REPLACEMENTS
             ):
-                msg = f"{path}:{line}:{column} is no executed operator {operator}"
+                msg = f"{path}:{line}:{column} is no executed operator {operator!s:.40}"
                 raise ValueError(msg)
-            found.append(Site(path, line, column, operator, _REPLACEMENTS[operator]))
-        if len(set(found)) != len(found):
-            msg = "a case names one operator more than once"
-            raise ValueError(msg)
+            found.add(Site(path, line, column, operator))
         return tuple(sorted(found))
 
     def feature(self, value: object) -> Feature | None:
-        """Accept an expected row exactly as requested, or an execution that matches none."""
+        """Give an execution the line, title and steps of its expected row, or none when no row is its own."""
         if value is None:
             return None
-        row = _object(value, _FEATURE, "feature")
+        row = _object(value, "feature", _FEATURE)
         path, name = _text(row["path"], "feature path"), _text(row["id"], "feature ID")
         example = _number(row["example"], "feature example")
-        steps, completed = _texts(row["steps"], "feature steps"), _texts(row["completed"], "completed steps")
-        expected = next(
+        known: dict[str, Any] = next(
             (
                 each
                 for each in self.inputs.features
                 if (each["path"], each["id"], each["example"]) == (path, name, example)
             ),
-            None,
+            {"line": None, "title": None, "steps": ()},
         )
-        line, title = (expected["line"], expected["title"]) if expected else (None, None)
-        if (row["line"], row["title"]) != (line, title) or row["steps"] != (expected["steps"] if expected else []):
-            msg = f"the feature row of {name} at {path}:{example} is not the expected one"
-            raise ValueError(msg)
-        return Feature(
-            path,
-            line if isinstance(line, int) else None,
-            name,
-            example,
-            title if isinstance(title, str) else None,
-            steps,
-            completed,
-        )
-
-    def loaded(self, name: str) -> str:
-        path = PurePosixPath(name)
-        if path.is_absolute() or ".." in path.parts or str(path) != name or not (self.copy / name).is_file():
-            msg = f"the loaded file {name:.200} is not in the project"
-            raise ValueError(msg)
-        return name
+        completed = _texts(row["completed"], "completed steps")
+        return Feature(path, known["line"], name, example, known["title"], tuple(known["steps"]), completed)
 
 
 def _operator(text: str) -> str:

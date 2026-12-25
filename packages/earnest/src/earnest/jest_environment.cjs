@@ -129,9 +129,7 @@ class EarnestEnvironment extends TestEnvironment {
     const row = run.request.features.find((item) => item.path === path && item.id === id && item.example === example);
     const completed = [];
     const outer = this.feature;
-    this.feature = {
-      path, line: row?.line ?? null, id, example, title: row?.title ?? null, steps: row?.steps ?? [], completed,
-    };
+    this.feature = { path, id, example, completed };
     try {
       this.global.test(row?.title ?? `${id} at ${path}:${example}`, async () => {
         for (const [text, step] of steps) {
@@ -196,7 +194,7 @@ class EarnestEnvironment extends TestEnvironment {
       case "run_finish":
         for (const each of this.records.values()) {
           const done = finish(each, this.suite);
-          this.suite.statuses.push([done.title, done.status]);
+          this.suite.statuses.push([each.title, done.status]);
           if (each.chosen) this.suite.cases.push(done);
         }
         break;
@@ -288,7 +286,7 @@ function finish(record, suite) {
   const status = { skip: "skipped", todo: "todo" }[test.status] ?? (errors.length ? "failed" : "passed");
   return {
     node: record.node, file: suite.file, line: place?.line ?? null, column: place?.column ?? null,
-    origin: record.origin, title: record.title, status,
+    origin: record.origin, status,
     phase: failures[0]?.phase ?? null,
     assertion: failures.length > 0 && failures.every(asserts),
     message: failures.length ? firstLine(failures[0].error) : "",

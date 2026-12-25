@@ -64,16 +64,8 @@ CHANGE = {**BELOW, "line": 3}
 NEGATIVE_LINES, POSITIVE_LINES = [2, 3, 4], [2, 3, 6]
 
 
-def row(scenario, example, title, step):
-    return {
-        "path": FEATURE,
-        "line": example,
-        "id": scenario,
-        "example": example,
-        "title": title,
-        "steps": [step],
-        "completed": [step],
-    }
+def row(scenario, example, step):
+    return {"path": FEATURE, "id": scenario, "example": example, "completed": [step]}
 
 
 def cases():
@@ -81,8 +73,8 @@ def cases():
     return [
         case(NEGATIVE, NEGATIVE_LINES, **common),
         case(POSITIVE, POSITIVE_LINES, **common),
-        case(FIRST, NEGATIVE_LINES, feature=row("shop-scn-1", 3, "Work works", "it is negative"), **common),
-        case(SECOND, POSITIVE_LINES, feature=row("shop-scn-2", 6, "Rest works", "it is positive"), **common),
+        case(FIRST, NEGATIVE_LINES, feature=row("shop-scn-1", 3, "it is negative"), **common),
+        case(SECOND, POSITIVE_LINES, feature=row("shop-scn-2", 6, "it is positive"), **common),
     ]
 
 
@@ -286,6 +278,22 @@ def test_a_feature_binds_its_typescript_helpers_and_refuses_code_that_no_key_can
 
 
 # [utest->earnest-req-33]
+@pytest.mark.parametrize("loaded", ["../outside.ts", "tests//helper.ts", "tests/absent.ts"])
+def test_a_binding_that_loads_no_current_source_gives_no_evidence(project, node, capsys, loaded):
+    node.original[2]["loaded"] = [loaded]
+    run = invoke(project, capsys, "check")
+    assert run.code == 2, run.err
+    assert saved(project) is None
+
+
+# [utest->earnest-req-33]
+def test_an_arm_on_a_line_that_no_case_ran_is_refused(project, node):
+    node.original[0]["excluded"] = {SIGN: [[7, 6]]}
+    with pytest.raises(evidence.EvidenceError, match=rf"jest: {SIGN}:6 .*{REQ}.*separate lines"):
+        gate(project)
+
+
+# [utest->earnest-req-33]
 def test_a_line_with_an_arm_that_no_case_of_the_owner_ran_is_refused(project, node):
     node.original[0]["excluded"] = {SIGN: [[7, 3]]}
     gate(project)  # the owner's feature case ran the arm
@@ -399,12 +407,8 @@ def test_a_change_that_one_owner_detects_counts_for_another_that_detects_a_secon
     write(project, SIGN, SOURCE.replace("value < 0", "value - 1 < 0 - 1"))
     text = "value - 1 < 0 - 1"
     changes = [
-        {**CHANGE, "operator": operator, "replacement": other, "column": CHANGE["column"] - 6 + at}
-        for operator, other, at in [
-            ("-", "+", text.index("-")),
-            ("<", ">=", text.index("<")),
-            ("-", "+", text.rindex("-")),
-        ]
+        {**CHANGE, "operator": operator, "column": CHANGE["column"] - 6 + at}
+        for operator, at in [("-", text.index("-")), ("<", text.index("<")), ("-", text.rindex("-"))]
     ]
     for each in node.original:
         each["sites"] = changes

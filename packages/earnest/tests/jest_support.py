@@ -39,18 +39,6 @@ PACKAGES = {
     "@babel/preset-typescript": "7.27.1",
     "@babel/plugin-transform-modules-commonjs": "7.27.1",
 }
-CHANGES = {
-    "+": "-",
-    "-": "+",
-    "<": ">=",
-    ">": "<=",
-    "<=": "<",
-    ">=": ">",
-    "==": "!=",
-    "!=": "==",
-    "===": "!==",
-    "!==": "===",
-}
 SHORT_TIMEOUT = 3  # seconds, enough for the scripted node to answer and far below its simulated hang
 real_only = pytest.mark.skipif(not REAL, reason="set EARNEST_TEST_REAL_JEST=1 to run the real Jest packages")
 
@@ -125,7 +113,6 @@ class Case:
             "line": line if self.located else None,
             "column": column if self.located else None,
             "origin": [line],
-            "title": self.scenario or self.call.partition('"')[2].partition('"')[0],
             "status": self.status,
             "phase": self.phase if failed else None,
             "assertion": failed and self.phase == "call",
@@ -134,13 +121,7 @@ class Case:
             "context": {path: list(lines) for path, lines in self.context.items()},
             "excluded": {path: [list(arm) for arm in arms] for path, arms in self.excluded.items()},
             "sites": [
-                {
-                    "path": site.path,
-                    "line": site.line,
-                    "column": spots[site][2],
-                    "operator": site.operator,
-                    "replacement": CHANGES[site.operator],
-                }
+                {"path": site.path, "line": site.line, "column": spots[site][2], "operator": site.operator}
                 for site in self.sites
             ],
             "loaded": list(self.loaded),
@@ -323,7 +304,6 @@ class JestProject:
         real = shutil.which("node") if REAL and not faults and not fake else None
         script = {
             "real": real,
-            "versions": self.versions(),
             "faults": [{"kind": fault.kind, "when": fault.when} for fault in faults],
             "inventory": {path: sorted(lines) for path, lines in inventory.items()},
             "sources": {path: source.record() for path, source in (sources or {}).items()},
