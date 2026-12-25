@@ -7,11 +7,12 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Literal
 
-from earnest.index import Item, digest
+from earnest.index import TYPES, Item, digest, shaped
 
 
-# A region as the record keeps it, by field.
+# A region as the record keeps it, by field, and the types that it can have.
 _SHAPE = {"type": str, "path": str, "first": int, "last": int, "text": str}
+_TYPES = frozenset({"impl", *TYPES})
 
 
 @dataclass(frozen=True)
@@ -157,16 +158,27 @@ def _places(parts: Sequence[Part]) -> dict[tuple[str, str], list[Part]]:
 
 
 def entry_parts(raw: object) -> tuple[Part, ...] | None:
-    """Return the entry's regions as parts, or None when they are not a list of regions of the shape the record keeps."""
-    if not isinstance(raw, list):
+    """Return the entry's regions as parts, or None unless Earnest could have saved each of them."""
+    if not isinstance(raw, list) or not all(_saved_region(each) for each in raw):
         return None
-    found: list[Part] = []
-    for each in raw:
-        if not (
-            isinstance(each, dict)
-            and each.keys() == _SHAPE.keys()
-            and all(isinstance(each[key], kind) for key, kind in _SHAPE.items())
-        ):
-            return None
-        found.append(Part(**each))
-    return tuple(found)
+    return tuple(Part(**each) for each in raw)
+
+
+def _saved_region(each: object) -> bool:
+    """Check a saved region without opening its file, which may be deleted: fields, kind, safe path and line count."""
+    if not shaped(each, _SHAPE):
+        return False
+    path, text = each["path"], each["text"]
+    try:
+        path.encode(errors="surrogateescape")  # a file name that is not UTF-8 arrives as surrogates and stays valid
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return (
+        each["type"] in _TYPES
+        # Splitting the recorded POSIX path preserves empty components and explicit dots.
+        and "\0" not in path
+        and {"", ".", "..", ".git"}.isdisjoint(path.split("/"))
+        and each["first"] > 0
+        and each["last"] - each["first"] == text.count("\n")
+    )

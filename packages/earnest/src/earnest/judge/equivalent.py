@@ -12,7 +12,7 @@ from importlib.resources import files
 from typing import TYPE_CHECKING
 
 from earnest import judge
-from earnest.index import digest
+from earnest.index import digest, shaped
 from earnest.judge import claude_code
 from earnest.judge.change import judged_text
 from earnest.reporter import REJECTIONS, Finding, canonical
@@ -62,8 +62,7 @@ def question_text(root: Path, mutant: Mutant) -> str:
     """Render the file as it is, then the original and the mutated code. The maintainer's reason stays out of it."""
     change = mutant.change
     if change is None:
-        msg = f"{mutant.key} holds no code to compare"
-        raise ValueError(msg)
+        raise ValueError(f"{mutant.key} holds no code to compare")
     path = judge.escaped(mutant.path)
     lines = [
         "",
@@ -92,8 +91,7 @@ def saved(slot: Mapping[str, object] | None, req: str, fingerprint: str, kind: s
 
 def _well_formed(row: Mapping[str, object], kind: str) -> bool:
     return (
-        row.keys() == _SAVED[kind].keys()
-        and all(type(row[key]) is shape for key, shape in _SAVED[kind].items())
+        shaped(row, _SAVED[kind])
         # the citation of a verdict is checked against the tests where it is reused
         and (
             kind != SLOT

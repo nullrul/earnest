@@ -9,7 +9,7 @@ from earnest import adapters, coverage, evidence, pytest_observer, pytest_runner
 from earnest.collection import Collected, Starts
 from earnest.index import Id, Item, build_index
 from earnest.specs import Specs
-from tests.sarif import write
+from tests.sarif import write, write_all
 
 
 TESTS = "tests/test_shop.py"
@@ -25,8 +25,7 @@ def checked(root, text, *, items=PLAIN_ITEMS, **files):
     """Measure a project with one requirement and these tests, and validate its evidence as `earnest check` does."""
     write(root, "conftest.py", "")  # puts the project on the import path
     write(root, "shop.py", "def total():\n    return 1\n")
-    for path, content in {TESTS: text, **files}.items():
-        write(root, path, content)
+    write_all(root, {TESTS: text, **files})
     index = build_index(Specs(items=items, project="shop"), adapters.scan(root))
     required = evidence.required_cases(root, index)
     measured = coverage.discover(root, index, required)

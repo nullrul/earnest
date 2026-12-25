@@ -44,7 +44,8 @@ select = [
     "SLOT", "TID", "TCH", "ARG", "PTH", "ERA", "PGH", "PL",
     "TRY", "FLY", "PERF", "RUF",
 ]
-ignore = ["E203", "E501", "D100", "D104", "COM812", "ISC001"]
+# EM101, EM102 and TRY003 would split every raise into a message variable and a raise.
+ignore = ["E203", "E501", "D100", "D104", "COM812", "ISC001", "EM101", "EM102", "TRY003"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

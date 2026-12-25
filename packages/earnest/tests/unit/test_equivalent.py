@@ -57,7 +57,9 @@ def marked(root, *mutants, extra=""):
 
 
 def stub(**given):
-    return judge.Stub("stub:sha256:1", {}, {}, {REQ: {name.removeprefix("m"): value for name, value in given.items()}})
+    return judge.Stub(
+        "stub:sha256:1", {REQ: {"equivalent": {name.removeprefix("m"): value for name, value in given.items()}}}
+    )
 
 
 # [utest->earnest-req-61]

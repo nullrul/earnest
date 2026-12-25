@@ -5,6 +5,7 @@ import json
 import pytest
 
 from earnest import evidence, pytest_runner
+from tests.sarif import refused as _refused
 
 
 _BINDING = "sha256:" + "a" * 64
@@ -14,12 +15,6 @@ _CASE = f"{_SOURCE}::test_count[left-1]"
 _FEATURE = "tests/count.feature"
 _STEPS = "tests/count_steps.py"
 _FIRST, _SECOND = [1, "a counter"], [8, "left returns 1"]
-
-
-def _refused(read, message):
-    with pytest.raises(evidence.EvidenceError) as caught:
-        read()
-    assert str(caught.value) == message
 
 
 def _case(**changes):

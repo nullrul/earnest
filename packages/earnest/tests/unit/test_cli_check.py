@@ -18,7 +18,10 @@ from tests.judge_support import answer
 from tests.open_changes_support import MAIN, WITH_UNUSED, delta, item, main, offline, pending_change, section
 from tests.sarif import read, record, sarif_run, write
 from tests.surface_support import VALUE, caught, mutmut
+from tests.unit.test_check_observation import project
 
+
+__all__ = ["project"]  # the fixture of the observation's module
 
 REQ = "shop-req-1"
 SECOND = "shop-req-2"
@@ -32,15 +35,6 @@ SURVIVOR = evidence.Mutant(
     REQ,
     evidence.Change("value", 1, "def value():\n    return 1", "def value():\n    return 1 + 0"),
 )
-
-
-@pytest.fixture
-def project(files_repo, monkeypatch):
-    root = files_repo({MAIN: main(item(1))})
-    offline(root, 1)
-    monkeypatch.chdir(root)
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    return root
 
 
 def checked(capsys, *args):

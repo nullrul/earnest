@@ -34,7 +34,4 @@ HEAD = "# a Specification\n\n## Purpose\n\nA.\n\n## Requirements\n\n"  # eight l
 
 def requirement(req_id="shop-req-1", scn_id="shop-scn-1", statement="The system SHALL work.", name="Work"):
     """Return one requirement and its scenario, 12 lines, with a blank line before the next block."""
-    return (
-        f"### Requirement: {name}\n\n`{req_id}`\n\n{statement}\n\n#### Scenario: {name} works\n\n`{scn_id}`\n\n"
-        "- **WHEN** a member acts\n- **THEN** the system answers\n\n"
-    )
+    return block(name, req_id, scn_id, statement=statement)

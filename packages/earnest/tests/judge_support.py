@@ -15,7 +15,7 @@ from earnest import adapters, judge, specs
 from earnest.index import Id, Item, Line, Link, Override, Region, Source, build_index
 from earnest.reporter import Record
 from earnest.specs import Specs
-from tests.sarif import write
+from tests.sarif import write, write_all
 
 
 SPEC = "openspec/specs/greet/spec.md"
@@ -113,8 +113,7 @@ def stub(tmp_path, data):
 
 def files_index(root, files, covered=None):
     """Write files under root, and return the index of the specs and the code that the tool reads from them."""
-    for path, text in files.items():
-        write(root, path, text)
+    write_all(root, files)
     if covered is None:
         covered = [("src/a.py", 4, 5), ("src/b.py", 1, 2)]
     return measured(build_index(specs.read(root), adapters.scan(root)), [Region(REQ_ID, *span) for span in covered])

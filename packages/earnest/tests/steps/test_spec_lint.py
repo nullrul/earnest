@@ -7,7 +7,6 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from earnest import cli, coverage, judge
 from tests.bdd_support import pair
-from tests.conftest import lay_over
 from tests.open_changes_support import (
     delta,
     invoke,
@@ -151,14 +150,6 @@ def only_a_proposal(files_repo):
     return files_repo({"openspec/changes/add-orders/proposal.md": "# Add orders\n\nTake orders.\n"})
 
 
-@given(
-    parsers.parse('the repo maintainer\'s "{name}" repository, with overrides'),
-    target_fixture="repo",
-)
-def maintainer_repository(fixture_repo, name):
-    return lay_over(fixture_repo(name), name, "override")
-
-
 @given("the coding agent has run earnest check", target_fixture="record_before")
 def agent_has_run_check(repo):
     """Run the check once, and return the bytes of the record it left, or None when it left none."""
@@ -166,16 +157,6 @@ def agent_has_run_check(repo):
     assert run.returncode != 2, run.stderr  # the run happened: a tool that cannot run exits 2
     path = repo / RECORD
     return path.read_bytes() if path.exists() else None
-
-
-@given("no EARNEST_JUDGE is set")
-def no_judge_is_set(monkeypatch):
-    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
-
-
-@when("the CI pipeline runs earnest lint", target_fixture="run")
-def pipeline_runs_lint(repo):
-    return run_earnest(repo, "lint")
 
 
 # What the log and the summary hold.
@@ -203,11 +184,6 @@ def finding_says(run, path, line, text):
 def record_is_unchanged(repo, record_before):
     assert record_before is not None, "earnest check wrote no assessment record"
     assert (repo / RECORD).read_bytes() == record_before
-
-
-@then("the check writes no SARIF log")
-def writes_no_log(run):
-    assert run.stdout == ""
 
 
 @then("stderr says that the folder has no OpenSpec specs or changes")

@@ -157,7 +157,7 @@ def test_a_saved_citation_that_its_region_cannot_hold_is_asked_again(tmp_path, h
     entry_of(first.slot)["verdicts"]["implemented"] = answer(line=9)
     model = Counting(stub(tmp_path, {REQ: GREET}))
     run(tmp_path, model, first.slot)
-    assert model.asked == [(REQ, "implemented")]
+    assert model.asked == [(REQ, "implemented"), (REQ, "tested")]  # the region's lines belie its text: unusable entry
 
 
 def changed_with(tmp_path, spoil):
@@ -204,9 +204,9 @@ def test_a_saved_verdict_without_reasoning_is_asked_in_full_beside_a_diff(tmp_pa
 
 
 # [utest->earnest-req-28]
-def test_only_the_saved_regions_that_changed_or_are_gone_are_checked_again(tmp_path, history):
+def test_a_malformed_region_that_did_not_change_voids_the_whole_entry(tmp_path, history):
     model = changed_with(tmp_path, lambda entry: entry["regions"][1].update(first=0, last=3))
-    assert full_and_diffed(model) == (["tested"], ["implemented"])
+    assert full_and_diffed(model) == (BOTH, [])
 
 
 # [utest->earnest-req-28]

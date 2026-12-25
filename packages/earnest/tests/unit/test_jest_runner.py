@@ -13,7 +13,8 @@ import pytest
 
 from earnest import adapters, evidence, jest_runner, specs
 from earnest.index import build_index
-from tests.sarif import write
+from tests.jest_support import PACKAGES as VERSIONS
+from tests.sarif import write, write_all
 from tests.spec_text import HEAD, requirement
 
 
@@ -48,16 +49,6 @@ FILES = {
         "]);\n"
     ),
     FEATURE: "Feature: Signs\n  @shop-scn-1\n  Scenario: Work works\n    Then it is negative\n",
-}
-VERSIONS = {
-    "jest": "30.2.0",
-    "jest-circus": "30.2.0",
-    "jest-environment-node": "30.2.0",
-    "babel-jest": "30.2.0",
-    "@babel/core": "7.29.21",
-    "@babel/parser": "7.29.21",
-    "@babel/preset-typescript": "7.27.1",
-    "@babel/plugin-transform-modules-commonjs": "7.27.1",
 }
 NEGATIVE, POSITIVE, ROW = f"{UNIT}::3:1", f"{UNIT}::5:1", f"{STEPS}::2:1[3]"
 BELOW = {"path": SIGN, "line": 2, "column": 13, "operator": "<"}
@@ -158,9 +149,7 @@ def install(root, versions=VERSIONS):
 
 @pytest.fixture
 def project(tmp_path):
-    root = tmp_path / "repo"
-    for path, text in FILES.items():
-        write(root, path, text)
+    root = write_all(tmp_path / "repo", FILES)
     install(root)
     return root
 

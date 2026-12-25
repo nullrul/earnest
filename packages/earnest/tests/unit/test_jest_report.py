@@ -9,6 +9,7 @@ import pytest
 from earnest import evidence, jest_runner
 from tests.jest_support import PACKAGES
 from tests.sarif import write
+from tests.unit.test_jest_runner import case as runner_case
 
 
 BINDING = "sha256:" + "a" * 64
@@ -25,26 +26,7 @@ EXPECTED = {**ROW, "line": 3, "title": "Work works", "steps": ["it works"]}
 
 
 def case(node=NODE, **changes):
-    file, _, place = node.partition("::")
-    line, column = place.partition("[")[0].split(":")
-    return {
-        "node": node,
-        "file": file,
-        "line": int(line),
-        "column": int(column),
-        "origin": [int(line)],
-        "status": "passed",
-        "phase": None,
-        "assertion": False,
-        "message": "",
-        "hits": {SRC: [1, 2]},
-        "context": {},
-        "excluded": {},
-        "sites": [dict(BELOW)],
-        "feature": None,
-        "loaded": [],
-        **changes,
-    }
+    return runner_case(node, [1, 2], **{"hits": {SRC: [1, 2]}, "sites": [dict(BELOW)], **changes})
 
 
 def execution(**changes):

@@ -165,14 +165,14 @@ def test_a_pragma_that_hides_a_mutant_is_reported_at_its_own_line(files_repo, mo
 def test_a_run_starts_in_the_folder_it_is_given(tmp_path):
     command = [sys.executable, "-c", "import os, sys; sys.exit(0 if os.path.exists('here') else 3)"]
     write(tmp_path, "here", "")
-    assert evidence._run(command, tmp_path, dict(os.environ)) == 0
+    assert evidence._process(command, tmp_path, dict(os.environ)).returncode == 0
 
 
 # [utest->earnest-req-4]
 def test_a_run_that_takes_too_long_has_no_exit_code(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.2)
     command = [sys.executable, "-c", "import time; time.sleep(60)"]
-    assert evidence._run(command, tmp_path, dict(os.environ)) is None
+    assert evidence._process(command, tmp_path, dict(os.environ)) is None
 
 
 # The original run.

@@ -5,7 +5,7 @@ from pytest_bdd import given, scenarios, then, when
 from tests.counts_support import FIRST, SECOND
 from tests.equivalent_support import only, run
 from tests.sarif import located, read, results, sarif_run
-from tests.shared_marks_support import NO, REASONS, YES, answers, mark, shared_limit, unmark
+from tests.shared_marks_support import REASONS, YES, answers, mark, rejected_in_first, shared_limit, unmark
 from tests.spec_text import SPEC
 
 
@@ -46,11 +46,7 @@ def marked_twice(files_repo):
     target_fixture="repo",
 )
 def rejected(files_repo):
-    root = marked_once(files_repo)
-    answers(root, first=NO, second=YES)  # another file of answers would be another judge
-    found = run(root)
-    assert (found.returncode, len(found.asked)) == (1, 1), found.stderr
-    return root
+    return rejected_in_first(files_repo)
 
 
 @given(

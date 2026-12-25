@@ -36,8 +36,7 @@ class Collected:
 
 def parsed(source: str | bytes) -> ast.Module:
     """Parse with the warnings muted: a SyntaxWarning in a project's file is not Earnest's to print."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
+    with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
         return ast.parse(source)
 
 

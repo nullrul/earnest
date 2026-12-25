@@ -13,9 +13,10 @@ from earnest import adapters, cli, coverage, evidence, jest_runner, judge, repor
 from earnest.index import Declaration, Id, build_index
 from tests.judge_support import answer
 from tests.open_changes_support import invoke
-from tests.sarif import located, write
+from tests.sarif import located, write, write_all
 from tests.spec_text import HEAD, requirement
 from tests.unit.test_jest_runner import BELOW, SIGN, SPEC, VERSIONS, Node, case, failure, install
+from tests.unit.test_jest_runner import FILES as RUNNER_FILES
 
 
 REQ, REST, LIMIT = "shop-req-1", "shop-req-2", "shop-req-3"
@@ -30,33 +31,15 @@ SOURCE = (
     "}\n"
 )
 FILES = {
-    SPEC: HEAD + requirement() + requirement(REST, "shop-scn-2", name="Rest"),
+    **{path: RUNNER_FILES[path] for path in (SPEC, UNIT, STEPS, "tests/helper.ts")},
     SIGN: SOURCE,
-    UNIT: (
-        'import { sign } from "../src/sign";\n'
-        f"// [utest->{REQ}]\n"
-        'test("negative", () => { expect(sign(-1)).toBe("negative"); });\n'
-        f"// [utest->{REST}]\n"
-        'test("positive", () => { expect(sign(1)).toBe("positive"); });\n'
-    ),
-    STEPS: (
-        'import { sign } from "../src/sign";\n'
-        f'earnestScenario("{FEATURE}", "shop-scn-1", 3, [\n'
-        '  ["it is negative", () => { expect(sign(-1)).toBe("negative"); }],\n'
-        "]);\n"
-    ),
     "tests/rest.steps.test.ts": (
         'import { sign } from "../src/sign";\n'
         f'earnestScenario("{FEATURE}", "shop-scn-2", 6, [\n'
         '  ["it is positive", () => { expect(sign(1)).toBe("positive"); }],\n'
         "]);\n"
     ),
-    FEATURE: (
-        "Feature: Signs\n"
-        "  @shop-scn-1\n  Scenario: Work works\n    Then it is negative\n"
-        "  @shop-scn-2\n  Scenario: Rest works\n    Then it is positive\n"
-    ),
-    "tests/helper.ts": "export const one = 1;\n",
+    FEATURE: RUNNER_FILES[FEATURE] + "  @shop-scn-2\n  Scenario: Rest works\n    Then it is positive\n",
 }
 NEGATIVE, POSITIVE = f"{UNIT}::3:1", f"{UNIT}::5:1"
 FIRST, SECOND = f"{STEPS}::2:1[3]", "tests/rest.steps.test.ts::2:1[6]"
@@ -110,9 +93,7 @@ def node(monkeypatch):
 
 @pytest.fixture
 def project(tmp_path):
-    root = tmp_path / "repo"
-    for path, text in FILES.items():
-        write(root, path, text)
+    root = write_all(tmp_path / "repo", FILES)
     install(root)
     answers = {
         subject: {"implemented": answer(file=SIGN, line=line), "tested": answer(file=UNIT, line=line)}
@@ -590,8 +571,7 @@ PYTHON = {
 
 def with_python(root, owner):
     """Add a Python limit under its own requirement, and tag its unit test with owner."""
-    for path, text in PYTHON.items():
-        write(root, path, text)
+    write_all(root, PYTHON)
     write(root, SPEC, FILES[SPEC] + requirement(LIMIT, "shop-scn-3", name="Limit"))
     write(
         root,

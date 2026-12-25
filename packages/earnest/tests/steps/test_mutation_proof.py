@@ -1,6 +1,6 @@
 """Run `earnest check` on projects in which only something beside the test bodies can notice a mutation."""
 
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, scenarios, then
 
 from tests.mutation_proof_support import (
     LEFTOVER,
@@ -13,7 +13,7 @@ from tests.mutation_proof_support import (
     remove_leftover,
     unremovable_leftover,
 )
-from tests.sarif import results, run_earnest, sarif_run
+from tests.sarif import results
 
 
 scenarios("mutation_proof.feature")
@@ -62,12 +62,6 @@ def needing_another(tmp_path):
     return order_dependent(tmp_path / "project", *ORDER["needs a test that then runs later"])
 
 
-@when("the agent runs earnest check on the project without checks", target_fixture="run")
-def check(repo, monkeypatch):
-    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
-    return run_earnest(repo, "check")
-
-
 @then("the check says that no test reported a failure, saves nothing and exits 2")
 def unproven(run, repo):
     assert "stopped with exit 1 although no test reported a failure" in run.stderr
@@ -80,12 +74,6 @@ def incomplete(run, repo):
     assert "at src/pkg/value.py:2" in run.stderr
     assert "so its run is incomplete" in run.stderr
     assert not (repo / ".earnest").exists()
-
-
-@then("the requirement with the fixture is evidenced and the check exits 0")
-def evidenced(run):
-    assert run.returncode == 0, run.stderr
-    assert sarif_run(run.stdout)["properties"]["traceLevels"] == {"shop-req-1": "evidenced"}
 
 
 @then("the check reports the surviving mutation and exits 1")

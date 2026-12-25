@@ -53,22 +53,19 @@ def _project_options(copy: Path, folder: str) -> list[str]:
             parser.add_argument(flag, action="store_true")
         _, remaining = parser.parse_known_args(options)
     except (argparse.ArgumentError, ValueError, pytest.UsageError, pytest.fail.Exception) as error:
-        msg = f"coverage: cannot read pytest options: {error}"
-        raise evidence.EvidenceError(msg) from error
+        raise evidence.EvidenceError(f"coverage: cannot read pytest options: {error}") from error
     if folder != "." and config and file is not None and file.parent != base:
-        msg = (
+        raise evidence.EvidenceError(
             f"coverage: the pytest settings in {file.name} lie above {folder}, the folder in {adapters.SETTINGS}:"
             " move them into that folder, with paths that hold from there"
         )
-        raise evidence.EvidenceError(msg)
     return _enabled_plugins(remaining)
 
 
 def _arguments(value: object) -> list[str]:
     args = shlex.split(value) if isinstance(value, str) else value
     if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
-        msg = "coverage: pytest addopts must contain strings"
-        raise evidence.EvidenceError(msg)
+        raise evidence.EvidenceError("coverage: pytest addopts must contain strings")
     return args
 
 
@@ -159,11 +156,10 @@ def _jest_executions(jest: jest_runner.Result | None) -> tuple[pytest_runner.Bdd
         if feature is None or feature.line is None or feature.title is None:
             continue  # no expected row, so it binds nothing and the row it meant stays unmet
         if scripts := [path for path in case.loaded if Path(path).suffix in _JAVASCRIPT]:
-            msg = (
+            raise evidence.EvidenceError(
                 f"jest: the binding of {feature.id} in {case.file} loads {scripts[0]}, which is no TypeScript file,"
                 " so Earnest cannot tell when its code changes"
             )
-            raise evidence.EvidenceError(msg)
         found.append(
             pytest_runner.BddExecution(
                 case.node,
@@ -300,8 +296,7 @@ def _read_regions(
                 imports = _import_statements(source, relative, data.contexts, executed)
                 regions.extend(_regions(relative, data.statements, ends, grouped, imports))
     except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
-        msg = f"coverage: cannot read measured source: {error}"
-        raise evidence.EvidenceError(msg) from error
+        raise evidence.EvidenceError(f"coverage: cannot read measured source: {error}") from error
     return regions, {node: frozenset(lines) for node, lines in observed.items()}
 
 
@@ -339,8 +334,7 @@ def _python_sources(
 
 def _parsed_source(parser: Coverage, file: Path, name: str) -> Source:
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
+        with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
             return Source(frozenset(parser.analysis2(str(file))[1]))
     except (CoverageException, SyntaxError, ValueError) as error:
         return Source(reason=f"no test loads it, and Python refuses it: {str(error).replace(str(file), name)}")
@@ -359,8 +353,7 @@ def _measured_source(file: Path, name: str, data: pytest_runner.FileCoverage, li
         source = file.read_bytes()
         ends, code = _logical_ends(source, name, data.statements), _compiled(source, name)
     except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
-        msg = f"coverage: cannot read measured source: {error}"
-        raise evidence.EvidenceError(msg) from error
+        raise evidence.EvidenceError(f"coverage: cannot read measured source: {error}") from error
     declarations = set(_import_lines(code))
     hit = {int(number) for number, names in data.contexts.items() if any(names)}
     loaded = {int(number) for number in data.contexts}.intersection(declarations)
@@ -461,7 +454,7 @@ def _saved_parts(main: Record) -> tuple[list[tuple[str, Part]], str]:
     found: list[tuple[str, Part]] = []
     for owner, entry in sorted(entries.items()):
         parts = entry_parts(entry.get("regions"))
-        if parts is None or not all(judge._valid_part(part) for part in parts):
+        if parts is None:
             return [], f"the main assessment holds malformed regions of `{owner}`"
         found.extend((owner, part) for part in parts if part.type == "impl")
     return found, ""
@@ -585,8 +578,7 @@ def _logical_ends(source: bytes, path: str, statements: tuple[int, ...]) -> dict
             first = last + 1
     # Statement lines are sorted and the map spans every line through the final statement.
     if statements and statements[-1] not in ends:
-        msg = f"{path}: reported statement line {statements[-1]} lies beyond the last source statement"
-        raise ValueError(msg)
+        raise ValueError(f"{path}: reported statement line {statements[-1]} lies beyond the last source statement")
     return ends
 
 
@@ -604,8 +596,7 @@ def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]],
 
 
 def _compiled(source: bytes, path: str) -> CodeType:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
+    with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
         return compile(source, path, "exec")
 
 

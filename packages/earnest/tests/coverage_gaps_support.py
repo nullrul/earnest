@@ -17,7 +17,7 @@ from tests.jest_support import (
 )
 from tests.judge_support import answer
 from tests.open_changes_support import delta, section, tasks
-from tests.sarif import located, write
+from tests.sarif import located, write, write_all
 from tests.spec_text import SPEC, spec
 
 
@@ -65,8 +65,7 @@ def fee_project(root: Path) -> Path:
             {FIRST: {"implemented": answer(file=FEE, line=2), "tested": answer(file=FEE_TEST, line=5)}}
         ),
     }
-    for path, text in files.items():
-        write(root, path, text)
+    write_all(root, files)
     imports = "from pkg.fee import fee"
     pair(root, "shop-scn-1", "Case 1 works", imports=imports, assertion="assert fee(False) == 4")
     pair(root, "shop-scn-2", "Case 2 works", imports=imports, assertion="assert fee(True) == 9")

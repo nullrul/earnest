@@ -969,13 +969,22 @@ def test_only_the_unusable_cli_verdict_needs_a_full_question(offline_cli, cli_hi
             "inconsistent width": {"first": 2},
         }
         region.update(bad_bounds[fault])
-    updated = {kind: {**GREET[kind], "reasoning": "checked again"}}
+    # A region that Earnest could not have saved voids the whole entry, not only the verdict that cites it.
+    voided = fault in (
+        "outside current",
+        "zero first",
+        "zero first with correct width",
+        "Boolean first",
+        "inconsistent width",
+    )
+    asked = ("implemented", "tested") if voided else (kind,)
+    updated = {each: {**GREET[each], "reasoning": "checked again"} for each in asked}
     fake.configure(cli_result(updated))
     found = index(items=(scenarios, PROSE_ITEM))
     run = ask(found, model, root, slot)
-    prompt = single_request(fake.calls[2:], kind)
-    question = next(q for q in judge.questions(found, LEVELS) if q.kind == kind)
-    assert judge.question_text(root, question) in prompt
+    prompt = single_request(fake.calls[2:], *asked)
+    for question in judge.questions(found, LEVELS):
+        assert (judge.question_text(root, question) in prompt) == (question.kind in asked)
     assert {o["question"]: o["location"]["region"]["startLine"] for o in run.observations} == {
         "implemented": 3,
         "tested": 3,

@@ -1,7 +1,6 @@
 """Pin the fixes, places and limits of the reader of a selected change, and what it asks Git for old spec text."""
 
 import os
-import shutil
 
 import pytest
 
@@ -11,6 +10,8 @@ from tests.cli_report_support import ODD
 from tests.conftest import commit_all, git
 from tests.open_changes_support import MAIN, delta, item, main, section, tasks
 from tests.sarif import write
+from tests.spec_support import problems as _problems
+from tests.spec_support import put_git
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -32,10 +33,6 @@ def _preview(root, main_text, delta_text, task_text=None):
     if task_text is not None:
         write(root, tasks(CHANGE), task_text)
     return specs.read(root, CHANGE)
-
-
-def _problems(found):
-    return [(p.rule, p.path, p.line, p.subject, p.fix) for p in found.problems]
 
 
 def _names(found):
@@ -262,14 +259,6 @@ def test_git_variables_of_a_run_already_going_do_not_choose_the_repository(repo,
     assert _ids(specs.items_at(repo, [(commit, SPEC)])) == [["shop-req-1", "shop-scn-1"]]
 
 
-def _fake_git(monkeypatch, folder, script):
-    """Put a `git` that runs script, with the real Git as `$REAL`, first on the PATH."""
-    folder.mkdir()
-    (folder / "git").write_text(f"#!/bin/sh\nREAL='{shutil.which('git')}'\n{script}\n")
-    (folder / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.defpath}")
-
-
 @pytest.mark.parametrize(
     "script",
     [
@@ -284,13 +273,13 @@ def _fake_git(monkeypatch, folder, script):
 )
 def test_a_failed_or_broken_answer_gives_no_old_text(repo, tmp_path, monkeypatch, script):
     commit = git(repo, "rev-parse", "HEAD").strip()
-    _fake_git(monkeypatch, tmp_path / "bin", script)
+    put_git(monkeypatch, tmp_path / "bin", script)
     assert specs.items_at(repo, [(commit, SPEC), (commit, OTHER)]) == (None, None)
 
 
 def test_git_that_answers_too_late_gives_no_old_text(repo, tmp_path, monkeypatch):
     commit = git(repo, "rev-parse", "HEAD").strip()
-    _fake_git(monkeypatch, tmp_path / "bin", 'sleep 0.5; exec "$REAL" "$@"')
+    put_git(monkeypatch, tmp_path / "bin", 'sleep 0.5; exec "$REAL" "$@"')
     monkeypatch.setattr(specs, "GIT_TIMEOUT", 0.05)
     assert specs.items_at(repo, [(commit, SPEC)]) == (None,)
 

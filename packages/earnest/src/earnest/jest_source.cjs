@@ -327,9 +327,7 @@ class Instrumenter {
     return node;
   }
 
-  StaticBlock(node, ctx) {
-    return this.BlockStatement(node, ctx);
-  }
+  StaticBlock = this.BlockStatement;
 
   TSModuleBlock(node, ctx) {
     node.body = this.module(node.body, ctx);
@@ -354,17 +352,9 @@ class Instrumenter {
     return node;
   }
 
-  WhileStatement(node, ctx) {
-    return this.loop(node, ctx);
-  }
-
-  ForInStatement(node, ctx) {
-    return this.loop(node, ctx);
-  }
-
-  ForOfStatement(node, ctx) {
-    return this.loop(node, ctx);
-  }
+  WhileStatement = this.loop;
+  ForInStatement = this.loop;
+  ForOfStatement = this.loop;
 
   ForStatement(node, ctx) {
     const { update } = node;
@@ -471,9 +461,7 @@ class Instrumenter {
     return this.classes(node, node, ctx);
   }
 
-  ClassExpression(node, ctx) {
-    return this.classes(node, node, ctx);
-  }
+  ClassExpression = this.ClassDeclaration;
 
   ObjectProperty(node, ctx) {
     if (ctx.runs || !FUNCTIONS.has(uncast(node.value).type)) return this.children(node, ctx);

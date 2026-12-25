@@ -5,7 +5,17 @@ from dataclasses import asdict, replace
 import pytest
 
 from earnest.index import Id, Item, digest
-from earnest.judge.change import Pair, Part, compare, diff, judged_text, pair, scenarios_removed, text_digest
+from earnest.judge.change import (
+    Pair,
+    Part,
+    compare,
+    diff,
+    entry_parts,
+    judged_text,
+    pair,
+    scenarios_removed,
+    text_digest,
+)
 
 
 MODEL = "claude-code:claude-sonnet-4-5-20250929"
@@ -121,7 +131,7 @@ def with_(**changes):
     return lambda saved: {**saved, **changes}
 
 
-BAD_REGION = {"type": "impl", "path": "src/a.py", "first": 1, "last": 2, "text": "a"}
+REGION = {"type": "impl", "path": "src/a.py", "first": 1, "last": 2, "text": "a\nb"}
 
 
 @pytest.mark.parametrize(
@@ -138,9 +148,10 @@ BAD_REGION = {"type": "impl", "path": "src/a.py", "first": 1, "last": 2, "text":
         with_(regions="src/a.py"),
         with_(regions=["src/a.py"]),
         with_(regions=[{"type": "impl", "path": "src/a.py"}]),
-        with_(regions=[{**BAD_REGION, "first": "1"}]),
-        with_(regions=[{**BAD_REGION, "text": None}]),
-        with_(regions=[{**BAD_REGION, "extra": 1}]),
+        with_(regions=[{**REGION, "first": "1"}]),
+        with_(regions=[{**REGION, "text": None}]),
+        with_(regions=[{**REGION, "extra": 1}]),
+        with_(regions=[{**REGION, "text": "a"}]),
     ],
 )
 def test_an_entry_with_no_digest_another_model_or_odd_regions_is_not_usable(spoil):
@@ -150,6 +161,12 @@ def test_an_entry_with_no_digest_another_model_or_odd_regions_is_not_usable(spoi
 
     assert found.text == "unusable"
     assert states(found.pairs) == ["new"]
+
+
+def test_a_saved_region_of_a_file_whose_name_is_not_utf_8_is_read():
+    named = {**REGION, "path": "caf\udce9.py"}
+
+    assert entry_parts([named]) == (Part(**named),)
 
 
 def test_a_requirement_whose_scenarios_were_removed_is_a_changed_text_that_scenarios_removed_tells_apart():

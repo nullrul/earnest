@@ -22,7 +22,7 @@ import pytest
 from earnest import coverage, evidence, reporter
 from tests.judge_support import answer
 from tests.open_changes_support import Result, invoke
-from tests.sarif import read, write
+from tests.sarif import read, write, write_all
 from tests.spec_text import SPEC, block, spec
 
 
@@ -274,8 +274,7 @@ class JestProject:
         original.rename(self.root / "node_modules")
 
     def write(self, files: Mapping[str, str]) -> None:
-        for path, text in files.items():
-            write(self.root, path, text)
+        write_all(self.root, files)
 
     def edit(self, path: str, old: str, new: str) -> None:
         text = read(self.root, path)

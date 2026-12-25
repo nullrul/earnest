@@ -61,7 +61,7 @@ def test_the_note_of_a_change_that_three_requirements_mark_gives_each_reason_apa
     text = HEAD + "".join(blocks)
     write(tmp_path, SPEC, text)
     write(tmp_path, CODE, SOURCE)
-    model = Stub("stub:sha256:1", {}, {}, {REQ: {survivor.fingerprint: YES}})
+    model = Stub("stub:sha256:1", {REQ: {"equivalent": {survivor.fingerprint: YES}}})
     survivors = [replace(survivor, subject=req) for req in reqs]
 
     found = equivalent.settle(tmp_path, build_index(specs.read(tmp_path), []), survivors, model, {})

@@ -1,7 +1,5 @@
 """Tests for earnest.specs: the Git reading, `head` and `items_at` (C6)."""
 
-import os
-import shutil
 import subprocess
 from dataclasses import astuple
 
@@ -9,6 +7,7 @@ import pytest
 
 from earnest import specs
 from tests.conftest import commit_all, git
+from tests.spec_support import put_git
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -56,16 +55,8 @@ def watch(monkeypatch):
 
 
 def fake_git(monkeypatch, tmp_path, script):
-    """Put a `git` that runs script first on the PATH, and give each Git process a tenth of a second.
-
-    The script runs the real Git as `"$REAL"`, so that a fake can give a well-formed answer and still fail or be slow.
-    """
-    real = shutil.which("git")
-    folder = tmp_path / "fake-bin"
-    folder.mkdir()
-    (folder / "git").write_text(f"#!/bin/sh\nREAL={real}\n{script}\n")
-    (folder / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.defpath}")
+    """Put a `git` that runs script on the PATH, as `put_git` does, and give each Git process a tenth of a second."""
+    put_git(monkeypatch, tmp_path / "fake-bin", script)
     monkeypatch.setattr(specs, "GIT_TIMEOUT", 0.1)
 
 

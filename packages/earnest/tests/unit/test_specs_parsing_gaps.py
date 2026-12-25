@@ -10,24 +10,15 @@ from earnest import specs
 from earnest.index import Region, build_index
 from earnest.reporter import location
 from tests.judge_support import answer, ask, at, code, measured, stub
-from tests.open_changes_support import MAIN, delta, item, main, section, tasks
+from tests.open_changes_support import MAIN, item, main, section, tasks
 from tests.sarif import write
+from tests.spec_support import CHANGE, CLOSE_FENCE, ORDERS, SHALL, STEPS, problems, read
 from tests.spec_text import HEAD, SPEC, requirement
 
 
-CHANGE = "revise"
-ORDERS = delta(CHANGE)
-SHALL = "The system SHALL work."
-STEPS = "- **WHEN** a member acts\n- **THEN** the system answers"
 FINGERPRINT = "3f9a1c07be4258d6019ce7a4b2f80d35"
 MARK = f"Equivalent: shop-req-1 at {FINGERPRINT}, both branches return ten"
-CLOSE_FENCE = "close the code fence, or make it longer than a fence inside it: it hides the lines below it"
 BOUNDARY = "use a level-two heading so additions stay inside the Requirements section after archive"
-
-
-def read(root, text):
-    write(root, SPEC, text)
-    return specs.read(root)
 
 
 def stated(root, statement):
@@ -37,10 +28,6 @@ def stated(root, statement):
 def changed(root, text):
     write(root, ORDERS, text)
     return specs.read(root, CHANGE)
-
-
-def problems(found):
-    return [(p.rule, p.path, p.line, p.subject, p.fix) for p in found.problems]
 
 
 def misses(found):

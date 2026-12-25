@@ -2,12 +2,10 @@
 
 import configparser
 import json
-import os
 import re
 import signal
 import subprocess
 import sys
-import time
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -19,6 +17,7 @@ from earnest.index import BddNode, Id, Item, Region, build_index
 from earnest.specs import Specs
 from tests.bdd_support import pair
 from tests.judge_support import measured
+from tests.process_support import assert_ended, checking, grandchild, running
 from tests.sarif import child_env, write
 
 
@@ -39,80 +38,32 @@ def test_a_command_reads_no_stdin_and_has_a_generous_timeout(tmp_path):
 def test_a_timed_out_run_kills_the_processes_its_command_started(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence, "RUN_TIMEOUT", 0.5)
     pid = tmp_path / "pid"
-    command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
-    assert evidence._process(command, tmp_path, {}) is None
-    grandchild = int(pid.read_text(encoding="utf-8"))
-    deadline = time.monotonic() + 5
-    while _alive(grandchild) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not _alive(grandchild)
+    assert evidence._process(grandchild(pid), tmp_path, {}) is None
+    assert_ended(pid)
 
 
 def test_a_terminated_earnest_kills_the_processes_its_command_started(tmp_path):
-    pid = tmp_path / "pid"
-    command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
-    script = (
-        "from earnest import cli, evidence\n"
-        f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
-        "raise SystemExit(cli.main(['check']))\n"
-    )
-    child = subprocess.Popen([sys.executable, "-c", script], env=child_env(), stderr=subprocess.PIPE, text=True)
-    grandchild = None
-    try:
-        deadline = time.monotonic() + 30
-        while not (pid.exists() and pid.read_text(encoding="utf-8").strip()) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        grandchild = int(pid.read_text(encoding="utf-8"))
+    with checking(tmp_path, stderr=subprocess.PIPE, text=True) as child:
         child.send_signal(signal.SIGTERM)
         _, err = child.communicate(timeout=10)
         assert child.returncode == 2
         assert err == "earnest: interrupted\n"
-        deadline = time.monotonic() + 5
-        while _alive(grandchild) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert not _alive(grandchild)
-    finally:
-        child.kill()
-        child.wait()
-        if grandchild is not None and _alive(grandchild):
-            os.kill(grandchild, signal.SIGKILL)
+        assert_ended(tmp_path / "pid")
 
 
 def test_a_terminated_earnest_exits_2_when_the_reader_of_stderr_is_gone(tmp_path):
-    pid = tmp_path / "pid"
-    command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
-    script = (
-        "from earnest import cli, evidence\n"
-        f"cli._check = lambda *_, **_options: evidence._process({command!r}, None, {{}})\n"
-        "raise SystemExit(cli.main(['check']))\n"
-    )
-    child = subprocess.Popen([sys.executable, "-c", script], env=child_env(), stderr=subprocess.PIPE)
-    grandchild = None
-    try:
-        deadline = time.monotonic() + 30
-        while not (pid.exists() and pid.read_text(encoding="utf-8").strip()) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        grandchild = int(pid.read_text(encoding="utf-8"))
+    with checking(tmp_path, stderr=subprocess.PIPE) as child:
         child.stderr.close()
         child.send_signal(signal.SIGTERM)
         assert child.wait(timeout=10) == 2
-    finally:
-        child.kill()
-        child.wait()
-        if grandchild is not None and _alive(grandchild):
-            os.kill(grandchild, signal.SIGKILL)
 
 
 def test_an_error_exit_is_2_when_the_reader_of_stderr_is_gone(tmp_path):
     script = "import sys\nfrom earnest import cli\nraise SystemExit(cli.main(['check']))\n"
     write(tmp_path, ".earnest/assessment.json", "{not json")
-    child = subprocess.Popen([sys.executable, "-c", script], cwd=tmp_path, env=child_env(), stderr=subprocess.PIPE)
-    try:
+    with running(script, cwd=tmp_path, stderr=subprocess.PIPE) as child:
         child.stderr.close()  # long before the child has imported enough to write
         assert child.wait(timeout=30) == 2
-    finally:
-        child.kill()
-        child.wait()
 
 
 @pytest.mark.parametrize("gone", [("stdout",), ("stderr",), ("stdout", "stderr")], ids="-".join)
@@ -120,14 +71,10 @@ def test_an_error_exit_is_2_when_the_reader_of_stderr_is_gone(tmp_path):
 def test_an_argparse_exit_never_becomes_120(args, gone):
     script = "import sys; from earnest import cli; raise SystemExit(cli.main(sys.argv[1:]))"
     streams = {name: subprocess.PIPE if name in gone else subprocess.DEVNULL for name in ("stdout", "stderr")}
-    child = subprocess.Popen([sys.executable, "-c", script, *args], env=child_env(), **streams)
-    try:
+    with running(script, *args, **streams) as child:
         for name in gone:
             getattr(child, name).close()  # long before the child has imported enough to write
         assert child.wait(timeout=30) in (0, 2)
-    finally:
-        child.kill()
-        child.wait()
 
 
 def _check_with_stdout_raising(tmp_path, raising):
@@ -183,37 +130,10 @@ def test_a_closed_standard_stream_exits_2_not_a_traceback(closed):
 
 
 def test_a_terminated_earnest_exits_2_when_the_reader_of_stdout_is_gone_with_bytes_unflushed(tmp_path):
-    pid = tmp_path / "pid"
-    command = ["/bin/sh", "-c", f"sleep 60 & echo $! > {pid}; wait"]
-    script = (
-        "import sys\n"
-        "from earnest import cli, evidence\n"
-        f"cli._check = lambda *_, **_options: (sys.stdout.write('unflushed'), evidence._process({command!r}, None, {{}}))\n"
-        "raise SystemExit(cli.main(['check']))\n"
-    )
-    child = subprocess.Popen([sys.executable, "-c", script], env=child_env(), stdout=subprocess.PIPE)
-    grandchild = None
-    try:
-        deadline = time.monotonic() + 30
-        while not (pid.exists() and pid.read_text(encoding="utf-8").strip()) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        grandchild = int(pid.read_text(encoding="utf-8"))
+    with checking(tmp_path, "sys.stdout.write('unflushed'), ", stdout=subprocess.PIPE) as child:
         child.stdout.close()
         child.send_signal(signal.SIGTERM)
         assert child.wait(timeout=10) == 2
-    finally:
-        child.kill()
-        child.wait()
-        if grandchild is not None and _alive(grandchild):
-            os.kill(grandchild, signal.SIGKILL)
-
-
-def _alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 ITEMS = Specs(items=(Item(Id("shop", "req", 1), "openspec/specs/a/spec.md", 9),))
@@ -344,11 +264,13 @@ def scanned(repo):
 
 def test_the_files_to_mutate_are_the_python_files_of_the_impl_regions_of_traced_requirements(files_repo):
     repo = files_repo(EVIDENCE)
-    assert evidence.mutation_files(scanned(repo), LEVELS) == ["src/pkg/core.py"]
-    assert evidence.mutation_files(scanned(repo), {**LEVELS, "shop-req-2": "traced"}) == [
-        "src/pkg/core.py",
-        "src/pkg/other.py",
-    ]
+
+    def files(levels):
+        found = evidence.measured_code(scanned(repo), levels, {".py"})
+        return sorted({region.path for _, code in found.values() for region in code})
+
+    assert files(LEVELS) == ["src/pkg/core.py"]
+    assert files({**LEVELS, "shop-req-2": "traced"}) == ["src/pkg/core.py", "src/pkg/other.py"]
 
 
 def tree(root):

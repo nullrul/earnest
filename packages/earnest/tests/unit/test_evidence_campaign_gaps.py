@@ -264,7 +264,7 @@ def test_a_search_for_an_own_catch_that_ends_early_without_one_saves_nothing(jes
 # [utest->earnest-req-5]
 def test_a_typescript_campaign_covers_only_the_requirements_of_the_run(jest_project, node):
     measured, _ = gate(jest_project)
-    selected = evidence._mutated(measured.index, [JEST_SIGN])
+    selected = evidence._covered(measured.index)
     found = evidence._jest_campaign(measured.index, {JEST_REQ: selected[JEST_REQ]}, measured.jest)
     assert {each.subject for each in found.mutants} == {JEST_REQ}
     assert found.own == {JEST_REQ: True}
@@ -390,7 +390,8 @@ def recorded_keys(repo, scope="main", parts=()):
         "scope": scope,
         "scenario_ids": ["shop-scn-1"],
         "regions": [
-            {"type": kind, "path": path, "first": first, "last": last, "text": ""} for kind, path, first, last in parts
+            {"type": kind, "path": path, "first": first, "last": last, "text": "\n" * (last - first)}
+            for kind, path, first, last in parts
         ],
     }
     recorded = {"requirements": {"shop-req-1": entry}}
@@ -404,7 +405,7 @@ CODE = ("impl", "src/pkg/core.py", 3, 3)
 # [utest->earnest-req-5]
 @pytest.mark.parametrize(
     ("scope", "parts"),
-    [("change:first", [CODE]), ("main", [("test", "tests/test_core.py", 5, 6), CODE])],
+    [("change:first", [CODE]), ("main", [("utest", "tests/test_core.py", 5, 6), CODE])],
     ids=["a-change", "tests-listed-first"],
 )
 def test_lint_finds_the_measured_code_of_a_saved_entry(files_repo, monkeypatch, scope, parts):

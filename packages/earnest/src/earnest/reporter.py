@@ -249,8 +249,7 @@ def valid_change_name(name: str) -> bool:
 
 def _require_change(scope: str) -> None:
     if not scope.startswith("change:") or not valid_change_name(scope.removeprefix("change:")):
-        msg = f"{RECORD} has an invalid change scope: {scope!r}"
-        raise RecordError(msg)
+        raise RecordError(f"{RECORD} has an invalid change scope: {scope!r}")
 
 
 def canonical(obj: object) -> str:
@@ -269,8 +268,7 @@ def _refuse_symlink(root: Path) -> None:
     """Raise OSError when `.earnest` or the record file is a symlink, which sends the record out of the repository."""
     for link in (root / ".earnest", root / RECORD):
         if link.is_symlink():
-            msg = f"{link.relative_to(root).as_posix()} is a symlink; the record must lie in the repository"
-            raise OSError(msg)
+            raise OSError(f"{link.relative_to(root).as_posix()} is a symlink; the record must lie in the repository")
 
 
 def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -280,8 +278,7 @@ def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     """
     found = dict(pairs)
     if len(found) != len(pairs):
-        message = "an object names a key more than once"
-        raise ValueError(message)
+        raise ValueError("an object names a key more than once")
     return found
 
 
@@ -304,8 +301,7 @@ def _history(root: Path) -> dict[str, Record]:
     except FileNotFoundError:
         return {"main": Record()}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
-        msg = f"{RECORD} is not an assessment record: {type(error).__name__}: {error}"
-        raise RecordError(msg) from error
+        raise RecordError(f"{RECORD} is not an assessment record: {type(error).__name__}: {error}") from error
 
 
 def _slot(record: Record) -> dict[str, object]:
@@ -334,8 +330,7 @@ def write_record(root: Path, record: Record) -> None:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            msg = f"{RECORD} is busy: another writer is updating the assessment"
-            raise BlockingIOError(msg) from error
+            raise BlockingIOError(f"{RECORD} is busy: another writer is updating the assessment") from error
         _merge_and_replace(root, record)
     finally:
         os.close(lock)
@@ -375,8 +370,7 @@ def _with_rejections(judge: dict[str, object], held: Mapping[str, object]) -> di
 
 def _integers_only(obj: object) -> None:
     if isinstance(obj, float):
-        msg = f"canonical JSON holds integers only, not {obj!r}"
-        raise TypeError(msg)
+        raise TypeError(f"canonical JSON holds integers only, not {obj!r}")
     if isinstance(obj, Mapping):
         for value in obj.values():
             _integers_only(value)
@@ -387,28 +381,25 @@ def _integers_only(obj: object) -> None:
 
 def _object(value: object, slot: str) -> dict[str, object]:
     if not isinstance(value, dict):
-        msg = f"{slot} must be a JSON object"
-        raise TypeError(msg)
+        raise TypeError(f"{slot} must be a JSON object")
     return value
 
 
 def _records(data: object) -> dict[str, Record]:
     if not isinstance(data, dict) or type(data["version"]) is not int or data["version"] < 1:
-        msg = "the file is not a JSON object with a version"
-        raise TypeError(msg)
+        raise TypeError("the file is not a JSON object with a version")
     if data["version"] > VERSION:
-        msg = f"{RECORD} has version {data['version']}, and this release reads up to version {VERSION}: update earnest"
-        raise RecordError(msg)
+        raise RecordError(
+            f"{RECORD} has version {data['version']}, and this release reads up to version {VERSION}: update earnest"
+        )
     _integers_only(data)  # a float would pass the read and crash the next write
     version = data["version"]
     if version != VERSION and _SCOPED.intersection(data):
-        msg = "only version 4 supports scoped history"
-        raise TypeError(msg)
+        raise TypeError("only version 4 supports scoped history")
     changes = _object(data.get("changeScopes", {}), "changeScopes")
     if "mainVersion" in data:
         if data["mainVersion"] != _LEGACY_MAIN or not changes:
-            msg = "mainVersion must be 3 during a selected-first migration"
-            raise TypeError(msg)
+            raise TypeError("mainVersion must be 3 during a selected-first migration")
         version = _LEGACY_MAIN
     records = {"main": _view(data, "main", version)}
     for scope, value in changes.items():
@@ -419,8 +410,7 @@ def _records(data: object) -> dict[str, Record]:
 
 def _view(data: dict[str, object], scope: str, version: int) -> Record:
     if scope != "main" and (_SCOPED.intersection(data) or "version" in data):
-        msg = f"{scope} cannot override the assessment version or scopes"
-        raise TypeError(msg)
+        raise TypeError(f"{scope} cannot override the assessment version or scopes")
     known = _KNOWN | _VERSION_1_ONLY if version == 1 else _KNOWN
     extra = {key: value for key, value in data.items() if key not in known}
     if version in (1, 2):  # Only these slots use IDs with `~N` and the old prompt.

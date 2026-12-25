@@ -7,7 +7,7 @@ import pytest
 
 from earnest import adapters, evidence, jest_runner, specs
 from earnest.index import build_index
-from tests.sarif import write
+from tests.sarif import write, write_all
 from tests.spec_text import HEAD, requirement
 from tests.unit.test_jest_runner import (
     BELOW,
@@ -21,12 +21,15 @@ from tests.unit.test_jest_runner import (
     STEPS,
     UNIT,
     VERSIONS,
-    Node,
     case,
     failure,
     install,
+    node,
+    project,
 )
 
+
+__all__ = ["node", "project"]  # fixtures of the runner's module
 
 ONE = {SPEC: HEAD + requirement(), SIGN: FILES[SIGN]}
 TAGGED = 'import { sign } from "../src/sign";\n// [utest->shop-req-1]\ntest("negative", () => {});\n'
@@ -37,23 +40,8 @@ NEWER = {**VERSIONS, "jest": "30.3.0"}
 
 
 def project_of(folder, files):
-    for path, text in files.items():
-        write(folder, path, text)
-    install(folder)
+    install(write_all(folder, files))
     return folder
-
-
-@pytest.fixture
-def project(tmp_path):
-    return project_of(tmp_path / "repo", FILES)
-
-
-@pytest.fixture
-def node(monkeypatch):
-    fake = Node()
-    monkeypatch.setattr(jest_runner.shutil, "which", lambda name: f"/tools/{name}")
-    monkeypatch.setattr(evidence, "_process", fake)
-    return fake
 
 
 def prepared(root, change=None):

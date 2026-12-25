@@ -151,7 +151,7 @@ def test_the_specs_of_the_selected_change_bind_its_run_even_in_a_folder_named_bu
 def saved(root: Path):
     """Return the index of a small project, a passed result under its current key, and lint's rebuild of that key."""
     index = files_index(root, TAGGED)
-    region = {"type": "impl", "path": "src/a.py", "first": 4, "last": 5, "text": ""}
+    region = {"type": "impl", "path": "src/a.py", "first": 4, "last": 5, "text": "\n"}
     entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "schema": judge.SCHEMA_HASH, "scope": "main"}
     recorded = {"requirements": {REQ: {**entry, "scenario_ids": ["shop-scn-1"], "regions": [region]}}}
 

@@ -21,7 +21,7 @@ from uuid import uuid4
 import pytest
 
 from earnest import cli, evidence, lean, outputs, reporter, specs
-from earnest.index import digest, encode
+from earnest.index import digest, encode, shaped
 
 
 if TYPE_CHECKING:
@@ -97,8 +97,7 @@ class _Observed:
 def _validate(job: Attempt) -> None:
     for name in (job.run, job.attempt, job.worker):
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name):
-            message = "Expected a safe run, attempt and worker identity"
-            raise ValueError(message)
+            raise ValueError("Expected a safe run, attempt and worker identity")
     _validate_launch(job)
     outputs.validate_outputs(job.outputs)
 
@@ -106,16 +105,13 @@ def _validate(job: Attempt) -> None:
 def _validate_launch(job: Attempt) -> None:
     """Check what a caller supplies to every kind of attempt."""
     if type(job.deadline) not in (int, float) or not math.isfinite(job.deadline):
-        message = "Expected a finite absolute deadline"
-        raise ValueError(message)
+        raise ValueError("Expected a finite absolute deadline")
     if not outputs.runnable(job.command):
-        message = "Expected worker arguments with an absolute executable"
-        raise ValueError(message)
+        raise ValueError("Expected worker arguments with an absolute executable")
     if not isinstance(job.inputs, tuple) or not all(
         isinstance(path, Path) and path.is_absolute() for path in job.inputs
     ):
-        message = "Expected absolute declared input paths"
-        raise ValueError(message)
+        raise ValueError("Expected absolute declared input paths")
 
 
 def _publish(path: Path, data: dict[str, object]) -> None:
@@ -186,8 +182,7 @@ def _reserve(project: Path, job: Attempt, records: Path, change: str | None) -> 
     end = time.monotonic() + (job.deadline - time.time())
     run = records / job.run
     if not records.is_dir() or run.is_relative_to(project) or run.is_symlink():
-        message = "Expected an independent records directory outside the project"
-        raise ValueError(message)
+        raise ValueError("Expected an independent records directory outside the project")
     expected = cli.plan_check(project, change)
     folder = run / job.attempt
     run.mkdir(exist_ok=True)
@@ -242,14 +237,12 @@ def _run(
     if plan.remaining() <= 0:
         return None, b""
     try:
-        process = subprocess.Popen(  # noqa: S603
+        process = evidence._spawn(
             argv,
-            cwd=cwd or plan.folder / "out",
-            env={"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"} if env is None else env,
-            stdin=subprocess.DEVNULL,
-            stdout=stdout,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            cwd or plan.folder / "out",
+            {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"} if env is None else env,
+            stdout,
+            subprocess.DEVNULL,
         )
     except OSError:
         return None, b""
@@ -264,14 +257,6 @@ def _run(
         if plan.remaining() <= 0:
             return None, b""
         return process.returncode, data or b""
-
-
-def _shape(value: object, schema: dict[str, type]) -> bool:
-    return (
-        isinstance(value, dict)
-        and value.keys() == schema.keys()
-        and all(type(value[key]) is kind for key, kind in schema.items())
-    )
 
 
 def _matches(check: _Check, plan: _Plan, code: int) -> bool:
@@ -291,12 +276,12 @@ def _matches(check: _Check, plan: _Plan, code: int) -> bool:
     outcome: dict[str, type] = {"case": int, "node": str, "status": str, "hits": int}
     verdict: dict[str, type] = {"subject": str, "question": str, "result": str, "author": str}
     return (
-        _shape(check, schema)
+        shaped(check, schema)
         and check["correlation"] == plan.correlation
         and json.dumps(check["plan"], sort_keys=True) == json.dumps(plan.expected, sort_keys=True)
         and check["exit"] == code
-        and all(_shape(row, outcome) for row in check["outcomes"])
-        and all(_shape(row, verdict) for row in check["verdicts"])
+        and all(shaped(row, outcome) for row in check["outcomes"])
+        and all(shaped(row, verdict) for row in check["verdicts"])
         and all(value in ("passed", "failed", "cleared") for value in check["mutations"].values())
         and all(type(note) is str for note in [*check["equivalents"], *check["unchecked"]])
     )
@@ -519,7 +504,7 @@ def _counter_reply(data: bytes, binding: str, section: str) -> _Check | None:
     except (ValueError, RecursionError):
         return None
     if (
-        not _shape(reply, schema)
+        not shaped(reply, schema)
         or reply["binding"] != binding
         or not all(isinstance(s, str) for s in reply["reasons"])
     ):
@@ -693,12 +678,10 @@ def supervise_counter(  # noqa: PLR0913
     """Check one counter proof and its declared executions in a fresh external attempt directory."""
     project = project.resolve()
     if folder.is_symlink() or folder.resolve().is_relative_to(project):
-        message = "Expected a new independent directory outside the counter project"
-        raise ValueError(message)
+        raise ValueError("Expected a new independent directory outside the counter project")
     folder = folder.resolve()
     if inputs.keys() != outputs.COUNTER_INPUTS or not command:
-        message = "Expected the counter inputs and trusted command"
-        raise ValueError(message)
+        raise ValueError("Expected the counter inputs and trusted command")
     plan_path = folder / "plan.json"
     proof = outputs.Output("Proof.lean", (*command, "check", str(plan_path)))
     paths = tuple(inputs.values())

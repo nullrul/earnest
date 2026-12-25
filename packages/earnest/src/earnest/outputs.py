@@ -33,8 +33,7 @@ def _portable_key(name: str) -> Path:
         or PureWindowsPath(name).drive
         or not name.isprintable()
     ):
-        message = "Expected a canonical relative output path"
-        raise ValueError(message)
+        raise ValueError("Expected a canonical relative output path")
     # Use canonical caseless matching for comparisons only. Validators receive the original spelling.
     return Path(normalize("NFD", normalize("NFD", name).casefold()))
 
@@ -52,20 +51,16 @@ def runnable(argv: object) -> bool:
 def validate_outputs(expected: tuple[Output, ...]) -> None:
     """Require distinct file paths and absolute validator executables before worker launch."""
     if not isinstance(expected, tuple) or not expected:
-        message = "Declare at least one output"
-        raise ValueError(message)
+        raise ValueError("Declare at least one output")
     paths = set()
     for item in expected:
         if not isinstance(item, Output) or not isinstance(item.path, str) or not item.path.strip():
-            message = "Invalid output declaration"
-            raise ValueError(message)
+            raise ValueError("Invalid output declaration")
         paths.add(_portable_key(item.path))
         if not runnable(item.validator):
-            message = "Expected output validator arguments with an absolute executable"
-            raise ValueError(message)
+            raise ValueError("Expected output validator arguments with an absolute executable")
     if len(paths) != len(expected) or any(parent in paths for path in paths for parent in path.parents):
-        message = "Duplicate or overlapping output paths"
-        raise ValueError(message)
+        raise ValueError("Duplicate or overlapping output paths")
 
 
 def _identity(info: os.stat_result) -> tuple[int, ...] | None:

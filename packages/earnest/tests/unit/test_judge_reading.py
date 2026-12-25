@@ -51,8 +51,10 @@ def loaded(folder, entry, name="verdicts.json"):
         {"tested": answer(file=5)},
         {"tested": answer(line=2.5)},
         {"tested": answer(line=True)},
+        {"tested": answer(reasoning="  ")},
+        {"tested": {**answer(), "note": "x"}},
     ],
-    ids=["no object", "unknown question", "reasoning", "file", "part of a line", "boolean line"],
+    ids=["no object", "unknown question", "reasoning", "file", "part of a line", "boolean line", "blank", "extra key"],
 )
 def test_answers_with_one_wrong_part_are_refused(tmp_path, entry):
     with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):

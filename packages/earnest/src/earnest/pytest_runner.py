@@ -88,19 +88,16 @@ def _read(path: Path, what: str, decode: Callable[[Any], Any]) -> tuple[Any, ...
         with path.open(encoding="utf-8") as stream:
             return tuple(decode(json.loads(line)) for line in stream)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        msg = f"coverage: cannot read {what}: {error}"
-        raise evidence.EvidenceError(msg) from error
+        raise evidence.EvidenceError(f"coverage: cannot read {what}: {error}") from error
 
 
 def _execution(row: dict[str, Any], folder: str) -> BddExecution:
     """Require the scenario, its binding and its steps to be files of the project."""
     node = _at(folder, row["node"])
     if None in (row["path"], row["source"], row["callbacks"]) or not all(row["helpers"]):
-        msg = f"missing or external source of {node}"
-        raise ValueError(msg)
+        raise ValueError(f"missing or external source of {node}")
     if not node.startswith(row["source"] + "::"):
-        msg = f"{node} is not bound in {row['source']}"
-        raise ValueError(msg)
+        raise ValueError(f"{node} is not bound in {row['source']}")
     expected, passed = row["expected"], row["passed"]
     return BddExecution(
         node,
@@ -119,16 +116,14 @@ def read_bdd(path: Path, folder: str = ".") -> tuple[BddExecution, ...]:
     """Require one execution per full node ID."""
     executions = _read(path, "pytest-bdd executions", partial(_execution, folder=folder))
     if len({each.node for each in executions}) < len(executions):
-        msg = "coverage: cannot read pytest-bdd executions: repeated execution of one case"
-        raise evidence.EvidenceError(msg)
+        raise evidence.EvidenceError("coverage: cannot read pytest-bdd executions: repeated execution of one case")
     return executions
 
 
 def _phase(row: list[Any]) -> evidence.Phase:
     phase = evidence.Phase(*row)
     if phase.when not in ("setup", "call", "teardown") or phase.outcome not in ("passed", "failed", "skipped"):
-        msg = "invalid pytest phase"
-        raise ValueError(msg)
+        raise ValueError("invalid pytest phase")
     return phase
 
 
@@ -149,14 +144,14 @@ def read_collected(path: Path, folder: str = ".") -> tuple[Collected, ...]:
 def _require_collected(collected: tuple[Collected, ...], phases: tuple[evidence.Phase, ...]) -> None:
     """Refuse a run whose collection report lacks a case that ran, since it could lack one that did not run too."""
     if missing := {phase.node for phase in phases} - {case.node for case in collected}:
-        msg = f"coverage: pytest ran {min(missing)}, but did not report that it collected this case"
-        raise evidence.EvidenceError(msg)
+        raise evidence.EvidenceError(
+            f"coverage: pytest ran {min(missing)}, but did not report that it collected this case"
+        )
 
 
 def _line_numbers(value: object) -> set[int]:
     if not isinstance(value, list) or not all(type(number) is int and number > 0 for number in value):
-        msg = "invalid statement line numbers"
-        raise ValueError(msg)
+        raise ValueError("invalid statement line numbers")
     return set(value)
 
 
@@ -167,20 +162,17 @@ def _context(name: str, binding: str, folder: str) -> str:
     attempt, _, label = name.partition("|")
     node, _, phase = label.rpartition("|")
     if attempt != binding or not node or phase not in ("setup", "run", "teardown"):
-        msg = "invalid test context or mismatched attempt"
-        raise ValueError(msg)
+        raise ValueError("invalid test context or mismatched attempt")
     return _at(folder, label)
 
 
 def _contexts(value: object, binding: str, folder: str) -> dict[str, list[str]]:
     if not isinstance(value, dict):
-        msg = "missing per-line test contexts"
-        raise TypeError(msg)
+        raise TypeError("missing per-line test contexts")
     contexts: dict[str, list[str]] = {}
     for number, names in value.items():
         if not number.isdecimal() or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-            msg = "invalid per-line test contexts"
-            raise ValueError(msg)
+            raise ValueError("invalid per-line test contexts")
         contexts[number] = [_context(name, binding, folder) for name in names]
     return contexts
 
@@ -194,14 +186,14 @@ def read_contexts(path: Path, binding: str, folder: str = ".") -> dict[str, File
             executed = _line_numbers(data["executed_lines"])
             missing = _line_numbers(data["missing_lines"])
             if executed & missing:
-                msg = f"coverage: inconsistent coverage report for {name}: same line executed and missing"
-                raise evidence.EvidenceError(msg)
+                raise evidence.EvidenceError(
+                    f"coverage: inconsistent coverage report for {name}: same line executed and missing"
+                )
             files[name] = FileCoverage(
                 tuple(sorted(executed | missing)), frozenset(executed), _contexts(data["contexts"], binding, folder)
             )
     except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
-        msg = f"coverage: cannot read coverage report: {error}"
-        raise evidence.EvidenceError(msg) from error
+        raise evidence.EvidenceError(f"coverage: cannot read coverage report: {error}") from error
     return files
 
 
@@ -212,8 +204,7 @@ def _expected_cases(phases: tuple[evidence.Phase, ...]) -> Iterator[tuple[str, s
         source = phase.location or phase.node.partition("::")[0]
         location, tags = results.setdefault(phase.node, (source, []))
         if location != source:
-            msg = "coverage: inconsistent pytest source locations for the same case"
-            raise evidence.EvidenceError(msg)
+            raise evidence.EvidenceError("coverage: inconsistent pytest source locations for the same case")
         if phase.outcome == "failed":
             tags.append("failure" if phase.when == "call" else "error")
         elif phase.outcome == "skipped":
@@ -241,8 +232,9 @@ def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = No
         "skipped": len(suite.findall("testcase/skipped")),
     }
     if not files or "" in files or any(suite.get(key) != str(count) for key, count in totals.items()):
-        msg = "coverage: cannot read collected test paths: incomplete or inconsistent JUnit summary"
-        raise evidence.EvidenceError(msg)
+        raise evidence.EvidenceError(
+            "coverage: cannot read collected test paths: incomplete or inconsistent JUnit summary"
+        )
     reported = Counter(
         (
             case.get("file"),
@@ -253,8 +245,7 @@ def _collected_files(junit: Path, phases: tuple[evidence.Phase, ...] | None = No
         for case in cases
     )
     if phases is not None and reported != Counter(_expected_cases(phases)):
-        msg = "coverage: JUnit test cases do not match the current pytest outcomes"
-        raise evidence.EvidenceError(msg)
+        raise evidence.EvidenceError("coverage: JUnit test cases do not match the current pytest outcomes")
     # A generated scenario's source can be the framework wrapper, not the project's step file.
     return files | {phase.node.partition("::")[0] for phase in phases or ()}
 
@@ -272,12 +263,11 @@ def _refuse_hooks(path: Path) -> None:
     rows = _read(path, "the project's pytest hooks", _hook)
     if rows:
         found = ", ".join(f"{hook} in {file}" for file, hook in sorted(set(rows)))
-        msg = (
+        raise evidence.EvidenceError(
             f"coverage: the project defines pytest hooks that can earn credit for a test that checks nothing: {found}."
             " Move their work into fixtures or the tests, or use an installed plugin."
             " A project may define only the hooks of session start and collection"
         )
-        raise evidence.EvidenceError(msg)
 
 
 def _install_observer(directory: Path) -> str:
@@ -366,14 +356,14 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         limits = _Limits(outcomes)
         done = evidence._process(command, copy / folder, env, limits.over)
         if done is None:
-            msg = f"coverage: pytest timed out: {limits.passed}"
-            raise evidence.EvidenceError(msg)
+            raise evidence.EvidenceError(f"coverage: pytest timed out: {limits.passed}")
         _refuse_hooks(hooks)  # before the exit code, which such a hook can change
         if done.returncode == pytest.ExitCode.NO_TESTS_COLLECTED:
             return RunnerResult((), {}, (), set())
         if done.returncode not in (0, 1):
-            msg = f"coverage: pytest exited {done.returncode}: {(done.stdout + done.stderr).decode(errors='replace')[-1000:]}"
-            raise evidence.EvidenceError(msg)
+            raise evidence.EvidenceError(
+                f"coverage: pytest exited {done.returncode}: {(done.stdout + done.stderr).decode(errors='replace')[-1000:]}"
+            )
         phases = read_outcomes(outcomes)
         tests = {_at(folder, path) for path in _collected_files(junit, phases)}
         phases = tuple(
@@ -384,12 +374,12 @@ def run(copy: Path, options: list[str], binding: str, folder: str = ".", project
         _require_collected(cases, phases)
         failing = tuple(sorted({evidence.test_name(phase.node) for phase in phases if phase.outcome == "failed"}))
         if bool(failing) != (done.returncode == pytest.ExitCode.TESTS_FAILED):
-            msg = f"coverage: pytest exited {done.returncode} inconsistently with the reported failures"
-            raise evidence.EvidenceError(msg)
+            raise evidence.EvidenceError(
+                f"coverage: pytest exited {done.returncode} inconsistently with the reported failures"
+            )
         command = [sys.executable, "-c", _REPORT, "json", "--show-contexts", f"--rcfile={config}", "-o", str(report)]
-        if evidence._run(command, copy, env) != 0:
-            msg = "coverage: could not read test contexts for the coverage report"
-            raise evidence.EvidenceError(msg)
+        if (reported := evidence._process(command, copy, env)) is None or reported.returncode != 0:
+            raise evidence.EvidenceError("coverage: could not read test contexts for the coverage report")
         executions = read_bdd(bdd, folder)
         tests.update(path for execution in executions for path in execution.paths)
         files = read_contexts(report, binding, folder)

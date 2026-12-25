@@ -136,8 +136,7 @@ class Result:
 
 
 def _stop(message: str) -> NoReturn:
-    msg = f"jest: {message}"
-    raise evidence.EvidenceError(msg)
+    raise evidence.EvidenceError(f"jest: {message}")
 
 
 def identity(project: Path) -> dict[str, str]:
@@ -328,25 +327,21 @@ _UNMEASURED = "the result has no individual measurements, and suite totals canno
 
 def _object(value: object, what: str, keys: frozenset[str] | None = None) -> dict[str, Any]:
     if not isinstance(value, dict):
-        msg = f"the {what} is no object"
-        raise ValueError(msg)  # noqa: TRY004 - read() reports every malformed value alike
+        raise ValueError(f"the {what} is no object")  # noqa: TRY004 - read() reports every malformed value alike
     if keys is not None and value.keys() != keys:
-        msg = f"the {what} has missing or unknown keys: {', '.join(sorted(value.keys() ^ keys))}"
-        raise ValueError(msg)
+        raise ValueError(f"the {what} has missing or unknown keys: {', '.join(sorted(value.keys() ^ keys))}")
     return value
 
 
 def _list(value: object, what: str) -> list[object]:
     if not isinstance(value, list):
-        msg = f"the {what} is no list"
-        raise ValueError(msg)  # noqa: TRY004
+        raise ValueError(f"the {what} is no list")  # noqa: TRY004
     return value
 
 
 def _text(value: object, what: str) -> str:
     if not isinstance(value, str) or "\0" in value:
-        msg = f"the {what} is no text"
-        raise ValueError(msg)
+        raise ValueError(f"the {what} is no text")
     return value
 
 
@@ -356,8 +351,7 @@ def _texts(value: object, what: str) -> tuple[str, ...]:
 
 def _number(value: object, what: str) -> int:
     if type(value) is not int or value < 0:
-        msg = f"the {what} is no number: {value!r:.40}"
-        raise ValueError(msg)
+        raise ValueError(f"the {what} is no number: {value!r:.40}")
     return value
 
 
@@ -430,8 +424,7 @@ class _Reader:
         lines = self.lines[path]
         text = lines[line - 1][2 * (column - 1) :] if 0 < line <= len(lines) and column > 0 else b""
         if not text:
-            msg = f"{path}:{line}:{column} lies outside the original file"
-            raise ValueError(msg)
+            raise ValueError(f"{path}:{line}:{column} lies outside the original file")
         return text.decode("utf-16-le", errors="replace")
 
     def measured(self, value: object, what: str) -> dict[str, frozenset[int]]:
@@ -439,12 +432,10 @@ class _Reader:
         found = {}
         for path, numbers in _object(value, what).items():
             if path not in self.inputs.production:
-                msg = f"the {what} names {path}, which is no production file"
-                raise ValueError(msg)
+                raise ValueError(f"the {what} names {path}, which is no production file")
             lines = frozenset(_number(number, f"{what} line") for number in _list(numbers, what))
             if lines and not (min(lines) > 0 and max(lines) <= len(self.lines[path])):
-                msg = f"the {what} has a line outside {path}: {min(lines)} to {max(lines)}"
-                raise ValueError(msg)
+                raise ValueError(f"the {what} has a line outside {path}: {min(lines)} to {max(lines)}")
             found[path] = lines
         return found
 
@@ -463,16 +454,14 @@ class _Reader:
         lines, mixed = (self.measured({path: row[key]}, "source")[path] for key in ("lines", "mixed"))
         known = (ran or frozenset()) | (measured or frozenset()) | mixed
         if (ran is None) != (measured is None) or not known <= lines:
-            msg = f"the source {path} does not fit the inventory"
-            raise ValueError(msg)
+            raise ValueError(f"the source {path} does not fit the inventory")
         return evidence.Source(lines, ran or frozenset(), mixed)
 
     def case(self, value: object) -> Case:
         row = _object(value, "case", _CASE)
         file = _text(row["file"], "file")
         if file not in self.request["tests"]:
-            msg = f"{file} is no test file of this run"
-            raise ValueError(msg)
+            raise ValueError(f"{file} is no test file of this run")
         feature = self.feature(row["feature"])
         node = self.name(row, file, feature)
         status, phase, assertion = row["status"], row["phase"], row["assertion"]
@@ -484,17 +473,14 @@ class _Reader:
             or (status == "failed") != (phase is not None)
             or (assertion and phase != "call")
         ):
-            msg = f"the status {status!r:.80} of {node} does not fit its phase {phase!r:.80} and assertion"
-            raise ValueError(msg)
+            raise ValueError(f"the status {status!r:.80} of {node} does not fit its phase {phase!r:.80} and assertion")
         hits = self.measured(row["hits"], "hits")
         context = self.measured(row["context"], "context")
         for path, lines in hits.items():
             if not lines <= self.inventory.get(path, frozenset()):
-                msg = f"a hit of {node} in {path} is not in the inventory"
-                raise ValueError(msg)
+                raise ValueError(f"a hit of {node} in {path} is not in the inventory")
         if any(lines and not hits.get(path) for path, lines in context.items()):
-            msg = f"the context of {node} is in a file that it did not run"
-            raise ValueError(msg)
+            raise ValueError(f"the context of {node} is in a file that it did not run")
         # An arm on a line that no case ran stops the check in coverage.
         excluded = frozenset(
             (path, _number(arm, "excluded arm"), _number(line, "excluded arm"))
@@ -531,20 +517,17 @@ class _Reader:
             if not re.match(rf"(?:{calls})\b", self.place(file, line, column)) or (
                 declared is not None and (line, column) not in declared
             ):
-                msg = f"{base} is no test location in the original file"
-                raise ValueError(msg)
+                raise ValueError(f"{base} is no test location in the original file")
             suffix = rf"\[{feature.example}\]" if feature else rf"(?:{suffix})?"
             # A test at its own place below a tag is bound to it, wherever a helper was called from.
             if not feature and not any(first <= line <= last for first, last in self.inputs.tagged.get(file, ())):
                 self.unlocated(file, origin)
         elif feature is not None:
-            msg = f"{file} registers {feature.id} through another name, so its binding has no location"
-            raise ValueError(msg)
+            raise ValueError(f"{file} registers {feature.id} through another name, so its binding has no location")
         else:
             self.unlocated(file, origin)
         if not re.fullmatch(re.escape(base) + suffix, node):
-            msg = f"the node {node:.200} does not name the location {base}"
-            raise ValueError(msg)
+            raise ValueError(f"the node {node:.200} does not name the location {base}")
         return node
 
     def unlocated(self, file: str, origin: Sequence[int]) -> None:
@@ -576,8 +559,7 @@ class _Reader:
                 or _operator(self.place(path, line, column)) != operator
                 or operator not in _REPLACEMENTS
             ):
-                msg = f"{path}:{line}:{column} is no executed operator {operator!s:.40}"
-                raise ValueError(msg)
+                raise ValueError(f"{path}:{line}:{column} is no executed operator {operator!s:.40}")
             found.add(Site(path, line, column, operator))
         return tuple(sorted(found))
 
@@ -602,8 +584,7 @@ class _Reader:
     def loaded(self, name: str) -> str:
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or str(path) != name or not (self.copy / name).is_file():
-            msg = f"the loaded file {name:.200} is not in the project"
-            raise ValueError(msg)
+            raise ValueError(f"the loaded file {name:.200} is not in the project")
         return name
 
 

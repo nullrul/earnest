@@ -10,18 +10,13 @@ from earnest import adapters, coverage, evidence, jest_runner, pytest_runner
 from earnest.index import BddExample, BddPair, BddScenario, Id, Item, Link, Region, build_index
 from earnest.specs import Specs
 from tests.sarif import write
+from tests.sarif import write_all as project
 
 
 ONE, TWO, SCENARIO = Id("app", "req", 1), Id("app", "req", 2), Id("app", "scn", 1)
 ITEMS = (Item(ONE, "spec.md", 1), Item(TWO, "spec.md", 9))
 NODE = "tests/test_calc.py::test_f"
 CHANGE_SPEC = "openspec/changes/build/specs/cap/spec.md"
-
-
-def project(root: Path, files: dict[str, str]) -> Path:
-    for path, text in files.items():
-        write(root, path, text)
-    return root
 
 
 def index_of(root: Path):

@@ -361,14 +361,6 @@ def holds_diff(asked, edit):
 # Background and the steps that change the repository.
 
 
-@given(
-    parsers.parse('the repo maintainer\'s "{name}" repository, with overrides'),
-    target_fixture="repo",
-)
-def maintainer_repository(fixture_repo, name):
-    return lay_over(fixture_repo(name), name, "override")
-
-
 @given(parsers.parse('the repo maintainer\'s "{name}" repository'), target_fixture="repo")
 def plain_repository(fixture_repo, name):
     return fixture_repo(name)
@@ -413,11 +405,6 @@ def second_override(repo, req):
     (at,) = [n for n, line in enumerate(lines) if line.startswith(f"Override: {req} implemented ")]
     lines.insert(at + 1, lines[at])
     spec.write_text("\n".join(lines))
-
-
-@given("no EARNEST_JUDGE is set")
-def no_model(monkeypatch):
-    monkeypatch.delenv("EARNEST_JUDGE", raising=False)
 
 
 @given(
@@ -690,17 +677,7 @@ def correct_seats(repo, model, runs, monkeypatch, capsys):
     return check_here(repo, model, runs, monkeypatch, capsys)
 
 
-@when("the CI pipeline runs earnest check", target_fixture="run")
-def pipeline_runs_check(repo):
-    return run_earnest(repo, "check")
-
-
 # What the log, the record and the questions hold.
-
-
-@then("the check writes no SARIF log")
-def writes_no_log(run):
-    assert run.stdout == ""
 
 
 @then("stderr says to set EARNEST_JUDGE")

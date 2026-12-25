@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Never
 
+from earnest.index import shaped
 from earnest.reporter import unique
 
 
@@ -45,42 +46,25 @@ _ISOLATION = ("--safe-mode", "--setting-sources", "")
 _LOGIN_ERROR = "Claude Code could not confirm the existing subscription login"
 _UNAVAILABLE = "Claude Code is unavailable"
 _INVALID = "Claude Code returned an invalid structured answer"
-_RESULTS = ("satisfied", "not-satisfied")
+RESULTS = ("satisfied", "not-satisfied")
 
 
-_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {
-        "result": {"type": "string", "enum": list(_RESULTS)},
+def _closed(properties: Mapping[str, object]) -> dict[str, object]:
+    """Return the JSON schema of an object with these properties alone, all of them required."""
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+_SCHEMA = _closed(
+    {
+        "result": {"type": "string", "enum": list(RESULTS)},
         "reasoning": {"type": "string"},
-        "location": {
-            "type": "object",
-            "properties": {"file": {"type": "string"}, "line": {"type": "integer"}},
-            "required": ["file", "line"],
-            "additionalProperties": False,
-        },
-    },
-    "required": ["result", "reasoning", "location"],
-    "additionalProperties": False,
-}
-
-
-_CHANGE_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {"answer": {"type": "string", "enum": ["yes", "no"]}, "reasoning": {"type": "string"}},
-    "required": ["answer", "reasoning"],
-    "additionalProperties": False,
-}
-
-
+        "location": _closed({"file": {"type": "string"}, "line": {"type": "integer"}}),
+    }
+)
+_CHANGE_SCHEMA = _closed({"answer": {"type": "string", "enum": ["yes", "no"]}, "reasoning": {"type": "string"}})
 EQUIVALENT = "equivalent"
 _EQUIVALENCE = (EQUIVALENT, "not-equivalent")
-EQUIVALENT_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {"result": {"type": "string", "enum": list(_EQUIVALENCE)}, "reasoning": {"type": "string"}},
-    "required": ["result", "reasoning"],
-    "additionalProperties": False,
-}
+EQUIVALENT_SCHEMA = _closed({"result": {"type": "string", "enum": list(_EQUIVALENCE)}, "reasoning": {"type": "string"}})
 
 
 type _Fields = tuple[str, str, str, int]
@@ -91,13 +75,7 @@ class CLIError(Exception):
 
 
 def _verdict_schema(kinds: Iterable[str]) -> dict[str, object]:
-    properties = dict.fromkeys(kinds, _SCHEMA)
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": list(properties),
-        "additionalProperties": False,
-    }
+    return _closed(dict.fromkeys(kinds, _SCHEMA))
 
 
 def protocol(kinds: Sequence[str], change_prompt: str) -> dict[str, object]:
@@ -110,8 +88,8 @@ def protocol(kinds: Sequence[str], change_prompt: str) -> dict[str, object]:
     }
 
 
-def _reasoned(reasoning: object) -> bool:
-    if not isinstance(reasoning, str) or not reasoning.strip():
+def _reasoned(reasoning: str) -> bool:
+    if not reasoning.strip():
         return False
     try:
         reasoning.encode()  # A lone surrogate in JSON cannot be written to the report.
@@ -120,26 +98,24 @@ def _reasoned(reasoning: object) -> bool:
     return True
 
 
-def validated_verdict(answer: object, regions: Iterable[Region | Part]) -> _Fields | None:
-    """Read a fresh or recorded answer only if it cites a line belonging to this question."""
-    if not isinstance(answer, dict) or answer.keys() != {"result", "reasoning", "location"}:
+def validated_verdict(answer: object, regions: Iterable[Region | Part] | None) -> _Fields | None:
+    """Read a fresh, canned or recorded answer. With regions it must cite one of their lines, else it is None."""
+    if not shaped(answer, {"result": str, "reasoning": str, "location": dict}):
         return None
     result, reasoning, where = answer["result"], answer["reasoning"], answer["location"]
-    if result not in _RESULTS or not _reasoned(reasoning):
-        return None
-    if not isinstance(where, dict) or where.keys() != {"file", "line"}:
+    if result not in RESULTS or not _reasoned(reasoning) or not shaped(where, {"file": str, "line": int}):
         return None
     path, line = where["file"], where["line"]
-    if not isinstance(path, str) or not isinstance(line, int) or isinstance(line, bool) or line < 1:
+    if line < 1:
         return None
-    if not any(span.path == path and span.first <= line <= span.last for span in regions):
+    if regions is not None and not any(span.path == path and span.first <= line <= span.last for span in regions):
         return None
     return result, reasoning, path, line
 
 
 def validated_equivalence(answer: object) -> tuple[str, str] | None:
     """Read a fresh or recorded answer to the equivalence question, or None if it is malformed."""
-    if not isinstance(answer, dict) or answer.keys() != {"result", "reasoning"}:
+    if not shaped(answer, {"result": str, "reasoning": str}):
         return None
     result, reasoning = answer["result"], answer["reasoning"]
     return (result, reasoning) if result in _EQUIVALENCE and _reasoned(reasoning) else None
@@ -170,9 +146,8 @@ class ClaudeCode:
     def change(self, _subject: str, text: str) -> bool:
         """Ask the separate obligation question using only the two rendered versions."""
         data = _request(self.id.removeprefix("claude-code:"), text, _CHANGE_SCHEMA)
-        if data.keys() != {"answer", "reasoning"} or not _reasoned(data["reasoning"]):
-            raise CLIError(_INVALID)
-        if data["answer"] not in ("yes", "no"):
+        fits = shaped(data, {"answer": str, "reasoning": str}) and _reasoned(data["reasoning"])
+        if not fits or data["answer"] not in ("yes", "no"):
             raise CLIError(_INVALID)
         return data["answer"] == "yes"
 
@@ -209,11 +184,9 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
             check=False,
         )
     except subprocess.TimeoutExpired:
-        msg = "Claude Code login check timed out" if status else "Claude Code request timed out"
-        raise CLIError(msg) from None
+        raise CLIError("Claude Code login check timed out" if status else "Claude Code request timed out") from None
     if process.returncode:
-        msg = f"{_LOGIN_ERROR}, or does not support --safe-mode" if status else "Claude Code request failed"
-        raise CLIError(msg)
+        raise CLIError(f"{_LOGIN_ERROR}, or does not support --safe-mode" if status else "Claude Code request failed")
     invalid = _LOGIN_ERROR if status else _INVALID
     try:
         result = json.loads(process.stdout.decode(), object_pairs_hook=unique, parse_constant=_invalid_constant)
@@ -226,8 +199,7 @@ def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None
 
 def _structured(reply: dict[str, object]) -> dict[str, object]:
     if reply.get("stop_reason") == "refusal":
-        msg = "Claude Code refused the request"
-        raise CLIError(msg)
+        raise CLIError("Claude Code refused the request")
     data = reply.get("structured_output")
     if (
         reply.get("type") != "result"
@@ -250,8 +222,7 @@ def _request(model: str, text: str, schema: dict[str, object]) -> dict[str, obje
         # OpenSSL reads SSL_CERT_DIR as a list of folders and skips the empty entries.
         parts = filter(None, env[name].split(os.pathsep)) if name == "SSL_CERT_DIR" else (env[name],)
         if not all(Path(part).is_absolute() for part in parts):
-            msg = f"Claude Code configuration requires an absolute {name}"
-            raise CLIError(msg)
+            raise CLIError(f"Claude Code configuration requires an absolute {name}")
     try:
         found = shutil.which("claude")
         if found is None:

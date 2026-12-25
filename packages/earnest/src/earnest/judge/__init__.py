@@ -7,7 +7,8 @@ import re
 from collections import Counter
 from contextlib import suppress
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
+from functools import partial
 from importlib.resources import files
 from itertools import batched
 from pathlib import Path, PurePosixPath
@@ -33,7 +34,7 @@ from earnest.reporter import VERSION, Finding, Record, canonical, location
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 # The questions, and the artifact types whose regions each asks about.
@@ -43,7 +44,6 @@ _PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()  # the bytes PR
 _CHANGE = files(__package__).joinpath("change.txt").read_bytes()
 PROMPT_HASH = digest(_PROMPT)
 _CLI_SELECTOR = re.compile(r"claude-code:claude-[a-z0-9]+(?:[.-][a-z0-9]+)*")
-_RESULTS = ("satisfied", "not-satisfied")
 
 # Only the supervised check installs a destination, scoped to this invocation.
 completed_pairs: ContextVar[list[dict[str, object]] | None] = ContextVar("earnest_completed_pairs", default=None)
@@ -115,72 +115,46 @@ type _Judge = Model | claude_code.ClaudeCode
 
 @dataclass(frozen=True)
 class Stub:
-    """The stub model: canned verdicts keyed by requirement id, then by question, and canned answers to the change question.
+    """The stub model: canned answers by requirement id, then by question, as its file holds them. It reads no prompt.
 
-    Its answers about marked mutants are keyed by requirement id, then by fingerprint, and those about marked code by
-    requirement id. Both are checked when asked for. It reads no prompt.
+    Those about marked mutants are keyed further by fingerprint. Verdict and change answers are checked as the file
+    loads, those about marks only when they are asked for.
     """
 
     id: str
-    answers: Mapping[str, Mapping[str, Verdict]]
-    changes: Mapping[str, bool] = field(default_factory=dict)
-    equivalents: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
-    unmutables: Mapping[str, object] = field(default_factory=dict)
+    answers: Mapping[str, Mapping[str, object]]
 
     def ask(self, question: Question) -> Verdict:
-        """Return the canned verdict of a question.
-
-        Raises:
-            JudgeError: the file holds no answer to it.
-        """
-        verdict = self.answers.get(question.subject, {}).get(question.kind)
-        if verdict is None:
-            msg = f"the stub model's file holds no answer to `{question.subject}` {question.kind}"
-            raise JudgeError(msg)
-        return verdict
+        """Return the canned verdict of a question."""
+        read = partial(claude_code.validated_verdict, regions=None)
+        return Verdict(*self._answer(read, question.subject, question.kind))
 
     def change(self, subject: str, _text: str, /) -> bool:
-        """Return the canned answer to the change question of a requirement: true for yes.
-
-        Raises:
-            JudgeError: the file holds no `change` answer to it.
-        """
-        answer = self.changes.get(subject)
-        if answer is None:
-            msg = f"the stub model's file holds no answer to `{subject}` change"
-            raise JudgeError(msg)
-        return answer
+        """Return the canned answer to the change question of a requirement: true for yes."""
+        return self._answer(lambda found: found == "yes", subject, "change")
 
     def equivalent(self, subject: str, fingerprint: str, _text: str, /) -> tuple[str, str]:
-        """Return the canned answer about one marked mutant.
-
-        Raises:
-            JudgeError: the file holds no answer to it, or a malformed one.
-        """
-        held = self.equivalents.get(subject, {})
-        if fingerprint not in held:
-            msg = f"the stub model's file holds no answer to `{subject}` equivalent {fingerprint}"
-            raise JudgeError(msg)
-        fields = claude_code.validated_equivalence(held[fingerprint])
-        if fields is None:
-            msg = f"the stub model's file holds a malformed answer to `{subject}` equivalent {fingerprint}"
-            raise JudgeError(msg)
-        return fields
+        """Return the canned answer about one marked mutant."""
+        return self._answer(claude_code.validated_equivalence, subject, "equivalent", fingerprint)
 
     def unmutable(self, subject: str, _text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
-        """Return the canned verdict on a requirement's marked code.
+        """Return the canned verdict on a requirement's marked code."""
+        return self._answer(partial(claude_code.validated_verdict, regions=tests), subject, "unmutable")
+
+    def _answer[T](self, read: Callable[[object], T | None], subject: str, *question: str) -> T:
+        """Return the file's answer to one question about a requirement, as read gives it.
 
         Raises:
-            JudgeError: the file holds no answer to it, or a malformed one.
+            JudgeError: the file holds no answer to it, or one that read refuses.
         """
-        if subject not in self.unmutables:
-            msg = f"the stub model's file holds no answer to `{subject}` unmutable"
-            raise JudgeError(msg)
-        fields = claude_code.validated_verdict(self.unmutables[subject], tests)
-        if fields is None:
-            msg = f"the stub model's file holds a malformed answer to `{subject}` unmutable"
-            raise JudgeError(msg)
-        return fields
+        found: object = self.answers.get(subject, {})
+        for key in question:
+            if not isinstance(found, dict) or key not in found:
+                raise JudgeError(f"the stub model's file holds no answer to `{subject}` {' '.join(question)}")
+            found = found[key]
+        if (answer := read(found)) is None:
+            raise JudgeError(f"the stub model's file holds a malformed answer to `{subject}` {' '.join(question)}")
+        return answer
 
 
 @dataclass(frozen=True)
@@ -221,8 +195,7 @@ def load_model(value: str | None) -> _Judge:
     kind, _, path = (value or "").partition(":")
     if kind == "stub" and path:
         return _read_stub(Path(path))
-    msg = "set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>"
-    raise JudgeError(msg)
+    raise JudgeError("set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>")
 
 
 _LEGACY_VERSION = 3
@@ -290,71 +263,40 @@ def _read_stub(path: Path) -> Stub:
     """
     try:
         data = path.read_bytes()
-        return Stub("stub:" + digest(data), *_answers(json.loads(data, object_pairs_hook=_unique)))
+        return Stub("stub:" + digest(data), _answers(json.loads(data, object_pairs_hook=_unique)))
     except OSError as error:
-        msg = f"the stub model's file cannot be read: {error}"
-        raise JudgeError(msg) from error
-    except (ValueError, TypeError, KeyError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
-        msg = f"the stub model's file {path} is not an object of canned verdicts: {error}"
-        raise JudgeError(msg) from error
+        raise JudgeError(f"the stub model's file cannot be read: {error}") from error
+    except (ValueError, TypeError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
+        raise JudgeError(f"the stub model's file {path} is not an object of canned verdicts: {error}") from error
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     """Return the object of pairs; a key named twice raises, as json.loads would keep only the last."""
     if twice := sorted(key for key, count in Counter(key for key, _ in pairs).items() if count > 1):
-        msg = f"it names {', '.join(map(escaped, twice))} more than once"
-        raise ValueError(msg)
+        raise ValueError(f"it names {', '.join(map(escaped, twice))} more than once")
     return dict(pairs)
 
 
-def _answers(
-    data: object,
-) -> tuple[dict[str, dict[str, Verdict]], dict[str, bool], dict[str, dict[str, object]], dict[str, object]]:
+def _answers(data: object) -> dict[str, dict[str, object]]:
+    """Return the file's object, once its shape and each verdict and change answer in it are checked."""
     if not isinstance(data, dict):
-        msg = "the file is not a JSON object"
-        raise TypeError(msg)
-    answers: dict[str, dict[str, Verdict]] = {}
-    changes: dict[str, bool] = {}
-    equivalents: dict[str, dict[str, object]] = {}
-    unmutables: dict[str, object] = {}
-    for subject, asked in data.items():
+        raise TypeError("the file is not a JSON object")
+    for asked in data.values():
         if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable"}:
             names = ", ".join(QUESTIONS)
-            msg = f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
-            raise TypeError(msg)
-        answers[str(subject)] = {kind: _verdict(answer) for kind, answer in asked.items() if kind in KINDS}
-        if "change" in asked:
-            changes[str(subject)] = _yes(asked["change"])
-        if "equivalent" in asked:
-            if not isinstance(asked["equivalent"], dict):
-                msg = f"equivalent maps fingerprints to answers, not {asked['equivalent']!r}"
+            raise TypeError(
+                f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
+            )
+        for kind in QUESTIONS:
+            if kind in asked and claude_code.validated_verdict(asked[kind], None) is None:
+                msg = f"an answer has a result of {' or '.join(claude_code.RESULTS)}, a reasoning and a location of"
+                msg += f" a file and a line from 1, not {asked[kind]!r}"
                 raise TypeError(msg)
-            equivalents[str(subject)] = asked["equivalent"]
-        if "unmutable" in asked:
-            unmutables[str(subject)] = asked["unmutable"]
-    return answers, changes, equivalents, unmutables
-
-
-def _yes(answer: object) -> bool:
-    if answer not in ("yes", "no"):
-        msg = f"the answer to the change question is yes or no, not {answer!r}"
-        raise TypeError(msg)
-    return answer == "yes"
-
-
-def _verdict(answer: object) -> Verdict:
-    if not isinstance(answer, dict):
-        msg = f"an answer is an object, not {answer!r}"
-        raise TypeError(msg)
-    result, reasoning, where = answer["result"], answer["reasoning"], answer["location"]
-    if result not in _RESULTS or not isinstance(reasoning, str) or not isinstance(where, dict):
-        msg = f"an answer has a result of {' or '.join(_RESULTS)}, a reasoning and a location: {answer!r}"
-        raise TypeError(msg)
-    path, line = where["file"], where["line"]
-    if not isinstance(path, str) or not isinstance(line, int) or isinstance(line, bool) or line < 1:
-        msg = f"a location is a file and a line from 1: {where!r}"
-        raise TypeError(msg)
-    return Verdict(result, reasoning, path, line)
+        if asked.get("change", "yes") not in ("yes", "no"):
+            raise TypeError(f"the answer to the change question is yes or no, not {asked['change']!r}")
+        if not isinstance(asked.get("equivalent", {}), dict):
+            raise TypeError(f"equivalent maps fingerprints to answers, not {asked['equivalent']!r}")
+    return data
 
 
 def questions(index: Index, levels: Mapping[str, str]) -> list[Question]:
@@ -607,38 +549,10 @@ def _verdicts(root: Path, model: _Judge, plan: _Plan, full: bool, needed: Sequen
     return {kind: value if isinstance(value, Verdict) else Verdict(*answers[kind]) for kind, value in settled.items()}
 
 
-def _valid_part(part: Part) -> bool:
-    """Validate a saved project region without opening its possibly deleted file."""
-    if not any(part.type in kinds for kinds in KINDS.values()):
-        return False
-    # Splitting the recorded POSIX path preserves empty components and explicit dots.
-    if "\0" in part.path or any(component in {"", ".", "..", ".git"} for component in part.path.split("/")):
-        return False
-    try:
-        part.path.encode()
-        part.text.encode()
-    except UnicodeEncodeError:
-        return False
-    return (
-        type(part.first) is int
-        and type(part.last) is int
-        and 0 < part.first <= part.last
-        and part.last - part.first + 1 == part.text.count("\n") + 1
-    )
-
-
 def _kept(entry: object, pairs: Sequence[Pair], *, live: bool) -> Verdict | None:
     """Check a saved answer against its original protocol and, for Claude Code, its original regions."""
-    if live:
-        parts = tuple(pair.old for pair in pairs if pair.old is not None)
-        if not all(_valid_part(part) for part in parts):
-            return None
-        fields = claude_code.validated_verdict(entry, parts)
-        return Verdict(*fields) if fields is not None else None
-    try:
-        return _verdict(entry)
-    except (TypeError, KeyError):
-        return None
+    fields = claude_code.validated_verdict(entry, [pair.old for pair in pairs if pair.old] if live else None)
+    return Verdict(*fields) if fields is not None else None
 
 
 def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
@@ -654,21 +568,18 @@ def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
         return question
     if any(pair.state != "same" for pair in pairs):
         # Both questions show every edit and deletion, even those outside the cited kind.
-        if live and not all(_valid_part(pair.old) for pair in pairs if pair.old and pair.state != "same"):
-            return question
         return replace(question, diffs=_diffs(pairs, "changed"), gone=_diffs(pairs, "removed"))
     moved = _moved(saved, own)
-    if moved is None or (live and claude_code.validated_verdict(_saved(moved), question.regions) is None):
+    if live and claude_code.validated_verdict(_saved(moved), question.regions) is None:
         return question
     return moved
 
 
-def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict | None:
-    """Translate a citation by its offset, keeping it inside the corresponding current region."""
+def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict:
+    """Translate a citation by its offset into the corresponding current region, which holds the same text."""
     for pair in pairs:
         if pair.old and pair.new and pair.old.path == verdict.path and pair.old.first <= verdict.line <= pair.old.last:
-            line = verdict.line - pair.old.first + pair.new.first
-            return replace(verdict, line=line) if line <= pair.new.last else None
+            return replace(verdict, line=verdict.line - pair.old.first + pair.new.first)
     return verdict
 
 

@@ -19,6 +19,7 @@ from earnest.index import Id, Region, build_index
 from tests.bdd_support import pair
 from tests.judge_support import measured
 from tests.open_changes_support import delta
+from tests.process_support import assert_ended
 from tests.sarif import write
 from tests.spec_text import HEAD, requirement
 
@@ -63,21 +64,9 @@ def test_a_mutation_worker_never_takes_the_input_of_whoever_called_earnest(tmp_p
 SLOW = "sleep 8 & echo $! > {}; wait"
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def assert_stopped_at_once(started, pid):
     assert time.monotonic() - started < 6
-    child = int(pid.read_text(encoding="utf-8"))
-    deadline = time.monotonic() + 5
-    while alive(child) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not alive(child)
+    assert_ended(pid)
 
 
 # [utest->earnest-req-60]
@@ -153,7 +142,8 @@ def test_only_the_code_of_traced_requirements_is_mutated(files_repo):
     )
     # The third requirement has no level at all, which counts as untraced.
     levels = {"shop-req-1": "traced", "shop-req-2": "untraced"}
-    assert evidence.mutation_files(index, levels) == ["src/m1.py"]
+    found = evidence.measured_code(index, levels, {".py"})
+    assert [region.path for _, code in found.values() for region in code] == ["src/m1.py"]
 
 
 # [utest->earnest-req-60]

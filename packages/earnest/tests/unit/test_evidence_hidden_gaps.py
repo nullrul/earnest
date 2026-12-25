@@ -11,7 +11,7 @@ import pytest
 from earnest import adapters, evidence
 from earnest.index import Id, Item, Region, build_index
 from earnest.specs import Specs
-from tests.sarif import write
+from tests.sarif import write, write_all
 
 
 REQ = "shop-req-1"
@@ -77,8 +77,7 @@ def test_a_test_file_with_an_unknown_escape_gives_its_tests_without_a_warning(tm
 
 def hidden(root, files, regions=None):
     """Look for what mutmut leaves out of files, all of whose lines are measured unless regions are given."""
-    for path, text in files.items():
-        write(root, path, text)
+    write_all(root, files)
     if regions is None:
         regions = [(path, 1, len(text.splitlines())) for path, text in files.items()]
     return evidence._hidden(root, [Region(Id("shop", "req", 1), *each) for each in regions])

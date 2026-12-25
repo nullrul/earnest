@@ -13,6 +13,7 @@ import pytest
 from pytest_bdd import scenario as pytest_bdd_scenario
 
 from earnest import evidence, pytest_observer, pytest_runner
+from tests.sarif import refuse_default as _refuse_default
 from tests.sarif import write
 
 
@@ -66,13 +67,6 @@ def _load(monkeypatch, file, name=None, **names):
     monkeypatch.setitem(sys.modules, name, module)
     spec.loader.exec_module(module)
     return module
-
-
-def _refuse_default(encoding, *_):
-    if encoding is None:
-        msg = "'encoding' argument not specified"
-        raise EncodingWarning(msg)
-    return encoding
 
 
 def _strictly(monkeypatch, call, *args):

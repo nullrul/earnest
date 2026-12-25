@@ -1,27 +1,16 @@
 """Run small projects as the check does, and hold what the run reports and what it leaves behind."""
 
 import os
-
-import pytest
+from types import SimpleNamespace
 
 from earnest import evidence, pytest_runner
+from tests.sarif import refused as _refused
 from tests.sarif import write
+from tests.sarif import write_all as _project
 
 
 _BINDING = "sha256:" + "a" * 64
 _PASSING = {"test_slots.py": "def test_full():\n    assert 2 + 3 == 5\n"}
-
-
-def _project(root, files):
-    for path, text in files.items():
-        write(root, path, text)
-    return root
-
-
-def _refused(run, message):
-    with pytest.raises(evidence.EvidenceError) as caught:
-        run()
-    assert str(caught.value) == message
 
 
 def _files(root):
@@ -194,7 +183,12 @@ def test_a_run_that_takes_too_long_is_refused_as_such(tmp_path, monkeypatch):
 # [utest->earnest-req-33]
 def test_a_run_whose_contexts_cannot_be_reported_is_refused_as_such(tmp_path, monkeypatch):
     root = _project(tmp_path / "project", _PASSING)
-    monkeypatch.setattr(evidence, "_run", lambda *_: 1)
+    run = evidence._process
+
+    def process(command, *rest):
+        return SimpleNamespace(returncode=1) if "--show-contexts" in command else run(command, *rest)
+
+    monkeypatch.setattr(evidence, "_process", process)
     _refused(
         lambda: pytest_runner.run(root, [], _BINDING),
         "coverage: could not read test contexts for the coverage report",

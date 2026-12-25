@@ -5,6 +5,7 @@ import pytest
 from earnest import specs
 from tests.open_changes_support import MAIN, delta, item, main, rename_section, section
 from tests.sarif import located, results, run_earnest, write
+from tests.spec_support import problems as _problems
 
 
 DELTA = delta("preview")
@@ -15,10 +16,6 @@ RENAME = rename_section("Count 1", "Accepted")
 
 def _preview(files_repo, change, *blocks):
     return specs.read(files_repo({MAIN: main(*blocks), DELTA: change}), "preview")
-
-
-def _problems(found):
-    return [(p.rule, p.path, p.line, p.subject, p.fix) for p in found.problems]
 
 
 def _at(*problems):
