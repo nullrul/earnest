@@ -29,6 +29,10 @@ from earnest.reporter import VERSION, Comparison, ComparisonStatus, Finding, Rec
 _UNADAPTED_JAVASCRIPT = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 _NO_JEST = Source(reason="no tag or feature binding names a Jest test, so Jest did not run")
 _LEFT_OUT = "it is now left out, as a test file is, or it has the name of one and no test runs its code"
+_NOT_PY = (
+    "the tests ran its Python code, but Earnest measures Python only in `.py` files, so these lines count for no"
+    " requirement. To count them, move the code into a `.py` file that this file imports"
+)
 _UNMEASURED = "a file that the main assessment measured has no measurement now"
 _BLOCKED = "mandatory evidence is unmet, so a line can lack a test only until that is fixed"
 
@@ -307,7 +311,28 @@ def _python_sources(
         parsed = _parsed_source(parser, file, name)
         data = reported.get(file)
         sources[name] = parsed if data is None else _measured_source(file, name, data, parsed.lines)
+    sources.update(dict.fromkeys(_scripts(root, copy, reported, result.tests), Source(reason=_NOT_PY)))
     return sources
+
+
+def _scripts(
+    root: Path, copy: Path, reported: Mapping[Path, pytest_runner.FileCoverage], tests: set[str]
+) -> Iterator[str]:
+    """Return the files without a `.py` suffix whose own Python lines ran."""
+    for file, data in reported.items():
+        if file.suffix == ".py" or not data.executed or not file.is_relative_to(copy):
+            continue
+        path = file.relative_to(copy)
+        # with the suffix, only the place of the file decides
+        if not _is_production(path.with_suffix(".py"), tests) or not adapters.in_scanned_folder(root, path):
+            continue
+        try:
+            lines = set(_all_lines(_compiled(file.read_bytes(), path.as_posix())))
+        except (OSError, ValueError, SyntaxError):
+            continue
+        # a template engine runs generated code under the template's name, with lines that the template does not have
+        if lines.issuperset(map(int, data.contexts)):
+            yield path.as_posix()
 
 
 def _parsed_source(parser: Coverage, file: Path, name: str) -> Source:

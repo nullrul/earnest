@@ -126,6 +126,32 @@ def test_code_that_a_test_runs_in_a_folder_that_the_check_leaves_out_gets_no_cre
 
 
 # [utest->earnest-req-51]
+def test_a_script_without_a_py_suffix_that_a_test_ran_is_named_as_unmeasured_and_earns_no_line(files_repo):
+    script = "def add(a, b):\n    return (\n        a\n        + b\n    )\n"
+    ran = ("bin/calc", "bin/calc.cgi", "tests/helper", "nested/calc")
+    calls = "".join(f"    assert runpy.run_path('{path}')['add'](1, 2) == 3\n" for path in ran)
+    generated = "    exec(compile('\\n\\nx = 1', os.path.abspath('page.txt'), 'exec'))\n"
+    repo = files_repo(
+        {
+            "tests/test_all.py": f"import os\nimport runpy\n\n\n# [utest->app-req-1]\ndef test_all():\n{calls}{generated}",
+            **dict.fromkeys((*ran, "bin/idle"), script),
+            "page.txt": "hello\n",
+        }
+    )
+    (repo / "nested/openspec").mkdir()
+    index = build_index(Specs(items=(Item(Id("app", "req", 1), "spec.md", 1),)), adapters.scan(repo))
+    measured = coverage.discover(repo, index)
+    assert measured.failing == ()
+    assert measured.hits == {"tests/test_all.py::test_all": frozenset()}
+    findings, _ = coverage.compare(repo, measured, Record(), blocked=True)
+    assert [(found.rule, found.path) for found in findings] == [
+        ("earnest/unmeasured", "bin/calc"),
+        ("earnest/unmeasured", "bin/calc.cgi"),
+    ]
+    assert "only in `.py` files" in findings[0].message
+
+
+# [utest->earnest-req-51]
 def test_a_production_file_named_like_a_test_is_a_source_once_a_case_ran_it(files_repo):
     repo = files_repo(
         {
