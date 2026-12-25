@@ -449,7 +449,8 @@ example first, which would leave the retired requirements without a successor fo
 - **Sandbox.** The comparator needs `git`, `bubblewrap` and either unprivileged user namespaces or a `bwrap` installed setuid
   root. Some containers and hardened systems refuse these. The comparator itself then ends with exit 1, like for a bad
   proof. Earnest tells the two apart by the failed step ([D6](#d6)) and ends with exit 2. Neither is a pass. Project cloud sessions run as root and so cannot run the real
-  proof. There the tests use a stand-in, and CI runs the real one.
+  proof. The stand-in does not replace the refusal to run as root, so the scenarios that reach a verdict run only as another
+  user, as in GitHub CI. In a root session they are skipped and say so.
 - **Time.** Each check repeats the proof and N + 2 test runs for each such requirement. The first real measurement comes with
   changes 1 and 2. The README then says how many inputs are sensible.
 - **Download.** Lean is large, about 600 MB by the plan's own sources, which could not be checked again here.
