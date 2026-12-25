@@ -339,8 +339,7 @@ def _python_sources(
 
 def _parsed_source(parser: Coverage, file: Path, name: str) -> Source:
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
+        with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
             return Source(frozenset(parser.analysis2(str(file))[1]))
     except (CoverageException, SyntaxError, ValueError) as error:
         return Source(reason=f"no test loads it, and Python refuses it: {str(error).replace(str(file), name)}")
@@ -604,8 +603,7 @@ def _import_statements(source: bytes, path: str, contexts: dict[str, list[str]],
 
 
 def _compiled(source: bytes, path: str) -> CodeType:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
+    with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
         return compile(source, path, "exec")
 
 
