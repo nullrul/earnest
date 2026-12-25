@@ -168,9 +168,6 @@ rules:
     - >-
       Build change: end the checkboxes with a "Definition of done" group, one checkbox for each point of the
       definition of done in openspec/config.yaml (operations.apply.guidance), except the point about ticked tasks.
-    - >-
-      Build change: end the file with a "## Scope paths" section holding a JSON array of the repository paths
-      the change may touch.
 
 operations:
   apply:
