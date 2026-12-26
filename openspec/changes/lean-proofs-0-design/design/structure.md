@@ -40,6 +40,8 @@ Paths start at the repository root.
 │  └─ tests/
 │     ├─ features/model_proof.feature (new)    Specify the behavior at the command line.
 │     ├─ steps/test_model_proof.py    (new)    Bind it, offline and with the real Lean.
+│     ├─ unit/test_proof.py           (new)    Test each refusal without Lean.
+│     ├─ proof_support.py             (new)    What both share.
 │     ├─ fixtures/proved-counter/     (new)    One small project in Python and TypeScript.
 │     └─ fixtures/lean-stand-in/      (new)    Answer like the Lean tools, for offline tests.
 └─ examples/capacity-counter/         (edit)   Become an ordinary project.
@@ -72,7 +74,7 @@ A user's project gains only the folder `proofs/<requirement ID>/` with its three
 
 | Need | Existing code |
 | --- | --- |
-| Text of the requirement in the question about the model | `_statement` and `_steps` in `judge/change.py`, with each scenario's entry of `Item.scenario_ids`. `judged_text` leaves the IDs out and stays unchanged, because saved verdicts rest on it. |
+| Text of the requirement in the question about the model | `_shown_statement` and `_shown_steps` in `judge/change.py`, with each scenario's entry of `Item.scenario_ids`. `judged_text` leaves the IDs out and stays unchanged, because saved verdicts rest on it. |
 | Mark the model file as untrusted data | `_block` in `judge/__init__.py`, and the last paragraph of `judge/unmutable.txt` |
 | Know the IDs of main and all open changes | The tokens that `read` in `specs.py` already collects for the next free ID, without the archive |
 | Ask once, reuse a confirmation and never repeat a refused question | `_answer`, `saved`, `_refuse`, `_refusal` and `rejections` in `judge/equivalent.py` |
@@ -91,7 +93,8 @@ A user's project gains only the folder `proofs/<requirement ID>/` with its three
 Lines of production code, Lean included, counted with blank lines and comments. The
 [trial](architecture.md#facts-and-their-sources) showed that the Lean part is a program and not a few short texts, so the
 budget of the first change grew from 265 to 470. A build change that needs more than its budget stops and says why before it
-goes on.
+goes on. Change 1 [took more than its budget](/openspec/changes/lean-proofs-1-checked-model/design.md#lines-as-built), in
+production lines and tests, so the totals below, which come from the budgets, are too low.
 
 | Change | New or changed lines, at most | Where |
 | --- | --- | --- |
@@ -143,14 +146,14 @@ no Lean, so a guarded requirement with a model would keep only its test evidence
 One new module, `proof.py`, holds the feature except for the judge's question, which stays with the marks whose saved answers
 it shares. The package keeps its layout.
 
-Alternatives it beat: a `lean/` package with a file for each step, too much for about 270 lines of Python and one Lean file.
+Alternatives it beat: a `lean/` package with a file for each step, too much for one Python module and one Lean file.
 Growing `lean.py`, whose functions all name the counter and are deleted in the end.
 
 ### L2
 
 The Lean program is one file in the package, `rule.lean`, which `lean --run` starts from there. The build already packs every
 file below `src/earnest`, as it does for `judge/prompt.txt`, so it needs no packaging rule. It takes the names of the five
-definitions as fixed and prints one JSON object: the answers, the result of each example and reject, or the reason for a
+definitions as fixed and prints one JSON object: the scenario ID of each example with the answers, or the reason for a
 refusal.
 
 It stays as small as it can be. The trial's version had 263 lines. `rule.lean` leaves out what only the trial needed: the
@@ -168,7 +171,7 @@ file in Python, which would need a second implementation of Lean's evaluation.
 
 Offline tests replace the Lean tools with a small program that answers like them, as the fixture `capacity-checker` does
 today. The exit scenario of each change also runs with the real release under `EARNEST_TEST_REAL_LEAN=1`, in the CI job
-that already does so. Only that run is evidence that a proof was checked, and only it runs `rule.lean`. So each refusal that
-`rule.lean` decides also has a scenario that runs there.
+that already does so. Only that run is evidence that a proof was checked, and only it runs `rule.lean`. So each refusal of
+`rule.lean` that a requirement names also has a scenario that runs there.
 
 Alternatives it beat: requiring Lean for the whole suite, which would make every developer download it.

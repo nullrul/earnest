@@ -227,25 +227,26 @@ The warning and the two notes read, for example:
 - "`shop-req-13` was not proved: it has no model. If it states an output for each input, write
   `proofs/shop-req-13/Model.lean` and `Proof.lean`. If it cannot be stated so, its tests are its only evidence."
 - "Lean 4.37.0 proved the rule for every input of the model in `proofs/shop-req-12/Model.lean`. The judge
-  `claude-code:<full-id>` confirmed its description. The proof says nothing about the project's code. Its author describes it
+  `claude-code:<full-id>` confirmed that the model states `shop-req-12`. The proof says nothing about the project's code. Its author describes it
   as: 'Given the capacity and the number of occupied slots, the model gives the free slots. It gives zero when the counter is
   full or over capacity.'"
 - "A linked test of `shop-req-12` failed when each of the 4 saved answers of the model was swapped. Other inputs are
   untested, and this does not show how closely the test compares."
 
 The summary comes last, so that it cannot pass for Earnest's own words. Its line breaks become spaces, then `escaped`
-applies. In place of the confirmation the note can say that the judge refused the model, or that it was not asked, for
-example because the check stopped before.
+applies. In place of the confirmation the note can say that the judge refused the model or gave no usable answer, or that it
+was not asked, for example because the check stopped before.
 
 The summary line on stderr counts the requirements without a proof folder, not the scenarios without an example.
 
 ### Exit codes, levels and the record
 
 - A warning never changes the exit code. Exit 1 for each error above, like any unmet mandatory evidence.
-- Exit 2 when a requirement in scope has a proof folder and Lean, its comparator, `git` or the sandbox is missing, Lean has
-  another version, the sandbox cannot start, the comparator reaches the time limit ([D6](#d6)) or Earnest runs as root: the
-  check could not run, as for a missing mutmut or Node. The message about the sandbox names what
-  [the system may need](#d12). Without a proof folder in scope Earnest does not look for Lean at all.
+- Exit 2 when a requirement in scope has a complete proof folder and Lean, its comparator, `git` or the sandbox is missing,
+  Lean has another version, the sandbox cannot start, a [folder to hide](/openspec/changes/lean-proofs-1-checked-model/design.md#d11)
+  holds the system or lies in Lean's folder, the rule is not exported, the comparator reaches the time limit ([D6](#d6)) or
+  Earnest runs as root: the check could not run, as for a missing mutmut or Node. The message about the sandbox names what
+  [the system may need](#d12). Without a complete proof folder in scope Earnest does not look for Lean at all.
 - The levels stay untraced, traced, judged and evidenced, and speak only of tests and code, as today. Whether a requirement is
   proved is a fact beside its level. So no existing level or percentage changes, and "evidenced" does not mean proved.
 - The record stays at version 4. The scope's `judge` slot gains a part `models` (new) with the confirmations. Refusals go into
@@ -259,8 +260,8 @@ The summary line on stderr counts the requirements without a proof folder, not t
   ends with exit 1, because the tests must be run against the new file. A supervised attempt sees that as changed inputs and
   stays incomplete. A warning does not stop such an attempt from completing.
 - Lean's environment holds `PATH`, `HOME`, the locale and the two variables that Earnest sets itself, `LEAN_PATH` and
-  `COMPARATOR_BWRAP`. No `LAKE_`, `LEAN_` or `COMPARATOR_` variable of the caller reaches it. `PATH` still selects `lean`,
-  `bwrap`, `git`, `env` and `which`, so whoever controls it is trusted.
+  `COMPARATOR_BWRAP`, and `ELAN_HOME` for the two calls that find Lean. No `LAKE_`, `LEAN_` or `COMPARATOR_` variable of the
+  caller reaches it. `PATH` still selects `lean`, `bwrap`, `git`, `env` and `which`, so whoever controls it is trusted.
 - Earnest never downloads Lean, and never passes `--inadvisably-no-sandbox`.
 - The model file is compiled in a sandbox of Earnest's own, since Lean runs the commands in it meanwhile. The two programs
   that read the compiled model run in one too. Its functions are never run as compiled code ([D7](#d7)). [Change
@@ -605,7 +606,7 @@ No quotation of a rejected proof's output, which would leave its author without 
   the CI job with the real release tests it. It uses internal functions of Lean, so a new pin can break it.
 - **Tests as root.** The stand-in for Lean does not replace the refusal to run as root, so the scenarios that reach a verdict
   run only as another user, as in GitHub CI. In a root session they are skipped and say so.
-- **Time.** For each requirement with a model, every check runs Lean once for the model and once for the comparator, and
+- **Time.** For each requirement with a model, every check compiles and reads the model, runs the comparator, and
   starts the tests N + 2 times for N answers. A project with 50 models of four answers starts them 300 times. For a tiny
   model on four cores the trial measured 5 to 7 seconds for each requirement before any test, and a peak of 2.4 GB of memory
   while the answers are computed. A model with `import Lean` takes about 3 seconds more. The swapped runs are not measured.
@@ -651,8 +652,8 @@ in a container.
 | Question | Owner | When to settle |
 | --- | --- | --- |
 | Does the judge refuse planted wrong models: too narrow, repeating the code's bug, with a false summary or a rule that says nothing? It needs live requests, which a person has to start. | Builder of change 1, with the owner | Before change 1 is archived |
-| Does an installed `elan` give the location of 4.37.0 without fetching a toolchain? The trial had no `elan`. It showed only that a false `lean`, `lake` or `elan` on `PATH` is not called once Earnest uses absolute paths. | Builder of change 1 | Before the README of change 1 names `elan`; otherwise it says that this is untested |
-| Should check save a refusal in the record at once, instead of at its end? That cheaply keeps it through exit 2 and an interrupt, for models and marks alike, but not through a supervised worker's own check. Recommended. | Builder of change 1 | With the judge's question in change 1 |
+| Does an installed `elan` give the location of 4.37.0 without fetching a toolchain? The trial had no `elan`. It showed only that a false `lean`, `lake` or `elan` on `PATH` is not called once Earnest uses absolute paths. | Builder of change 1 | Still open. The README of change 1 says that this is untested |
+| Should check save a refusal in the record at once, instead of at its end? That cheaply keeps it through exit 2 and an interrupt, for models and marks alike, but not through a supervised worker's own check. Recommended. | Builder of change 1 | Settled for change 1: [not now](/openspec/changes/lean-proofs-1-checked-model/design.md#d7) |
 | How long do the swapped answers take, and how many inputs should the README recommend? | Builder of change 2 | Measured on the exit scenario of change 2 |
 | Is 4.38.0 stable by then, and worth the pin for macOS? | Owner | Settled for now: the approval of 2026-12-25 names 4.37.0 |
 

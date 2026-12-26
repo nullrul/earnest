@@ -80,6 +80,11 @@ on me to review. Just land MRs and we'll review."). The owner has not reviewed t
 day after the [trial](design.md#results-of-the-trial), under the same instruction: the kernel computes the answers, a model
 file cannot bend the rule, and a proof file cannot read the project.
 
+They changed once more that day, after the reviews of the build: a model file is read only in a sandbox
+([earnest-req-206](specs/model-proof/spec.md#requirement-a-model-file-is-read-only-in-a-sandbox)), a refusal holds whatever
+outputs a model computes, and lint gives no finding about proof folders when `earnest.toml` is unusable. The owner has not
+reviewed these changes either.
+
 Live judge requests are not approved. They are needed [before this change is archived](tasks.md#4-definition-of-done),
 and a person has to start them.
 

@@ -54,7 +54,7 @@ real Lean in `test-real-tools`.
   read](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12). Put the rules for builders in `CLAUDE.md`. Check:
   `make lint-file` passes on each.
 - [x] 3.12 Count the production lines against the [budget](design.md#structure). Check: at most 470, 190 of them in
-  `rule.lean`, or the reason is written down before the work goes on. Checked: 655 lines, and [the reason](design.md#lines-as-built)
+  `rule.lean`, or the reason is written down before the work goes on. Checked: 659 lines, and [the reason](design.md#lines-as-built)
   is written down.
 - [x] 3.13 Compile the model in [a sandbox](design.md#d11), and escape and mark what Lean prints. Check: with the stand-in,
   [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words)
@@ -73,11 +73,20 @@ real Lean in `test-real-tools`.
   that need the real Lean ran with Lean 4.37.0, `sound_proof_is_accepted` among them. The other 20 use the stand-in or no
   Lean.
 - [x] 4.2 Pass all tests, lint and type checks. Checked: every job of [CI run 51861836588](https://github.com/nullrul/earnest/actions/runs/51861836588) passed on commit `7988024`.
+  Commit `9429f28` then changed `proof.py`. Every job of [CI run 51870066784](https://github.com/nullrul/earnest/actions/runs/51870066784)
+  passed on it, and its command of 4.1 ended with "32 passed in 166.10s".
 - [x] 4.3 Match every spec scenario of the change by ID and title to a passing test. Checked: all 35 scenario IDs of the two
   spec files stand in a feature file with the same title, and their tests passed in that run.
-- [ ] 4.4 Review the diff for defects and simplify it. Fix every finding.
-- [ ] 4.5 Run `openspec-verify-change` on the final diff, and compare the call paths with [Runtime](design.md#runtime).
-- [ ] 4.6 Record recurring lessons, or record none.
+- [x] 4.4 Review the diff for defects and simplify it. Fix every finding. Checked: two independent reviews of the branch
+  (correctness and security; over-engineering), then two more of the sandbox fixes. All findings are fixed except one, which
+  was declined: a refusal saved by an earlier commit of this unmerged branch is not matched any more, because no release, no
+  `main` and no project holds such a record.
+- [x] 4.5 Run `openspec-verify-change` on the final diff, and compare the call paths with [Runtime](design.md#runtime).
+  Checked: done by hand on `git diff origin/main...HEAD` at `9429f28`, because the session had neither that skill nor the
+  `openspec` command, so strict validation did not run here. Every requirement and scenario of both spec files was compared
+  with the code and tests, and the decisions, tables, call paths and linked design files with the real calls. No code or spec
+  changed. The documents that did not match were corrected.
+- [x] 4.6 Record recurring lessons, or record none. Checked: [the lessons](#lessons).
 - [x] 4.7 Record the time of the Lean commands from the CI log, beside the [trial's times](design.md#results-of-the-trial).
   Check: the numbers stand here for the README of the next change. Checked: [the times](design.md#times-of-the-built-commands).
 - [ ] 4.8 (needs user approval) Try the judge with live requests on planted wrong models: too narrow, repeating a bug of the
@@ -94,3 +103,13 @@ real Lean in `test-real-tools`.
 | [earnest-scn-523](specs/model-proof/spec.md#scenario-root-cannot-check-a-proof) and [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean) | yes, no Lean is started | yes, with the user ID of root put in its place | not needed |
 | [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected), [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) and [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) to [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused), [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-539](specs/model-proof/spec.md#scenario-a-model-file-cannot-read-the-project-or-the-home-folder) and [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words) | skipped | yes | yes, only in `test-real-tools` |
 | [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed), [earnest-scn-520](specs/model-proof/spec.md#scenario-one-report-names-every-failed-model) to [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof) and [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report) to [earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails), and [earnest-scn-540](specs/model-proof/spec.md#scenario-a-model-that-no-sandbox-can-hold-is-not-compiled) | skipped | yes | not needed |
+
+## Lessons
+
+- Earnest reads a user's file once and hands the same bytes to everything that uses them. It never reads the file again after a
+  program that could write it has run.
+- Every program that reads a user's model runs in `proof._boxed`, the compile included. The comparator is the one exception,
+  because it compiles the model again in its own sandbox, which Earnest [covers further](design.md#d9).
+- A remembered refusal depends on nothing that the refused file computes.
+
+Adding the second lesson to `CLAUDE.md` is proposed to the owner and not done.

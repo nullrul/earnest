@@ -19,6 +19,8 @@ exists. These points are new or differ from it:
 - The design recommends saving a refusal at once. This change [does not](#d7).
 - A supervised attempt in which only the model is refused ends Incomplete, not Failed, because the supervisor reads the exit
   code and no fact about models. It never ends Complete.
+- `proof.py` also takes `escaped` from the judge and `test_folder` from evidence, which the design's
+  [layers](/openspec/changes/lean-proofs-0-design/design/architecture.md#layers) do not name for the proof gate.
 
 ### Results of the trial
 
@@ -47,7 +49,8 @@ and the sandbox in a container.
 The commands that `earnest check` starts for one tiny model took these times in
 [CI run 51823637359](https://github.com/nullrul/earnest/actions/runs/51823637359), with a user without administrator
 rights. That run belongs to a temporary commit that left out the wrapper on purpose, so it failed, and only its timings are
-used. The three commands that read the model ran without [their sandbox](#d11) then. The first two run once in each check, the others once for each model, which makes 5.2 seconds for a model.
+used. The three commands that read the model ran without [their sandbox](#d11) then, and the trial run of Lean in it did not
+exist. The first two run once in each check, the others once for each model, which makes 5.2 seconds for a model.
 
 | Command | Seconds |
 | --- | --- |
@@ -71,8 +74,9 @@ Paths start at `packages/earnest/`, unless they name a file at the root.
 | `src/earnest/judge/model.txt` (new) | The prompt | about 25 lines of text |
 | `src/earnest/specs.py` | The IDs of all requirements in main and the open changes | 10 |
 | `src/earnest/cli.py`, `src/earnest/reporter.py` | The order of the steps, `earnest/proof` and `earnest/unproved` | 25 |
-| `tests/features/model_proof.feature`, `tests/steps/test_model_proof.py`, `tests/unit/test_proof.py` (all new) | Behaviour and unit tests | 350 with the fixtures |
+| `tests/features/model_proof.feature`, `tests/steps/test_model_proof.py`, `tests/unit/test_proof.py`, `tests/proof_support.py` (all new) | Behaviour and unit tests, and what both share | 350 with the fixtures |
 | `tests/fixtures/proved-counter/`, `tests/fixtures/lean-stand-in/` (both new) | One Python project with a model, and programs that answer like `lean`, `lake` and `bwrap` | in the 350 |
+| `tests/unit/test_judge_answers.py`, `tests/unit/test_reporter.py` | The stub's key `model` and the two rules | in the 350 |
 | `/.github/workflows/ci.yml` | Lean 4.37.0 and one more test step in `test-real-tools` | none |
 | `/README.md`, `/CLAUDE.md` | What a model gives today, its limits, and the rules for builders | none |
 
@@ -81,13 +85,13 @@ budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget).
 
 ### Lines as built
 
-The build has 655 new or changed production lines, 185 more than the budget, without the 24 lines of `model.txt`. The tests
+The build has 659 new or changed production lines, 189 more than the budget, without the 24 lines of `model.txt`. The tests
 have 2,383 with the fixtures, where the budget says 350.
 
 | File | Lines | Budget |
 | --- | --- | --- |
 | `rule.lean` | 185 | 190 |
-| `proof.py` | 341 | 170 |
+| `proof.py` | 345 | 170 |
 | `judge/equivalent.py` | 80 | 50 |
 | `judge/claude_code.py` and `judge/__init__.py` | 11 | 25 |
 | `specs.py` | 10 | 10 |
@@ -101,8 +105,8 @@ The excess is kept for these reasons:
   other answer passes for a rejection or a pass. The rest is one function for each operation of the table below, the
   two covers, the closed environment of each process and a message for each failure that says what to change. Its
   comments and docstrings were cut to those that the code cannot show. Cutting further would drop a check or pack lines.
-  Two reviews then added about 79 lines: the [sandbox of the model](#d11) with its trial run, the refusals of a cover over the
-  system or inside the folder of Lean, the size limit, and the marks on Lean's quoted output.
+  The reviews then added 83 lines: the [sandbox of the model](#d11) with its trial run, the refusals of a cover over the
+  system or inside the folder of Lean, the size limit with its own message, and the marks on Lean's quoted output.
 - The tests: 32 scenarios with their steps need about 1,100 lines, and the unit tests about 790, because each kind of bad
   report, tool, folder and answer is one case. About 190 are the stand-in for Lean and `bwrap`. The estimate counted none of
   these one by one.
@@ -114,17 +118,18 @@ The excess is kept for these reasons:
 | Give the known requirement IDs | `specs.read` | Spec tokens of main and the open changes | `Specs.declared` (new) | Reads specs, as today |
 | Check the proof folders | `proof.folder_findings` (new) | Root, specs, index | `gap` and `orphaned` findings, or `OSError` for a link | Reads `proofs/` |
 | Check every model in scope | `proof.prove` (new) | Root, index | `proof.Proved` (new): accepted models with their outputs, errors and warnings | Runs the steps below |
-| Find and pin Lean | `proof._lean` (new) | `PATH`, user ID, project root, `HOME` | Absolute paths and the covers, or `EvidenceError` | Starts `lean` in an empty private folder |
+| Find and pin Lean | `proof._lean` (new) | `PATH`, user ID, project root, `HOME` | Absolute paths and the covers, or `EvidenceError` | Starts `lean` in an empty private folder, and once with `_boxed` |
 | Run a program that reads the model | `proof._boxed` (new) | Command, its input file | Its result, and one regular file for the library | Starts `bwrap` with a throwaway folder |
 | Compute the answers | `proof._answers` (new) | Bytes of the model file | Outputs and the exported rule, or a reason | Runs `lean` twice and `leanexport`, each in `_boxed` |
 | Build the rule | `main` in `rule.lean` (new) | Compiled model | One JSON object with the outputs or a reason, and the module `Challenge.olean` | Started by `proof._answers` |
-| Cover the project | `proof._wrapper` (new) | The covers, path of `bwrap` | An executable file for `COMPARATOR_BWRAP` | Writes it in the second private folder |
+| Cover the project | `proof._wrapper` (new) | The covers, path of `bwrap` | The text of a `bwrap` for `COMPARATOR_BWRAP` | None: `_compare` writes it, executable, into the second private folder |
 | Judge the proof | `proof._compare` (new) | Bytes of both files, the exported rule | Accepted, a reason, or `EvidenceError` | Runs `lake comparator` in a second private folder |
 | Render the question | `equivalent.model_text` (new) | An accepted model: item, file, outputs | Text for the judge | None |
 | Settle the models | `equivalent.settle_models` (new) | Accepted models, judge, saved answers | `equivalent.Settled` | At most one request for each model |
 | Ask the judge | `confirm` (new) on `judge.Model`, `judge.Stub` and `claude_code.ClaudeCode` | Requirement, text, a `Region` over the model file | A verdict that cites a line of it | One request |
 | Say what was proved | `proof.notes` (new) | Accepted models, what the judge said of each | `earnest/proof` notes | None |
 | Say what is missing | `proof.uncompared` (new) | Accepted models | One error for each | None |
+| Put the models into the check | `cli._ask_models` (new) | Accepted models, judge, record | Notes and errors, and the failed request | Changes the scope's `judge` slot in memory |
 
 `ClaudeCode.confirm` is the request of `ClaudeCode.unmutable` under a second name, since that already validates a verdict
 against any regions. `settle_models` reuses `_answer`, `saved`, `_refuse`, `_refusal` and `rejections`. `prove` reuses
@@ -241,14 +246,17 @@ sequenceDiagram
     C->>C: _read, _expected
     C->>P: prove(root, index)
     P->>E: test_folder(root), exit 2 for a wrong setting
-    alt No proof folder in scope
-        P-->>C: nothing, without a look at Lean
+    alt No complete proof folder in scope
+        P-->>C: no models, without a look at Lean, stopped for an incomplete folder
     else
         P->>P: read both files of each complete folder
         P->>P: _lean refuses root, and a cover over the system
         P->>E: _process: lean version and location
         E->>L: in an empty private folder
-        Note over P: a missing tool or another version is EvidenceError, exit 2
+        P->>P: _lean refuses a cover inside the folder of Lean
+        P->>E: _boxed, _process: lean version once in the sandbox
+        E->>L: bwrap, lean --version
+        Note over P: a missing tool, another version or no Lean in the sandbox is EvidenceError, exit 2
         loop Each complete folder in scope
             P->>P: _answers, _boxed for each command
             P->>E: PrivateFolder, _process
@@ -260,6 +268,7 @@ sequenceDiagram
             else
                 P->>E: _process
                 E->>L: bwrap, leanexport of the rule
+                Note over P: a rule that is not exported is EvidenceError, exit 2
                 P->>P: _compare, _wrapper
                 P->>E: PrivateFolder, _process
                 E->>L: lake comparator with the exported rule and the wrapper
@@ -345,7 +354,8 @@ the wrapper were added after the trial on the same day.
 | Models | `_answers` to `rule.lean` | The rule and the answers come from Lean's own terms and kernel, which Python cannot reach |
 | Models | `_compare` to the wrapper | The two covers that the comparator has no option for |
 | Models | `_answers` and `_compare` to `evidence._process` | The process boundary, the time limit and the end of all child processes |
-| Question | `_check` to `settle_models` | Reuse, refusals and the failure that ends later questions |
+| Question | `_check` to `_ask_models` | The answers go into the record, and the notes, errors and missing comparisons into the findings |
+| Question | `_ask_models` to `settle_models` | Reuse, refusals and the failure that ends later questions |
 | Question | `settle_models` to `confirm` | The boundary to the judge, and the refusal of an answer that cites nothing |
 
 No layer only passes a call along. `confirm` on `ClaudeCode` adds no function body of its own.
@@ -475,8 +485,8 @@ this order, which matters as in [D9](#d9):
 --ro-bind <Lean installation> <same> --ro-bind <library> <same> --bind <throwaway folder> <same> --chdir <throwaway folder>
 ```
 
-- Earnest reads both files of every proof folder once, before any Lean process. The compile, the judge, the note and the
-  comparator all get these bytes.
+- Earnest takes the bytes of both files of each complete proof folder before any Lean process. The compile, the judge, the
+  note and the comparator all get these bytes.
 - The five system folders are the ones that the comparator hides. `/run` and `/tmp` hold sockets, such as that of the user's
   session, through which a program could start another one outside.
 - Only `Model.olean`, and later `Challenge.olean`, is copied from the throwaway folder to the library, and only if it is a
@@ -500,8 +510,10 @@ Compiling in a fresh folder without a sandbox lost, because a process that stays
 ## Risks
 
 - **The stand-in proves nothing about Lean.** It shows only how Earnest handles an answer. Its report has to copy one that
-  the trial recorded, or the tests agree with an invention. It also never runs `rule.lean`. Every rule that this file decides
-  needs a scenario with the real Lean.
+  the trial recorded, or the tests agree with an invention. It also never runs `rule.lean`. Each refusal of this file that a
+  requirement names has a scenario with the real Lean. Its refusals of a wrong shape have no test: a type that is not
+  [permitted](#d4), a name that is missing or no plain `def`, a `model` or `holds` that is no function, a rule that cannot be
+  built and a list that holds something else.
 - **Skipped tests as root.** `earnest check` on this repository counts a skipped linked scenario as missing evidence. As root it
   therefore stops before the judge once this change is merged, so the check of this repository needs another user.
 - **Both files can still read much.** Their sandboxes hide the project and `HOME`, and leave [other

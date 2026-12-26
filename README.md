@@ -568,7 +568,8 @@ example gets an `earnest/unproved` warning.
 
 - Linux, and a user without administrator rights. As root, and on macOS, the check ends with exit 2.
 - [Lean 4.37.0](https://github.com/leanprover/lean4/releases/tag/v4.37.0) with its comparator, `git` and `bwrap` on
-  `PATH`. Earnest downloads nothing. Another release of Lean ends the check with exit 2.
+  `PATH`. Earnest downloads nothing. Another release of Lean ends the check with exit 2. A Lean that `elan` installed is
+  untested.
 - On Ubuntu 24.04, `bubblewrap` and one AppArmor profile, which root loads once. Put this into
   `/etc/apparmor.d/bwrap` and run `apparmor_parser -r /etc/apparmor.d/bwrap`:
 
