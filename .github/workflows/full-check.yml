@@ -1,7 +1,7 @@
 # A temporary measurement: what does `earnest check` find on this repository? It is not for merging.
 # The judge is a stub, so no model is called and no verdict or mark is confirmed for real.
 # One whole check does not finish within a job's 6 hours, so several jobs each run the real check on a share of the mutants.
-# This is the second round on the same commit: it leaves out the mutants that the first one finished
+# This is the third round on the same commit: it leaves out the mutants that the first two finished
 # (.github/measurement-done.txt.gz).
 name: Full check measurement
 
