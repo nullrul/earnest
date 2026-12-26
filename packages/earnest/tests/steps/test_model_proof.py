@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, parsers, scenarios, then, when
 
 from earnest import evidence, reporter
 from tests.equivalent_support import WHY
@@ -32,11 +32,13 @@ from tests.proof_support import (
     REQ,
     REWRITES,
     ROOM,
+    SHAPED,
     SPEC,
     SPLIT,
     SPLIT_PROOF,
     STATED,
     SUBTRACTS,
+    TEXTS,
     WORD,
     add_model,
     change,
@@ -51,7 +53,7 @@ from tests.sarif import located, read, record, results, sarif_run, write
 scenarios("model_proof.feature")
 
 NO_LEAN = {f"earnest-scn-{number}" for number in (510, 511, 512, 513, 523, 524)}
-REAL = {f"earnest-scn-{number}" for number in (514, 515, 516, 518, 519, 534, 535, 536, 537, 538, 539, 541)}
+REAL = {f"earnest-scn-{number}" for number in (514, 515, 516, 518, 519, 534, 535, 536, 537, 538, 539, 541, 542, 543)}
 REJECTS = "[((5, 2), 0), ((5, 5), 1)]"
 SECOND = "shop-req-13"
 SECOND_MODEL = f"proofs/{SECOND}/Model.lean"
@@ -227,6 +229,36 @@ def wrong_model(repo):
 def contradiction(checks):
     text = rejected(checks[0][1])
     assert all(part in text for part in (ROOM, "[5,2]", "gives 3", "gives 5"))
+
+
+@given(parsers.parse("a stand-in for Lean, where one is used, refuses its model with {words}"))
+def told(tools, words):
+    if tools.is_dir():
+        (tools / "mode").write_text(f"error {words}")
+
+
+@when(
+    parsers.parse("its model file has {definition} for {name} and the agent runs earnest check"),
+    target_fixture="found",
+)
+def misshapen(repo, definition, name):
+    kept = [line for line in SHAPED.splitlines() if not line.startswith(f"def {name} ")]
+    write(repo, MODEL, "\n".join([*kept, definition, ""]))
+    return run(repo)
+
+
+@when(
+    parsers.parse("its model works on {kind}, its example gives texts there and the agent runs earnest check"),
+    target_fixture="found",
+)
+def wrong_element(repo, kind):
+    write(repo, MODEL, TEXTS.format(kind))
+    return run(repo)
+
+
+@then(parsers.parse("the check fails with only an error at the model file that says {words}"))
+def says(found, words):
+    assert f"{MODEL}:1: {words}" in rejected(found)
 
 
 @when("its examples or rejects test nothing and the agent runs earnest check, one at a time", target_fixture="checks")

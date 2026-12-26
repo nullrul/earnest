@@ -65,6 +65,20 @@ def inputs : List String := [""]
 OVER_LIST = SPLIT.replace('(s.splitOn ",").length', "(s.toList.filter (· == ',')).length + 1")
 SPLIT_PROOF = STATED + "by\n  intro s\n  simp [holds, model]\n"
 WORD = "open sesame"
+SHAPED = """/- A model of a wrong shape. -/
+def model (n : Nat) : Nat := n
+def holds (n m : Nat) : Bool := n == m
+def examples : List (Prod String (Prod Nat Nat)) := [("shop-scn-3", 1, 1)]
+def rejects : List (Prod Nat Nat) := [(1, 0)]
+def inputs : List Nat := []
+"""
+TEXTS = """/- A model with texts where its type is due. -/
+def model (x : {0}) : {0} := x
+def holds (_ _ : {0}) : Bool := true
+def examples : List (Prod String (Prod String String)) := [("shop-scn-3", "x", "x")]
+def rejects : List Nat := []
+def inputs : List Nat := []
+"""
 
 
 OUTSIDE = """import Lean

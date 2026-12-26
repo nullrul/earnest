@@ -110,6 +110,26 @@ reject, or if one is computed or names a scenario of another requirement.
 - **THEN** the check exits 1 with an `earnest/evidence-failed` error that names the input and advises to work on `s.toList`
 - **AND** the same model written over `s.toList` gives its answers
 
+#### Scenario: A model of a wrong shape is refused
+
+`earnest-scn-542`
+
+- **GIVEN** the CI pipeline has a project with a proved model
+- **WHEN** its model takes or gives a type that is not permitted, `model` or `holds` is no function, a definition is missing
+  or no plain `def`, the rule cannot be built or computed, the model takes a name that Earnest needs or `examples` is no
+  list of triples, one at a time
+- **THEN** each `earnest check` exits 1 with an `earnest/evidence-failed` error at the model file that gives the reason
+- **AND** no test runs and the judge is not asked
+
+#### Scenario: A wrong element in a list of the model is refused
+
+`earnest-scn-543`
+
+- **GIVEN** the CI pipeline has a project with a proved model
+- **WHEN** an example holds a text where the model takes a `Nat`, an `Int`, a `Bool`, an `Option` or a tuple, one at a time
+- **THEN** each `earnest check` exits 1 with an `earnest/evidence-failed` error that names the type at which Lean got stuck
+- **AND** no test runs and the judge is not asked
+
 ### Requirement: A scenario without an example is a warning
 
 `earnest-req-198`

@@ -86,7 +86,7 @@ budget](/openspec/changes/lean-proofs-0-design/design/structure.md#line-budget).
 ### Lines as built
 
 The build has 659 new or changed production lines, 189 more than the budget, without the 24 lines of `model.txt`. The tests
-have 2,383 with the fixtures, where the budget says 350.
+have 2,470 with the fixtures, where the budget says 350.
 
 | File | Lines | Budget |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ have 2,383 with the fixtures, where the budget says 350.
 | `judge/claude_code.py` and `judge/__init__.py` | 11 | 25 |
 | `specs.py` | 10 | 10 |
 | `cli.py` and `reporter.py` | 28 | 25 |
-| Tests with the fixtures | 2,383 | 350 |
+| Tests with the fixtures | 2,470 | 350 |
 
 The excess is kept for these reasons:
 
@@ -107,7 +107,7 @@ The excess is kept for these reasons:
   comments and docstrings were cut to those that the code cannot show. Cutting further would drop a check or pack lines.
   The reviews then added 83 lines: the [sandbox of the model](#d11) with its trial run, the refusals of a cover over the
   system or inside the folder of Lean, the size limit with its own message, and the marks on Lean's quoted output.
-- The tests: 32 scenarios with their steps need about 1,100 lines, and the unit tests about 790, because each kind of bad
+- The tests: 34 scenarios with their steps need about 1,200 lines, and the unit tests about 790, because each kind of bad
   report, tool, folder and answer is one case. About 190 are the stand-in for Lean and `bwrap`. The estimate counted none of
   these one by one.
 - `judge/equivalent.py`: it also renders the question and words each way in which a model stays unconfirmed, which the
@@ -219,6 +219,8 @@ sequenceDiagram
 [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement),
 [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model),
 [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused),
+[earnest-scn-542](specs/model-proof/spec.md#scenario-a-model-of-a-wrong-shape-is-refused),
+[earnest-scn-543](specs/model-proof/spec.md#scenario-a-wrong-element-in-a-list-of-the-model-is-refused),
 [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed),
 [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected),
 [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected),
@@ -511,9 +513,14 @@ Compiling in a fresh folder without a sandbox lost, because a process that stays
 
 - **The stand-in proves nothing about Lean.** It shows only how Earnest handles an answer. Its report has to copy one that
   the trial recorded, or the tests agree with an invention. It also never runs `rule.lean`. Each refusal of this file that a
-  requirement names has a scenario with the real Lean. Its refusals of a wrong shape have no test: a type that is not
-  [permitted](#d4), a name that is missing or no plain `def`, a `model` or `holds` that is no function, a rule that cannot be
-  built and a list that holds something else.
+  model file can reach has a scenario with the real Lean, [a wrong
+  shape](specs/model-proof/spec.md#scenario-a-model-of-a-wrong-shape-is-refused) and [a wrong list
+  element](specs/model-proof/spec.md#scenario-a-wrong-element-in-a-list-of-the-model-is-refused) among them. Four of its
+  `throw` and `panic!` lines have none, because no model file can reach them: a value of another type in `quote`, `examples`
+  with no triples, `rejects` with no pairs and a name that is no list. `valOf` always returns the shape that it is asked for.
+- **Some refusals of `rule.lean` advise badly.** A model that declares `earnest.check`, the name under which Earnest has the
+  kernel accept each answer, is told to work on `s.toList`. A list that holds something else is told only the type at which
+  Lean got stuck, not which list. Neither passes a model.
 - **Skipped tests as root.** `earnest check` on this repository counts a skipped linked scenario as missing evidence. As root it
   therefore stops before the judge once this change is merged, so the check of this repository needs another user.
 - **Both files can still read much.** Their sandboxes hide the project and `HOME`, and leave [other

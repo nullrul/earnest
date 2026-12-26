@@ -56,6 +56,45 @@ Feature: Checked models
     When the agent writes the model over s.toList and runs earnest check
     Then the note about the proof is in the report
 
+  @earnest-scn-542
+  Scenario Outline: A model of a wrong shape is refused
+    Given the CI pipeline has a project with a proved model
+    And a stand-in for Lean, where one is used, refuses its model with <words>
+    When its model file has <definition> for <name> and the agent runs earnest check
+    Then the check fails with only an error at the model file that says <words>
+
+    Examples:
+      | name          | definition                                                        | words                                                                                                                      |
+      | model         | def model (_ : Char) : Nat := 0                                   | the type `Char` is not permitted: use Nat, Int, Bool, String, List, Option and tuples                                      |
+      | model         | def model (_ : Nat) : Float := Float.ofNat 0                      | the type `Float` is not permitted: use Nat, Int, Bool, String, List, Option and tuples                                     |
+      | model         | def model : Nat := 0                                              | `model` is no function: give it one input                                                                                  |
+      | holds         | def holds : Bool := true                                          | `holds` is no function                                                                                                     |
+      | inputs        | def input : List Nat := []                                        | `inputs` is missing or no plain `def`: define it                                                                           |
+      | model         | opaque model : Nat → Nat                                          | `model` is missing or no plain `def`: define it                                                                            |
+      | model         | unsafe def model (n : Nat) : Nat := n                             | `model` is no plain definition: define it for fixed types                                                                  |
+      | model         | def model.{u} (_ : PUnit.{u}) : Nat := 0                          | `model` is no plain definition: define it for fixed types                                                                  |
+      | holds         | def holds (_ : Nat) (_ : String) : Bool := true                   | the rule `holds input (model input) = true` cannot be built, so check the types and leave the name `rule` free             |
+      | rule          | def rule : Nat := 0                                               | the rule `holds input (model input) = true` cannot be built, so check the types and leave the name `rule` free             |
+      | holds         | def holds (_ _ : Nat) : Bool := ("a,b".splitOn ",").length == 2   | Lean's kernel cannot compute the rule for [1,0]                                                                            |
+      | earnest.check | def earnest.check : Nat := 0                                      | Lean's kernel cannot compute the model for 1: work on `s.toList` in place of a text `s`, or simplify it (refused by the kernel) |
+      | examples      | def examples : Nat := 1                                           | stuck at a List                                                                                                            |
+      | examples      | def examples : List (Nat × Nat × Nat) := [(3, 1, 1)]              | stuck at a List                                                                                                            |
+
+  @earnest-scn-543
+  Scenario Outline: A wrong element in a list of the model is refused
+    Given the CI pipeline has a project with a proved model
+    And a stand-in for Lean, where one is used, refuses its model with <words>
+    When its model works on <type>, its example gives texts there and the agent runs earnest check
+    Then the check fails with only an error at the model file that says <words>
+
+    Examples:
+      | type      | words              |
+      | Nat       | stuck at a Nat     |
+      | Int       | stuck at an Int    |
+      | Bool      | stuck at a Bool    |
+      | Option Nat | stuck at an Option |
+      | Nat × Nat | stuck at a tuple   |
+
   @earnest-scn-517
   Scenario: A scenario that no example names is listed
     Given the CI pipeline has a project with a proved model

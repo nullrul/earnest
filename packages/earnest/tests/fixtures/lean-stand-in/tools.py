@@ -180,6 +180,8 @@ def main() -> int:
     elif Path(os.environ["LEAN_PATH"], "Lean.olean").exists():
         print("object file 'Lean.olean' has invalid header")
         return 1
+    elif MODE.startswith("error "):
+        print(json.dumps({"error": MODE.removeprefix("error ")}))
     else:
         print(json.dumps(answers(Path(os.environ["LEAN_PATH"], "Model.olean").read_text())))
     return 0
