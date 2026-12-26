@@ -15,7 +15,7 @@ from earnest.proof import Model, folder_findings, notes, prove, uncompared
 from earnest.reporter import Finding, Record, Run
 
 
-OBSERVED_INTERRUPT = 130  # Private checks distinguish interruption from an ordinary tool error.
+OBSERVED_INTERRUPT = 130
 
 
 @dataclass(frozen=True)
@@ -48,8 +48,6 @@ class CheckPlan(TypedDict):
 
 
 class _Observation(TypedDict):
-    """Only the current facts the supervisor can use, even on an early return."""
-
     plan: CheckPlan | None
     binding: str
     pending: bool
@@ -87,23 +85,21 @@ def main(argv: Sequence[str] | None = None, *, _observation: _Observation | None
     """
     if sys.stdout is None or sys.stderr is None:  # Python leaves a closed fd 1 or 2 as None, with nowhere to write
         return 2
-    # a SIGTERM or SIGHUP ends Python without unwinding, leaving a run's process group and temp copy behind
-    # only a default handler changes: an ignored SIGHUP, as nohup sets, or a caller's own handler stays
+    # A default SIGTERM or SIGHUP ends Python without unwinding.
     numbers = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
-    changed = [number for number in numbers if signal.getsignal(number) is signal.SIG_DFL]
-    for number in changed:
+    defaulted = [number for number in numbers if signal.getsignal(number) is signal.SIG_DFL]
+    for number in defaulted:
         signal.signal(number, signal.default_int_handler)
     try:
         return _main(argv, _observation)
-    except KeyboardInterrupt:  # raised after the run's processes and temp copy are cleaned up on the way out
+    except KeyboardInterrupt:
         if _observation is not None:
             return OBSERVED_INTERRUPT
         _say("interrupted")
         return 2
-    finally:  # the caller, such as a test run calling main in-process, gets its own handlers back
-        for number in changed:
+    finally:
+        for number in defaulted:
             signal.signal(number, signal.SIG_DFL)
-        # a gone reader or dead terminal: devnull, so the shutdown flush cannot replace the exit code with 120
         try:
             sys.stdout.flush()
             sys.stderr.flush()
@@ -115,12 +111,13 @@ def _say(line: str) -> None:
     try:
         sys.stderr.write(f"earnest: {line}\n")
         sys.stderr.flush()
-        sys.stdout.flush()  # unflushed stdout bytes would otherwise hit a gone reader at shutdown
-    except OSError:  # a hung-up terminal or closed pipe: devnull stops the shutdown flush turning exit 2 into 120
+        sys.stdout.flush()
+    except OSError:
         _quiet()
 
 
 def _quiet() -> None:
+    # A failed flush at shutdown makes Python exit with 120, whatever code the run returned.
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, sys.stdout.fileno())
     os.dup2(devnull, sys.stderr.fileno())
@@ -128,7 +125,6 @@ def _quiet() -> None:
 
 def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -> int:
     parser = argparse.ArgumentParser(prog="earnest", description="Requirements traceability for LLM-written code.")
-    # main never dispatches on the bare command, so a bare `earnest` must stop here rather than run a command
     commands = parser.add_subparsers(dest="command", required=True)
     lint = commands.add_parser(
         "lint",
@@ -170,10 +166,10 @@ def _main(argv: Sequence[str] | None, observation: _Observation | None = None) -
         sys.stdout.flush()
         sys.stderr.write(result.summary)
         sys.stderr.flush()
-    except BrokenPipeError:  # a reader went away, as `head` does: stay silent and send what is left to devnull
+    except BrokenPipeError:
         _quiet()
         return 2
-    except OSError as error:  # a write failed (disk full, I/O error): say why; _say goes quiet if stderr is dead too
+    except OSError as error:
         _say(f"cannot write the result: {error}")
         return 2
     return result.code
@@ -212,7 +208,6 @@ def _report(
     *,
     blocked: bool = False,
 ) -> _Result:
-    """Keep the same scope on every report, including stops before judgement. The SARIF log leaves main's list out."""
     run = replace(run or Run(), scope=index.scope, requirements=_requirements(index))
     summary = reporter.summary(findings, levels, run.comparison)
     code = int(index.invalid or any(f.level == "error" for f in findings))
@@ -227,7 +222,6 @@ def _report(
 
 
 def _lint(root: Path, change: str | None = None) -> _Result:
-    """Run the checks of the files, with the evidence levels the record holds, and write nothing."""
     index, levels, findings, record = _read(root, change)
     if levels and not index.invalid:
         current = evidence.keys(root, index, record.evidence, recorded=record.judge, version=record.version)
@@ -256,20 +250,17 @@ def matches_case_node(case: CasePlan, node: str) -> bool:
     if not path or not all(base.removeprefix(path).removeprefix("::").split("::")):
         return False
     if case["kind"] == "bdd":
-        # The observed child binds the executable to a specific feature, scenario and example.
         return bool(case["scenario"] and case["example"] > 0)
     return base == case["node"]
 
 
 def _expected(root: Path, index: Index, levels: Mapping[str, str]) -> tuple[evidence.RequiredCase, ...]:
-    """Bind the same obligations in preflight and in the current check, including absent links."""
     return () if index.invalid or not levels else evidence.required_cases(root, index)
 
 
 def _plan(
     root: Path, index: Index, version: str, required: tuple[evidence.RequiredCase, ...]
 ) -> tuple[CheckPlan, tuple[evidence.RequiredCase, ...]]:
-    """Number obligations identically across processes without relying on scan or set iteration order."""
     rows = [(_case_plan(case), case) for case in required]
     rows.sort(key=lambda row: reporter.canonical(row[0]))
     plan = CheckPlan(
@@ -302,7 +293,7 @@ def _ask_models(
     return [*notes(models, settled.said), *settled.errors, *uncompared(models)], settled.failure
 
 
-def _settled(  # noqa: PLR0913 - the evidence's inputs, and the failure that the models may have left
+def _settled(  # noqa: PLR0913
     root: Path,
     index: Index,
     proof: evidence.Evidence,
@@ -311,19 +302,19 @@ def _settled(  # noqa: PLR0913 - the evidence's inputs, and the failure that the
     *,
     failure: str = "",
 ) -> tuple[evidence.Evidence, equivalent.Settled]:
-    """Settle the maintainer's marks, and take the saved answers that this check replaces out of the record."""
-    parts = (equivalent.SLOT, equivalent.UNMUTABLE, reporter.REJECTIONS)
+    parts = (equivalent.EQUIVALENTS, equivalent.UNMUTABLE, reporter.REJECTIONS)
     history = {slot: record.judge.pop(slot, None) for slot in parts}
-    if proof.failing:  # no mutation ran, so no mark can be told stale
+    mutation_was_skipped = proof.failing
+    if mutation_was_skipped:
         kept = equivalent.rejections(history)
         return proof, equivalent.Settled(slot={reporter.REJECTIONS: kept} if kept else {})
     marks = equivalent.settle(root, index, evidence.counted(index, proof.mutants), model, history, failure=failure)
     proof = evidence.settled(proof, marks)
-    history |= marks.slot  # with the rejections of this check, which `code.slot` then holds as well
-    code = equivalent.settle_unmutable(root, index, proof.blank, model, history, failure=marks.failure)
-    findings, slot = (*marks.findings, *code.findings), {**marks.slot, **code.slot}
-    marks = replace(marks, findings=findings, slot=slot, cleared=code.cleared)
-    return replace(proof, unchecked=(*proof.unchecked, *code.errors)), marks
+    history |= marks.slot
+    unmutable = equivalent.settle_unmutable(root, index, proof.blank, model, history, failure=marks.failure)
+    findings, slot = (*marks.findings, *unmutable.findings), {**marks.slot, **unmutable.slot}
+    marks = replace(marks, findings=findings, slot=slot, cleared=unmutable.cleared)
+    return replace(proof, unchecked=(*proof.unchecked, *unmutable.errors)), marks
 
 
 def _observe_mutations(
@@ -332,26 +323,19 @@ def _observe_mutations(
     marks: equivalent.Settled,
     entries: Callable[[evidence.Evidence], Mapping[str, Mapping[str, object]]],
 ) -> None:
-    """Give the supervisor the mutation facts of this check.
-
-    Its completion does not block on the warnings: it reads the results as if there were none.
-    """
-    errors = tuple(each for each in proof.unchecked if each.rule == "earnest/evidence-failed")
-    observation["unchecked"] = [each.message for each in errors]
+    blocking = tuple(each for each in proof.unchecked if each.rule == "earnest/evidence-failed")
+    observation["unchecked"] = [each.message for each in blocking]
     if proof.mutants:
-        found = entries(replace(proof, unchecked=errors))
+        found = entries(replace(proof, unchecked=blocking))
         observation["mutations"] = {req: entry["result"] for req, entry in found.items()}
-    # outside the branch: a run tries only measured mutants, and confirmed marks can take out every one of them
     observation["equivalents"] = [note.message for note in marks.findings if note.rule == "earnest/equivalent"]
-    # a confirmed `Unmutable` mark leaves no mutation result to have, and completion does not wait for one
     observation["mutations"] = {**observation["mutations"], **dict.fromkeys(marks.cleared, "cleared")}
 
 
 def _check(
     root: Path, change: str | None = None, observation: _Observation | None = None, *, every: bool = False
 ) -> _Result:
-    """Require current test passes before judgement or reuse, then save the completed mutation check."""
-    model = judge.load_model(os.environ.get("EARNEST_JUDGE"))  # before any file is read
+    model = judge.load_model(os.environ.get("EARNEST_JUDGE"))
     scope = "main" if change is None else f"change:{change}"
     version = evidence.input_version(root, scope)
     index, levels, findings, record = _read(root, change)
@@ -390,14 +374,14 @@ def _check(
     proof = evidence.gather(root, index, judged.levels, failing=measured.failing, jest=measured.jest, every=every)
     proof, marks = _settled(root, index, proof, model, record, failure=failure)
     failed = evidence.evidence_failed(root, index, proof)
-    kept = evidence.entries(root, index, judged.levels, proof, failed)
+    fresh = evidence.entries(root, index, judged.levels, proof, failed)
     if observation is not None:
         _observe_mutations(
             observation, proof, marks, lambda read: evidence.entries(root, index, judged.levels, read, failed)
         )
-    entries = evidence.merged(record.evidence, kept, index, judged.levels)
-    # `entries` passes only a judged requirement. A held entry never counts: its code is gone, or `merged` drops it.
-    levels = evidence.credited(judged.levels, kept)
+    entries = evidence.merged(record.evidence, fresh, index, judged.levels)
+    # Credit this run's entries alone: the merged `entries` can hold a pass of an earlier run.
+    levels = evidence.credited(judged.levels, fresh)
     findings = [*findings, *judged.findings, *modelled, *marks.findings, *failed, *proof.unchecked]
     record.judge.update({**judged.slot, **marks.slot})
     if change is None:
@@ -415,5 +399,5 @@ def _check(
     return _report(index, levels, findings, run)
 
 
-if __name__ == "__main__":  # without this, `python -m earnest.cli` runs nothing and exits 0, which reads as a pass
+if __name__ == "__main__":
     sys.exit(main())

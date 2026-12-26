@@ -28,18 +28,16 @@ BATCH_INSTRUCTION = (
     "Include exactly the requested keys.\n\n"
 )
 _ENVIRONMENT = ("HOME", "USER", "PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR")
-# Passed only when not empty. No API key, token or switch that turns off certificate checks belongs here.
 _NETWORK = (
     *("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"),
     *("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CODE_CERT_STORE"),
     *("CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE"),
 )
-# The CLI runs in an empty temporary folder, where a relative path would name nothing.
-_PATHS = (
+_MUST_BE_ABSOLUTE = (
     *("CLAUDE_CONFIG_DIR", "HOME", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"),
     *("CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY"),
 )
-# Keep the user's CLAUDE.md, hooks and settings files away from the judge. Managed settings still apply.
+# Claude Code applies managed settings even under these flags.
 _ISOLATION = ("--safe-mode", "--setting-sources", "")
 _LOGIN_ERROR = "Claude Code could not confirm the existing subscription login"
 _UNAVAILABLE = "Claude Code is unavailable"
@@ -155,7 +153,7 @@ class ClaudeCode:
             raise CLIError(_INVALID)
         return fields
 
-    confirm = unmutable  # a verdict that cites one of the regions is all that either question needs
+    confirm = unmutable
 
     def equivalent(self, _subject: str, _fingerprint: str, text: str) -> tuple[str, str]:
         """Ask whether one mutant behaves like the original code, and return the result and its reasoning."""
@@ -172,7 +170,7 @@ def _invalid_constant(_name: str) -> Never:
 def _run(args: list[str], cwd: str, env: dict[str, str], text: str | None = None) -> dict[str, object]:
     status = text is None
     try:
-        process = subprocess.run(  # noqa: S603  # Absolute executable and explicit flags, prompt only on stdin.
+        process = subprocess.run(  # noqa: S603
             args,
             cwd=cwd,
             env=env,
@@ -212,10 +210,9 @@ def _structured(reply: dict[str, object]) -> dict[str, object]:
 
 
 def _request(model: str, text: str, schema: dict[str, object]) -> dict[str, object]:
-    """Confirm the same login immediately before the single bounded print request."""
     env = {name: os.environ[name] for name in _ENVIRONMENT if name in os.environ}
     env |= {name: os.environ[name] for name in _NETWORK if os.environ.get(name)}
-    for name in _PATHS:
+    for name in _MUST_BE_ABSOLUTE:
         if name not in env:
             continue
         # OpenSSL reads SSL_CERT_DIR as a list of folders and skips the empty entries.

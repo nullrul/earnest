@@ -1,5 +1,3 @@
-"""Test the check of proof folders without Lean: programs that answer like Lean's stand in for it, also for root."""
-
 import copy
 import json
 import os
@@ -13,7 +11,20 @@ from earnest import cli, evidence, judge, proof
 from earnest.judge import claude_code, equivalent
 from earnest.reporter import canonical
 from tests.judge_support import answer
-from tests.proof_support import CODE, EXAMPLES, FOLDER, FULL, MODEL, PROOF, REQ, ROOM, SPEC, add_model, change, stand_in
+from tests.proof_support import (
+    CODE,
+    EXAMPLES,
+    FOLDER,
+    FULL,
+    MODEL,
+    PROOF,
+    REQ,
+    ROOM,
+    SPEC,
+    add_model,
+    change,
+    stand_in,
+)
 from tests.sarif import read, write
 
 
@@ -27,7 +38,6 @@ def repo(fixture_repo):
 
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
-    """Put the stand-in alone on PATH, below HOME, for a user other than root."""
     found = stand_in(tmp_path / "home/lean/bin")
     monkeypatch.setenv("PATH", str(found))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -36,7 +46,6 @@ def tools(tmp_path, monkeypatch):
 
 
 def found(repo, change=None):
-    """Return rule, path, line, subject and message of each finding about a proof folder."""
     _, _, findings, _ = cli._read(repo, change)
     return [(each.rule, each.path, each.line, each.subject, each.message) for each in findings]
 
@@ -47,7 +56,6 @@ def proved(repo):
 
 
 def refused(repo, name):
-    """Return the one reason for which the check refuses this file of the only proof folder."""
     done = proved(repo)
     (only,) = done.findings
     assert (done.models, done.stopped, only.rule, only.path) == (
@@ -121,7 +129,7 @@ def test_the_folder_stands_where_pytest_runs(repo):
     (repo / "python" / PROOF).unlink()
     assert [each[-1] for each in found(repo) if f"incomplete proof folder python/{FOLDER}" in each[-1]]
     write(repo, "earnest.toml", "[pytest\n")
-    assert not [each for each in found(repo) if "proof folder" in each[-1]]  # `earnest check` refuses the file itself
+    assert not [each for each in found(repo) if "proof folder" in each[-1]]
 
 
 # [utest->earnest-req-196]
@@ -173,20 +181,18 @@ def test_a_wrong_example_is_named_at_the_model(repo, tools, old, new, reason):
     assert reason in refused(repo, "Model.lean")
 
 
-def program(command):
-    """Return the command that the sandbox runs, or the command itself outside of it."""
+def without_sandbox(command):
     return command[command.index("--chdir") + 2 :] if "--chdir" in command else command
 
 
 @pytest.fixture
 def answers(tools, monkeypatch):
-    """Let the run of a program, named by its file and its first argument, end as this mapping says."""
     answers, real = {}, proof._process
 
     def process(command, folder, env):
-        inner = program(command)
-        name = "_".join([Path(inner[0]).name, *(each.strip("-") for each in inner[1:2])])
-        return answers[name] if name in answers else real(command, folder, env)
+        inner = without_sandbox(command)
+        file_and_argument = "_".join([Path(inner[0]).name, *(each.strip("-") for each in inner[1:2])])
+        return answers[file_and_argument] if file_and_argument in answers else real(command, folder, env)
 
     monkeypatch.setattr(proof, "_process", process)
     return answers
@@ -236,7 +242,7 @@ KERNELS = ("Lean default", "Lean paranoid", "lean4lean", "nanoda", "con-ron", "c
 
 
 def report(failed=None, said="the reason"):
-    """Return the comparator's result, as the trial recorded it, with the steps after the failed one skipped."""
+    """Return a report shaped as one that a run of Lean's real comparator wrote."""
     names = [*STEPS, *KERNELS]
     at = names.index(failed) if failed else len(names)
     rows = {}
@@ -280,8 +286,7 @@ def test_a_rejected_proof_fails_at_the_proof_file(repo, tools):
     assert "Illegal axiom detected: 'sorryAx'" in refused(repo, "Proof.lean")
 
 
-def bent(*path, to):
-    """Return an accepted report with one value replaced, or removed where `to` is None."""
+def altered_report(*path, to):
     data = copy.deepcopy(report())
     at = data
     for key in path[:-1]:
@@ -303,17 +308,17 @@ def bent(*path, to):
         (report() | {"sandboxed": False}, 0),
         (report() | {"judgement": "failure"}, 1),
         (report("nanoda") | {"judgement": "accepted"}, 0),
-        (bent("report", "check_axioms", to=None), 0),
-        (bent("report", "kernel_reports", "nanoda", to=None), 0),
-        (bent("report", "kernel_reports", "another", to={"judgement": "success"}), 0),
-        (bent("report", "another", to={"judgement": "failure"}), 0),
-        (bent("report", "check_axioms", "judgement", to="skipped"), 0),
-        (bent("report", "build_challenge", "judgement", to="success"), 0),
-        (bent("report", "export_challenge", "judgement", to="failure"), 0),
-        (bent("report", "config", "theorem_names", to=["another"]), 0),
-        (bent("report", "config", "permitted_axioms", to=["sorryAx"]), 0),
-        (bent("report", "config", "definition_names", to=["model"]), 0),
-        (bent("report", to=None), 0),
+        (altered_report("report", "check_axioms", to=None), 0),
+        (altered_report("report", "kernel_reports", "nanoda", to=None), 0),
+        (altered_report("report", "kernel_reports", "another", to={"judgement": "success"}), 0),
+        (altered_report("report", "another", to={"judgement": "failure"}), 0),
+        (altered_report("report", "check_axioms", "judgement", to="skipped"), 0),
+        (altered_report("report", "build_challenge", "judgement", to="success"), 0),
+        (altered_report("report", "export_challenge", "judgement", to="failure"), 0),
+        (altered_report("report", "config", "theorem_names", to=["another"]), 0),
+        (altered_report("report", "config", "permitted_axioms", to=["sorryAx"]), 0),
+        (altered_report("report", "config", "definition_names", to=["model"]), 0),
+        (altered_report("report", to=None), 0),
         ([], 0),
         (None, 0),
     ],
@@ -394,7 +399,7 @@ def test_each_program_gets_only_the_environment_that_it_needs(repo, tools, monke
     real = proof._process
 
     def process(command, folder, env):
-        seen.append((Path(program(command)[0]).name, folder, env))
+        seen.append((Path(without_sandbox(command)[0]).name, folder, env))
         return real(command, folder, env)
 
     monkeypatch.setattr(proof, "_process", process)
@@ -457,7 +462,7 @@ def test_each_step_that_reads_a_model_can_write_only_a_folder_of_its_own(repo, t
         if "--chdir" in command:
             seen.append(
                 (
-                    command[1 : -len(program(command))],
+                    command[1 : -len(without_sandbox(command))],
                     str(folder),
                     env["LEAN_PATH"],
                     [each.name for each in folder.iterdir()],
@@ -490,7 +495,7 @@ def test_only_a_file_of_its_own_leaves_the_sandbox(repo, tools, tmp_path, monkey
 
     def process(command, folder, env):
         done = real(command, folder, env)
-        if program(command)[1:2] == ["-o"]:
+        if without_sandbox(command)[1:2] == ["-o"]:
             made = folder / "Model.olean"
             made.unlink()
             {
@@ -615,9 +620,7 @@ NARROW = ("not-satisfied", "A full counter is left out.", MODEL, 9)
 
 
 @dataclass
-class Judge:
-    """A judge that records each question about a model and gives the answer it was made with."""
-
+class RecordingJudge:
     answer: object = CITED
     id: str = "stub:canned"
     asked: list = field(default_factory=list)
@@ -632,7 +635,7 @@ class Judge:
 # [utest->earnest-req-202]
 def test_the_question_holds_the_requirement_the_model_and_its_outputs_and_no_code(repo, tools):
     (model,) = proved(repo).models
-    by = Judge()
+    by = RecordingJudge()
     done = equivalent.settle_models([model], by, {})
     ((subject, text, (region,)),) = by.asked
     assert subject == REQ
@@ -660,21 +663,21 @@ def test_the_question_holds_the_requirement_the_model_and_its_outputs_and_no_cod
 # [utest->earnest-req-203]
 def test_only_the_same_judge_and_question_reuse_a_confirmation(repo, tools):
     (model,) = proved(repo).models
-    slot = equivalent.settle_models([model], Judge(), {}).slot
-    again = Judge(NARROW)
+    slot = equivalent.settle_models([model], RecordingJudge(), {}).slot
+    again = RecordingJudge(NARROW)
     done = equivalent.settle_models([model], again, slot)
     assert (again.asked, done.errors, done.slot) == ([], (), slot)
     renumbered = replace(model.item, scenario_ids=model.item.scenario_ids[::-1])
     for asked, by in (
-        (model._replace(item=renumbered), Judge()),
-        (model._replace(answers=model.answers[:-1]), Judge()),
-        (model, Judge(id="stub:other")),
+        (model._replace(item=renumbered), RecordingJudge()),
+        (model._replace(answers=model.answers[:-1]), RecordingJudge()),
+        (model, RecordingJudge(id="stub:other")),
     ):
         equivalent.settle_models([asked], by, slot)
         assert len(by.asked) == 1
     ((question, row),) = slot["models"][REQ].items()
     for bad in ({**row, "line": 99}, {**row, "path": CODE}, {**row, "question": "another"}, {"result": "satisfied"}):
-        by = Judge()
+        by = RecordingJudge()
         equivalent.settle_models([model], by, {"models": {REQ: {question: bad}}})
         assert len(by.asked) == 1
 
@@ -683,15 +686,15 @@ def test_only_the_same_judge_and_question_reuse_a_confirmation(repo, tools):
 # [utest->earnest-req-203]
 def test_a_refusal_fails_the_requirement_and_is_never_asked_again(repo, tools):
     (model,) = proved(repo).models
-    confirmed = equivalent.settle_models([model], Judge(), {}).slot
-    first = equivalent.settle_models([model], Judge(NARROW), {})
+    confirmed = equivalent.settle_models([model], RecordingJudge(), {}).slot
+    first = equivalent.settle_models([model], RecordingJudge(NARROW), {})
     (error,) = first.errors
     assert (error.rule, error.path, error.line, error.subject) == ("earnest/evidence-failed", SPEC, 9, REQ)
     assert f"{MODEL}:9: A full counter is left out." in error.message
     assert first.said == {REQ: f"The judge stub:canned refused the model as a statement of `{REQ}`."}
     assert list(first.slot) == ["rejections"]
     for slot in (first.slot, confirmed | first.slot):
-        by = Judge()
+        by = RecordingJudge()
         done = equivalent.settle_models([model], by, slot)
         assert (by.asked, done.errors, done.slot) == ([], first.errors, first.slot)
 
@@ -699,12 +702,12 @@ def test_a_refusal_fails_the_requirement_and_is_never_asked_again(repo, tools):
 # [utest->earnest-req-203]
 def test_other_outputs_of_a_refused_model_are_no_new_question(repo, tools):
     (model,) = proved(repo).models
-    slot = equivalent.settle_models([model], Judge(NARROW), {}).slot
+    slot = equivalent.settle_models([model], RecordingJudge(NARROW), {}).slot
     later = model._replace(answers=[*model.answers, {"input": [0, 1766700000], "output": 0}])
-    by = Judge()
+    by = RecordingJudge()
     done = equivalent.settle_models([later], by, slot)
     assert (by.asked, len(done.errors), done.slot) == ([], 1, slot)
-    changed = Judge()
+    changed = RecordingJudge()
     equivalent.settle_models([later._replace(text=f"{later.text}-- changed\n")], changed, slot)
     assert len(changed.asked) == 1
 
@@ -713,7 +716,7 @@ def test_other_outputs_of_a_refused_model_are_no_new_question(repo, tools):
 def test_a_failed_request_ends_the_later_questions(repo, tools):
     add_model(repo, 13)
     models = proved(repo).models
-    by = Judge(claude_code.CLIError("Claude Code request failed"))
+    by = RecordingJudge(claude_code.CLIError("Claude Code request failed"))
     done = equivalent.settle_models(models, by, {})
     assert (len(by.asked), done.failure, done.slot) == (1, "Claude Code request failed", {})
     first, second = (each.message for each in done.errors)
@@ -727,7 +730,7 @@ def test_a_failed_request_ends_the_later_questions(repo, tools):
 def test_an_unusable_answer_from_the_stub_leaves_the_later_questions(repo, tools):
     add_model(repo, 13)
     models = proved(repo).models
-    by = Judge(judge.JudgeError("no canned answer"))
+    by = RecordingJudge(judge.JudgeError("no canned answer"))
     done = equivalent.settle_models(models, by, {})
     assert (len(by.asked), len(done.errors), done.failure) == (2, 2, "")
 

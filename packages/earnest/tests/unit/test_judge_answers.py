@@ -26,7 +26,7 @@ from tests.judge_support import (
 
 
 REQ = "shop-req-1"
-HEADING = 9  # the line of GREET_ITEM's heading
+GREET_HEADING_LINE = 9
 SELECTOR = "set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>"
 UNFIT = [
     pytest.param([], "the file is not a JSON object", id="no object"),
@@ -184,7 +184,7 @@ def test_a_drifted_override_is_reported_with_both_verdicts_and_the_fingerprint_t
         observed("implemented", "judge", "it does", "src/a.py", 3),
     )
     assert result.findings == [Finding(SPEC, written.line, "earnest/override-drift", REQ, message)]
-    assert result.findings[0].observations == both  # a finding's equality leaves them out
+    assert result.findings[0].observations == both
 
 
 # [utest->earnest-req-6]
@@ -196,7 +196,6 @@ def test_a_fingerprint_reads_the_same_text_alike_and_keeps_its_value(tmp_path):
         judge.fingerprint(tmp_path, [Region(REQ_ID, name, 1, 3)]) for name in ("windows.py", "unix.py", "outdented.py")
     )
     assert windows == unix != outdented
-    # a written override names this value, so the way it is computed cannot change under it
     digests = sorted(f"sha256:{hashlib.sha256(text).hexdigest()}" for text in (b"  x = 1", b"y = 2"))
     both = [Region(REQ_ID, "unix.py", 1, 1), Region(REQ_ID, "unix.py", 2, 2)]
     assert judge.fingerprint(tmp_path, both) == hashlib.sha256("".join(digests).encode()).hexdigest()[:12]
@@ -208,7 +207,7 @@ def test_a_fingerprint_reads_the_same_text_alike_and_keeps_its_value(tmp_path):
     [
         pytest.param(("src/a.py", 3), ("src/a.py", 3), id="inside the asked code"),
         pytest.param(("./src//a.py", 3), ("src/a.py", 3), id="another spelling of the file"),
-        pytest.param(("src/b.py", 1), (SPEC, HEADING), id="a file that was not asked about"),
+        pytest.param(("src/b.py", 1), (SPEC, GREET_HEADING_LINE), id="a file that was not asked about"),
     ],
 )
 def test_a_negative_verdict_warns_where_it_cites_the_asked_code_else_at_the_heading(tmp_path, cited, where):
@@ -237,7 +236,7 @@ def test_a_verdict_that_cites_no_line_of_the_work_tree_is_recorded_at_the_headin
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "config").write_text("[core]\n", encoding="utf-8")
     result = judged_with(tmp_path, answer(file=path.format(root=tmp_path), line=line))
-    assert result.observations[0]["location"] == location(SPEC, HEADING)
+    assert result.observations[0]["location"] == location(SPEC, GREET_HEADING_LINE)
 
 
 # [utest->earnest-req-2]
@@ -249,7 +248,7 @@ def test_the_warning_shows_control_characters_of_the_reasoning_as_escapes(tmp_pa
 # [utest->earnest-req-141]
 def test_the_observations_of_a_run_are_whole_and_ordered_by_requirement(tmp_path):
     second = replace(PROSE_ITEM, shall=True)
-    found = index(items=(second, replace(second, id=REQ_ID, line=HEADING)))
+    found = index(items=(second, replace(second, id=REQ_ID, line=GREET_HEADING_LINE)))
     other = {"implemented": answer(file="src/b.py", line=1), "tested": answer(file="tests/a.py")}
     result = ask(found, stub(tmp_path, {REQ: GREET, "shop-req-2": other}), tmp_path)
     assert [(each["subject"], each["question"]) for each in result.observations] == [

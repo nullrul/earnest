@@ -5,13 +5,7 @@
     uv run --project packages/earnest python scripts/guard.py shard /tmp/plan.pkl 0 /tmp/results/shard-0.pkl
     uv run --project packages/earnest python scripts/guard.py verdict /tmp/plan.pkl /tmp/results
 
-`plan` measures the linked tests once and splits the measured lines of the listed requirements into shards. Each
-`shard` tries the mutants of its lines under the linked tests of every requirement. `verdict` puts all shards together
-and applies Earnest's own rules. It fails when a shard is missing.
-
-This covers the offline part of `earnest check` alone: canned answers stand in for the judge, so nobody has asked
-whether the code and tests satisfy a requirement, or whether its `**Equivalent**` and `**Unmutable**` marks are right.
-It saves no assessment. Read plans and results only from the same run: they are pickles, which can run code.
+Read plans and results only from the same run: they are pickles, which can run code.
 """
 
 import argparse
@@ -47,9 +41,7 @@ from earnest.index import Index, Item, Region
 LIST = ".github/guarded-requirements.txt"
 SCOPE = "offline test evidence only: canned answers stand in for the judge, so no requirement or mark was judged"
 CANNED = "CANNED for the offline guard. No model read the code or the tests."
-MEASURED_LINES = (
-    250  # of the listed requirements in one shard, before the next shard starts
-)
+MEASURED_LINES_PER_SHARD = 250
 MAX_SHARDS = 20  # the jobs that a free GitHub account runs at once
 _ENTRY = re.compile(r"(?P<id>[a-z0-9-]+-req-[1-9][0-9]*)")
 _BINDINGS = re.compile(
@@ -61,65 +53,52 @@ _RETIRED = re.compile(r"retired (?P<id>[a-z0-9-]+-req-[1-9][0-9]*): (?P<reason>\
 _COLLECTED = (0, 2, 5)
 
 type Line = tuple[str, int]
-type Block = tuple[str, int]  # a file and the first line of a statement
+type Statement = tuple[str, int]
 
 
 class GuardError(Exception):
-    """The guard cannot vouch for the listed requirements."""
+    pass
 
 
 class Canned:
-    """Stand in for the judge: every answer is the one that lets the evidence decide alone."""
-
     id = "stub:offline-guard"
 
     def ask(self, question: judge.Question) -> judge.Verdict:
-        """Call the requirement satisfied, at the first line of its code or tests."""
         first = question.regions[0]
         return judge.Verdict("satisfied", CANNED, first.path, first.first)
 
     def change(self, _subject: str, _text: str, /) -> bool:
-        """Never reached, since the guard starts from an empty record."""
         return True
 
     def equivalent(
         self, _subject: str, _fingerprint: str, _text: str, /
     ) -> tuple[str, str]:
-        """Accept a person's mark unread."""
         return "equivalent", CANNED
 
     def unmutable(
         self, _subject: str, _text: str, tests: Sequence[Region], /
     ) -> tuple[str, str, str, int]:
-        """Accept a person's mark unread."""
         return "satisfied", CANNED, tests[0].path, tests[0].first
 
 
 @dataclass(frozen=True)
 class Plan:
-    """One measurement of the unchanged code, and the lines whose mutants each shard tries."""
-
     version: str
     guarded: tuple[str, ...]
     measured: evidence.Measurement
-    left_out: frozenset[
-        str
-    ]  # unlisted requirements with an unmet test, whose tests catch nothing here
+    left_out: frozenset[str]
     shards: tuple[frozenset[Line], ...]
 
 
 @dataclass(frozen=True)
 class Result:
-    """What one shard found, bound to the exact plan it worked from."""
-
     plan: str
     shard: int
     found: evidence._Found
 
 
 def entries(text: str) -> tuple[dict[str, str], list[str]]:
-    """Read the list: each ID with an empty string, or with the reason why it is retired, and the faults."""
-    found: dict[str, str] = {}
+    reasons: dict[str, str] = {}
     faults = []
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
@@ -129,17 +108,16 @@ def entries(text: str) -> tuple[dict[str, str], list[str]]:
             faults.append(
                 f"{LIST}:{number}: write `<id>` or `retired <id>: <reason>`, not `{line}`"
             )
-        elif match["id"] in found:
+        elif match["id"] in reasons:
             faults.append(f"{LIST}:{number}: {match['id']} is listed twice")
         else:
-            found[match["id"]] = match.groupdict().get("reason") or ""
-    return found, faults
+            reasons[match["id"]] = match.groupdict().get("reason") or ""
+    return reasons, faults
 
 
 def compared(
     now: Mapping[str, str], before: Mapping[str, str], defined: Collection[str]
 ) -> tuple[list[str], list[str]]:
-    """Return the faults of a list against the base branch's list and the specs, and what a reviewer must see."""
     faults = [
         f"{req} was on the base branch's list and is gone. Restore it, or write `retired {req}: <reason>`"
         for req in before
@@ -166,7 +144,6 @@ def _git(*args: str) -> str:
 
 
 def base_list(base: str) -> str:
-    """Read the list of the base commit. Only a base that lacks the file has an empty one."""
     commit = _git("rev-parse", "--verify", f"{base}^{{commit}}").strip()
     return (
         _git("show", f"{commit}:{LIST}") if _git("ls-tree", commit, "--", LIST) else ""
@@ -174,7 +151,6 @@ def base_list(base: str) -> str:
 
 
 def guarded(root: Path) -> tuple[str, ...]:
-    """Return the listed requirements that are not retired."""
     found, faults = entries((root / LIST).read_text(encoding="utf-8"))
     if faults:
         raise GuardError("\n".join(faults))
@@ -182,11 +158,8 @@ def guarded(root: Path) -> tuple[str, ...]:
 
 
 def check_list(root: Path, base: str) -> tuple[str, ...]:
-    """Fail when the list lost an entry without a recorded reason."""
     now, faults = entries((root / LIST).read_text(encoding="utf-8"))
-    before, _ = entries(
-        base_list(base)
-    )  # a fault of the base must not stop the change that repairs it
+    before, _faults_the_change_may_repair = entries(base_list(base))
     defined = {str(item.id) for item in cli._read(root)[0].defined.values()}
     more, notes = compared(now, before, defined)
     for note in notes:
@@ -197,18 +170,12 @@ def check_list(root: Path, base: str) -> tuple[str, ...]:
 
 
 class Code:
-    """The functions of the project, to share out their lines and to tell whose tests call them."""
-
     def __init__(self, root: Path) -> None:
-        """Read each file when it is first needed."""
         self._root = root
         self._files: dict[str, list[tuple[int, float]]] = {}
 
-    def _blocks(self, path: str) -> list[tuple[int, float]]:
-        """Return the first line of each statement of the file and its classes, and where a function's body starts.
-
-        Any other statement has no body, since mutmut changes functions alone.
-        """
+    def _statements(self, path: str) -> list[tuple[int, float]]:
+        """mutmut changes functions alone, so no other statement gets a body line."""
         if path not in self._files:
             found = {1: inf}
             tree = ast.parse((self._root / path).read_text(encoding="utf-8-sig"))
@@ -222,34 +189,32 @@ class Code:
             self._files[path] = sorted(found.items())
         return self._files[path]
 
-    def block(self, path: str, line: int) -> tuple[Block, float]:
-        """Return the statement that holds a line, and where its body starts."""
-        blocks = self._blocks(path)
-        first, body = blocks[bisect_right(blocks, (line, inf)) - 1]
+    def statement_at(self, path: str, line: int) -> tuple[Statement, float]:
+        statements = self._statements(path)
+        first, body = statements[bisect_right(statements, (line, inf)) - 1]
         return (path, first), body
 
-    def called(self, lines: Iterable[Line]) -> set[Block]:
-        """Return the functions with a measured line in the body. The `def` line alone runs on import."""
-        found = ((line, self.block(path, line)) for path, line in lines)
-        return {block for line, (block, body) in found if line >= body}
+    def called(self, lines: Iterable[Line]) -> set[Statement]:
+        """A `def` line alone runs on import, so only a line of the body shows a call."""
+        found = ((line, self.statement_at(path, line)) for path, line in lines)
+        return {statement for line, (statement, body) in found if line >= body}
 
 
 def split(root: Path, lines: Iterable[Line]) -> tuple[frozenset[Line], ...]:
-    """Share out the measured lines, the largest function first. Each line goes to exactly one shard."""
     code = Code(root)
-    held: dict[Block, set[Line]] = defaultdict(set)
-    weights: Counter[Block] = Counter()
+    held: dict[Statement, set[Line]] = defaultdict(set)
+    weights: Counter[Statement] = Counter()
     for path, line in lines:
-        block, body = code.block(path, line)
-        held[block].add((path, line))
-        weights[block] += body < inf
-    count = min(MAX_SHARDS, max(1, -(-weights.total() // MEASURED_LINES)))
+        statement, body = code.statement_at(path, line)
+        held[statement].add((path, line))
+        weights[statement] += body < inf
+    count = min(MAX_SHARDS, max(1, -(-weights.total() // MEASURED_LINES_PER_SHARD)))
     shards: list[set[Line]] = [set() for _ in range(count)]
     loads = [0] * count
-    for block in sorted(held, key=lambda each: (-weights[each], each)):
+    for statement in sorted(held, key=lambda each: (-weights[each], each)):
         at = loads.index(min(loads))
-        shards[at] |= held[block]
-        loads[at] += weights[block]
+        shards[at] |= held[statement]
+        loads[at] += weights[statement]
     return tuple(frozenset(shard) for shard in shards if shard)
 
 
@@ -260,11 +225,9 @@ def _selected(
     return {req: held for req, held in found.items() if req not in left_out}
 
 
-def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
-    """Return the tagged tests and all files that bind BDD scenarios, named from the test folder.
-
-    A file of bindings that this misses leaves its scenario without a run, which stops the plan.
-    """
+def linked_tests_and_bindings(
+    root: Path, required: Iterable[evidence.RequiredCase]
+) -> list[str]:
     folder = evidence.test_folder(root)
     files = [
         name
@@ -280,10 +243,7 @@ def linked(root: Path, required: Iterable[evidence.RequiredCase]) -> list[str]:
 
 
 def collected(copy: Path, options: list[str], folder: str, root: Path) -> list[str]:
-    """Return the cases that pytest collects by the project's own settings, named from the test folder.
-
-    A file with a collection error adds none, so the tests in it are missing for their own requirements alone.
-    """
+    """A file with a collection error adds no case, so only the tests in it go missing."""
     path = os.pathsep.join(evidence.python_path(root, copy.resolve()))
     env = evidence._environment() | ({"PYTHONPATH": path} if path else {})
     command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"]
@@ -303,11 +263,7 @@ def collected(copy: Path, options: list[str], folder: str, root: Path) -> list[s
 
 
 def run_only(tests: Sequence[str]) -> Callable[..., pytest_runner.RunnerResult]:
-    """Return a stand-in for `pytest_runner.run` that runs these tests alone, through that function itself.
-
-    pytest runs a test that is named to it even if the project's settings no longer collect it, and stops at a name
-    that it cannot find. So a test that a whole run does not collect is not named, and counts as missing.
-    """
+    """pytest runs a named test even if the settings no longer collect it, and stops at a name it cannot find."""
     original = pytest_runner.run
 
     def run(
@@ -328,7 +284,6 @@ def run_only(tests: Sequence[str]) -> Callable[..., pytest_runner.RunnerResult]:
 
 
 def make_plan(root: Path, reqs: tuple[str, ...]) -> Plan:
-    """Run the linked tests once on the unchanged code, as `earnest check` runs all tests before it asks a judge."""
     version = evidence.input_version(root)
     index, levels, _, _ = cli._read(root)
     required = evidence.required_cases(root, index)
@@ -338,7 +293,7 @@ def make_plan(root: Path, reqs: tuple[str, ...]) -> Plan:
         raise GuardError(
             f"{', '.join(untraced)} lacks a linked test or scenario: see `earnest lint`"
         )
-    tests = linked(root, required)
+    tests = linked_tests_and_bindings(root, required)
     print(f"running {len(tests)} linked tests and files of BDD bindings", flush=True)
     with mock.patch.object(pytest_runner, "run", run_only(tests)):
         measured = coverage.discover(root, index, required, version=version)
@@ -382,48 +337,41 @@ def _within(regions: Iterable[Region], lines: Collection[Line]) -> list[Region]:
 
 
 def run_shard(root: Path, plan: Plan, digest: str, number: int) -> Result:
-    """Try the mutants on this shard's lines under the linked tests of the listed requirements, then of all.
-
-    The tests of the listed ones alone are far fewer. What they catch is caught, so the second run follows only when
-    a mutant without a mark survives them. It starts anew, since its result has to stand on its own.
-    """
     evidence.verify_inputs(root, plan.version)
     index, lines = plan.measured.index, plan.shards[number]
     code = Code(root)
-    here = {code.block(*line)[0] for line in lines}
+    here = {code.statement_at(*line)[0] for line in lines}
     listed: dict[str, tuple[Item, list[Region]]] = {}
-    callers: dict[str, tuple[Item, list[Region]]] = {}
+    tests_only: dict[str, tuple[Item, list[Region]]] = {}
     for req, (item, regions) in _selected(index, plan.left_out).items():
         if req in plan.guarded:
             if held := _within(regions, lines):
                 listed[req] = item, held
         elif here & code.called(_lines(regions)):
-            callers[req] = (
-                item,
-                [],
-            )  # only its tests: a mutant that survives counts against the listed ones alone
+            tests_only[req] = item, []
     source = evidence._KeyInputs(root, index, evidence._tool())
-    inputs = {req: source.key(item) for req, (item, _) in {**listed, **callers}.items()}
+    inputs = {
+        req: source.key(item) for req, (item, _) in {**listed, **tests_only}.items()
+    }
     found = evidence._python_campaign(source, listed, inputs, every=False)
     open_ = evidence._open_survivors(index, found.mutants)
     print(
         f"survivors under the tests of the listed requirements: {dict(open_)}",
         flush=True,
     )
-    if open_ and callers:
+    if open_ and tests_only:
         print(
-            f"trying again with the tests of {len(callers)} other requirements",
+            f"trying again with the tests of {len(tests_only)} other requirements",
             flush=True,
         )
         found = evidence._python_campaign(
-            source, {**listed, **callers}, inputs, every=False
+            source, {**listed, **tests_only}, inputs, every=False
         )
     evidence.verify_inputs(root, plan.version)
     return Result(digest, number, found)
 
 
 def joined(plan: Plan, digest: str, results: Sequence[Result]) -> evidence._Found:
-    """Put the shards together, and refuse anything but one result of this plan for each."""
     if any(result.plan != digest for result in results):
         raise GuardError("a shard's result belongs to another plan")
     numbers = sorted(result.shard for result in results)
@@ -434,8 +382,7 @@ def joined(plan: Plan, digest: str, results: Sequence[Result]) -> evidence._Foun
     return evidence.joined(result.found for result in results)
 
 
-def judged(root: Path, plan: Plan, found: evidence._Found) -> list[str]:
-    """Apply the rules that `earnest check` applies after its mutation run, and return why requirements fail."""
+def failure_rows(root: Path, plan: Plan, found: evidence._Found) -> list[str]:
     evidence.verify_inputs(root, plan.version)
     index, record = plan.measured.index, reporter.Record()
     levels = {
@@ -445,7 +392,6 @@ def judged(root: Path, plan: Plan, found: evidence._Found) -> list[str]:
     }
     answers = judge.judge(index, levels, Canned(), root, record)
     with mock.patch.object(evidence, "_python_campaign", return_value=found):
-        # The plan stops at a failing test of a guarded requirement, and leaves out the others that have one
         proof = evidence.gather(root, index, answers.levels, failing=())
     proof, marks = cli._settled(root, index, proof, Canned(), record)
     failed = evidence.evidence_failed(root, index, proof)
@@ -479,7 +425,7 @@ def judged(root: Path, plan: Plan, found: evidence._Found) -> list[str]:
 
 def _load[T](path: Path, kind: type[T]) -> T:
     try:
-        loaded = pickle.loads(path.read_bytes())  # an artifact of this very run
+        loaded = pickle.loads(path.read_bytes())
     except (OSError, EOFError, pickle.UnpicklingError) as error:
         raise GuardError(f"cannot read {path}: {error}") from error
     if not isinstance(loaded, kind):
@@ -542,13 +488,12 @@ def _run(root: Path, args: argparse.Namespace) -> None:
     if plan.guarded != guarded(root):
         raise GuardError("the plan is for another list")
     results = [_load(path, Result) for path in sorted(args.results.glob("**/*.pkl"))]
-    if rows := judged(root, plan, joined(plan, digest, results)):
+    if rows := failure_rows(root, plan, joined(plan, digest, results)):
         raise GuardError("\n".join(rows))
     print(f"All {len(plan.guarded)} guarded requirements keep their test evidence.")
 
 
 def main() -> int:
-    """Run one step of the guard: 0 when it passes, 1 when a guarded requirement or the list does not, or cannot be told."""
     args = _arguments()
     print(f"guard {args.command} ({SCOPE})")
     try:
