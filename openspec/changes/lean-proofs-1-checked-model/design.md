@@ -507,7 +507,8 @@ Compiling in a fresh folder without a sandbox lost, because a process that stays
 - **Both files can still read much.** Their sandboxes hide the project and `HOME`, and leave [other
   files](/openspec/changes/lean-proofs-0-design/design/architecture.md#d12) readable, such as below `/etc`, `/opt`, `/srv` and
   `/mnt`. An accepted model can put what it read while it compiled into its outputs. These go to the live judge, whose answer
-  the assessment saves.
+  the assessment saves. If the judge refuses the model, the `earnest/evidence-failed` error also prints the judge's reasoning,
+  so that reasoning is in the SARIF report and a CI log.
 - **A crafted `Model.olean` could take over `rule.lean`.** Lean does not check the file that it maps. A model that ran its own
   code there could export another `rule`, invent answers or drop an example. The comparator would then accept a proof of that
   other rule, as long as `model` and `holds` match. No such exploit is known. The sandbox limits what the code reaches, and

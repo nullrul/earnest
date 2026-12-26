@@ -503,7 +503,7 @@ def test_only_a_file_of_its_own_leaves_the_sandbox(repo, tools, tmp_path, monkey
         return done
 
     monkeypatch.setattr(proof, "_process", process)
-    assert "does not compile: it ended with exit code 0" in refused(repo, "Model.lean")
+    assert "its model left no compiled model as a regular file of at most 256 MiB" in refused(repo, "Model.lean")
 
 
 # [utest->earnest-req-206]

@@ -272,6 +272,10 @@ def _answers(lean: _Lean, model: bytes, library: Path, item: Item) -> dict[str, 
     """Return what `rule.lean` printed, and leave the exported rule in `library`."""
     built = _boxed(lean, library, ["lean", "-o", "Model.olean", MODEL], {MODEL: model}, "Model.olean")
     if not (library / "Model.olean").exists():
+        if built and not built.returncode:
+            raise _Rejected(
+                MODEL, f"its model left no compiled model as a regular file of at most {_LARGEST >> 20} MiB"
+            )
         raise _Rejected(MODEL, f"its model does not compile: {_said(built)}")
     rule = {"rule.lean": Path(__file__).with_name("rule.lean").read_bytes()}
     done = _boxed(lean, library, ["lean", "--run", "rule.lean"], rule, "Challenge.olean")
