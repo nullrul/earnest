@@ -106,6 +106,9 @@ class Model(Protocol):
     def unmutable(self, subject: str, text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
         """Return the verdict on a requirement's marked code, which cites a line of tests."""
 
+    def confirm(self, subject: str, text: str, regions: Sequence[Region], /) -> tuple[str, str, str, int]:
+        """Return the verdict on a requirement's proved model, which cites a line of regions."""
+
 
 type _Judge = Model | claude_code.ClaudeCode
 
@@ -137,6 +140,10 @@ class Stub:
     def unmutable(self, subject: str, _text: str, tests: Sequence[Region], /) -> tuple[str, str, str, int]:
         """Return the canned verdict on a requirement's marked code."""
         return self._answer(partial(claude_code.validated_verdict, regions=tests), subject, "unmutable")
+
+    def confirm(self, subject: str, _text: str, regions: Sequence[Region], /) -> tuple[str, str, str, int]:
+        """Return the canned verdict on a requirement's proved model."""
+        return self._answer(partial(claude_code.validated_verdict, regions=regions), subject, "model")
 
     def _answer[T](self, read: Callable[[object], T | None], subject: str, *question: str) -> T:
         found: object = self.answers.get(subject, {})
@@ -264,10 +271,10 @@ def _answers(data: object) -> dict[str, dict[str, object]]:
     if not isinstance(data, dict):
         raise TypeError("the file is not a JSON object")
     for asked in data.values():
-        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable"}:
+        if not isinstance(asked, dict) or not set(asked) <= {*QUESTIONS, "change", "equivalent", "unmutable", "model"}:
             names = ", ".join(QUESTIONS)
             raise TypeError(
-                f"each requirement maps {names}, change, equivalent or unmutable to an answer, not {asked!r}"
+                f"each requirement maps {names}, change, equivalent, unmutable or model to an answer, not {asked!r}"
             )
         for kind in QUESTIONS:
             if kind in asked and claude_code.validated_verdict(asked[kind], None) is None:

@@ -155,6 +155,8 @@ class ClaudeCode:
             raise CLIError(_INVALID)
         return fields
 
+    confirm = unmutable  # a verdict that cites one of the regions is all that either question needs
+
     def equivalent(self, _subject: str, _fingerprint: str, text: str) -> tuple[str, str]:
         """Ask whether one mutant behaves like the original code, and return the result and its reasoning."""
         fields = validated_equivalence(_request(self.id.removeprefix("claude-code:"), text, EQUIVALENT_SCHEMA))

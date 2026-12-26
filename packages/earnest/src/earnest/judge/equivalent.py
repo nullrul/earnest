@@ -1,20 +1,22 @@
-"""A person's marks, which only the judge's confirmation lets count.
+"""A person's marks and the proved models, which only the judge's confirmation lets count.
 
 An `Equivalent` mark stops one surviving mutant from counting, for every requirement that measures it. An `Unmutable`
-mark clears the error of the one requirement that holds it, whose measured code holds nothing to mutate.
+mark clears the error of the one requirement that holds it, whose measured code holds nothing to mutate. A model, whose
+proof Lean accepted, needs the judge's confirmation that it states its requirement.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
 from earnest import judge
-from earnest.index import digest, shaped
+from earnest.index import Region, digest, line_count, shaped
 from earnest.judge import claude_code
-from earnest.judge.change import judged_text
+from earnest.judge.change import _shown_statement, _shown_steps, judged_text
 from earnest.reporter import REJECTIONS, Finding, canonical
 
 
@@ -23,18 +25,21 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from earnest.evidence import Mutant
-    from earnest.index import Index, Mark, Region
+    from earnest.index import Index, Mark
+    from earnest.proof import Model
 
 
 _PROMPT = files(__package__).joinpath("equivalent.txt").read_text(encoding="utf-8")
 _UNMUTABLE_PROMPT = files(__package__).joinpath("unmutable.txt").read_text(encoding="utf-8")
+_MODEL_PROMPT = files(__package__).joinpath("model.txt").read_text(encoding="utf-8")
 # The keys of the saved confirmations in the record's `judge` slot. Older records hold rejections there too.
 SLOT = "equivalents"
 UNMUTABLE = "unmutable"
+MODELS = "models"
 _ROW = {**dict.fromkeys(("model", "question", "result", "reasoning", "path"), str), "line": int}
 # lint reads an answer about a mutant, so that one also names the question's rules; the digest of `question` covers them
-_SAVED = {SLOT: {**_ROW, "prompt": str, "before": str, "after": str}, UNMUTABLE: _ROW}
-_REJECTS = {SLOT: "not-equivalent", UNMUTABLE: "not-satisfied"}
+_SAVED = {SLOT: {**_ROW, "prompt": str, "before": str, "after": str}, UNMUTABLE: _ROW, MODELS: _ROW}
+_REJECTS = {SLOT: "not-equivalent", UNMUTABLE: "not-satisfied", MODELS: "not-satisfied"}
 
 type _Key = tuple[str, str]  # a requirement and a mutant's fingerprint
 # saved answers: confirmations by requirement and fingerprint, rejections by judge and question
@@ -46,7 +51,8 @@ class Settled:
     """What the marks came to: what no longer counts, why other marks do not hold, and what to report and save.
 
     `confirmed` names mutants and `cleared` requirements. `errors` are the findings of the requirements that are not
-    cleared, and `failure` is the request to Claude Code after which no other one is sent.
+    cleared or whose model is not confirmed, and `failure` is the request to Claude Code after which no other one is sent.
+    `said` holds what the judge answered about each requirement's model, if it was asked.
     """
 
     confirmed: frozenset[_Key] = frozenset()
@@ -56,6 +62,7 @@ class Settled:
     cleared: frozenset[str] = frozenset()
     errors: tuple[Finding, ...] = ()
     failure: str = ""
+    said: Mapping[str, str] = field(default_factory=dict)
 
 
 def question_text(root: Path, mutant: Mutant) -> str:
@@ -168,12 +175,14 @@ def fingerprints(index: Index) -> frozenset[str]:
     return frozenset(mark.fingerprint for item in index.defined.values() for mark in item.marks if not mark.unmutable)
 
 
-def settle(
+def settle(  # noqa: PLR0913 - the marks' inputs, and the failure that the models may have left
     root: Path,
     index: Index,
     survivors: Sequence[Mutant],
     model: judge.Model | claude_code.ClaudeCode,
     slot: Mapping[str, object],
+    *,
+    failure: str = "",
 ) -> Settled:
     """Ask once about each marked survivor that no saved answer of the same judge about the same text covers.
 
@@ -192,7 +201,6 @@ def settle(
     doubts: dict[_Key, str] = {}
     answers: _Rows = {}
     refused = rejections(slot)
-    failure = ""
     alive: dict[str, list[Mutant]] = {}
     for each in survivors if named else ():
         if (fingerprint := each.fingerprint) in named:
@@ -276,7 +284,7 @@ def settle_unmutable(  # noqa: PLR0913 - the same inputs as `settle`, and the fa
         held = _refusal(refused, asked)
         if held is None and (row := saved(slot, *key, UNMUTABLE)) is not None and _cites(row, tests):
             held = row
-        row, why, failure = _answer(held, asked, partial(_ask_unmutable, model, key[0], text, tests), failure)
+        row, why, failure = _answer(held, asked, partial(_ask_cited, model.unmutable, key[0], text, tests), failure)
         if row is not None and row["result"] == _REJECTS[UNMUTABLE]:
             _refuse(refused, row)
         asked_about.append((error, mark, key[1], asked, row, why))
@@ -299,6 +307,64 @@ def settle_unmutable(  # noqa: PLR0913 - the same inputs as `settle`, and the fa
         errors=tuple(kept),
         failure=failure,
     )
+
+
+def model_text(model: Model) -> str:
+    """Render the requirement, the model file and its outputs. The code, the tests and the proof stay out."""
+    item = model.item
+    lines = ["", "Requirement:", *judge._block("statement", _shown_statement(item).encode())]
+    for scenario, steps in zip(item.scenario_ids, _shown_steps(item), strict=True):
+        lines += judge._block(scenario, "\n".join(steps).encode())
+    lines += ["Model file:", *judge._block(judge.escaped(model.path), model.text.encode())]
+    outputs = "\n".join(map(json.dumps, model.answers))
+    lines += ["Outputs that Lean computed:", *judge._block("outputs", outputs.encode())]
+    return _MODEL_PROMPT + "\n".join(lines) + "\n"
+
+
+def settle_models(
+    models: Sequence[Model], by: judge.Model | claude_code.ClaudeCode, slot: Mapping[str, object]
+) -> Settled:
+    """Ask once about each proved model that no saved answer of the same judge to the same question covers."""
+    answers: _Rows = {}
+    refused = rejections(slot)
+    errors: list[Finding] = []
+    said: dict[str, str] = {}
+    failure = ""
+    for model in models:
+        item, path = model.item, model.path
+        req = str(item.id)
+        regions = (Region(item.id, path, 1, line_count(model.text.encode())),)
+        text = model_text(model)
+        # a model can compute other outputs in each run, so they cannot make a refused question a new one
+        question, lasting = (
+            digest((shown + canonical(claude_code._SCHEMA)).encode())
+            for shown in (text, model_text(model._replace(answers=[])))
+        )
+        asked = {"model": by.id, "question": question}
+        held = _refusal(refused, {**asked, "question": lasting})
+        if held is not None:
+            asked["question"] = lasting
+        elif (row := saved(slot, req, question, MODELS)) is not None and _cites(row, regions):
+            held = row
+        earlier = failure
+        row, why, failure = _answer(held, asked, partial(_ask_cited, by.confirm, req, text, regions), failure)
+        if row is None:
+            if not earlier:
+                said[req] = f"The judge {by.id} gave no usable answer on whether the model states `{req}`."
+            message = f"`{req}` has a model in {path} that no judge confirmed: {why}"
+        elif row["result"] == _REJECTS[MODELS]:
+            _refuse(refused, {**row, "question": lasting})
+            said[req] = f"The judge {by.id} refused the model as a statement of `{req}`."
+            message = (
+                f"`{req}` has a model that the judge refused, at {path}:{row['line']}:"
+                f" {judge.escaped(str(row['reasoning']))}; make the model state the requirement, which is a new question"
+            )
+        else:
+            answers[req] = {question: row}
+            said[req] = f"The judge {by.id} confirmed that the model states `{req}`."
+            continue
+        errors.append(Finding(item.path, item.line, "earnest/evidence-failed", req, message))
+    return Settled(slot=_slot(MODELS, answers, refused), errors=tuple(errors), failure=failure, said=said)
 
 
 def recorded(index: Index, levels: Mapping[str, str], slot: Mapping[str, object]) -> list[Finding]:
@@ -333,10 +399,10 @@ def _ask(model: judge.Model | claude_code.ClaudeCode, key: _Key, text: str) -> d
     return dict(zip(("result", "reasoning"), model.equivalent(*key, text), strict=True))
 
 
-def _ask_unmutable(
-    model: judge.Model | claude_code.ClaudeCode, req: str, text: str, tests: Sequence[Region]
+def _ask_cited(
+    ask: Callable[[str, str, Sequence[Region]], tuple[str, str, str, int]], req: str, text: str, cited: Sequence[Region]
 ) -> dict[str, object]:
-    return dict(zip(("result", "reasoning", "path", "line"), model.unmutable(req, text, tests), strict=True))
+    return dict(zip(("result", "reasoning", "path", "line"), ask(req, text, cited), strict=True))
 
 
 def _answered(row: Mapping[str, object]) -> judge.Verdict:

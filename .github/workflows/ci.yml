@@ -86,6 +86,23 @@ jobs:
         env:
           EARNEST_TEST_REAL_LEAN: '1'
         run: uv run pytest tests/steps/test_capacity_proof.py
+      # Below /opt, because the comparator itself hides /tmp and /home, and a test must show that Earnest hides `HOME`.
+      # The sha256 was computed from a download of the official release asset
+      - name: Install Lean 4.37.0
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" \
+            https://github.com/leanprover/lean4/releases/download/v4.37.0/lean-4.37.0-linux.tar.zst
+          echo "7b808df6098591a7f3ce1d473e7a6d55043683fc9fb35242db744ce871f25a43  $RUNNER_TEMP/lean.tar.zst" |
+            sha256sum --check
+          sudo install -d -o "$USER" /opt/earnest /opt/earnest/home
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C /opt/earnest/home
+      - name: Run the model proof tests with the real Lean and its sandbox
+        working-directory: packages/earnest
+        env:
+          EARNEST_TEST_REAL_LEAN: '1'
+        run: |
+          PATH="/opt/earnest/home/lean-4.37.0-linux/bin:$PATH"
+          uv run pytest -v --durations=0 tests/steps/test_model_proof.py
 
   build-earnest:
     needs: test-python

@@ -73,8 +73,9 @@ and folders without a main spec or open change. With zero requirements and no er
 `earnest check` validates the judge selector first. Without one it exits 2 with
 `earnest: set EARNEST_JUDGE to claude-code:<full-id> or stub:<path>`.
 In `cli.py`, `_read` reads the specs, adapters and record and builds the index, trace levels and structural findings.
-`_lint` adds recorded evidence levels. `_check` remeasures the current tests and requires passing mandatory evidence
-before any judge process, verdict reuse, override or mutation check. After judgement and mutation checks it writes
+`_lint` adds recorded evidence levels. `_check` has `proof.prove` check each Lean model first, then remeasures the current
+tests and requires passing mandatory evidence before any judge process, verdict reuse, override or mutation check. Then it
+asks about each proved model. After judgement and mutation checks it writes
 the version 4 assessment atomically. Keep main's `judge` and `evidence` at the top level and a separate pair
 for each `change:<name>` under `changeScopes`. Never credit another scope's history, even during lint.
 
@@ -138,6 +139,13 @@ Non-obvious rules:
   option and the number of workers could turn a failure into a pass.
   The runner replaces private functions of mutmut 3.8, so `pyproject.toml` allows no later minor version. One that is
   missing must fail loudly. Check all of them before you raise the pin.
+- A folder `proofs/<requirement ID>/` where pytest runs holds `Model.lean` and `Proof.lean`. `proof.py` and `rule.lean`
+  use internals of Lean 4.37.0 alone, and refuse root. Earnest builds the rule as a term, never from text, and the kernel
+  computes the answers. Nothing may say that code is proved, and every proved model still fails its requirement until
+  something compares the code with it. A refused model goes into `rejections`, as a refused mark does.
+- `tests/fixtures/lean-stand-in` proves nothing about Lean. A rule that `rule.lean` decides needs a scenario that runs
+  with the real Lean, in `test-real-tools` (`EARNEST_TEST_REAL_LEAN=1`). Lean's scenarios skip as root: run them as another
+  user.
 - Count every survivor in measured code, also a default in a `def` line that only ran at import: a test can use it without
   a call that mutmut sees.
   Never add a mark on your own: a person decides on each one.
@@ -227,6 +235,6 @@ worth releasing.
 with a reason, and only when a person decided so. The script calls private functions of `cli.py` and `evidence.py`, so
 keep `tests/unit/test_guard.py` green when you change them.
 
-The `test-real-tools` job runs the Jest tests with `EARNEST_TEST_REAL_JEST=1` and the capacity proof tests with
-`EARNEST_TEST_REAL_LEAN=1`, using pinned Node, root packages and Lean. Keep the package versions in the root
-`package.json` and in `tests/jest_support.py` in step.
+The `test-real-tools` job runs the Jest tests with `EARNEST_TEST_REAL_JEST=1`, and the capacity proof and model proof
+tests with `EARNEST_TEST_REAL_LEAN=1`, using pinned Node, root packages, Lean 4.19.0 and, for the models, Lean 4.37.0.
+Keep the package versions in the root `package.json` and in `tests/jest_support.py` in step.
