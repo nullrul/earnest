@@ -63,19 +63,23 @@ real Lean in `test-real-tools`.
 - [x] 3.14 Keep a refusal whatever outputs a model computes, try Lean in the sandbox before any model, refuse a cover inside
   the folder of Lean and leave out a compiled model over 256 MiB. Check: the unit tests of these fail on the code before, and
   pass now.
+- [x] 3.15 Give each refusal of `rule.lean` that a model file can reach a case with the real Lean, in
+  [earnest-scn-542](specs/model-proof/spec.md#scenario-a-model-of-a-wrong-shape-is-refused) and
+  [earnest-scn-543](specs/model-proof/spec.md#scenario-a-wrong-element-in-a-list-of-the-model-is-refused). Checked: in [CI run 51875857946](https://github.com/nullrul/earnest/actions/runs/51875857946) on commit `8c5ed91` all 19
+  cases passed with Lean 4.37.0 at the first run, none skipped, so no code of Earnest changed. [Four
+  lines](design.md#risks) that no model file can reach have no case.
 
 ## 4. Definition of done
 
 - [x] 4.1 Run every scenario of the change, the [exit scenario](proposal.md#exit-scenario) with the real Lean. Check: command,
-  output and exit code of the CI run are recorded here. Checked: in the job `test-real-tools` of [CI run 51861836588](https://github.com/nullrul/earnest/actions/runs/51861836588)
-  on commit `7988024`, `uv run pytest -v --durations=0 tests/steps/test_model_proof.py` with `EARNEST_TEST_REAL_LEAN=1`
-  ended with "32 passed in 209.44s" and exit code 0, none skipped. The 12 scenarios of the [table](#where-each-scenario-runs)
+  output and exit code of the CI run are recorded here. Checked: in the job `test-real-tools` of [CI run 51875857946](https://github.com/nullrul/earnest/actions/runs/51875857946)
+  on commit `8c5ed91`, `uv run pytest -v --durations=0 tests/steps/test_model_proof.py` with `EARNEST_TEST_REAL_LEAN=1`
+  ended with "51 passed in 238.01s" and exit code 0, none skipped. The 14 scenarios of the [table](#where-each-scenario-runs)
   that need the real Lean ran with Lean 4.37.0, `sound_proof_is_accepted` among them. The other 20 use the stand-in or no
   Lean.
-- [x] 4.2 Pass all tests, lint and type checks. Checked: every job of [CI run 51861836588](https://github.com/nullrul/earnest/actions/runs/51861836588) passed on commit `7988024`.
-  Commit `9429f28` then changed `proof.py`. Every job of [CI run 51870066784](https://github.com/nullrul/earnest/actions/runs/51870066784)
-  passed on it, and its command of 4.1 ended with "32 passed in 166.10s".
-- [x] 4.3 Match every spec scenario of the change by ID and title to a passing test. Checked: all 35 scenario IDs of the two
+- [x] 4.2 Pass all tests, lint and type checks. Checked: every job of [CI run 51875857946](https://github.com/nullrul/earnest/actions/runs/51875857946) passed on
+  commit `8c5ed91`.
+- [x] 4.3 Match every spec scenario of the change by ID and title to a passing test. Checked: all 37 scenario IDs of the two
   spec files stand in a feature file with the same title, and their tests passed in that run.
 - [x] 4.4 Review the diff for defects and simplify it. Fix every finding. Checked: two independent reviews of the branch
   (correctness and security; over-engineering), then two more of the sandbox fixes. All findings are fixed except one, which
@@ -101,7 +105,7 @@ real Lean in `test-real-tools`.
 | --- | --- | --- | --- |
 | [earnest-scn-510](specs/model-proof/spec.md#scenario-a-proof-folder-without-its-model-proof-or-summary-is-an-error) to [earnest-scn-513](specs/model-proof/spec.md#scenario-a-proof-folder-of-an-open-change-waits-for-that-change) | yes, no Lean is started | yes | not needed |
 | [earnest-scn-523](specs/model-proof/spec.md#scenario-root-cannot-check-a-proof) and [earnest-scn-524](specs/model-proof/spec.md#scenario-a-project-without-a-model-needs-no-lean) | yes, no Lean is started | yes, with the user ID of root put in its place | not needed |
-| [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected), [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) and [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) to [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused), [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-539](specs/model-proof/spec.md#scenario-a-model-file-cannot-read-the-project-or-the-home-folder) and [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words) | skipped | yes | yes, only in `test-real-tools` |
+| [earnest-scn-514](specs/model-proof/spec.md#scenario-a-model-that-contradicts-a-scenario-example-fails-its-requirement), [earnest-scn-515](specs/model-proof/spec.md#scenario-examples-and-rejects-that-test-nothing-fail-the-requirement), [earnest-scn-516](specs/model-proof/spec.md#scenario-a-compiled-replacement-changes-no-answer-of-the-model), [earnest-scn-518](specs/model-proof/spec.md#scenario-a-sound-proof-is-accepted-and-a-skipped-one-is-rejected), [earnest-scn-519](specs/model-proof/spec.md#scenario-a-proof-that-adds-an-assumption-or-proves-another-rule-is-rejected) and [earnest-scn-534](specs/model-proof/spec.md#scenario-a-proof-file-cannot-read-the-project-or-the-home-folder) to [earnest-scn-536](specs/model-proof/spec.md#scenario-a-model-that-leans-kernel-cannot-evaluate-is-refused), [earnest-scn-537](specs/model-proof/spec.md#scenario-a-model-file-that-rewrites-itself-changes-nothing-that-is-shown) to [earnest-scn-539](specs/model-proof/spec.md#scenario-a-model-file-cannot-read-the-project-or-the-home-folder) [earnest-scn-541](specs/model-proof/spec.md#scenario-leans-output-cannot-pass-for-earnests-own-words), [earnest-scn-542](specs/model-proof/spec.md#scenario-a-model-of-a-wrong-shape-is-refused) and [earnest-scn-543](specs/model-proof/spec.md#scenario-a-wrong-element-in-a-list-of-the-model-is-refused) | skipped | yes | yes, only in `test-real-tools` |
 | [earnest-scn-517](specs/model-proof/spec.md#scenario-a-scenario-that-no-example-names-is-listed), [earnest-scn-520](specs/model-proof/spec.md#scenario-one-report-names-every-failed-model) to [earnest-scn-522](specs/model-proof/spec.md#scenario-a-sandbox-that-does-not-start-is-no-verdict-on-the-proof) and [earnest-scn-525](specs/model-proof/spec.md#scenario-a-failed-test-leaves-the-proof-in-the-report) to [earnest-scn-533](specs/model-proof/spec.md#scenario-a-confirmed-model-without-a-comparison-still-fails), and [earnest-scn-540](specs/model-proof/spec.md#scenario-a-model-that-no-sandbox-can-hold-is-not-compiled) | skipped | yes | not needed |
 
 ## Lessons
