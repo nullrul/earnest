@@ -41,10 +41,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # The version that mise.toml pins: test_openspec_cli.py fails when the two differ
       - run: npm install --global @fission-ai/openspec@2.2.0
       - run: make -C packages/earnest install test
-      # A linked test that runs no implementation code leaves its requirement untraced in `earnest check`
       - run: uv run --project packages/earnest python scripts/idle_links.py packages/earnest/.coverage
 
   test-real-tools:
@@ -55,13 +53,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - uses: pnpm/action-setup@v4
         with:
-          # The version that mise.toml pins
           version: 10.34.9
       - uses: actions/setup-node@v4
         with:
           node-version: '22.24.0'
       - run: pnpm install --frozen-lockfile
-      # The sha256 was computed from a download of the official release asset
       - name: Install Lean 4.19.0
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/lean.zip" \
@@ -86,8 +82,7 @@ jobs:
         env:
           EARNEST_TEST_REAL_LEAN: '1'
         run: uv run pytest tests/steps/test_capacity_proof.py
-      # Below /opt, because the comparator itself hides /tmp and /home, and a test must show that Earnest hides `HOME`.
-      # The sha256 was computed from a download of the official release asset
+      # The comparator itself hides /tmp and /home, so only a `HOME` elsewhere shows that Earnest hides it
       - name: Install Lean 4.37.0
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" \

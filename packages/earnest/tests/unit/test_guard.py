@@ -27,12 +27,12 @@ def guard(monkeypatch, capsys, tmp_path_factory):
         return code, *capsys.readouterr()
 
     def _with(lines):
-        old = main.__globals__["MEASURED_LINES"]
-        main.__globals__["MEASURED_LINES"] = lines
+        old = main.__globals__["MEASURED_LINES_PER_SHARD"]
+        main.__globals__["MEASURED_LINES_PER_SHARD"] = lines
         try:
             return main()
         finally:
-            main.__globals__["MEASURED_LINES"] = old
+            main.__globals__["MEASURED_LINES_PER_SHARD"] = old
 
     work = tmp_path_factory.mktemp("guard")
     module = runpy.run_path(str(REPOSITORY / "scripts/guard.py"), run_name="guard")

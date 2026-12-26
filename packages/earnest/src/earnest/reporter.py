@@ -80,7 +80,7 @@ class Finding:
     rule: RuleId
     subject: str
     message: str
-    observations: tuple[Mapping[str, object], ...] = field(default=(), compare=False)  # else the trace observation
+    observations: tuple[Mapping[str, object], ...] = field(default=(), compare=False)
 
     @property
     def level(self) -> str:
@@ -138,7 +138,6 @@ def sarif(findings: Sequence[Finding], levels: Mapping[str, str], run: Run) -> s
     properties |= _counts(findings)
     if run.comparison:
         properties["coverageComparison"] = asdict(run.comparison)
-    # a run with a model got past the judge and the evidence, others only traced
     invocation: dict[str, object] = {"layers": ["trace"] if run.model is None else ["trace", "judge", "evidence"]}
     if run.observations is not None:
         properties["observations"] = list(run.observations)
@@ -180,21 +179,21 @@ def summary(findings: Sequence[Finding], levels: Mapping[str, str], comparison: 
 
 def location(path: str, line: int) -> dict[str, object]:
     """Return a SARIF physical location: the file as its artifact uri, and the line."""
-    # percent-encoded, with names that are not UTF-8 kept apart: the file system hands them over as surrogates
+    # The file system hands over a name that is not UTF-8 with surrogates.
     uri = quote(path, errors="surrogateescape")
     return {"artifactLocation": {"uri": uri}, "region": {"startLine": line}}
 
 
 def _result(finding: Finding) -> dict[str, object]:
     where = location(finding.path, finding.line)
-    observation = {
+    trace = {
         "method": "trace",
         "subject": finding.subject,
         "result": finding.rule.removeprefix("earnest/"),
         "reasoning": finding.message,
         "location": where,
     }
-    observations = list(finding.observations) or [observation]
+    observations = list(finding.observations) or [trace]
     return {
         "ruleId": finding.rule,
         "level": finding.level,
@@ -205,12 +204,12 @@ def _result(finding: Finding) -> dict[str, object]:
 
 
 RECORD = ".earnest/assessment.json"
-REJECTIONS = "rejections"  # the part of a `judge` slot that only grows: rejected marks by judge and question
+REJECTIONS = "rejections"
 VERSION = 4
 _LEGACY_MAIN = 3
 _SCOPED = frozenset({"changeScopes", "mainVersion"})
 _KNOWN = _SCOPED | {"version", "judge", "evidence"}
-_VERSION_1_ONLY = frozenset({"runs", "bodies", "coverage", "calibration"})  # read and dropped
+_DROPPED_VERSION_1_KEYS = frozenset({"runs", "bodies", "coverage", "calibration"})
 
 
 class RecordError(Exception):
@@ -221,7 +220,7 @@ class RecordError(Exception):
 class Record:
     """The assessment record: the judge's entry for each requirement, under `judge["requirements"]`, and the evidence."""
 
-    version: int = VERSION  # Keep the source version for the judge. Only a write upgrades the record.
+    version: int = VERSION
     judge: dict[str, object] = field(default_factory=lambda: {"requirements": {}})
     evidence: dict[str, dict[str, object]] = field(default_factory=dict)
     extra: dict[str, object] = field(default_factory=dict)
@@ -253,17 +252,13 @@ def canonical(obj: object) -> str:
 
 
 def _refuse_symlink(root: Path) -> None:
-    """Raise OSError when `.earnest` or the record file is a symlink, which sends the record out of the repository."""
     for link in (root / ".earnest", root / RECORD):
         if link.is_symlink():
             raise OSError(f"{link.relative_to(root).as_posix()} is a symlink; the record must lie in the repository")
 
 
 def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """Return a JSON object of pairs. A repeated key, of which json.loads keeps the last, raises ValueError.
-
-    The message names no key, because the keys of a saved record can be private.
-    """
+    """Return a JSON object of pairs, refusing a repeated key, of which `json.loads` would keep the last."""
     found = dict(pairs)
     if len(found) != len(pairs):
         raise ValueError("an object names a key more than once")
@@ -283,7 +278,7 @@ def _history(root: Path) -> dict[str, Record]:
         return _records(json.loads((root / RECORD).read_bytes().decode(), object_pairs_hook=unique))
     except FileNotFoundError:
         return {"main": Record()}
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:  # UnicodeDecodeError: ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         raise RecordError(f"{RECORD} is not an assessment record: {type(error).__name__}: {error}") from error
 
 
@@ -294,8 +289,7 @@ def _slot(record: Record) -> dict[str, object]:
 def write_record(root: Path, record: Record) -> None:
     """Replace the active scope atomically, retaining the latest main and sibling slots.
 
-    Lock the directory because replacing the record changes its inode. Only the read, merge and
-    replacement need the lock. Readers see a whole file and never need to wait.
+    The lock is on the directory, as replacing the record changes its inode.
 
     Raises:
         RecordError: the current assessment cannot be read or the scope is invalid.
@@ -321,8 +315,8 @@ def write_record(root: Path, record: Record) -> None:
 
 def _merge_and_replace(root: Path, record: Record) -> None:
     history = _history(root)
-    held = history.get(record.scope, Record())
-    history[record.scope] = replace(record, judge=_with_rejections(record.judge, held.judge))
+    saved = history.get(record.scope, Record())
+    history[record.scope] = replace(record, judge=_with_rejections(record.judge, saved.judge))
     main = history.pop("main")
     body = {**_slot(main), "version": VERSION}
     if history:
@@ -341,10 +335,9 @@ def replace_file(path: Path, data: bytes, mode: int = 0o666) -> None:
         pending.replace(path)
 
 
-def _with_rejections(judge: dict[str, object], held: Mapping[str, object]) -> dict[str, object]:
-    """Add the rejections that the file holds, as another check can have saved some since this one read it."""
+def _with_rejections(judge: dict[str, object], saved: Mapping[str, object]) -> dict[str, object]:
     merged: dict[str, dict[str, object]] = {}
-    for table in (held.get(REJECTIONS), judge.get(REJECTIONS)):
+    for table in (saved.get(REJECTIONS), judge.get(REJECTIONS)):
         for model, rows in table.items() if isinstance(table, dict) else ():
             if isinstance(rows, dict):
                 merged[model] = {**merged.get(model, {}), **rows}
@@ -375,7 +368,7 @@ def _records(data: object) -> dict[str, Record]:
         raise RecordError(
             f"{RECORD} has version {data['version']}, and this release reads up to version {VERSION}: update earnest"
         )
-    _integers_only(data)  # a float would pass the read and crash the next write
+    _integers_only(data)
     version = data["version"]
     if version != VERSION and _SCOPED.intersection(data):
         raise TypeError("only version 4 supports scoped history")
@@ -394,9 +387,10 @@ def _records(data: object) -> dict[str, Record]:
 def _view(data: dict[str, object], scope: str, version: int) -> Record:
     if scope != "main" and (_SCOPED.intersection(data) or "version" in data):
         raise TypeError(f"{scope} cannot override the assessment version or scopes")
-    known = _KNOWN | _VERSION_1_ONLY if version == 1 else _KNOWN
+    known = _KNOWN | _DROPPED_VERSION_1_KEYS if version == 1 else _KNOWN
     extra = {key: value for key, value in data.items() if key not in known}
-    if version in (1, 2):  # Only these slots use IDs with `~N` and the old prompt.
+    uses_old_ids_and_prompt = version in (1, 2)
+    if uses_old_ids_and_prompt:
         return Record(version=version, extra=extra)
     judge = _object(data["judge"], "judge")
     requirements = _object(judge.get("requirements", {}), "judge.requirements")

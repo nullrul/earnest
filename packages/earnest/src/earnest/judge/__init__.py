@@ -37,12 +37,11 @@ if TYPE_CHECKING:
 
 KINDS = {"implemented": frozenset({"impl"}), "tested": frozenset({"utest", "itest"})}
 QUESTIONS = tuple(KINDS)
-_PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()  # the bytes PROMPT_HASH names are the text sent
+_PROMPT = files(__package__).joinpath("prompt.txt").read_bytes()
 _CHANGE = files(__package__).joinpath("change.txt").read_bytes()
 PROMPT_HASH = digest(_PROMPT)
 _CLI_SELECTOR = re.compile(r"claude-code:claude-[a-z0-9]+(?:[.-][a-z0-9]+)*")
 
-# Only the supervised check installs a destination, scoped to this invocation.
 completed_pairs: ContextVar[list[dict[str, object]] | None] = ContextVar("earnest_completed_pairs", default=None)
 
 
@@ -62,13 +61,7 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Question:
-    """One question about one requirement: `implemented` or `tested`, and the regions it asks about.
-
-    The question text shows the item's statement and scenario steps together with both sets of code and test regions
-    in `tagged`. Each part of `diffs` is a changed region of `tagged`: its text is the diff that the
-    question shows in place of the region's lines, and a region with no part is shown in full. Each part of `gone` is a
-    region that no longer exists: its text is the diff that removes its lines, shown after the regions of its label.
-    """
+    """One question about one requirement: `implemented` or `tested`, and the regions it asks about."""
 
     item: Item
     kind: str
@@ -115,11 +108,7 @@ type _Judge = Model | claude_code.ClaudeCode
 
 @dataclass(frozen=True)
 class Stub:
-    """The stub model: canned answers by requirement id, then by question, as its file holds them. It reads no prompt.
-
-    Those about marked mutants are keyed further by fingerprint. Verdict and change answers are checked as the file
-    loads, those about marks only when they are asked for.
-    """
+    """The stub model: canned answers from its file, by requirement id, then by question."""
 
     id: str
     answers: Mapping[str, Mapping[str, object]]
@@ -168,18 +157,16 @@ class Judgement:
 
 def region_digests(root: Path, found: Sequence[Region]) -> list[str]:
     """Return a digest of the text of each region, whatever its path, lines, order and line ends."""
-    # a region runs to the next tag, so the blank lines at its end come and go with what follows it
     return sorted(digest(region_bytes(root, region).replace(b"\r\n", b"\n").rstrip()) for region in found)
 
 
 def fingerprint(root: Path, found: Sequence[Region]) -> str:
     """Return the 12 hex digits that name the text of regions, whatever their paths, lines, order and line ends."""
-    # digests of one width keep the regions apart
     return digest("".join(region_digests(root, found)).encode()).removeprefix("sha256:")[:12]
 
 
 def region_bytes(root: Path, region: Region) -> bytes:
-    """Return a region's lines from root's work tree; the record's region text and the question text both slice them here."""
+    """Return a region's lines from root's work tree."""
     return b"\n".join((root / region.path).read_bytes().split(b"\n")[region.first - 1 : region.last])
 
 
@@ -195,18 +182,12 @@ def load_model(value: str | None) -> _Judge:
 
 _LEGACY_VERSION = 3
 _LEGACY_SCHEMA = "sha256:67a07a2758603e802bfb48e7d7263547fbe87d9b84de7b152f5335e066542f16"
-# Pin the stub's unchanged single-answer protocol independently of revisions to the CLI batch format.
 SCHEMA_HASH = _LEGACY_SCHEMA
 CLI_SCHEMA_HASH = digest(canonical(claude_code.protocol(QUESTIONS, digest(_CHANGE))).encode())
 
 
 def question_text(root: Path, question: Question) -> str:
-    """Render the question with the statement and all scenario steps, then the code and tests.
-
-    Each field is labelled. A region is its lines from root's files, or its diff when the question holds one, between
-    a BEGIN line naming its `path:first-last` (escaped) and an END line; a diff's BEGIN line ends with `diff`. A region
-    that is gone has no lines now, so its diff follows the regions of its label.
-    """
+    """Render the question with the statement and all scenario steps, then the code and tests."""
     lines = ["", f"Question: {question.kind}", *shown_blocks(root, question)]
     return _PROMPT.decode() + "\n".join(lines) + "\n"
 
@@ -242,10 +223,6 @@ def change_text(old: Item, new: Item) -> str:
 
 
 def _block(name: str, data: bytes) -> list[str]:
-    """Return an untrusted block: its lines between a BEGIN and an END line that carry a tag from their digest.
-
-    The lines cannot forge the END, as they cannot know the tag.
-    """
     tag = digest(data).removeprefix("sha256:")[:16]
     return [f"BEGIN {tag} {name}", data.decode(errors="replace"), f"END {tag}"]
 
@@ -256,12 +233,12 @@ def _read_stub(path: Path) -> Stub:
         return Stub("stub:" + digest(data), _answers(json.loads(data, object_pairs_hook=_unique)))
     except OSError as error:
         raise JudgeError(f"the stub model's file cannot be read: {error}") from error
-    except (ValueError, TypeError, RecursionError) as error:  # UnicodeDecodeError is a ValueError
+    except (ValueError, TypeError, RecursionError) as error:
         raise JudgeError(f"the stub model's file {path} is not an object of canned verdicts: {error}") from error
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """Return the object of pairs; a key named twice raises, as json.loads would keep only the last."""
+    """json.loads would keep only the last of a repeated key."""
     if twice := sorted(key for key, count in Counter(key for key, _ in pairs).items() if count > 1):
         raise ValueError(f"it names {', '.join(map(escaped, twice))} more than once")
     return dict(pairs)
@@ -334,7 +311,7 @@ def observation(subject: str, kind: str, author: str, verdict: Verdict) -> dict[
     }
 
 
-type _Old = Mapping[tuple[str, str], tuple[Item, ...] | None]  # each spec file read from Git, by commit and path
+type _ItemsAtCommits = Mapping[tuple[str, str], tuple[Item, ...] | None]
 
 
 @dataclass(frozen=True)
@@ -343,14 +320,13 @@ class _Plan:
     parts: tuple[Part, ...]
     entry: Mapping[str, object]
     compared: Comparison
-    legacy: bool
+    lacks_scenario_ids: bool
     paths: tuple[str, ...]
 
     @property
     def needs_history(self) -> bool:
-        """Verify edits and recover version 3 scenario IDs from the spec at the saved commit."""
         return self.compared.text == "changed" or (
-            self.compared.text == "same" and self.legacy and bool(self.item.steps)
+            self.compared.text == "same" and self.lacks_scenario_ids and bool(self.item.steps)
         )
 
     @property
@@ -366,19 +342,13 @@ class _Plan:
 def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, record: Record) -> Judgement:
     """Ask each question that no standing override answers and no saved verdict answers; return what the run adds.
 
-    The record's `judge` slot keeps one entry per requirement. A requirement whose text and regions are as its entry
-    holds them asks nothing. One whose regions changed asks from diffs, and one whose text changed asks the model first
-    whether its demand did. The slot this run leaves holds an entry for each requirement it judged, read from root's
-    work tree, and Git gives the old text of a changed requirement. A supervisor can retain completed
-    effective pairs without receiving raw answers or an unfinished requirement.
-
     Raises:
         JudgeError: the model cannot answer a question.
         OSError: a code or test file cannot be read.
     """
     head = specs.head(root)
     plans = [_plan(root, index, model, record, group) for group in batched(questions(index, levels), len(QUESTIONS))]
-    old = _old_texts(root, head, plans)
+    old = _items_at_commits(root, head, plans)
     standing, found = overrides(index)
     completed = completed_pairs.get()
     observations: list[dict[str, object]] = []
@@ -387,13 +357,12 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
     for plan in plans:
         before = _item_at(old, plan.commit, plan, plan.entry)
         try:
-            full = _in_full(plan, before, model)
+            full = _judged_in_full(plan, before, model)
             cases = [(q, fingerprint(root, q.regions), standing.get((q.subject, q.kind))) for q in plan.questions]
             needed = [q for q, now, override in cases if override is None or override.fingerprint != now]
             verdicts = _verdicts(root, model, plan, full, needed)
         except claude_code.CLIError as error:
             raise JudgeError(str(error)) from error
-        # A removed scenario can leave both verdicts valid while invalidating a scenario-bound extension.
         keep_extensions = not full and (before is None or set(before.scenario_ids) == set(plan.item.scenario_ids))
         pair = []
         for question, now, override in cases:
@@ -427,12 +396,12 @@ def judge(index: Index, levels: Mapping[str, str], model: _Judge, root: Path, re
             "verdicts": {kind: _saved(verdict) for kind, verdict in verdicts.items()},
         }
     levels = {req: "judged" if req in judged else level for req, level in levels.items()}
-    observations.sort(key=lambda each: str(each["subject"]))  # stable, so `implemented` stays before `tested`
+    observations.sort(key=lambda each: str(each["subject"]))
     return Judgement(found, observations, levels, {"requirements": requirements})
 
 
 def compatible(entry: Mapping[str, object], version: int, item: Item, scope: str) -> bool:
-    """Check protocol fields for the active scope. A version 3 record only describes main."""
+    """Check protocol fields for the active scope."""
     if not identified(item) or entry.get("prompt") != PROMPT_HASH:
         return False
     model = entry.get("model")
@@ -464,12 +433,7 @@ def _plan(root: Path, index: Index, model: _Judge, record: Record, group: Sequen
     return _Plan(tuple(group), parts, entry, compared, record.version == _LEGACY_VERSION, paths)
 
 
-def _old_texts(root: Path, head: str | None, plans: Sequence[_Plan]) -> _Old:
-    """Read, in one call, each spec file that a plan needs at a commit; map each commit and path to its items.
-
-    Read the saved commit for changed text or missing legacy IDs. Read HEAD when it might supply a new
-    commit for the current text and IDs. A pair that Git cannot give maps to None.
-    """
+def _items_at_commits(root: Path, head: str | None, plans: Sequence[_Plan]) -> _ItemsAtCommits:
     wanted: dict[tuple[str, str], None] = {}
     for plan in plans:
         for path in plan.paths:
@@ -481,8 +445,7 @@ def _old_texts(root: Path, head: str | None, plans: Sequence[_Plan]) -> _Old:
     return dict(zip(pairs, specs.items_at(root, pairs), strict=True)) if pairs else {}
 
 
-def _item_at(old: _Old, commit: str | None, plan: _Plan, expected: Mapping[str, object]) -> Item | None:
-    """Match one exact body across both origins. A repeated ID within either file is ambiguous."""
+def _item_at(old: _ItemsAtCommits, commit: str | None, plan: _Plan, expected: Mapping[str, object]) -> Item | None:
     if not commit:
         return None
     matches: list[Item] = []
@@ -499,11 +462,7 @@ def _item_at(old: _Old, commit: str | None, plan: _Plan, expected: Mapping[str, 
     return matches[0] if len(matches) == 1 and identified(matches[0]) else None
 
 
-def _in_full(plan: _Plan, before: Item | None, model: _Judge) -> bool:
-    """Return whether the requirement is judged in full: it has no usable entry or no old text, or its demand changed.
-
-    The change question is asked here, when the text changed and more than scenarios were removed.
-    """
+def _judged_in_full(plan: _Plan, before: Item | None, model: _Judge) -> bool:
     if not plan.needs_history:
         return plan.compared.text == "unusable"
     if before is None:
@@ -540,14 +499,13 @@ def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
     live = plan.entry.get("schema") == CLI_SCHEMA_HASH
     if full or not isinstance(verdicts, dict) or (live and not verdicts.keys() <= KINDS.keys()):
         return question
-    pairs = plan.compared.pairs
-    own = tuple(pair for pair in pairs if pair.old and pair.old.type in KINDS[question.kind])
+    every_pair = plan.compared.pairs
+    own = tuple(pair for pair in every_pair if pair.old and pair.old.type in KINDS[question.kind])
     saved = _kept(verdicts.get(question.kind), own, live=live)
     if saved is None:
         return question
-    if any(pair.state != "same" for pair in pairs):
-        # Both questions show every edit and deletion, even those outside the cited kind.
-        return replace(question, diffs=_diffs(pairs, "changed"), gone=_diffs(pairs, "removed"))
+    if any(pair.state != "same" for pair in every_pair):
+        return replace(question, diffs=_diffs(every_pair, "changed"), gone=_diffs(every_pair, "removed"))
     moved = _moved(saved, own)
     if live and claude_code.validated_verdict(_saved(moved), question.regions) is None:
         return question
@@ -555,7 +513,6 @@ def _settle(plan: _Plan, question: Question, full: bool) -> Verdict | Question:
 
 
 def _moved(verdict: Verdict, pairs: Sequence[Pair]) -> Verdict:
-    """Translate a citation by its offset into the corresponding current region, which holds the same text."""
     for pair in pairs:
         if pair.old and pair.new and pair.old.path == verdict.path and pair.old.first <= verdict.line <= pair.old.last:
             return replace(verdict, line=verdict.line - pair.old.first + pair.new.first)
@@ -573,7 +530,7 @@ def _diffs(pairs: Sequence[Pair], state: Literal["changed", "removed"]) -> tuple
     )
 
 
-def _commit(plan: _Plan, head: str | None, old: _Old, current: Mapping[str, object]) -> str | None:
+def _commit(plan: _Plan, head: str | None, old: _ItemsAtCommits, current: Mapping[str, object]) -> str | None:
     same = plan.compared.text == "same" and not plan.needs_history
     if head and ((same and plan.commit == head) or _item_at(old, head, plan, current)):
         return head
@@ -594,8 +551,8 @@ def located(root: Path, question: Question, verdict: Verdict) -> Verdict:
     """Return the verdict, at the item's heading when its location is no line of a file in root's work tree."""
     path = PurePosixPath(verdict.path)  # drops `.` parts and doubled slashes, keeps `..`
     file = root / path
-    with suppress(OSError):  # an unreadable file is no location either
-        # a symlink anywhere on the path may point out of the tree; `resolve` keeps no `..`, so a path that has one differs
+    with suppress(OSError):
+        # `resolve` follows symlinks and drops `..`, so a path with either differs from its resolved one
         if (
             not path.is_absolute()
             and ".git" not in path.parts
@@ -611,7 +568,6 @@ def overrides(index: Index) -> tuple[dict[tuple[str, str], Override], list[Findi
     """Return the standing overrides by id and kind, and a `duplicate` for each repeat of an id and kind."""
     standing: dict[tuple[str, str], Override] = {}
     found: list[Finding] = []
-    # an override under a duplicate of its item stands for nothing: only the defining item's overrides count
     defining = [each for each in index.items if index.defined.get(each.id.key) is each]
     for written in (override for each in defining for override in each.overrides):
         key = (str(written.target), written.kind)

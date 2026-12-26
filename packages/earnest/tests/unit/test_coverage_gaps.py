@@ -91,8 +91,9 @@ def test_python_files_that_no_test_loads_are_parsed_and_tests_are_left_out(files
             **dict.fromkeys(left_out, "code = 1\n"),
         }
     )
+    run_by_pytest = ("conftest.py", "a_test.py")
     for path in left_out[1:]:
-        if not path.endswith(("conftest.py", "a_test.py")):  # pytest runs those itself
+        if not path.endswith(run_by_pytest):
             write(repo, path, stop)
     measured = discover(repo)
     assert coverage.gaps(measured) == {"root.py": {1}, "package/inside.py": {1}, "plain/outside.py": {2}}
@@ -116,7 +117,7 @@ def test_code_that_a_test_runs_in_a_folder_that_the_check_leaves_out_gets_no_cre
             **{f"{path}.ts": "export const one = 1;\n" for path in ("shop/a", *left_out)},
         }
     )
-    (repo / "nested/openspec").mkdir()  # an empty folder is not in the copy that the tests run in
+    (repo / "nested/openspec").mkdir()
     index = build_index(Specs(items=(Item(Id("app", "req", 1), "spec.md", 1),)), adapters.scan(repo))
     measured = coverage.discover(repo, index)
     assert measured.failing == ()
@@ -209,7 +210,6 @@ class Box:
             "def test_it():\n    assert largest(0) == 0\n    assert Box().get() == 1\n",
         }
     )
-    # `-p early` loads the file before the measurement begins.
     assert coverage.gaps(discover(repo)) == {"early.py": {1, 3, 11, 19, 20}}
 
 

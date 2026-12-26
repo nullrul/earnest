@@ -281,7 +281,7 @@ def test_a_check_with_a_failing_test_keeps_only_the_saved_rejections(project, ca
     mutant = {**row, "prompt": "p", "before": "a", "after": "b"}
     code = {**row, "question": "q2"}
     held = {
-        equivalent.SLOT: {
+        equivalent.EQUIVALENTS: {
             REQ: {
                 "a" * 32: {**mutant, "result": "not-equivalent"},
                 "c" * 32: {**mutant, "question": "q3", "result": "equivalent"},
@@ -299,7 +299,7 @@ def test_a_check_with_a_failing_test_keeps_only_the_saved_rejections(project, ca
         assert checked(capsys)[0] == 1
     campaign.assert_not_called()
     saved = record(project)["judge"]
-    assert equivalent.SLOT not in saved
+    assert equivalent.EQUIVALENTS not in saved
     assert equivalent.UNMUTABLE not in saved
     assert saved[reporter.REJECTIONS] == {
         "stub:x": {"q1": {**mutant, "result": "not-equivalent"}, "q2": {**code, "result": "not-satisfied"}}

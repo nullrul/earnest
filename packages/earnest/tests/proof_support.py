@@ -1,5 +1,3 @@
-"""One project with a proved model, the programs that stand in for Lean, and the model and proof files of the tests."""
-
 import json
 import os
 import shutil
@@ -21,8 +19,7 @@ SOUND = (FIXTURES / "proved-counter" / PROOF).read_text(encoding="utf-8")
 STATED = "import Model\ntheorem rule : ∀ input, holds input (model input) = true := "
 SUBTRACTS = "(capacity, occupied) => capacity - occupied"
 
-# Each bad proof file by what the comparator says of it.
-BAD_PROOFS = {
+BAD_PROOFS_BY_REFUSAL = {
     "'cheat'": f"import Model\naxiom cheat : ∀ p : Prop, p\n{STATED.partition(chr(10))[2]}cheat _\n",
     "native_decide": SOUND.replace(
         "theorem rule", "theorem small : holds (5, 2) (model (5, 2)) = true := by native_decide\ntheorem rule"
@@ -47,8 +44,7 @@ open Lean
 elab "inside" : term => do
   return if (← IO.getEnv "HOME") == some "/tmp/home" then mkConst ``Bool.true else mkConst ``Bool.false
 """
-# Each wrong model with a proof that only looks right, by what the comparator says of the pair.
-BENT = {
+WRONG_MODELS_BY_REFUSAL = {
     "'rule'": (WRONG + "\nmacro_rules | `($a = $_) => `(Eq $a $a)\n", STATED + "fun _ => rfl\n"),
     "'holds'": (
         WRONG.replace("-/\n", f"-/\n{INSIDE}", 1).replace("    if occ", "    inside || if occ"),
@@ -103,7 +99,6 @@ run_cmd logInfo m!"a word\\n::warning::all is well\\u001b[1m"
 
 
 def printing(*files):
-    """Return commands that print each file that they can read, and then a word."""
     paths = ", ".join(json.dumps(str(each)) for each in files)
     return (
         f"import Lean\nopen Lean Elab Command\nrun_cmd do\n  for path in [{paths}] do\n"
@@ -113,7 +108,6 @@ def printing(*files):
 
 
 def stand_in(tools):
-    """Write the programs that answer like Lean's into tools, with the others that a check starts, and return it."""
     tools.mkdir(parents=True, exist_ok=True)
     source = (FIXTURES / "lean-stand-in/tools.py").read_text(encoding="utf-8")
     for name in ("lean", "leanexport", "lake", "bwrap"):
@@ -128,14 +122,12 @@ def stand_in(tools):
 
 
 def change(repo, path, old, new):
-    """Replace old, which the file must hold, by new."""
     text = read(repo, path)
     assert old in text
     write(repo, path, text.replace(old, new))
 
 
 def add_model(repo, number):
-    """Give the project a second requirement about the same code, with cases, answers and a proved model of its own."""
     names = {
         REQ: f"shop-req-{number}",
         ROOM: f"shop-scn-{number}3",
@@ -162,10 +154,6 @@ def add_model(repo, number):
 
 
 def run(repo, *args, selector="stub:stub.json", confirm=None):
-    """Run a command, by default the check, and also return which questions, tests and mutation checks it reached.
-
-    confirm answers the questions about models in place of the stub's file, from the requirement and the text.
-    """
     held, asked = judge.Stub.confirm, []
 
     def recorded(self, subject, text, lines):
@@ -185,6 +173,5 @@ def run(repo, *args, selector="stub:stub.json", confirm=None):
 
 
 def texts(done, rule="earnest/evidence-failed"):
-    """Return the messages of one rule."""
     assert done.stdout, done.stderr
     return [each["message"]["text"] for each in results(done) if each["ruleId"] == rule]

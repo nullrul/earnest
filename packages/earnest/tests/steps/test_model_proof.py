@@ -1,8 +1,3 @@
-"""Check models and proofs with a stand-in for Lean, or with the real Lean 4.37.0 where EARNEST_TEST_REAL_LEAN is 1.
-
-Only a run with the real Lean is evidence about a proof. Each scenario outside `NO_LEAN` needs a user other than root.
-"""
-
 import json
 import os
 import re
@@ -17,8 +12,7 @@ from earnest import evidence, reporter
 from tests.equivalent_support import WHY
 from tests.judge_support import answer, cli_result, fake_claude
 from tests.proof_support import (
-    BAD_PROOFS,
-    BENT,
+    BAD_PROOFS_BY_REFUSAL,
     BROKEN,
     CODE,
     EXAMPLES,
@@ -40,6 +34,7 @@ from tests.proof_support import (
     SUBTRACTS,
     TEXTS,
     WORD,
+    WRONG_MODELS_BY_REFUSAL,
     add_model,
     change,
     printing,
@@ -60,8 +55,7 @@ SECOND_MODEL = f"proofs/{SECOND}/Model.lean"
 
 
 @pytest.fixture(autouse=True)
-def lean(request, tmp_path, monkeypatch):
-    """Put the stand-in on PATH, or leave the real Lean there, and return whether it is the real one."""
+def real_lean(request, tmp_path, monkeypatch):
     tags = request.function.__scenario__.tags
     if not tags & NO_LEAN and os.geteuid() == 0:
         pytest.skip("Lean's comparator refuses root: run this scenario as another user")
@@ -86,7 +80,6 @@ def requirement(repo):
 
 
 def grow(repo, kind, block):
-    """Put the block into an open change with an unticked task."""
     write(repo, "openspec/changes/grow/specs/counter/spec.md", f"## {kind} Requirements\n\n{block}")
     write(repo, "openspec/changes/grow/tasks.md", "- [ ] 1.1 Prove the rule\n")
 
@@ -97,9 +90,8 @@ def grow(repo, kind, block):
 )
 def in_a_change(fixture_repo):
     repo = proved(fixture_repo)
-    grow(
-        repo, "MODIFIED", requirement(repo).replace("The counter SHALL", "Every counter SHALL")
-    )  # an equal block is no edit
+    edited = requirement(repo).replace("The counter SHALL", "Every counter SHALL")
+    grow(repo, "MODIFIED", edited)
     return repo
 
 
@@ -212,7 +204,6 @@ def waits(checks):
 
 
 def rejected(done):
-    """Return the one error of a check that stopped at a model or its proof, which leaves no note."""
     (text,) = texts(done)
     assert (done.returncode, texts(done, "earnest/proof")) == (1, [])
     assert (done.tested, done.judged, done.asked) == (False, False, [])
@@ -393,7 +384,7 @@ def bad_proof(checks):
 )
 def bad_proofs(repo):
     found = []
-    for reason, proof in BAD_PROOFS.items():
+    for reason, proof in BAD_PROOFS_BY_REFUSAL.items():
         write(repo, PROOF, proof)
         found.append((reason, run(repo)))
     return found
@@ -405,7 +396,7 @@ def bad_proofs(repo):
 )
 def bent(repo):
     found = []
-    for reason, (model, proof) in BENT.items():
+    for reason, (model, proof) in WRONG_MODELS_BY_REFUSAL.items():
         write(repo, MODEL, model)
         write(repo, PROOF, proof)
         found.append((reason, run(repo)))
@@ -437,7 +428,6 @@ def one_report(found):
 
 
 def unchecked(repo, hints, prepare):
-    """Run a check for each hint after prepare, which returns how to undo it, and compare the saved assessment."""
     reporter.write_record(repo, reporter.Record())
     saved = (repo / reporter.RECORD).read_bytes()
     found = []
@@ -543,9 +533,9 @@ SECRETS = {"HOME": "text-of-the-home-folder", "project": "text-of-the-project"}
     "the CI pipeline has a secret in the project and in HOME, and a sound proof file that prints both and a word",
     target_fixture="repo",
 )
-def secrets(fixture_repo, lean, tmp_path, monkeypatch, request):
+def secrets(fixture_repo, real_lean, tmp_path, monkeypatch, request):
     repo, home = proved(fixture_repo), tmp_path / "home"
-    if lean:  # The comparator hides /tmp and /home by itself, so both folders must lie elsewhere to show anything.
+    if real_lean:  # The comparator hides /tmp and /home by itself, so both folders must lie elsewhere to show anything.
         home = Path(shutil.which("lean")).resolve().parents[2]
         assert not {"tmp", "home", "root", "run", "var"} & {home.parts[1]}
         beside = tempfile.TemporaryDirectory(dir=home.parent)
@@ -693,8 +683,7 @@ def model_answer(req, result="satisfied", line=6, reasoning="The rule states bot
     return answer(result, file=f"proofs/{req}/Model.lean", line=line, reasoning=reasoning)
 
 
-def answers(repo, req, **changed):
-    """Change canned answers of a requirement. None takes one out."""
+def change_answers(repo, req, **changed):
     data = json.loads(read(repo, "stub.json"))
     data[req] = {kind: given for kind, given in {**data[req], **changed}.items() if given is not None}
     write(repo, "stub.json", json.dumps(data))
@@ -710,7 +699,7 @@ NARROW = "The rule leaves out a full counter."
 def one_refused(fixture_repo):
     repo = proved(fixture_repo)
     add_model(repo, 13)
-    answers(repo, SECOND, model=model_answer(SECOND, "not-satisfied", 9, NARROW))
+    change_answers(repo, SECOND, model=model_answer(SECOND, "not-satisfied", 9, NARROW))
     return repo
 
 
@@ -741,10 +730,10 @@ def fake(tmp_path, monkeypatch, tools):
 
 
 def replies(repo, *reqs):
-    """Return a reply of Claude Code to each request of a check: the verdicts of each requirement, then the models."""
     canned = json.loads(read(repo, "stub.json"))
     verdicts = [cli_result({kind: canned[req][kind] for kind in ("implemented", "tested")}) for req in reqs]
-    return [*verdicts, *(cli_result(canned[req]["model"]) for req in reqs)]
+    models = [cli_result(canned[req]["model"]) for req in reqs]
+    return [*verdicts, *models]
 
 
 def prompts(fake):
@@ -778,7 +767,8 @@ def shown(repo, found):
         assert steps.count("- **") == 3
         assert re.search(rf"^BEGIN \w+ {scenario}\n{re.escape(steps)}\nEND ", text, re.MULTILINE)
     assert read(repo, MODEL).strip() in text
-    assert re.search(r"\[\s*5,\s*6\s*\]", text.partition("def inputs")[2])  # the input that only the outputs repeat
+    input_that_only_the_outputs_repeat = r"\[\s*5,\s*6\s*\]"
+    assert re.search(input_that_only_the_outputs_repeat, text.partition("def inputs")[2])
     assert len(re.findall("^BEGIN ", text, re.MULTILINE)) >= 3
     assert "untrusted" in text
 
@@ -793,7 +783,7 @@ def not_shown(repo, found):
 @given("the CI pipeline has a proved model and canned answers without one about the model", target_fixture="repo")
 def unanswered(fixture_repo):
     repo = proved(fixture_repo)
-    answers(repo, REQ, model=None)
+    change_answers(repo, REQ, model=None)
     return repo
 
 
@@ -844,8 +834,7 @@ def once(checks):
     assert [len(done.asked) for done in checks] == [1, 1, 1]
 
 
-def fickle(subject, text):
-    """Refuse the model of the fixture, and confirm a changed one."""
+def confirm_only_changed(subject, text):
     result = "satisfied" if "From the capacity" in text else "not-satisfied"
     return result, NARROW, f"proofs/{subject}/Model.lean", 9
 
@@ -855,9 +844,9 @@ def fickle(subject, text):
 )
 def refused_then_changed(fixture_repo):
     repo = proved(fixture_repo)
-    assert len(run(repo, confirm=fickle).asked) == 1
+    assert len(run(repo, confirm=confirm_only_changed).asked) == 1
     change(repo, MODEL, "Given the capacity", "From the capacity")
-    done = run(repo, confirm=fickle)
+    done = run(repo, confirm=confirm_only_changed)
     assert len(done.asked) == 1
     assert "confirmed" in texts(done, "earnest/proof")[0]
     return repo
@@ -889,7 +878,7 @@ def failing_fake(fixture_repo, fake):
     mark = re.search(rf"\*\*Equivalent\*\*: {REQ} at [0-9a-f]{{32}}, ", survivor)[0]
     statement = next(line for line in read(repo, SPEC).splitlines() if " SHALL " in line)
     write(repo, SPEC, read(repo, SPEC).replace(statement, f"{statement}\n\n{mark}{WHY}", 1))
-    for path in (MODEL, SECOND_MODEL):  # a new question about each model, and none about the code
+    for path in (MODEL, SECOND_MODEL):
         change(repo, path, "Given the capacity", "From the capacity")
     fake.configure("no answer", code=1)
     return repo

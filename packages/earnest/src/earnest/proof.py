@@ -1,5 +1,3 @@
-"""Check the proved rules about Lean models of requirements: the proof folders, the models' answers and the proofs."""
-
 import json
 import os
 import re
@@ -23,7 +21,7 @@ from earnest.structural import _at
 VERSION = "4.37.0"
 _RELEASE = f"Lean (version {VERSION},"
 MODEL, PROOF = "Model.lean", "Proof.lean"
-_SUMMARY = re.compile(r"\s*/-(?![-!])((?:(?!/-|-/).)*)-/", re.DOTALL)  # not `/--` or `/-!`, nor one with another inside
+_PLAIN_COMMENT_AT_START = re.compile(r"\s*/-(?![-!])((?:(?!/-|-/).)*)-/", re.DOTALL)
 _EXPORTED = (
     "rule propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd"
     " Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat"
@@ -43,9 +41,9 @@ _PROJECT = {
     "comparator.json": json.dumps(_CONFIG),
 }
 _STEPS = ("resolve_dependencies", "build_solution", "export_solution", "compare_statements", "check_axioms")
-_SKIPPED = ("build_challenge", "export_challenge")  # the rule comes from the export
-_HIDDEN = ("/home", "/root", "/run", "/tmp", "/var")  # noqa: S108 - hidden from a model
-_LARGEST = 2**28  # bytes of a compiled model
+_SKIPPED = ("build_challenge", "export_challenge")
+_HIDDEN = ("/home", "/root", "/run", "/tmp", "/var")  # noqa: S108
+_MAX_BYTES = 2**28
 _KERNELS = ("Lean default", "Lean paranoid", "lean4lean", "nanoda", "con-ron", "con-leche")
 
 
@@ -72,7 +70,7 @@ class _Lean(NamedTuple):
     covers: list[str]
 
 
-class _Rejected(Exception):  # noqa: N818 - a verdict and no fault of the check
+class _Rejected(Exception):  # noqa: N818
     pass
 
 
@@ -89,7 +87,7 @@ def _text(folder: Path) -> str:
 
 
 def _summary(text: str) -> str:
-    found = _SUMMARY.match(text)
+    found = _PLAIN_COMMENT_AT_START.match(text)
     return " ".join(found[1].split()) if found else ""
 
 
@@ -104,7 +102,7 @@ def folder_findings(root: Path, found: Specs, index: Index) -> list[Finding]:
     """Report each incomplete proof folder in scope, and each folder that names no requirement of main or a change."""
     try:
         top = (Path(test_folder(root)) / "proofs").as_posix()
-    except EvidenceError:  # lint goes on with a wrong `earnest.toml`, and `earnest check` refuses it
+    except EvidenceError:
         return []
     findings = [
         _at(item, "earnest/gap", f" has an incomplete proof folder {folder}: add {missing}")
@@ -237,7 +235,7 @@ def _own_file(path: Path) -> bytes | None:
     try:
         with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
             found = os.fstat(file.fileno())
-            return file.read(_LARGEST) if stat.S_ISREG(found.st_mode) and found.st_size <= _LARGEST else None
+            return file.read(_MAX_BYTES) if stat.S_ISREG(found.st_mode) and found.st_size <= _MAX_BYTES else None
     except OSError:
         return None
 
@@ -245,7 +243,6 @@ def _own_file(path: Path) -> bytes | None:
 def _boxed(
     lean: _Lean, library: Path, command: list[str], files: Mapping[str, bytes], keep: str = ""
 ) -> CompletedProcess[bytes] | None:
-    """Run a program of Lean where it can write only a throwaway folder, and copy the file to keep into the library."""
     with PrivateFolder("proof-") as private:
         box = Path(private).resolve()
         for name, data in files.items():
@@ -269,12 +266,11 @@ def _boxed(
 
 
 def _answers(lean: _Lean, model: bytes, library: Path, item: Item) -> dict[str, Any]:
-    """Return what `rule.lean` printed, and leave the exported rule in `library`."""
     built = _boxed(lean, library, ["lean", "-o", "Model.olean", MODEL], {MODEL: model}, "Model.olean")
     if not (library / "Model.olean").exists():
         if built and not built.returncode:
             raise _Rejected(
-                MODEL, f"its model left no compiled model as a regular file of at most {_LARGEST >> 20} MiB"
+                MODEL, f"its model left no compiled model as a regular file of at most {_MAX_BYTES >> 20} MiB"
             )
         raise _Rejected(MODEL, f"its model does not compile: {_said(built)}")
     rule = {"rule.lean": Path(__file__).with_name("rule.lean").read_bytes()}
@@ -295,8 +291,7 @@ def _answers(lean: _Lean, model: bytes, library: Path, item: Item) -> dict[str, 
 
 
 def _wrapper(lean: _Lean) -> str:
-    """Return a `bwrap` that also covers the project and `HOME`."""
-    # Right behind the comparator's first mount, of the whole system: its later mounts still lie on top
+    # bwrap mounts in argument order, so the comparator's mounts after `--ro-bind / /` still lie on top of these
     covers = " ".join(f"--tmpfs {shlex.quote(cover)}" for cover in lean.covers)
     return (
         '#!/bin/sh\nif [ "$1 $2 $3" != "--ro-bind / /" ]; then\n'
@@ -318,25 +313,24 @@ def _compare(lean: _Lean, files: Mapping[str, bytes], library: Path, project: Pa
 
 
 def _rejection(done: CompletedProcess[bytes] | None) -> str:
-    """Return why the comparator rejected the proof, or "" if it accepted it. Only a whole report says either."""
     try:
         data = json.loads(done.stdout if done else b"")
         report, kernels = data["report"], data["report"]["kernel_reports"]
         steps = {name: report[name] for name in _STEPS} | {name: kernels[name] for name in _KERNELS}
         failed = [name for name, step in steps.items() if step["judgement"] != "success"]
-        known = (
+        whole_report = (
             report.keys() == {*_STEPS, *_SKIPPED, "config", "kernel_reports"}
             and kernels.keys() == set(_KERNELS)
             and report["config"] == {**_CONFIG, "definition_names": None}
             and [data["sandboxed"], *(report[name]["judgement"] for name in _SKIPPED)] == [True, "skipped", "skipped"]
         )
-        verdict = known and done and (done.returncode, data["judgement"])
+        verdict = whole_report and done and (done.returncode, data["judgement"])
         if verdict == (0, "accepted") and not failed:
             return ""
         if verdict == (1, "failure") and steps[failed[0]]["judgement"] == "failure":
             output = "\n".join(text for part in steps[failed[0]]["output"].values() for text in part.values())
             said = _quoted(output)
-            # only the first step has the network, so a system can also refuse the sandbox of a later one
+            # only the comparator's first step has the network, so a system can refuse the sandbox of a later one
             if failed[0] != _STEPS[0] and not said.startswith("bwrap: "):
                 return f"Lean's comparator rejected the proof at the step `{failed[0]}`: {said}"
             raise _blocked(said)

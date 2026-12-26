@@ -260,7 +260,7 @@ def test_missing_record_is_empty_with_the_slot_defaults(tmp_path):
     record = reporter.read_record(tmp_path)
     assert record == Record()
     assert (record.version, record.judge, record.evidence) == (4, {"requirements": {}}, {})
-    assert not (tmp_path / ".earnest").exists()  # reading writes nothing
+    assert not (tmp_path / ".earnest").exists()
 
 
 def test_a_record_that_is_not_utf8_keeps_its_bytes_out_of_the_error(tmp_path):
@@ -274,6 +274,7 @@ def test_a_record_that_is_not_utf8_keeps_its_bytes_out_of_the_error(tmp_path):
 def test_corrupt_record_raises_and_names_the_file(tmp_path):
     (tmp_path / ".earnest").mkdir()
     slots = '"judge": {"requirements": {}}, "evidence": {}'
+    deeper_than_json_can_parse = "[" * 100_000
     for text in (
         "{not json",
         "[]",
@@ -285,10 +286,10 @@ def test_corrupt_record_raises_and_names_the_file(tmp_path):
         '{"version": 4}',
         '{"version": 4, "judge": 5, "evidence": {}}',
         '{"version": 4, "judge": {"requirements": {}}}',
-        f'{{"version": 3, {slots}, "x": 1.5}}',  # a float or NaN would crash the next write
+        f'{{"version": 3, {slots}, "x": 1.5}}',
         f'{{"version": 3, {slots}, "x": NaN}}',
-        '{"version": 2, "x": 1.5}',  # an older record's extra keys survive its read, so the float counts too
-        "[" * 100_000,  # RecursionError
+        '{"version": 2, "x": 1.5}',
+        deeper_than_json_can_parse,
         "\xff",
     ):
         (tmp_path / ".earnest" / "assessment.json").write_text(text, encoding="utf-8")
@@ -339,10 +340,10 @@ def test_write_leaves_a_new_earnest_directory_with_the_record_alone(tmp_path):
 def test_write_keeps_an_existing_gitignore_as_it_is(tmp_path):
     (tmp_path / ".earnest").mkdir()
     marker = tmp_path / ".earnest" / ".gitignore"
-    marker.write_text("*\n", encoding="utf-8")  # what an earlier release wrote
+    marker.write_text("*\n", encoding="utf-8")
     reporter.write_record(tmp_path, Record())
     assert marker.read_text(encoding="utf-8") == "*\n"
-    marker.write_text("custom\n", encoding="utf-8")  # a repository's own choice
+    marker.write_text("custom\n", encoding="utf-8")
     reporter.write_record(tmp_path, Record())
     assert marker.read_text(encoding="utf-8") == "custom\n"
     assert sorted(path.name for path in (tmp_path / ".earnest").iterdir()) == [".gitignore", "assessment.json"]
@@ -479,7 +480,6 @@ def test_a_version_1_record_is_read_without_its_removed_parts_and_slots_and_writ
 
 @pytest.fixture
 def version_3(tmp_path):
-    # Seed the old wire format directly, independent of the current writer.
     path = tmp_path / ".earnest" / "assessment.json"
     path.parent.mkdir()
     data = {
@@ -548,7 +548,6 @@ def test_reading_version_3_preserves_history_and_only_writing_upgrades_it(tmp_pa
     assert path.read_bytes() == original
     assert record == Record(version=3, judge=old["judge"], evidence=old["evidence"], extra={"future": old["future"]})
 
-    # The judge supplies the verified identity before a completed check saves the assessment.
     record.judge["requirements"]["checkout-req-2"].update(IDENTITY)
     reporter.write_record(tmp_path, record)
     old["version"] = 4

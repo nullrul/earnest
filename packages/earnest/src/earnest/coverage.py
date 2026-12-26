@@ -311,20 +311,19 @@ def _python_sources(
         parsed = _parsed_source(parser, file, name)
         data = reported.get(file)
         sources[name] = parsed if data is None else _measured_source(file, name, data, parsed.lines)
-    sources.update(dict.fromkeys(_scripts(root, copy, reported, result.tests), Source(reason=_NOT_PY)))
+    sources.update(dict.fromkeys(_non_py_scripts_that_ran(root, copy, reported, result.tests), Source(reason=_NOT_PY)))
     return sources
 
 
-def _scripts(
+def _non_py_scripts_that_ran(
     root: Path, copy: Path, reported: Mapping[Path, pytest_runner.FileCoverage], tests: set[str]
 ) -> Iterator[str]:
-    """Return the files without a `.py` suffix whose own Python lines ran."""
     for file, data in reported.items():
         if file.suffix == ".py" or not data.executed or not file.is_relative_to(copy):
             continue
         path = file.relative_to(copy)
-        # with the suffix, only the place of the file decides
-        if not _is_production(path.with_suffix(".py"), tests) or not adapters.in_scanned_folder(root, path):
+        py_in_same_place = path.with_suffix(".py")
+        if not _is_production(py_in_same_place, tests) or not adapters.in_scanned_folder(root, path):
             continue
         try:
             lines = set(_all_lines(_compiled(file.read_bytes(), path.as_posix())))

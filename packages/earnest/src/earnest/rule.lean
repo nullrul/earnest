@@ -1,8 +1,7 @@
 import Lean
 open Lean
 
-/-! The model is loaded without its syntax or code, so neither can bend the rule or an answer.
-This uses internals of Lean 4.37.0. -/
+/-! Uses internals of Lean 4.37.0. With `loadExts := false`, a model brings no syntax or code of its own. -/
 
 inductive Ty where
   | nat | int | bool | str | list (a : Ty) | opt (a : Ty) | prod (a b : Ty)
@@ -115,7 +114,6 @@ def eq (type a b : Expr) : Expr := mkApp3 (mkConst ``Eq [1]) type a b
 def theorem' (env : Environment) (name : Name) (type value : Expr) : R Environment :=
   (env.addDeclCore 0 512 (.thmDecl { name, levelParams := [], type, value }) none).mapError why
 
-/-- Compute a call, and have the kernel accept the value as a theorem, so that a mistake in reading it cannot pass. -/
 def compute (env : Environment) (type : Ty) (call : Expr) : R Val := do
   let value ← valOf env type call
   let same := mkApp2 (mkConst ``Eq.refl [1]) type.expr (quote type value)
@@ -143,7 +141,7 @@ def check (env : Environment) : R (Environment × Json) := do
   let .forallE _ input _ _ := (← definition env `holds).type | throw "`holds` is no function"
   let (α, β) := (← tyOf env a, ← tyOf env b)
   let holds (i o : Expr) := mkApp2 (mkConst `holds) i o
-  -- Built over the full names. `sorry` stands for the proof that the comparator looks for.
+  -- The comparator looks for the proof of a theorem that the challenge states with `sorry`.
   let body := eq (mkConst ``Bool) (holds (.bvar 0) (mkApp (mkConst `model) (.bvar 0))) (mkConst ``Bool.true)
   let rule : Expr := .forallE `input input body .default
   let sorried := mkApp2 (mkConst ``sorryAx [0]) rule (mkConst ``Bool.false)
