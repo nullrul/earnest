@@ -176,6 +176,13 @@ operations:
         Before starting a build change, check that every change on its proposal's "Depends on" line is archived, as
         a folder named `YYYY-MM-DD-<change>` under openspec/changes/archive/. If one is missing, stop and tell the
         user which.
+      - &earnest >-
+        For a change with spec deltas, tag each required unit test with its requirement ID in a comment above it,
+        for example `# [utest->earnest-req-12]`. From the project root, replace `<name>` with the change folder name
+        and run `earnest lint --change <name>`. Explicitly set `EARNEST_JUDGE` before running
+        `earnest check --change <name>`. Use `stub:<path>` with offline verdicts for automated checks.
+        Use `claude-code:<full-id>` only with explicit permission for a live subscription call.
+        Fix findings, resolve pending links and rerun both commands with all tasks ticked before archiving.
       - >-
         Definition of done for a build change. All seven points hold at once:
         (1) the exit criterion: this change's BDD scenarios have all been run and are green, the exit scenario
@@ -219,6 +226,7 @@ operations:
         text of its tagged region, and the region starts at its tag line, so a changed tag changes the fingerprint.
   archive:
     guidance:
+      - *earnest
       - >-
         Build change: before archiving, confirm each point of the definition of done in openspec/config.yaml
         (operations.apply.guidance) against evidence, and run the exit scenario again. If a point is unmet, name it,
