@@ -181,10 +181,10 @@ the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionf
 
 The check allows the hooks of session start and collection, such as `pytest_configure`, `pytest_collection_modifyitems`
 and `pytest_generate_tests`. They cannot detect a mutation by ending the run. Pytest must report a failed setup, call
-or teardown for a linked test. If a mutation run exits 1 with no such report, Earnest exits 2 and names the mutant. That
-happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets `session.shouldfail`, when a
-`config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
-`os._exit(1)`. Check that code in a fixture or a test instead.
+or teardown for a linked test. If a run of one requirement's tests exits 1 with no such report, Earnest exits 2 and names
+the mutant. This can happen when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets
+`session.shouldfail`, when a `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation,
+or when the tested code calls `os._exit(1)`. Check that code in a fixture or a test instead.
 
 This can also happen if a warning becomes an error after the last test or if the thread method of `pytest-timeout`
 ends the process with exit 1 before pytest reports a failed test phase. Check your warning and timeout settings.
