@@ -111,8 +111,8 @@ _INCOMPLETE: dict[int | None, str] = {
     2: "interrupted",
     3: "pytest internal error",
     37: "caught by type check",
-    _NO_FAILURE: "stopped with exit 1 although no test reported a failure (a pytest hook, `conftest.py`, the collection or"
-    " an exit of the process ended it: check this code in a test or a fixture instead)",
+    _NO_FAILURE: "stopped with exit 1 although no test reported a failure (check pytest hooks, `conftest.py`, collection,"
+    " warnings treated as errors after the last test or a process exit such as a `pytest-timeout` thread timeout)",
     **dict.fromkeys((36, 24, -24, 152, 255), "timeout"),
     None: "not checked",
 }
