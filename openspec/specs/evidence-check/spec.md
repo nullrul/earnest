@@ -371,16 +371,9 @@ code.
 line. An inherited test counts where its class or its code is. If its file does not show where a test starts, the error
 SHALL be at the file's first tag. Each collected parameter of a bound test SHALL be required.
 
-**Reason**: pytest collects more forms than Earnest binds, such as a test below `if` or in a nested class, a method of a
-`unittest.TestCase` of any name, an assigned function, or what `python_functions` names. Such a test could be skipped
-while its requirement counts as judged. The rule asks pytest what it collected, so it holds for a form that nobody
-listed. A BDD case that ran and matched a linked scenario by its ID is required by that ID instead.
+**Reason**: pytest collects more forms than Earnest binds, such as a test below `if` or in a nested class, a method of a `unittest.TestCase` of any name, an assigned function, or what `python_functions` names. Such a test could be skipped while its requirement counts as judged. The rule asks pytest what it collected, so it holds for a form that nobody listed. A BDD case that ran and matched a linked scenario by its ID is required by that ID instead.
 
-**Limit**: `earnest lint` runs no pytest, so it cannot tell which other forms are tests, and says nothing of them. A test
-that pytest does not collect at all, such as one that an `if` leaves out, is not reported. A method that a class in
-another file inherits is placed by its code. So the tag above the base class does not see a method there that a decorator
-without `functools.wraps` replaces, or that the base class takes from an import. Nor does a tag see an item without a
-line, such as a linter's for a whole file.
+**Limit**: `earnest lint` runs no pytest, so it cannot tell which other forms are tests, and says nothing of them. A test that pytest does not collect at all, such as one that an `if` leaves out, is not reported. A method that a class in another file inherits is placed by its code. So the tag above the base class does not see a method there that a decorator without `functools.wraps` replaces, or that the base class takes from an import. Nor does a tag see an item without a line, such as a linter's for a whole file.
 
 #### Scenario: A skipped TestCase below a tag stops the check
 
@@ -789,10 +782,10 @@ this rule.
 
 `earnest-req-72`
 
-`earnest check` SHALL count a mutation as detected only if a linked test reports a failed setup, call or teardown in a
+`earnest check` SHALL count a detection only if a linked test reports failed setup, call or teardown in a
 run whose tests pass on unchanged Python code, in the same order, right before their first and after their last
 mutation, with nothing between. For a requirement's tests, a failed pass SHALL exit 2 naming the test, and exit 1
-without a failed test SHALL exit 2 naming the mutant and line. A test found by search SHALL count nothing when its pass
+with no failed test SHALL exit 2 naming the mutant and line. A test found by search SHALL count nothing if its pass
 fails. No setting SHALL change it.
 
 **Chosen behaviour**: both are incomplete runs, not survivors, because nothing shows what the tests say about a mutation.
@@ -1009,9 +1002,9 @@ raise a warning, and under `filterwarnings = error` the run then ends with exit 
 `earnest-req-127`
 
 `earnest check` SHALL count a mutant in a requirement's measured code as detected when a linked test of any requirement
-detects it. A linked test is a tagged test or a matched BDD case. No other test SHALL count. A mutant that every linked
-test misses SHALL be an error for each requirement that measures it. Only a run of tests of one requirement SHALL count a
-detection. One run of all linked tests that reach a mutant MAY come first, to pick the test to run alone, or to show that
+detects it. A linked test is a tagged test or a matched BDD case. No other test SHALL count. A mutant all linked
+tests miss SHALL be an error for each requirement measuring it. Only a run of tests of one requirement SHALL count a
+detection. One run of all linked tests reaching a mutant MAY come first to pick the test to run alone or show
 the mutant survives.
 
 **Decision**: the repo maintainer chose this rule, so that code which many requirements run needs one exact test, not one for each requirement.

@@ -231,7 +231,7 @@ def linked_tests_and_bindings(
     folder = evidence.test_folder(root)
     files = [
         name
-        for name in evidence._project_paths(root)
+        for name in evidence._project_paths(root, scope="main")
         if (path := PurePosixPath(name)).match("test_*.py")
         and path.is_relative_to(folder)
         and "fixtures" not in path.parts

@@ -9,6 +9,22 @@ make install  # install all dependencies
 make          # full build: install + build + lint + test
 ```
 
+### Use Earnest in another OpenSpec project
+
+Run `make package` in this checkout. From the other project's root, activate its Python 3.12+ test environment
+and install the wheel from `packages/earnest/dist/` alongside pytest-bdd. Use the actual path to the wheel.
+
+```bash
+uv pip install /path/to/earnest-0.1.0-py3-none-any.whl 'pytest-bdd==8.1.0'
+earnest --help
+```
+
+In the project's `openspec/config.yaml`, keep existing rules and create any missing guidance lists.
+Put `apply` before `archive` so YAML sees the anchor first. Append the `&earnest` entry from
+[this config](openspec/config.yaml) to `operations.apply.guidance` and `- *earnest` to `operations.archive.guidance`.
+OpenSpec 2.2.0 shows these instructions to agents. It runs no Earnest command on its own.
+Try the [offline preview](#preview-one-open-change) with your change name and verdicts.
+
 ## Usage
 
 Run Earnest from the project root containing `openspec/`. In this checkout, use the commands below with
