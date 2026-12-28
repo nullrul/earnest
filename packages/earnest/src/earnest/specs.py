@@ -43,8 +43,10 @@ _REQUIREMENT = re.compile(r"###\s*Requirement:\s*(\S.*)", re.IGNORECASE)
 _SCENARIO = re.compile(r"Scenario:\s*\S.*", re.IGNORECASE)
 _REQUIREMENT_PREFIX = re.compile(r"^Requirement:\s*", re.IGNORECASE)
 _SCENARIO_PREFIX = re.compile(r"^Scenario:\s*", re.IGNORECASE)
-_RENAME = re.compile(r"\s*[-*+]?\s*(FROM|TO):\s*`?###\s*Requirement:\s*(.+?)`?\s*")
+_RENAME = re.compile(r"\s*(?:[-*+]\s*)?(FROM|TO):\s*`?###\s*Requirement:\s*(.+?)`?\s*")
 _REMOVAL = re.compile(r"\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*")
+_RENAME_LIKE = re.compile(r"\s*(?:[-*+]\s*)?(?i:from|to)\b")
+_REMOVAL_LIKE = re.compile(r"\s*(?:[-*+]\s*)?`?###\s")
 _LIST_ITEM = re.compile(r"^( *)(?:[-*+]|\d+[.)]) +")
 _UNCHECKED = re.compile(r"\[ \](?:\s|$)")
 _CODE_INDENT = 4
@@ -573,15 +575,33 @@ def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
     }
 
 
-def _ambiguous_fence(file: _File, openings: set[int], *, delta: bool) -> None:
+def _fenced_entries(file: _File, first: int, *, delta: bool) -> list[Line]:
+    """Include malformed entries only where the reader would flag them outside a fence."""
+    heads = {h.number: h for h in _heads(file, delta=delta) if h.level <= _SCENARIO_LEVEL}
+    edits = {"removed requirements": _REMOVAL_LIKE, "renamed requirements": _RENAME_LIKE} if delta else {}
+    edit = None
+    in_requirement = False
+    entries = []
+    for line in file.lines:
+        if head := heads.get(line.number):
+            if head.level == _SECTION_LEVEL:
+                edit = edits.get(head.title.lower())
+            in_requirement = head.level == _REQUIREMENT_LEVEL and bool(_REQUIREMENT_PREFIX.match(head.title))
+        if (
+            line.number > first
+            and line.number in file.fenced
+            and (
+                _REPORT_IF_FENCED.match(line.text)
+                or (in_requirement and _DECORATED_KEY.match(line.text))
+                or (edit and edit.match(line.text))
+            )
+        ):
+            entries.append(line)
+    return entries
+
+
+def _ambiguous_fence(file: _File, openings: set[int], candidates: Sequence[Line], *, delta: bool) -> None:
     """Keep OpenSpec's mask, but report a heading or edit it hides outside a Markdown example."""
-    candidates = [
-        line
-        for line in file.lines[min(openings) :]
-        if line.number in file.fenced and _REPORT_IF_FENCED.match(line.text)
-    ]
-    if not candidates:
-        return
     start = _frontmatter(file.lines) if delta else 0
     literal = _literal_lines(file.lines[start:])
     hidden = next((line for line in candidates if line.number not in literal), None)
@@ -736,11 +756,12 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
         rule: Rule
         rule, fix = ("open-fence", _FENCE_FIX) if _FENCE.fullmatch(text) else ("list-fence", _LIST_FENCE_FIX)
         file.problem(rule, error_fence, text.strip(), fix)
-    elif hidden := next((n for n in doubted if n.number in fenced and _REPORT_IF_FENCED.match(n.text)), None):
-        fix = _LOOSE_FENCE_FIX.format(doubt_from)
-        file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
-    elif openings:
-        _ambiguous_fence(file, openings, delta=delta)
+    elif openings and (candidates := _fenced_entries(file, min(openings), delta=delta)):
+        if hidden := next((n for n in candidates if n.number >= doubt_from), None):
+            fix = _LOOSE_FENCE_FIX.format(doubt_from)
+            file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
+        else:
+            _ambiguous_fence(file, openings, candidates, delta=delta)
     return file
 
 
@@ -853,7 +874,7 @@ def _removals(file: _File, lines: Sequence[Line]) -> list[Edit]:
     for line in lines:
         if match := _REQUIREMENT.fullmatch(line.text) or _REMOVAL.fullmatch(line.text):
             edits.append(Edit("remove", _trim(match[1]), file.path, line.number))
-        elif re.match(r"\s*(?:[-*+]\s*)?`?###\s", line.text):
+        elif _REMOVAL_LIKE.match(line.text):
             fix = "remove a requirement by its `### Requirement: <name>` heading"
             file.delta(line.number, line.text.strip(), fix)
     return edits
@@ -866,7 +887,7 @@ def _renames(file: _File, lines: Sequence[Line]) -> list[Edit]:
     for line in lines:
         match = _RENAME.fullmatch(line.text)
         if not match:
-            if re.match(r"\s*[-*+]?\s*(?i:from|to)\b", line.text):
+            if _RENAME_LIKE.match(line.text):
                 file.delta(line.number, line.text.strip(), fix)
             continue
         name = _trim(match[2])

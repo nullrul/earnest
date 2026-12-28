@@ -380,6 +380,26 @@ def test_each_line_that_the_reader_would_act_on_is_a_finding_in_a_loose_fence(tm
 
 
 # [utest->earnest-req-126]
+def test_a_loose_fence_cannot_hide_a_malformed_needs_line_in_a_requirement(tmp_path):
+    hidden = "- Needs: itest"
+    statement = f"{SHALL}\n\n- a\n  ```\n{hidden}\n  ```"
+    found = read(tmp_path, HEAD + requirement(statement=statement))
+    assert problems(found) == [("loose-fence", SPEC, 17, hidden, LOOSE_FIX.format(17))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(("kind", "hidden"), [("REMOVED", "- ### Count 1"), ("RENAMED", "- From: Count 1")])
+def test_a_loose_fence_cannot_hide_a_malformed_edit_in_its_section(tmp_path, kind, hidden):
+    write(tmp_path, MAIN, main(item(1)))
+    edits = section(kind, f"- a\n  ```\n{hidden}\n  ```")
+    write(tmp_path, ORDERS, section("ADDED", item(2)) + edits)
+    found = specs.read(tmp_path, CHANGE)
+    assert problems(found) == [("loose-fence", ORDERS, 21, hidden, LOOSE_FIX.format(21))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
 def test_lint_names_the_line_that_a_loose_fence_hides_and_the_line_to_mend(tmp_path, capsys, monkeypatch):
     loose = "- a\n  ```\n  b\n```\n\n"
     text = HEAD + requirement() + loose + "```\n### Requirement: Stock\n```\n"
