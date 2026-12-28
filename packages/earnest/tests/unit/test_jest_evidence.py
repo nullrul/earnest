@@ -367,6 +367,11 @@ def test_a_test_path_with_the_separator_of_a_case_name_is_checked_and_reused_lik
     assert run.code == 0, run.err
     unit, step = f"{renamed[UNIT]}::3:1", f"{renamed[STEPS]}::2:1[3]"
     assert saved(project)[REQ]["key"]["jest"]["tests"] == [step, unit]
+    planned = cli.plan_check(project)["cases"]
+    (unit_case,) = [case for case in planned if case["node"] == unit]
+    (example,) = [case for case in planned if case["scenario"] == "shop-scn-1"]
+    assert cli.matches_case_node(unit_case, unit)
+    assert cli.matches_case_node(example, step)
     assert invoke(project, capsys, "lint").levels == {REQ: "evidenced", REST: "evidenced"}
 
 
