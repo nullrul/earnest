@@ -420,8 +420,13 @@ def test_a_loose_fence_in_an_ignored_body_does_not_make_a_key_actionable(tmp_pat
 # [utest->earnest-req-126]
 @pytest.mark.parametrize(
     "example",
-    ["  ```\n<!-- Override: sample -->\n  ```", "  ~~~\n<!--\n- Override: x\n-->\n  ~~~"],
-    ids=["inline", "multiline"],
+    [
+        "  ```\n<!-- Override: sample -->\n  ```",
+        "  ~~~\n<!--\n- Override: x\n-->\n  ~~~",
+        "  ~~~\nA note <!--\n**Override** : sample\n-->\n  ~~~",
+        "  ~~~\n<details>\n<!--\n- Override: sample\n-->\n</details>\n\n  ~~~",
+    ],
+    ids=["inline", "multiline", "paragraph", "html-block"],
 )
 def test_a_comment_holding_an_override_stays_ignored_in_a_loose_fence(tmp_path, example):
     statement = f"{SHALL}\n\n- a\n{example}"

@@ -571,23 +571,21 @@ def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
         numbers[row] = line.number
         row += 1 + line.text.removesuffix("\r").count("\r")  # Markdown also ends a line at a lone carriage return
     text = "\n".join(line.text for line in lines)
-    literal = {}
+    literal: dict[int, str] = {}
     for token in MarkdownIt("commonmark").disable("inline").parse(text):
-        if not token.map or token.type not in {"html_block", "fence", "code_block"}:
+        if not token.map:
             continue
-        comment = token.type == "html_block" and token.content.lstrip().startswith("<!--")
-        for i in range(*token.map):
-            if i in numbers:
-                literal[numbers[i]] = "comment" if comment else token.type
+        if token.type in {"html_block", "fence", "code_block"}:
+            literal.update((numbers[i], token.type) for i in range(*token.map) if i in numbers)
+        # Read comments in their own block. An opener inside code cannot hide a decision outside it.
+        if token.type in {"html_block", "inline"} and "<!--" in token.content:
+            blanked = _blank_comments(token.content, html=token.type == "html_block")
+            for i, raw in enumerate(token.content.split("\n")):
+                key = _DECORATED_KEY.match(raw)
+                row = token.map[0] + i
+                if row in numbers and key and key[1].lower() != "needs" and not _DECORATED_KEY.match(blanked[i]):
+                    literal[numbers[row]] = "comment"
     return literal
-
-
-def _commented_decision(line: Line, literal: dict[int, str]) -> bool:
-    # A comment opener in a code block cannot hide a decision outside it.
-    if literal.get(line.number) != "comment":
-        return False
-    key = _DECORATED_KEY.match(line.text)
-    return bool(key and key[1].lower() != "needs")
 
 
 def _fence_subject(line: Line) -> str:
@@ -608,7 +606,7 @@ def _check_fences(file: _File, *, delta: bool) -> None:
     start = _frontmatter(file.lines) if delta else 0
     literal = _literal_lines(file.lines[start:])
     loose = (line for line in candidates if line.number >= file.doubt_from)
-    if hidden := next((line for line in loose if not _commented_decision(line, literal)), None):
+    if hidden := next((line for line in loose if literal.get(line.number) != "comment"), None):
         fix = _LOOSE_FENCE_FIX.format(file.doubt_from)
         file.problem("loose-fence", hidden.number, _fence_subject(hidden), fix)
         return
@@ -616,7 +614,7 @@ def _check_fences(file: _File, *, delta: bool) -> None:
     if hidden is None:
         return
     marker = max(number for number in file.openings if number < hidden.number)
-    if literal.get(marker) in {"html_block", "comment"}:
+    if literal.get(marker) == "html_block":
         fix = f"move the fence marker on line {marker} outside the HTML block or comment"
     elif file.lines[marker - 1].text.lstrip(" \t")[0].isspace():
         fix = f"use only spaces or tabs before the fence marker on line {marker}"
@@ -658,7 +656,12 @@ def _frontmatter(lines: Sequence[Line]) -> int:
 
 def _blanked_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
     text = "\n".join("" if line.number in masked else line.text for line in lines)
-    return _CODE_OR_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m["comment"] else m[0], text).split("\n")
+    return _blank_comments(text)
+
+
+def _blank_comments(text: str, *, html: bool = False) -> list[str]:
+    pattern = _HTML_COMMENT if html else _CODE_OR_COMMENT
+    return pattern.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if html or m["comment"] else m[0], text).split("\n")
 
 
 def _shown_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
