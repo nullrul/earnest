@@ -966,6 +966,7 @@ def test_an_entry_counts_only_under_the_key_of_the_current_work_tree_and_the_ins
         ("@(lambda f: f)", "", "traced"),
         ("@staticmethod  # pragma: no cover", "", "traced"),
         ("@staticmethod", "", "evidenced"),
+        ("@\u017ftaticmethod", "", "traced"),  # Python normalizes the long s, mutmut reads the spelling.
         ("# an ordinary comment", "", "evidenced"),
         ("", "uncovered = 1", "evidenced"),
         ("", 'note = "# pragma: no mutate start"', "evidenced"),

@@ -1064,10 +1064,12 @@ def _without_skipping_decorators(source: str) -> tuple[str, list[tuple[range, st
     for node in ast.walk(tree):  # outer definitions come first
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or not node.decorator_list:
             continue
-        # mutmut 3.8 still changes a function whose only decorator is `staticmethod` or `classmethod`
         only = node.decorator_list[0] if len(node.decorator_list) == 1 else None
-        if isinstance(only, ast.Name) and only.id in ("staticmethod", "classmethod"):
-            continue
+        if isinstance(only, ast.Name):
+            # mutmut 3.8 compares the spelling. The AST normalizes names and counts columns in UTF-8 bytes.
+            spelling = lines[only.lineno - 1].encode("utf-8")[only.col_offset : only.end_col_offset]
+            if spelling in (b"staticmethod", b"classmethod"):
+                continue
         first = node.decorator_list[0].lineno
         while not lines[first - 1].lstrip().startswith("@"):
             first -= 1
