@@ -9,6 +9,8 @@ from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple
 
+from markdown_it import MarkdownIt
+
 from earnest import adapters, changes
 from earnest.changes import Bundle, Edit
 from earnest.index import (
@@ -523,9 +525,10 @@ def _project(tokens: Sequence[str]) -> str | None:
     return common[0][0] if common else None
 
 
-def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int | None, int]:
+def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int | None, int, set[int]]:
     start = _frontmatter(lines) if delta else 0
     fenced = set(range(1, start + 1))
+    openings: set[int] = set()
     opener: re.Match[str] | None = None
     open_since = error_fence = None
     doubt_from = len(lines) + 1
@@ -545,10 +548,53 @@ def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int 
                     error_fence = error_fence or open_since
         elif marker and _opens(marker):
             fenced.add(line.number)
+            openings.add(line.number)
             opener, open_since = marker, line.number
         elif (listed := _LIST_FENCE.fullmatch(text)) and _opens(listed):
             error_fence = error_fence or line.number
-    return frozenset(fenced), error_fence or open_since, doubt_from
+    return frozenset(fenced), error_fence or open_since, doubt_from, openings
+
+
+def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
+    """Map the starts of Git lines to CommonMark's literal blocks, without parsing inline text or rendering."""
+    numbers = {}
+    row = 0
+    for line in lines:
+        numbers[row] = line.number
+        row += 1 + line.text.removesuffix("\r").count("\r")  # Markdown also ends a line at a lone carriage return
+    text = "\n".join(line.text for line in lines)
+    return {
+        numbers[i]: token.type
+        for token in MarkdownIt("commonmark").disable("inline").parse(text)
+        if token.map and token.type in {"html_block", "fence", "code_block"}
+        for i in range(*token.map)
+        if i in numbers
+    }
+
+
+def _ambiguous_fence(file: _File, openings: set[int], *, delta: bool) -> None:
+    """Keep OpenSpec's mask, but report a heading or edit it hides outside a Markdown example."""
+    candidates = [
+        line
+        for line in file.lines[min(openings) :]
+        if line.number in file.fenced and _REPORT_IF_FENCED.match(line.text)
+    ]
+    if not candidates:
+        return
+    start = _frontmatter(file.lines) if delta else 0
+    literal = _literal_lines(file.lines[start:])
+    hidden = next((line for line in candidates if line.number not in literal), None)
+    if hidden is None:
+        return
+    marker = max(number for number in openings if number < hidden.number)
+    if literal.get(marker) == "html_block":
+        fix = f"move the fence marker on line {marker} outside the HTML block or comment"
+    elif file.lines[marker - 1].text.lstrip(" \t")[0].isspace():
+        fix = f"use only spaces or tabs before the fence marker on line {marker}"
+    else:
+        fix = f"start a separate code block on line {marker} with at most three leading spaces"
+    subject = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in hidden.text.strip())
+    file.problem("ambiguous-fence", hidden.number, subject, fix)
 
 
 def _could_end_list_item(line: str, indent: int) -> bool:
@@ -680,7 +726,7 @@ def _unfinished(text: str) -> bool:
 
 def _source(path: str, text: str, project: str | None, *, delta: bool = True) -> _File:
     lines = split_lines(text)
-    fenced, error_fence, doubt_from = _fenced(lines, delta=delta)
+    fenced, error_fence, doubt_from, openings = _fenced(lines, delta=delta)
     doubted = lines[doubt_from - 1 :]
     shown = _shown_lines(lines, fenced.union(line.number for line in doubted))
     file = _File(path, lines, fenced, _blanked_lines(lines, fenced), shown, project)
@@ -692,6 +738,8 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
     elif hidden := next((n for n in doubted if n.number in fenced and _REPORT_IF_FENCED.match(n.text)), None):
         fix = _LOOSE_FENCE_FIX.format(doubt_from)
         file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
+    elif openings:
+        _ambiguous_fence(file, openings, delta=delta)
     return file
 
 
