@@ -448,9 +448,12 @@ def _saved_parts(main: Record) -> tuple[list[tuple[str, Part]], str]:
     if not isinstance(entries, dict) or not entries:
         return [], "there is no main assessment"
     found: list[tuple[str, Part]] = []
-    for owner, entry in sorted(entries.items()):
+    for raw_owner, entry in sorted(entries.items()):
+        owner = judge.escaped(raw_owner)
+        if entry.get("scope", "main") != "main":
+            return [], f"the main assessment holds the wrong scope for `{owner}`"
         parts = entry_parts(entry.get("regions"))
-        if parts is None:
+        if not parts:
             return [], f"the main assessment holds malformed regions of `{owner}`"
         found.extend((owner, part) for part in parts if part.type == "impl")
     return found, ""

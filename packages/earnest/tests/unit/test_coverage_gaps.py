@@ -408,9 +408,19 @@ def test_a_measured_file_without_a_measurement_now_makes_the_comparison_partial(
         (assessment({**WAS, "last": 9}), False, "malformed"),
         (assessment({**WAS, "path": "../a.py"}), False, "malformed"),
         (assessment(WAS, **{"shop-req-2": {}}), False, "malformed regions of `shop-req-2`"),
+        (
+            assessment(WAS, **{"shop-req-2\n\x1b": {"regions": []}}),
+            False,
+            r"malformed regions of `shop-req-2\n\x1b`",
+        ),
+        (
+            assessment(WAS, **{"shop-req-2": {"scope": "change:other", "regions": [WAS]}}),
+            False,
+            "wrong scope for `shop-req-2`",
+        ),
         (assessment(WAS), True, "mandatory evidence"),
     ],
-    ids=["none", "old", "position", "length", "path", "missing", "blocked"],
+    ids=["none", "old", "position", "length", "path", "missing", "empty", "another scope", "blocked"],
 )
 def test_without_a_reliable_assessment_every_gap_is_a_note_with_the_reason(tmp_path, main, blocked, reason):
     found, comparison, messages = compared(tmp_path, main, blocked=blocked)
