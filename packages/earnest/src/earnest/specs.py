@@ -9,6 +9,8 @@ from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple
 
+from markdown_it import MarkdownIt
+
 from earnest import adapters, changes
 from earnest.changes import Bundle, Edit
 from earnest.index import (
@@ -33,8 +35,6 @@ from earnest.reporter import valid_change_name
 
 
 _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
-_BLOCK_TAG = re.compile(r" {0,3}</?[A-Za-z][A-Za-z0-9-]*(?:[ \t][^<>]*)?/?>[ \t]*")
-_BLOCK_COMMENT = re.compile(r" {0,3}<!--")
 # OpenSpec does not see a fence open after a list marker or a task's box, and takes its closing line for an opening one.
 _LIST_FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+(?:\[[ xX]\][ \t]+)?(`{3,}|~{3,})(.*)")
 _HEADING = re.compile(r"(#{1,6})\s+(.+)")
@@ -555,38 +555,46 @@ def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int 
     return frozenset(fenced), error_fence or open_since, doubt_from, openings
 
 
-def _marker_fix(line: Line, in_html: bool) -> str:
-    if in_html:
-        return f"move the fence marker on line {line.number} outside the HTML block or comment"
-    if line.text.lstrip(" \t")[0].isspace():
-        return f"use only spaces or tabs before the fence marker on line {line.number}"
-    return ""
+def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
+    """Map the starts of Git lines to CommonMark's literal blocks, without parsing inline text or rendering."""
+    numbers = {}
+    row = 0
+    for line in lines:
+        numbers[row] = line.number
+        row += 1 + line.text.removesuffix("\r").count("\r")  # Markdown also ends a line at a lone carriage return
+    text = "\n".join(line.text for line in lines)
+    return {
+        numbers[i]: token.type
+        for token in MarkdownIt("commonmark").disable("inline").parse(text)
+        if token.map and token.type in {"html_block", "fence", "code_block"}
+        for i in range(*token.map)
+        if i in numbers
+    }
 
 
-def _ambiguous_fence(file: _File, openings: set[int]) -> None:
-    """Keep OpenSpec's mask. An opening marker inside HTML or after a non-breaking space can hide a spec line."""
-    html = comment = False
-    fix = example = ""
-    for line in file.lines:
-        masked = line.number in file.fenced
-        if line.number in openings:
-            fix = _marker_fix(line, html or comment)
-            example = ""
-        if masked and not fix:
-            continue
-        marker = _FENCE.fullmatch(line.text) if masked and line.number not in openings else None
-        if masked and example:
-            if marker and marker[1].startswith(example) and not marker[2].strip():
-                example = ""
-        elif comment or (not html and _BLOCK_COMMENT.match(line.text)):
-            comment = "-->" not in line.text
-        elif html or _BLOCK_TAG.fullmatch(line.text):
-            html = bool(line.text.strip(" \t"))
-        elif marker and _opens(marker):
-            example = marker[1]
-        elif masked and _REPORT_IF_FENCED.match(line.text):
-            file.problem("ambiguous-fence", line.number, line.text.strip(), fix)
-            return
+def _ambiguous_fence(file: _File, openings: set[int], *, delta: bool) -> None:
+    """Keep OpenSpec's mask, but report a heading or edit it hides outside a Markdown example."""
+    candidates = [
+        line
+        for line in file.lines[min(openings) :]
+        if line.number in file.fenced and _REPORT_IF_FENCED.match(line.text)
+    ]
+    if not candidates:
+        return
+    start = _frontmatter(file.lines) if delta else 0
+    literal = _literal_lines(file.lines[start:])
+    hidden = next((line for line in candidates if line.number not in literal), None)
+    if hidden is None:
+        return
+    marker = max(number for number in openings if number < hidden.number)
+    if literal.get(marker) == "html_block":
+        fix = f"move the fence marker on line {marker} outside the HTML block or comment"
+    elif file.lines[marker - 1].text.lstrip(" \t")[0].isspace():
+        fix = f"use only spaces or tabs before the fence marker on line {marker}"
+    else:
+        fix = f"start a separate code block on line {marker} with at most three leading spaces"
+    subject = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in hidden.text.strip())
+    file.problem("ambiguous-fence", hidden.number, subject, fix)
 
 
 def _could_end_list_item(line: str, indent: int) -> bool:
@@ -731,7 +739,7 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
         fix = _LOOSE_FENCE_FIX.format(doubt_from)
         file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
     elif openings:
-        _ambiguous_fence(file, openings)
+        _ambiguous_fence(file, openings, delta=delta)
     return file
 
 

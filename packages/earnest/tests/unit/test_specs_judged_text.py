@@ -252,14 +252,41 @@ def test_two_fences_on_list_markers_cannot_hide_the_requirement_between_them_in_
     assert problems(read(tmp_path, text)) == [("list-fence", SPEC, 22, "- ```", FENCE_FIX)]
 
 
+DIV_MARKER = "<div>\n```\n</div>\n\n"
+
+
 # [utest->earnest-req-9]
-@pytest.mark.parametrize("block", ["<div>\n```\n</div>\n\n", "<!--\n```\n-->\n\n"], ids=["html", "comment"])
-def test_markers_in_separate_html_blocks_cannot_silently_hide_a_requirement(tmp_path, block):
-    found = read(tmp_path, HEAD + item(1) + block + item(2) + block)
+@pytest.mark.parametrize(
+    ("block", "tilde"),
+    [
+        (DIV_MARKER, ""),
+        ("<!--\n```\n-->\n\n", ""),
+        ("<div>text\n```\n</div>\n\n", ""),
+        ("<details><summary>Example</summary>\n```\n</details>\n\n", ""),
+        ("<pre>\n```\n</pre>\n", ""),
+        (DIV_MARKER, "\u00a0~~~\n"),
+        (DIV_MARKER, "    ~~~\n"),
+    ],
+    ids=["html", "comment", "text", "summary", "pre", "no-break-space", "indented-code"],
+)
+def test_markers_in_separate_html_blocks_cannot_silently_hide_a_requirement(tmp_path, block, tilde):
+    before = HEAD + item(1) + block + tilde
+    found = read(tmp_path, before + item(2) + tilde + block)
     assert found.invalid
     assert [str(i.id) for i in found.items] == ["shop-req-1", "shop-scn-1"]
     fix = "move the fence marker on line 24 outside the HTML block or comment"
-    assert problems(found) == [("ambiguous-fence", SPEC, 27, "### Requirement: Count 2", fix)]
+    first = before.count("\n") + 1
+    assert problems(found) == [("ambiguous-fence", SPEC, first, "### Requirement: Count 2", fix)]
+
+
+# [utest->earnest-req-9]
+def test_lint_escapes_control_characters_in_a_hidden_heading(tmp_path, monkeypatch, capsys):
+    write(tmp_path, SPEC, HEAD + item(1) + DIV_MARKER + item(2, "A\x07B") + DIV_MARKER)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["lint"]) == 1
+    err = capsys.readouterr().err
+    assert r"earnest/open-fence: `### Requirement: A\x07B`" in err
+    assert "\x07" not in err
 
 
 # [utest->earnest-req-39]
@@ -281,10 +308,12 @@ def test_markers_after_a_no_break_space_cannot_silently_hide_a_removal(tmp_path)
     [
         "A <b>label</b>.\n```md\n### Requirement: Example\n```\n",
         "<!--\n```\n### Requirement: Example\n```\n-->\n",
-        "<div>\n```\n</div>\n\n~~~md\n### Requirement: Example\n~~~\n\n<div>\n```\n</div>\n",
+        DIV_MARKER + "~~~md\n### Requirement: Example\n~~~\n\n" + DIV_MARKER,
+        "<pre>\n```\n\n### Requirement: Example\n```\n</pre>\n",
+        "A paragraph.\n<span>\n```\n\n### Requirement: Example\n```\n</span>\n",
         "\u00a0```\nplain text\n\u00a0```\n",
     ],
-    ids=["inline-html", "one-comment", "tilde-fence", "plain-text"],
+    ids=["inline-html", "one-comment", "tilde-fence", "pre", "span", "plain-text"],
 )
 def test_markers_that_hide_no_requirement_leave_the_spec_valid(tmp_path, example):
     found = read(tmp_path, HEAD + example + "\n" + item(1))

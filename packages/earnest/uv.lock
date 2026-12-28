@@ -213,6 +213,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "gherkin-official" },
+    { name = "markdown-it-py" },
     { name = "mutmut" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -232,6 +233,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "gherkin-official", specifier = ">=29,<30" },
+    { name = "markdown-it-py", specifier = ">=4.2,<5" },
     { name = "mutmut", specifier = ">=3.8,<3.9" },
     { name = "pytest", specifier = ">=9,<9.2" },
     { name = "pytest-cov", specifier = ">=7,<8" },
