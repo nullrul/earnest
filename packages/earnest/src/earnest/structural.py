@@ -17,6 +17,7 @@ _PROBLEMS: dict[str, tuple[RuleId, str]] = {
     "open-fence": ("earnest/open-fence", "is never closed"),
     "list-fence": ("earnest/open-fence", "opens a code fence on a list marker"),
     "loose-fence": ("earnest/open-fence", "is in a code fence that Markdown could end before it"),
+    "ambiguous-fence": ("earnest/open-fence", "is hidden by a code fence that Markdown may not open"),
     "bad-feature": ("earnest/unread-feature", "is not valid Gherkin"),
     "binary-feature": ("earnest/unread-tag", "holds a NUL byte, so it counts as binary"),
     "no-examples": ("earnest/unread-feature", "has no usable examples"),

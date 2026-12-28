@@ -109,6 +109,7 @@ Rule = Literal[
     "open-fence",
     "list-fence",
     "loose-fence",
+    "ambiguous-fence",
     "hidden-steps",
     "delta",
     "bad-feature",
