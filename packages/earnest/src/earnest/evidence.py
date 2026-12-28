@@ -1434,7 +1434,7 @@ def _tool() -> str:
     return f"mutmut {own}"
 
 
-def _project_paths(root: Path, *, inputs_only: bool = False, scope: str = "main") -> list[str]:
+def _project_paths(root: Path, *, inputs_only: bool = False, scope: str) -> list[str]:
     mutmut_results = adapters.mutmut_folders(root)
 
     def left_out(folder: Path) -> bool:
