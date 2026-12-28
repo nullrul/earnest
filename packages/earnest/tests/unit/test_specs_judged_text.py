@@ -252,6 +252,46 @@ def test_two_fences_on_list_markers_cannot_hide_the_requirement_between_them_in_
     assert problems(read(tmp_path, text)) == [("list-fence", SPEC, 22, "- ```", FENCE_FIX)]
 
 
+# [utest->earnest-req-9]
+@pytest.mark.parametrize("block", ["<div>\n```\n</div>\n\n", "<!--\n```\n-->\n\n"], ids=["html", "comment"])
+def test_markers_in_separate_html_blocks_cannot_silently_hide_a_requirement(tmp_path, block):
+    found = read(tmp_path, HEAD + item(1) + block + item(2) + block)
+    assert found.invalid
+    assert [str(i.id) for i in found.items] == ["shop-req-1", "shop-scn-1"]
+    fix = "move the fence marker on line 24 outside the HTML block or comment"
+    assert problems(found) == [("ambiguous-fence", SPEC, 27, "### Requirement: Count 2", fix)]
+
+
+# [utest->earnest-req-39]
+def test_markers_after_a_no_break_space_cannot_silently_hide_a_removal(tmp_path):
+    marker = "\u00a0```"
+    write(tmp_path, MAIN, main(item(1)))
+    removal = section("REMOVED", marker, "  - `### Requirement: Count 1`", marker)
+    write(tmp_path, ORDERS, section("ADDED", item(2)) + removal)
+    found = specs.read(tmp_path, CHANGE)
+    assert found.invalid
+    assert [str(i.id) for i in found.items] == ["shop-req-1", "shop-scn-1", "shop-req-2", "shop-scn-2"]
+    fix = "use only spaces or tabs before the fence marker on line 19"
+    assert problems(found) == [("ambiguous-fence", ORDERS, 21, "- `### Requirement: Count 1`", fix)]
+
+
+# [utest->earnest-req-9]
+@pytest.mark.parametrize(
+    "example",
+    [
+        "A <b>label</b>.\n```md\n### Requirement: Example\n```\n",
+        "<!--\n```\n### Requirement: Example\n```\n-->\n",
+        "<div>\n```\n</div>\n\n~~~md\n### Requirement: Example\n~~~\n\n<div>\n```\n</div>\n",
+        "\u00a0```\nplain text\n\u00a0```\n",
+    ],
+    ids=["inline-html", "one-comment", "tilde-fence", "plain-text"],
+)
+def test_markers_that_hide_no_requirement_leave_the_spec_valid(tmp_path, example):
+    found = read(tmp_path, HEAD + example + "\n" + item(1))
+    assert (found.problems, found.invalid) == ((), False)
+    assert [str(i.id) for i in found.items] == ["shop-req-1", "shop-scn-1"]
+
+
 # [utest->earnest-req-126]
 def test_a_heading_below_a_fence_on_a_list_marker_stays_a_requirement(tmp_path):
     found = read(tmp_path, HEAD + "- ```\n" + requirement() + "- ```\n")

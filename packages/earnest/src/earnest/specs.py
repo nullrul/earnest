@@ -33,6 +33,8 @@ from earnest.reporter import valid_change_name
 
 
 _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+_BLOCK_TAG = re.compile(r" {0,3}</?[A-Za-z][A-Za-z0-9-]*(?:[ \t][^<>]*)?/?>[ \t]*")
+_BLOCK_COMMENT = re.compile(r" {0,3}<!--")
 # OpenSpec does not see a fence open after a list marker or a task's box, and takes its closing line for an opening one.
 _LIST_FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+(?:\[[ xX]\][ \t]+)?(`{3,}|~{3,})(.*)")
 _HEADING = re.compile(r"(#{1,6})\s+(.+)")
@@ -523,9 +525,10 @@ def _project(tokens: Sequence[str]) -> str | None:
     return common[0][0] if common else None
 
 
-def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int | None, int]:
+def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int | None, int, set[int]]:
     start = _frontmatter(lines) if delta else 0
     fenced = set(range(1, start + 1))
+    openings: set[int] = set()
     opener: re.Match[str] | None = None
     open_since = error_fence = None
     doubt_from = len(lines) + 1
@@ -545,10 +548,45 @@ def _fenced(lines: Sequence[Line], *, delta: bool) -> tuple[frozenset[int], int 
                     error_fence = error_fence or open_since
         elif marker and _opens(marker):
             fenced.add(line.number)
+            openings.add(line.number)
             opener, open_since = marker, line.number
         elif (listed := _LIST_FENCE.fullmatch(text)) and _opens(listed):
             error_fence = error_fence or line.number
-    return frozenset(fenced), error_fence or open_since, doubt_from
+    return frozenset(fenced), error_fence or open_since, doubt_from, openings
+
+
+def _marker_fix(line: Line, in_html: bool) -> str:
+    if in_html:
+        return f"move the fence marker on line {line.number} outside the HTML block or comment"
+    if line.text.lstrip(" \t")[0].isspace():
+        return f"use only spaces or tabs before the fence marker on line {line.number}"
+    return ""
+
+
+def _ambiguous_fence(file: _File, openings: set[int]) -> None:
+    """Keep OpenSpec's mask. An opening marker inside HTML or after a non-breaking space can hide a spec line."""
+    html = comment = False
+    fix = example = ""
+    for line in file.lines:
+        masked = line.number in file.fenced
+        if line.number in openings:
+            fix = _marker_fix(line, html or comment)
+            example = ""
+        if masked and not fix:
+            continue
+        marker = _FENCE.fullmatch(line.text) if masked and line.number not in openings else None
+        if masked and example:
+            if marker and marker[1].startswith(example) and not marker[2].strip():
+                example = ""
+        elif comment or (not html and _BLOCK_COMMENT.match(line.text)):
+            comment = "-->" not in line.text
+        elif html or _BLOCK_TAG.fullmatch(line.text):
+            html = bool(line.text.strip(" \t"))
+        elif marker and _opens(marker):
+            example = marker[1]
+        elif masked and _REPORT_IF_FENCED.match(line.text):
+            file.problem("ambiguous-fence", line.number, line.text.strip(), fix)
+            return
 
 
 def _could_end_list_item(line: str, indent: int) -> bool:
@@ -680,7 +718,7 @@ def _unfinished(text: str) -> bool:
 
 def _source(path: str, text: str, project: str | None, *, delta: bool = True) -> _File:
     lines = split_lines(text)
-    fenced, error_fence, doubt_from = _fenced(lines, delta=delta)
+    fenced, error_fence, doubt_from, openings = _fenced(lines, delta=delta)
     doubted = lines[doubt_from - 1 :]
     shown = _shown_lines(lines, fenced.union(line.number for line in doubted))
     file = _File(path, lines, fenced, _blanked_lines(lines, fenced), shown, project)
@@ -692,6 +730,8 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
     elif hidden := next((n for n in doubted if n.number in fenced and _REPORT_IF_FENCED.match(n.text)), None):
         fix = _LOOSE_FENCE_FIX.format(doubt_from)
         file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
+    elif openings:
+        _ambiguous_fence(file, openings)
     return file
 
 
