@@ -29,6 +29,7 @@ from typing import IO, Any, Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
 
 from coverage.config import DEFAULT_EXCLUDE
+from coverage.exceptions import NotPython
 from coverage.parser import PythonParser
 
 from earnest import adapters, jest_runner, judge, specs, structural
@@ -1747,12 +1748,70 @@ def _verified_key(source: "_KeyInputs", item: Item, expected: Mapping[str, objec
     )
 
 
-def region_hash(root: Path, found: Sequence[Region]) -> str:
-    """Return the digest of regions in root's work tree: each one's path, lines and text, in path and line order."""
+def _no_mutate_lines(path: Path, source: str) -> dict[int, set[int]]:
+    if "# pragma:" not in source or "no mutate" not in source or _without_no_mutate(source) == source:
+        return {}
+    # Load the pinned visitor only for Python pragmas. Its get_ignored_lines wrapper reads project settings.
+    import libcst as cst  # noqa: PLC0415
+    from mutmut.mutation.pragma_handling import PragmaParseError, PragmaVisitor  # noqa: PLC0415
+
+    visitor = PragmaVisitor(str(path))
+    try:
+        wrapper = cst.MetadataWrapper(cst.parse_module(source), unsafe_skip_copy=True)
+        wrapper.visit(visitor)
+    except (PragmaParseError, cst.ParserSyntaxError, cst.CSTValidationError) as exc:
+        raise EvidenceError(f"evidence: cannot read mutation pragmas in {path}: {exc}") from exc
+    # A mutation can delete part of an expression or statement. mutmut omits it if that part has an
+    # ignored line, even when only the enclosing node's first line is measured.
+    ignored = visitor.no_mutate_lines | visitor.ignore_node_lines
+    affected = {line: {line} for line in ignored}
+    for node, span in wrapper.resolve(cst.metadata.PositionProvider).items():
+        if not isinstance(node, cst.BaseExpression | cst.BaseStatement | cst.BaseSmallStatement):
+            continue
+        if isinstance(node, cst.ClassDef | cst.FunctionDef):
+            continue
+        first, last = span.start.line, span.end.line
+        if first < last and (inside := ignored.intersection(range(first + 1, last + 1))):
+            affected.setdefault(first, set()).update(inside)
+    return affected
+
+
+def _python_lines(path: Path) -> list[bytes]:
+    # Controls outside a measured range can change which mutants are tried inside it.
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+        source = io.StringIO(text, newline=None).read()
+        _, skipped = _without_skipping_decorators(source)
+        excluded = _excluded(source) if re.search(_NO_COVER_PATTERN, source) else []
+        ignored = _no_mutate_lines(path, source)
+    except (ImportError, ValueError, SyntaxError, tokenize.TokenError, NotPython, RecursionError) as exc:
+        raise EvidenceError(f"evidence: cannot read mutation controls in {path}: {exc}") from exc
+
+    lines = raw.split(b"\n")
+    numbers = git_lines(text)
+    # NUL cannot occur in Python source. Mark only affected lines, retaining the exact original bytes.
+    decorated = {line for span, _ in skipped for line in span}
+    for mark, affected in ((b"\0decorated", decorated), (b"\0no cover", excluded)):
+        for line in affected:
+            lines[numbers[line - 1] - 1] += mark
+    for line, blocked in ignored.items():
+        lines[numbers[line - 1] - 1] += b"\0no mutate" + str(sorted(blocked)).encode("ascii")
+    return lines
+
+
+def region_hash(root: Path, found: Sequence[Region], *, python: dict[str, list[bytes]] | None = None) -> str:
+    """Hash each region's path, lines and text in order, including mutation controls for implementation code."""
     chunks: list[bytes] = []
     for region in sorted(found, key=lambda each: (each.path, each.first, each.last)):
         chunks.append(f"{region.path}:{region.first}-{region.last}\n".encode("utf-8", "surrogateescape"))
-        chunks.append(judge.region_bytes(root, region) + b"\n")
+        if python is not None and region.path.endswith(".py"):
+            if region.path not in python:
+                python[region.path] = _python_lines(root / region.path)
+            text = b"\n".join(python[region.path][region.first - 1 : region.last])
+        else:
+            text = judge.region_bytes(root, region)
+        chunks.append(text + b"\n")
     return digest(b"".join(chunks))
 
 
@@ -1839,6 +1898,7 @@ class _KeyInputs:
     mutmut_tool: str | None
     original_project: Path | None = None
     _hashes: dict[str, str] = field(default_factory=dict, init=False)
+    _python: dict[str, list[bytes]] = field(default_factory=dict, init=False)
 
     @cached_property
     def _lint_sources(self) -> frozenset[str]:
@@ -1919,7 +1979,7 @@ class _KeyInputs:
         if name is None:
             raise EvidenceError(f"evidence: mutmut is not installed, and the Python code of {item.id} needs it")
         result: dict[str, object] = {
-            "regions": region_hash(self.root, code),
+            "regions": region_hash(self.root, code, python=self._python),
             "tests": region_hash(self.root, judge.regions(self.index, item, judge.KINDS["tested"])),
             "tool": name,
             "detection": _DETECTION,
