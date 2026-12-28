@@ -153,6 +153,7 @@ MALFORMED = {
     "excluded file": (of_case(excluded={SRC: 1}), "the excluded arms is no list"),
     "excluded arm": (of_case(excluded={SRC: [1]}), "the excluded arm is no list"),
     "excluded part": (of_case(excluded={SRC: [["a", 2]]}), "the excluded arm is no number: 'a'"),
+    "excluded line": (of_case(excluded={SRC: [[0, "a"]]}), "the excluded arm is no number: 'a'"),
     "sites": (of_case(sites=1), "the sites is no list"),
     "site": (of_case(sites=[1]), "the site is no object"),
     "site path": (of_site(path=1), "the path is no text"),
