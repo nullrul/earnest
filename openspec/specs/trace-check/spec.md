@@ -154,15 +154,14 @@ closes on its line holds it. In any other Python file they SHALL report no such 
 
 `earnest-req-185`
 
-`earnest lint` and `earnest check` SHALL use pytest-bdd's Gherkin parser for all `.feature` dialects.
-They SHALL flag `earnest/unread-feature` errors at the parser's line or the outline or scenario-with-Examples heading
-for missing tables, rows or `<name>` columns, unnamed/repeated columns, text past a row's last `|` or equal rendered
-titles and steps.
+`earnest lint` and `earnest check` SHALL use pytest-bdd's parser for all `.feature` dialects.
+They SHALL flag `earnest/unread-feature` errors at the parser's line on rejection and at the outline or
+scenario-with-Examples heading for no table, row or `<name>` column, unnamed/repeated columns, text past a row's
+last `|` or duplicate rendered title/steps pairs.
 
 **Reason**: a second grammar differs from the one that runs the file, and a scenario or tag that is lost that way vanishes without a trace. It is an error, because nothing in a rejected file can run under pytest-bdd. If a test binds that file, pytest stops, and `earnest check` ends with exit 2 and the error of pytest-bdd instead of a report. pytest-bdd can still run an outline that Earnest cannot credit, for example once with `<name>` as plain text. Earnest could then not tell which row ran, or would credit a row that lost a cell. A file with a NUL byte near its start is binary, and [`earnest-req-165`](#requirement-a-binary-file-is-not-scanned) covers it. Earnest reads the four kinds of file below even though pytest-bdd refuses them. An empty file or one with only comments holds no scenario to lose.
 
-No finding solely for a BOM, invalid UTF-8, `And`/`But`/`*` as first step in scenarios/backgrounds or
-empty/comment-only files.
+No finding solely for a BOM, invalid UTF-8, initial `And`/`But`/`*` in scenarios/backgrounds or empty/comment-only files.
 
 #### Scenario: A feature file that the parser rejects is an error at its line
 
