@@ -90,6 +90,8 @@ def test_a_process_that_the_tested_code_ends_is_no_failed_test(tmp_path):
     done = run_earnest(root, "check")
     assert done.returncode == 2, done.stderr
     assert "stopped with exit 1 although no test reported a failure" in done.stderr
+    assert "warning" in done.stderr
+    assert "pytest-timeout" in done.stderr
 
 
 # [utest->earnest-req-72]

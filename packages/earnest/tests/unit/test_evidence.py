@@ -927,7 +927,10 @@ SCANNED_REQ_1_LINES = (("src/pkg/core.py", 3), ("web/a.ts", 1))
 
 
 def rebuilt_keys(repo, held, *saved_lines, index=None):
-    regions = [{"type": "impl", "path": path, "first": line, "last": line, "text": ""} for path, line in saved_lines]
+    regions = [
+        {"type": "impl", "path": path, "first": lines[0], "last": lines[-1], "text": "\n" * (lines[-1] - lines[0])}
+        for path, *lines in saved_lines
+    ]
     entry = {"prompt": judge.PROMPT_HASH, "model": "stub:unit", "schema": judge.SCHEMA_HASH, "scope": "main"}
     recorded = {"requirements": {"shop-req-1": {**entry, "scenario_ids": ["shop-scn-1"], "regions": regions}}}
     return evidence.keys(repo, index or scanned(repo), held, recorded=recorded, version=reporter.VERSION)
@@ -953,6 +956,93 @@ def test_an_entry_counts_only_under_the_key_of_the_current_work_tree_and_the_ins
     (repo / path).write_text(text.replace(old, new, 1) if old else text, encoding="utf-8")
     monkeypatch.setattr(evidence, "tool", lambda: name)
     assert level() == "traced"
+
+
+# [utest->earnest-req-5]
+@pytest.mark.parametrize(
+    ("above", "below", "expected"),
+    [
+        ("# pragma: no mutate start", "# pragma: no mutate end", "traced"),
+        ("@(lambda f: f)", "", "traced"),
+        ("@staticmethod  # pragma: no cover", "", "traced"),
+        ("@staticmethod", "", "evidenced"),
+        ("@\u017ftaticmethod", "", "traced"),  # Python normalizes the long s, mutmut reads the spelling.
+        ("# an ordinary comment", "", "evidenced"),
+        ("", "uncovered = 1", "evidenced"),
+        ("", 'note = "# pragma: no mutate start"', "evidenced"),
+    ],
+)
+def test_lint_checks_mutation_controls_outside_the_measured_lines(files_repo, monkeypatch, above, below, expected):
+    repo = files_repo(EVIDENCE)
+    path, req = "src/pkg/core.py", "shop-req-1"
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    found = measured(index, [Region(Id("shop", "req", 1), path, 2, 3)])
+    held = evidence.entries(repo, found, LEVELS, proven(KILLED[0]), ())
+    monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
+
+    def level():
+        keys = rebuilt_keys(repo, held, (path, 2, 3))
+        return evidence.evidenced({req: "traced"}, held, keys)[req]
+
+    assert level() == "evidenced"
+    lines = EVIDENCE[path].split("\n")
+    lines[0], lines[3] = above, below
+    write(repo, path, "\n".join(lines))
+    assert level() == expected
+
+
+# [utest->earnest-req-5]
+def test_lint_drops_credit_when_a_pragma_in_another_case_hides_a_shared_match_mutant(files_repo, monkeypatch):
+    path = "src/pkg/core.py"
+    source = """def value(n):
+    match n:
+        case 0:
+            return 10
+        case _:
+            return 20"""
+    tests = (
+        "from pkg.core import value\n"
+        "# [utest->shop-req-1]\ndef test_zero():\n    assert value(0) == 10\n"
+        "# [utest->shop-req-2]\ndef test_other():\n    assert value(1) == 20\n"
+    )
+    repo = files_repo({**EVIDENCE, path: source + "\n", "tests/test_core.py": tests})
+    first, other = Id("shop", "req", 1), Id("shop", "req", 2)
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    found = measured(index, [Region(first, path, 1, 4), Region(other, path, 1, 3), Region(other, path, 5, 6)])
+    proof = proven(mutant(path, 4, 1), mutant(path, 6, 1, subject=str(other)))
+    held = evidence.entries(repo, found, {str(first): "judged", str(other): "judged"}, proof, ())
+    monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
+
+    def level():
+        keys = rebuilt_keys(repo, held, (path, 1, 4))
+        return evidence.evidenced({str(first): "traced"}, held, keys)[str(first)]
+
+    assert level() == "evidenced"
+    write(repo, path, source + "  # ordinary comment\n")
+    assert level() == "evidenced"
+    write(repo, path, source + "  # pragma: no mutate\n")
+    assert level() == "traced"
+
+
+# [utest->earnest-req-5]
+@pytest.mark.parametrize(
+    "branches",
+    ["if n == 1:\n        return 10\n    else:", "try:\n        return 10 // n\n    except ZeroDivisionError:"],
+    ids=["if", "try"],
+)
+def test_lint_keeps_credit_when_a_pragma_only_hides_unmeasured_mutants(files_repo, monkeypatch, branches):
+    path, req = "src/pkg/core.py", "shop-req-1"
+    source = f"def value(n):\n    {branches}\n        return 20"
+    tests = "from pkg.core import value\n# [utest->shop-req-1]\ndef test_value():\n    assert value(1) == 10\n"
+    repo = files_repo({**EVIDENCE, path: source + "\n", "tests/test_core.py": tests})
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    found = measured(index, [Region(Id("shop", "req", 1), path, 1, 3)])
+    held = evidence.entries(repo, found, LEVELS, proven(KILLED[0]), ())
+    monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
+
+    write(repo, path, source + "  # pragma: no mutate\n")
+    keys = rebuilt_keys(repo, held, (path, 1, 3))
+    assert evidence.evidenced({req: "traced"}, held, keys)[req] == "evidenced"
 
 
 def test_lint_rehashes_only_measured_ranges_and_current_tagged_tests(files_repo, monkeypatch):

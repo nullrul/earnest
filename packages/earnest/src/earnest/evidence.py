@@ -29,6 +29,7 @@ from typing import IO, Any, Literal, NamedTuple, NoReturn, TypedDict
 from uuid import uuid4
 
 from coverage.config import DEFAULT_EXCLUDE
+from coverage.exceptions import NotPython
 from coverage.parser import PythonParser
 
 from earnest import adapters, jest_runner, judge, specs, structural
@@ -110,8 +111,8 @@ _INCOMPLETE: dict[int | None, str] = {
     2: "interrupted",
     3: "pytest internal error",
     37: "caught by type check",
-    _NO_FAILURE: "stopped with exit 1 although no test reported a failure (a pytest hook, `conftest.py`, the collection or"
-    " an exit of the process ended it: check this code in a test or a fixture instead)",
+    _NO_FAILURE: "stopped with exit 1 although no test reported a failure (check pytest hooks, `conftest.py`, collection,"
+    " warnings treated as errors after the last test or a process exit such as a `pytest-timeout` thread timeout)",
     **dict.fromkeys((36, 24, -24, 152, 255), "timeout"),
     None: "not checked",
 }
@@ -1063,10 +1064,12 @@ def _without_skipping_decorators(source: str) -> tuple[str, list[tuple[range, st
     for node in ast.walk(tree):  # outer definitions come first
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or not node.decorator_list:
             continue
-        # mutmut 3.8 still changes a function whose only decorator is `staticmethod` or `classmethod`
         only = node.decorator_list[0] if len(node.decorator_list) == 1 else None
-        if isinstance(only, ast.Name) and only.id in ("staticmethod", "classmethod"):
-            continue
+        if isinstance(only, ast.Name):
+            # mutmut 3.8 compares the spelling. The AST normalizes names and counts columns in UTF-8 bytes.
+            spelling = lines[only.lineno - 1].encode("utf-8")[only.col_offset : only.end_col_offset]
+            if spelling in (b"staticmethod", b"classmethod"):
+                continue
         first = node.decorator_list[0].lineno
         while not lines[first - 1].lstrip().startswith("@"):
             first -= 1
@@ -1542,13 +1545,19 @@ def verify_inputs(root: Path, version: str, scope: str = "main") -> None:
 
 def _copy(root: Path, copy: Path, scope: str = "main") -> Path:
     paths = _project_paths(root, scope=scope)
+    base = root.resolve()
     copy.mkdir()
     for path in paths:
         file = root / path
         # a worktree's `.git` file leads Git back to the real repository
-        if file.is_file() and path != ".git" and file.name != ".env":
-            (copy / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(file, copy / path)
+        if not file.is_file() or path == ".git" or file.name == ".env":
+            continue
+        if file.is_symlink():
+            file = file.resolve()
+            if not file.is_relative_to(base):
+                continue
+        (copy / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, copy / path)
     return copy
 
 
@@ -1747,12 +1756,69 @@ def _verified_key(source: "_KeyInputs", item: Item, expected: Mapping[str, objec
     )
 
 
-def region_hash(root: Path, found: Sequence[Region]) -> str:
-    """Return the digest of regions in root's work tree: each one's path, lines and text, in path and line order."""
+def _no_mutate_lines(path: Path, source: str) -> dict[int, set[int]]:
+    if "# pragma:" not in source or "no mutate" not in source or _without_no_mutate(source) == source:
+        return {}
+    # Load the pinned visitor only for Python pragmas. Its get_ignored_lines wrapper reads project settings.
+    import libcst as cst  # noqa: PLC0415
+    from mutmut.mutation.pragma_handling import PragmaParseError, PragmaVisitor  # noqa: PLC0415
+
+    visitor = PragmaVisitor(str(path))
+    try:
+        wrapper = cst.MetadataWrapper(cst.parse_module(source), unsafe_skip_copy=True)
+        wrapper.visit(visitor)
+    except (PragmaParseError, cst.ParserSyntaxError, cst.CSTValidationError) as exc:
+        raise EvidenceError(f"evidence: cannot read mutation pragmas in {path}: {exc}") from exc
+    # A mutation can delete part of an expression or statement. mutmut omits it if that part has an
+    # ignored line, even when only the enclosing node's first line is measured.
+    ignored = visitor.no_mutate_lines | visitor.ignore_node_lines
+    affected = {line: {line} for line in ignored}
+    for node, span in wrapper.resolve(cst.metadata.PositionProvider).items():
+        # Of the compound statements, only a match can lose a child in mutmut 3.8.
+        if not isinstance(node, cst.BaseExpression | cst.BaseSmallStatement | cst.Match):
+            continue
+        first, last = span.start.line, span.end.line
+        if first < last and (inside := ignored.intersection(range(first + 1, last + 1))):
+            affected.setdefault(first, set()).update(inside)
+    return affected
+
+
+def _python_lines(path: Path) -> list[bytes]:
+    # Controls outside a measured range can change which mutants are tried inside it.
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+        source = io.StringIO(text, newline=None).read()
+        _, skipped = _without_skipping_decorators(source)
+        excluded = _excluded(source) if re.search(_NO_COVER_PATTERN, source) else []
+        ignored = _no_mutate_lines(path, source)
+    except (ImportError, ValueError, SyntaxError, tokenize.TokenError, NotPython, RecursionError) as exc:
+        raise EvidenceError(f"evidence: cannot read mutation controls in {path}: {exc}") from exc
+
+    lines = raw.split(b"\n")
+    numbers = git_lines(text)
+    # NUL cannot occur in Python source. Mark only affected lines, retaining the exact original bytes.
+    decorated = {line for span, _ in skipped for line in span}
+    for mark, affected in ((b"\0decorated", decorated), (b"\0no cover", excluded)):
+        for line in affected:
+            lines[numbers[line - 1] - 1] += mark
+    for line, blocked in ignored.items():
+        lines[numbers[line - 1] - 1] += b"\0no mutate" + str(sorted(blocked)).encode("ascii")
+    return lines
+
+
+def region_hash(root: Path, found: Sequence[Region], *, python: dict[str, list[bytes]] | None = None) -> str:
+    """Hash each region's path, lines and text in order, including mutation controls for implementation code."""
     chunks: list[bytes] = []
     for region in sorted(found, key=lambda each: (each.path, each.first, each.last)):
         chunks.append(f"{region.path}:{region.first}-{region.last}\n".encode("utf-8", "surrogateescape"))
-        chunks.append(judge.region_bytes(root, region) + b"\n")
+        if python is not None and region.path.endswith(".py"):
+            if region.path not in python:
+                python[region.path] = _python_lines(root / region.path)
+            text = b"\n".join(python[region.path][region.first - 1 : region.last])
+        else:
+            text = judge.region_bytes(root, region)
+        chunks.append(text + b"\n")
     return digest(b"".join(chunks))
 
 
@@ -1839,6 +1905,7 @@ class _KeyInputs:
     mutmut_tool: str | None
     original_project: Path | None = None
     _hashes: dict[str, str] = field(default_factory=dict, init=False)
+    _python: dict[str, list[bytes]] = field(default_factory=dict, init=False)
 
     @cached_property
     def _lint_sources(self) -> frozenset[str]:
@@ -1919,7 +1986,7 @@ class _KeyInputs:
         if name is None:
             raise EvidenceError(f"evidence: mutmut is not installed, and the Python code of {item.id} needs it")
         result: dict[str, object] = {
-            "regions": region_hash(self.root, code),
+            "regions": region_hash(self.root, code, python=self._python),
             "tests": region_hash(self.root, judge.regions(self.index, item, judge.KINDS["tested"])),
             "tool": name,
             "detection": _DETECTION,
