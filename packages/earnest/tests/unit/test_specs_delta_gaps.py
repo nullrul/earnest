@@ -32,6 +32,10 @@ def _preview(root, main_text, delta_text, task_text=None):
     return specs.read(root, CHANGE)
 
 
+def _holder(number, kind, statement=None):
+    return item(number, statement=statement).replace(f"shop-{kind}-{number}", f"shop-{kind}-1")
+
+
 def _names(found):
     return [(b.name, b.path) for b in found.blocks]
 
@@ -76,6 +80,37 @@ def test_a_replacement_in_the_change_is_not_measured_against_a_heading_line_of_m
     assert found.blocks[0].line < 23 < found.blocks[1].line
     assert not _problems(found)
     assert not found.invalid
+
+
+# [utest->earnest-req-39]
+@pytest.mark.parametrize("kind", ["req", "scn"])
+@pytest.mark.parametrize(("keep", "remove"), [(1, 2), (2, 1)])
+@pytest.mark.parametrize("modify_first", [False, True], ids=["remove-first", "modify-first"])
+def test_a_reworded_holder_keeps_the_duplicate_id_when_the_other_is_removed(tmp_path, kind, keep, remove, modify_first):
+    original = main(item(1), _holder(2, kind))
+    removal = section("REMOVED", f"### Requirement: Count {remove}")
+    edit = section("MODIFIED", _holder(keep, kind, REVISED))
+    found = _preview(tmp_path, original, edit + removal if modify_first else removal + edit)
+    assert not found.problems
+    assert not found.invalid
+    requirement, scenario = found.items
+    assert (requirement.name, requirement.statement, scenario.name) == (f"Count {keep}", REVISED, f"Count {keep} works")
+    holder = requirement if kind == "req" else scenario
+    assert str(holder.id) == f"shop-{kind}-1"
+    assert holder.owns_id
+
+
+# [utest->earnest-req-40]
+# [utest->earnest-req-15]
+@pytest.mark.parametrize("kind", ["req", "scn"])
+def test_removing_both_holders_does_not_free_the_duplicate_id_for_an_addition(tmp_path, kind):
+    removal = section("REMOVED", "### Requirement: Count 1", "### Requirement: Count 2")
+    edits = removal + section("ADDED", _holder(3, kind))
+    found = _preview(tmp_path, main(item(1), _holder(2, kind)), edits)
+    identifier = f"shop-{kind}-1"
+    line = edits.splitlines().index(f"`{identifier}`") + 1
+    assert _problems(found) == [("delta", PATH, line, identifier, OWNER_FIX)]
+    assert found.invalid
 
 
 # [utest->earnest-req-40]
@@ -188,6 +223,16 @@ def test_a_requirement_repeated_without_a_change_gets_no_pending_note(tmp_path):
     assert _names(found) == [("Count 1", MAIN), ("Count 2", PATH)]
     gaps = {f.subject: f.rule for f in structural.check(build_index(found, [])) if f.subject.startswith("shop-req")}
     assert (gaps["shop-req-1"], gaps["shop-req-2"]) == ("earnest/gap", "earnest/pending")
+
+
+# [utest->earnest-req-10]
+@pytest.mark.parametrize("kind", ["req", "scn"])
+def test_rewording_one_holder_without_removing_the_other_still_reports_a_duplicate(tmp_path, kind):
+    edits = section("MODIFIED", item(1, statement=REVISED))
+    found = _preview(tmp_path, main(item(1), _holder(2, kind)), edits)
+    assert found.invalid
+    conflicts = [f for f in structural.check(build_index(found, [])) if f.rule == "earnest/duplicate"]
+    assert [(f.level, f.subject) for f in conflicts] == [("error", f"shop-{kind}-1")]
 
 
 # [utest->earnest-req-10]

@@ -315,10 +315,9 @@ def _assemble(
     )
 
 
-def _retains_id(key: str, bundle: Bundle, item: Item, owner: tuple[str, int, str] | None) -> bool:
-    if owner is None or owner[:2] != (key, bundle.origin_line):
+def _retains_id(bundle: Bundle, item: Item, original_title: str | None) -> bool:
+    if original_title is None:
         return False
-    original_title = owner[2]
     return item.name == original_title or not any(
         sibling.id.key == item.id.key and sibling.name == original_title for sibling in bundle.items
     )
@@ -330,7 +329,8 @@ def _check_owners(
     files: dict[str, _File],
     removed: frozenset[Id],
 ) -> tuple[bool, set[Item]]:
-    owners = {i.id.key: (key, b.block.line, i.name) for key, bundles in main.items() for b in bundles for i in b.items}
+    # Each original holder can retain an ID when a change repairs duplicates in main.
+    owners = {(key, b.block.line, i.id.key): i.name for key, bundles in main.items() for b in bundles for i in b.items}
     active = Counter(i.id.key for bundles in effective.values() for b in bundles for i in b.items)
     retired = {i.key for i in removed}
     invalid = False
@@ -341,11 +341,12 @@ def _check_owners(
                 continue
             for item in bundle.items:
                 number = item.id.key
-                if _retains_id(key, bundle, item, owners.get(number)):
+                original = owners.get((key, bundle.origin_line, number)) if bundle.origin_line is not None else None
+                if _retains_id(bundle, item, original):
                     retained.add(item)
                 if active[number] > 1 or item.id.project != file.project:
                     invalid = True
-                elif number in retired:
+                elif number in retired and item not in retained:
                     fix = "keep this ID with its original requirement and use a new number here"
                     file.delta(bundle.id_line(item), str(item.id), fix)
     return invalid, retained
