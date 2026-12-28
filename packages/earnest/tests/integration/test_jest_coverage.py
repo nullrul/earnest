@@ -155,6 +155,27 @@ def test_the_same_title_in_two_files_names_two_cases(tmp_path, capsys):
     assert check.hits(second) == {(SIGN, 4), (SIGN, 5), (SIGN, 8)}
 
 
+def test_numbered_jest_cases_cannot_stand_in_for_an_uncollected_pytest_function(tmp_path, capsys):
+    project = sign_project(tmp_path)
+    missing = "tests/labels.py"
+    lookalike = f"{missing}::test_label[more.test.ts"
+    write(project.root, missing, "# [utest->shop-req-1]\ndef test_label():\n    assert False\n")
+    write(
+        project.root,
+        lookalike,
+        IMPORT_HELPER + "for (const n of [1, 2]) {\n"
+        '  test("labels a negative number" + n, () => expect(labelled(-n)).toBe("label: negative"));\n}\n',
+    )
+    repeated = [replace(NEGATIVE_CASE, file=lookalike, ordinal=n) for n in (1, 2)]
+    project.script(*SIGN_CASES, *repeated)
+    check = project.check(capsys)
+    for case in repeated:
+        assert check.hits(case.node(project.root))
+    stopped(check, 1, None)
+    assert places(check) == [(missing, 1)]
+    assert f"required test {missing}::test_label: missing result on the unmutated code" in check.result.err
+
+
 NESTED = """export function work(value: number): string {
   if (value > 0) {
     if (value > 9) {

@@ -570,7 +570,7 @@ def test_check_writes_each_evidence_entry_and_a_rerun_on_the_same_tree_writes_th
         assert claim["paths"] == ["tests/test_lockout_bdd.py"]
         assert claim["node"].startswith("tests/test_lockout_bdd.py::test_")
         assert claim["digest"].startswith("sha256:")
-        assert entry["key"]["detection"] == "linked-test-failure-v8"
+        assert entry["key"]["detection"] == "linked-test-failure-v9"
         assert entry["key"]["tool"].startswith("mutmut ")
     run(repo, monkeypatch, capsys, "check")
     assert (repo / ASSESSMENT).read_bytes() == first

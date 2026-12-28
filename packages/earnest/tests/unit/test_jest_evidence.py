@@ -209,6 +209,20 @@ def test_an_empty_body_is_a_gap_and_other_unmet_outcomes_are_failures_at_the_lin
 
 
 # [utest->earnest-req-33]
+def test_a_jest_example_cannot_supply_a_missing_pytest_result(project, node):
+    missing = "tests/labels.py"
+    steps = f"{missing}::test_label[more.steps.test.ts"
+    write(project, missing, "# [utest->shop-req-1]\ndef test_label():\n    assert False\n")
+    (project / STEPS).rename(project / steps)
+    node.original[2].update(file=steps, node=f"{steps}::2:1[3]")
+    _, result = gate(project)
+    assert result.blocked
+    (finding,) = result.findings
+    assert (finding.path, finding.line, finding.subject) == (missing, 1, REQ)
+    assert f"required test {missing}::test_label: missing result on the unmutated code" in finding.message
+
+
+# [utest->earnest-req-33]
 def test_only_a_unique_complete_feature_execution_meets_its_example(project, node):
     node.original[2]["feature"]["completed"] = []
     measured, result = gate(project)
@@ -330,8 +344,17 @@ def test_a_check_changes_each_owners_operators_and_lint_reuses_the_result_from_f
 
 # [utest->earnest-req-4]
 # [utest->earnest-req-5]
-def test_a_test_path_with_the_separator_of_a_case_name_is_checked_and_reused_like_any_other(project, node, capsys):
-    renamed = {UNIT: "tests/a::b[id].test.ts", STEPS: "tests/a::::b[id].steps.test.ts"}
+@pytest.mark.parametrize(
+    "renamed",
+    [
+        {UNIT: "tests/a::b[id].test.ts", STEPS: "tests/a::::b[id].steps.test.ts"},
+        {UNIT: "tests/a.py::b[id].checks.ts", STEPS: "tests/a.py::::b[id].steps.test.ts"},
+    ],
+    ids=["separators", "pytest-like"],
+)
+def test_a_test_path_with_the_separator_of_a_case_name_is_checked_and_reused_like_any_other(
+    project, node, capsys, renamed
+):
     for old, new in renamed.items():
         (project / old).rename(project / new)
     text = (project / "stub.json").read_text() + "\n" + json.dumps(node.original)
@@ -344,6 +367,11 @@ def test_a_test_path_with_the_separator_of_a_case_name_is_checked_and_reused_lik
     assert run.code == 0, run.err
     unit, step = f"{renamed[UNIT]}::3:1", f"{renamed[STEPS]}::2:1[3]"
     assert saved(project)[REQ]["key"]["jest"]["tests"] == [step, unit]
+    planned = cli.plan_check(project)["cases"]
+    (unit_case,) = [case for case in planned if case["node"] == unit]
+    (example,) = [case for case in planned if case["scenario"] == "shop-scn-1"]
+    assert cli.matches_case_node(unit_case, unit)
+    assert cli.matches_case_node(example, step)
     assert invoke(project, capsys, "lint").levels == {REQ: "evidenced", REST: "evidenced"}
 
 
@@ -674,7 +702,7 @@ def test_a_python_only_project_launches_no_node_and_keeps_its_key_and_record(tmp
         "regions": "sha256:8b4b80e14dbff1c9f1c24ebc7f6eef70d96828b2adea8be3dabd9a684a0777e9",
         "tests": "sha256:d77aaf14e4d347dabd07901fa3320ed1767367e03ce9fbf19a6bb791cc60cf59",
         "tool": evidence.tool(),
-        "detection": "linked-test-failure-v8",
+        "detection": "linked-test-failure-v9",
         "bdd": [
             {
                 "scenario": "shop-scn-3",
