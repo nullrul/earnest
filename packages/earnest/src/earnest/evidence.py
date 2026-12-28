@@ -1768,9 +1768,8 @@ def _no_mutate_lines(path: Path, source: str) -> dict[int, set[int]]:
     ignored = visitor.no_mutate_lines | visitor.ignore_node_lines
     affected = {line: {line} for line in ignored}
     for node, span in wrapper.resolve(cst.metadata.PositionProvider).items():
-        if not isinstance(node, cst.BaseExpression | cst.BaseStatement | cst.BaseSmallStatement):
-            continue
-        if isinstance(node, cst.ClassDef | cst.FunctionDef):
+        # Of the compound statements, only a match can lose a child in mutmut 3.8.
+        if not isinstance(node, cst.BaseExpression | cst.BaseSmallStatement | cst.Match):
             continue
         first, last = span.start.line, span.end.line
         if first < last and (inside := ignored.intersection(range(first + 1, last + 1))):

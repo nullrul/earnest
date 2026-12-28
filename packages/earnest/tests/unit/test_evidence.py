@@ -1024,6 +1024,27 @@ def test_lint_drops_credit_when_a_pragma_in_another_case_hides_a_shared_match_mu
     assert level() == "traced"
 
 
+# [utest->earnest-req-5]
+@pytest.mark.parametrize(
+    "branches",
+    ["if n == 1:\n        return 10\n    else:", "try:\n        return 10 // n\n    except ZeroDivisionError:"],
+    ids=["if", "try"],
+)
+def test_lint_keeps_credit_when_a_pragma_only_hides_unmeasured_mutants(files_repo, monkeypatch, branches):
+    path, req = "src/pkg/core.py", "shop-req-1"
+    source = f"def value(n):\n    {branches}\n        return 20"
+    tests = "from pkg.core import value\n# [utest->shop-req-1]\ndef test_value():\n    assert value(1) == 10\n"
+    repo = files_repo({**EVIDENCE, path: source + "\n", "tests/test_core.py": tests})
+    index = build_index(specs.read(repo), adapters.scan(repo))
+    found = measured(index, [Region(Id("shop", "req", 1), path, 1, 3)])
+    held = evidence.entries(repo, found, LEVELS, proven(KILLED[0]), ())
+    monkeypatch.setattr(evidence, "tool", lambda: "mutmut 3.8.0")
+
+    write(repo, path, source + "  # pragma: no mutate\n")
+    keys = rebuilt_keys(repo, held, (path, 1, 3))
+    assert evidence.evidenced({req: "traced"}, held, keys)[req] == "evidenced"
+
+
 def test_lint_rehashes_only_measured_ranges_and_current_tagged_tests(files_repo, monkeypatch):
     repo = files_repo(EVIDENCE)
     found = build_index(specs.read(repo), adapters.scan(repo))
