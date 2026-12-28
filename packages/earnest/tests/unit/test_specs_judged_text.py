@@ -379,6 +379,121 @@ def test_each_line_that_the_reader_would_act_on_is_a_finding_in_a_loose_fence(tm
     assert problems(read(tmp_path, text)) == [("loose-fence", SPEC, 24, hidden, LOOSE_FIX.format(24))]
 
 
+MALFORMED_NEEDS = "- Needs: itest"
+LOOSE_NEEDS = f"- a\n  ```\n{MALFORMED_NEEDS}\n  ```"
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize("heading", ["### Requirement: Work", "### Work"])
+def test_a_loose_fence_cannot_hide_a_malformed_needs_line_in_a_requirement(tmp_path, heading):
+    block = requirement(statement=f"{SHALL}\n\n{LOOSE_NEEDS}")
+    found = read(tmp_path, HEAD + block.replace("### Requirement: Work", heading))
+    assert problems(found) == [("loose-fence", SPEC, 17, MALFORMED_NEEDS, LOOSE_FIX.format(17))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize("change", [None, CHANGE], ids=["main", "added"])
+def test_a_loose_fence_cannot_hide_a_malformed_needs_line_in_a_scenario(tmp_path, change):
+    block = requirement() + LOOSE_NEEDS + "\n"
+    path, text = (ORDERS, section("ADDED", block)) if change else (SPEC, HEAD + block)
+    write(tmp_path, path, text)
+    found = specs.read(tmp_path, change)
+    line = text.splitlines().index(MALFORMED_NEEDS) + 1
+    assert problems(found) == [("loose-fence", path, line, MALFORMED_NEEDS, LOOSE_FIX.format(line))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize("change", [None, CHANGE], ids=["notes", "removed"])
+def test_a_loose_fence_in_an_ignored_body_does_not_make_a_key_actionable(tmp_path, change):
+    if change:
+        write(tmp_path, MAIN, main(item(1)))
+        write(tmp_path, ORDERS, section("REMOVED", "### Requirement: Count 1", LOOSE_NEEDS))
+    else:
+        write(tmp_path, SPEC, HEAD + requirement() + "## Notes\n\n### Requirement: Example\n\n" + LOOSE_NEEDS)
+    found = specs.read(tmp_path, change)
+    assert (found.problems, found.near_misses, found.invalid) == ((), (), False)
+    assert [b.name for b in found.blocks] == ([] if change else ["Work"])
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(
+    "example",
+    [
+        "  ```\n<!-- Override: sample -->\n  ```",
+        "  ~~~\n<!--\n- Override: x\n-->\n  ~~~",
+        "  ~~~\nA note <!--\n**Override** : sample\n-->\n  ~~~",
+        "  ~~~\n<details>\n<!--\n- Override: sample\n-->\n</details>\n\n  ~~~",
+    ],
+    ids=["inline", "multiline", "paragraph", "html-block"],
+)
+def test_a_comment_holding_an_override_stays_ignored_in_a_loose_fence(tmp_path, example):
+    statement = f"{SHALL}\n\n- a\n{example}"
+    found = read(tmp_path, HEAD + requirement(statement=statement))
+    assert (found.problems, found.near_misses, found.invalid) == ((), (), False)
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(
+    ("opener", "hidden", "first"),
+    [
+        ("  <!--", "**Override**: shop-req-1 implemented at 0123456789ab, a reason", 18),
+        ("  <!--", "Override: sample", 18),
+        ("  <!--", "- Override: sample", 18),
+        ("<!-->", "Override: sample", 17),
+        ("<!-->", "- Override: sample", 17),
+        ("<!--", "Needs: itest", 17),
+        ("<!--", MALFORMED_NEEDS, 17),
+    ],
+)
+def test_a_comment_marker_in_a_loose_fence_cannot_hide_an_active_key(tmp_path, opener, hidden, first):
+    statement = f"{SHALL}\n\n- a\n  ~~~\n{opener}\n{hidden}\n-->\n  ~~~"
+    found = read(tmp_path, HEAD + requirement(statement=statement))
+    assert problems(found) == [("loose-fence", SPEC, 18, hidden, LOOSE_FIX.format(first))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize("change", [None, CHANGE], ids=["main", "added"])
+@pytest.mark.parametrize(
+    ("opener", "after"),
+    [("A note <!--", ""), ("A note <!-->", "\n-->"), ("A note <!--->", "\n-->")],
+    ids=["unfinished", "empty", "short"],
+)
+def test_an_inline_comment_marker_cannot_hide_a_visible_override_in_a_loose_fence(tmp_path, change, opener, after):
+    override = "**Override**: shop-req-1 implemented at 0123456789ab, a reason"
+    block = requirement(statement=f"{SHALL}\n\n- a\n  ~~~\n{opener}\n{override}{after}\n  ~~~")
+    path, text = (ORDERS, section("ADDED", block)) if change else (SPEC, HEAD + block)
+    write(tmp_path, path, text)
+    found = specs.read(tmp_path, change)
+    line = text.splitlines().index(override) + 1
+    assert problems(found) == [("loose-fence", path, line, override, LOOSE_FIX.format(line - 1))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
+def test_lint_escapes_control_characters_in_a_loose_fence_finding(tmp_path, monkeypatch, capsys):
+    statement = f"{SHALL}\n\n- a\n  ```\n- Needs: i\x07test\n  ```"
+    write(tmp_path, SPEC, HEAD + requirement(statement=statement))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["lint"]) == 1
+    err = capsys.readouterr().err
+    assert r"earnest/open-fence: `- Needs: i\x07test`" in err
+    assert "\x07" not in err
+
+
+# [utest->earnest-req-126]
+@pytest.mark.parametrize(("kind", "hidden"), [("REMOVED", "- ### Count 1"), ("RENAMED", "- From: Count 1")])
+def test_a_loose_fence_cannot_hide_a_malformed_edit_in_its_section(tmp_path, kind, hidden):
+    write(tmp_path, MAIN, main(item(1)))
+    edits = section(kind, f"- a\n  ```\n{hidden}\n  ```")
+    write(tmp_path, ORDERS, section("ADDED", item(2)) + edits)
+    found = specs.read(tmp_path, CHANGE)
+    assert problems(found) == [("loose-fence", ORDERS, 21, hidden, LOOSE_FIX.format(21))]
+    assert found.invalid
+
+
 # [utest->earnest-req-126]
 def test_lint_names_the_line_that_a_loose_fence_hides_and_the_line_to_mend(tmp_path, capsys, monkeypatch):
     loose = "- a\n  ```\n  b\n```\n\n"

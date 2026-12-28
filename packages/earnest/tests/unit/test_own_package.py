@@ -150,7 +150,7 @@ def test_other_folders_named_mutants_stay_sources(tmp_path, text):
         write(tmp_path, f"{folder}mutants/code.py", "")
     left = ["lib/mutants/code.py"] if "tool" in text else ["lib/mutants/code.py", "tool/mutants/code.py"]
     assert list(adapters.source_paths(tmp_path)) == left
-    assert [path for path in evidence._project_paths(tmp_path) if path.endswith(".py")] == left
+    assert [path for path in evidence._project_paths(tmp_path, scope="main") if path.endswith(".py")] == left
 
 
 # [utest->earnest-req-60]

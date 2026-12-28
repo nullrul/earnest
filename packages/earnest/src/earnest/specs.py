@@ -38,21 +38,26 @@ _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 # OpenSpec does not see a fence open after a list marker or a task's box, and takes its closing line for an opening one.
 _LIST_FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+(?:\[[ xX]\][ \t]+)?(`{3,}|~{3,})(.*)")
 _HEADING = re.compile(r"(#{1,6})\s+(.+)")
-_CLOSING_HASHES = re.compile(r"[ \t]+#+[ \t]*$")
+_CLOSING_HASHES = re.compile(r"(?<![ \t])[ \t]+#+[ \t]*$")
 _REQUIREMENT = re.compile(r"###\s*Requirement:\s*(\S.*)", re.IGNORECASE)
 _SCENARIO = re.compile(r"Scenario:\s*\S.*", re.IGNORECASE)
 _REQUIREMENT_PREFIX = re.compile(r"^Requirement:\s*", re.IGNORECASE)
 _SCENARIO_PREFIX = re.compile(r"^Scenario:\s*", re.IGNORECASE)
-_RENAME = re.compile(r"\s*[-*+]?\s*(FROM|TO):\s*`?###\s*Requirement:\s*(.+?)`?\s*")
-_REMOVAL = re.compile(r"\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*")
+# Try trailing whitespace only at the start of a run. A long internal gap must not be rescanned at every space.
+_EDIT_TARGET = r"\s*`?###\s*Requirement:\s*(.+?)`?(?:(?<!\s)\s+)?"
+_RENAME = re.compile(r"\s*(?:[-*+]\s*)?(FROM|TO):" + _EDIT_TARGET)
+_REMOVAL = re.compile(r"\s*[-*+]" + _EDIT_TARGET)
+_RENAME_LIKE = re.compile(r"\s*(?:[-*+]\s*)?(?i:from|to)\b")
+_REMOVAL_LIKE = re.compile(r"\s*(?:[-*+]\s*)?`?###\s")
 _LIST_ITEM = re.compile(r"^( *)(?:[-*+]|\d+[.)]) +")
 _UNCHECKED = re.compile(r"\[ \](?:\s|$)")
 _CODE_INDENT = 4
 _MAPPING_KEY = re.compile(r"""(?:"[^"]+"|'[^']+'|[\w.-]+)\s*:(?:\s|$)""")
 _PARAGRAPH_END = r"\n[ \t]*(?:\n|\Z|<!--|>|#{1,6}[ \t]|(?:[-*+]|[0-9]{1,9}[.)])[ \t])"
-_CODE_OR_COMMENT = re.compile(
-    rf"\\.|(`+)(?!`)(?:(?!{_PARAGRAPH_END}).)+?(?<!`)\1(?!`)|`+|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL
-)
+_ESCAPE_OR_CODE = rf"\\.|(`+)(?!`)(?:(?!{_PARAGRAPH_END}).)+?(?<!`)\1(?!`)|`+"
+_CODE_OR_COMMENT = re.compile(_ESCAPE_OR_CODE + r"|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL)
+# Inside a paragraph, <!--> and <!---> end immediately and an unfinished opener is visible text.
+_INLINE_COMMENT = re.compile(_ESCAPE_OR_CODE + r"|(?P<comment><!--(?:-?>|.*?-->))|<!--.*\Z", re.DOTALL)
 # Markdown: a comment that starts a line is raw HTML up to the end of the line that holds `-->`, or of the file.
 # Versions disagree on whether another one with `--` is a comment, and a `|` in it could end a table cell.
 _SAFE_SOFT_BREAK = r"""\n[ \t]*(?=[^\W\d_]|["'(\[]|-->)"""
@@ -191,6 +196,9 @@ class _File:
     items: list[Item] = field(default_factory=list)
     misses: list[NearMiss] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    openings: set[int] = field(default_factory=set)
+    doubt_from: int = 0
+    concealed: set[int] = field(default_factory=set)
 
     def problem(self, rule: Rule, number: int, subject: str, fix: str, name: str = "") -> None:
         self.problems.append(Problem(rule, self.path, number, subject, fix, name))
@@ -315,10 +323,9 @@ def _assemble(
     )
 
 
-def _retains_id(key: str, bundle: Bundle, item: Item, owner: tuple[str, int, str] | None) -> bool:
-    if owner is None or owner[:2] != (key, bundle.origin_line):
+def _retains_id(bundle: Bundle, item: Item, original_title: str | None) -> bool:
+    if original_title is None:
         return False
-    original_title = owner[2]
     return item.name == original_title or not any(
         sibling.id.key == item.id.key and sibling.name == original_title for sibling in bundle.items
     )
@@ -330,7 +337,8 @@ def _check_owners(
     files: dict[str, _File],
     removed: frozenset[Id],
 ) -> tuple[bool, set[Item]]:
-    owners = {i.id.key: (key, b.block.line, i.name) for key, bundles in main.items() for b in bundles for i in b.items}
+    # Each original holder can retain an ID when a change repairs duplicates in main.
+    owners = {(key, b.block.line, i.id.key): i.name for key, bundles in main.items() for b in bundles for i in b.items}
     active = Counter(i.id.key for bundles in effective.values() for b in bundles for i in b.items)
     retired = {i.key for i in removed}
     invalid = False
@@ -341,11 +349,12 @@ def _check_owners(
                 continue
             for item in bundle.items:
                 number = item.id.key
-                if _retains_id(key, bundle, item, owners.get(number)):
+                original = owners.get((key, bundle.origin_line, number)) if bundle.origin_line is not None else None
+                if _retains_id(bundle, item, original):
                     retained.add(item)
                 if active[number] > 1 or item.id.project != file.project:
                     invalid = True
-                elif number in retired:
+                elif number in retired and item not in retained:
                     fix = "keep this ID with its original requirement and use a new number here"
                     file.delta(bundle.id_line(item), str(item.id), fix)
     return invalid, retained
@@ -563,38 +572,56 @@ def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
         numbers[row] = line.number
         row += 1 + line.text.removesuffix("\r").count("\r")  # Markdown also ends a line at a lone carriage return
     text = "\n".join(line.text for line in lines)
-    return {
-        numbers[i]: token.type
-        for token in MarkdownIt("commonmark").disable("inline").parse(text)
-        if token.map and token.type in {"html_block", "fence", "code_block"}
-        for i in range(*token.map)
-        if i in numbers
-    }
+    literal: dict[int, str] = {}
+    for token in MarkdownIt("commonmark").disable("inline").parse(text):
+        if not token.map:
+            continue
+        if token.type in {"html_block", "fence", "code_block"}:
+            literal.update((numbers[i], token.type) for i in range(*token.map) if i in numbers)
+        # Read comments in their own block. An opener inside code cannot hide a decision outside it.
+        if token.type in {"html_block", "inline"} and "<!--" in token.content:
+            blanked = _blank_comments(token.content, _HTML_COMMENT if token.type == "html_block" else _INLINE_COMMENT)
+            for i, raw in enumerate(token.content.split("\n")):
+                key = _DECORATED_KEY.match(raw)
+                row = token.map[0] + i
+                if row in numbers and key and key[1].lower() != "needs" and not _DECORATED_KEY.match(blanked[i]):
+                    literal[numbers[row]] = "comment"
+    return literal
 
 
-def _ambiguous_fence(file: _File, openings: set[int], *, delta: bool) -> None:
-    """Keep OpenSpec's mask, but report a heading or edit it hides outside a Markdown example."""
+def _fence_subject(line: Line) -> str:
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in line.text.strip())
+
+
+def _check_fences(file: _File, *, delta: bool) -> None:
+    """Check the canonical entries and any malformed lines recognized in their actual section."""
+    if not file.openings:
+        return
     candidates = [
         line
-        for line in file.lines[min(openings) :]
-        if line.number in file.fenced and _REPORT_IF_FENCED.match(line.text)
+        for line in file.lines[min(file.openings) :]
+        if line.number in file.fenced and (line.number in file.concealed or _REPORT_IF_FENCED.match(line.text))
     ]
     if not candidates:
         return
     start = _frontmatter(file.lines) if delta else 0
     literal = _literal_lines(file.lines[start:])
+    loose = (line for line in candidates if line.number >= file.doubt_from)
+    if hidden := next((line for line in loose if literal.get(line.number) != "comment"), None):
+        fix = _LOOSE_FENCE_FIX.format(file.doubt_from)
+        file.problem("loose-fence", hidden.number, _fence_subject(hidden), fix)
+        return
     hidden = next((line for line in candidates if line.number not in literal), None)
     if hidden is None:
         return
-    marker = max(number for number in openings if number < hidden.number)
+    marker = max(number for number in file.openings if number < hidden.number)
     if literal.get(marker) == "html_block":
         fix = f"move the fence marker on line {marker} outside the HTML block or comment"
     elif file.lines[marker - 1].text.lstrip(" \t")[0].isspace():
         fix = f"use only spaces or tabs before the fence marker on line {marker}"
     else:
         fix = f"start a separate code block on line {marker} with at most three leading spaces"
-    subject = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in hidden.text.strip())
-    file.problem("ambiguous-fence", hidden.number, subject, fix)
+    file.problem("ambiguous-fence", hidden.number, _fence_subject(hidden), fix)
 
 
 def _could_end_list_item(line: str, indent: int) -> bool:
@@ -630,7 +657,16 @@ def _frontmatter(lines: Sequence[Line]) -> int:
 
 def _blanked_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
     text = "\n".join("" if line.number in masked else line.text for line in lines)
-    return _CODE_OR_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m["comment"] else m[0], text).split("\n")
+    return _blank_comments(text)
+
+
+def _blank_comments(text: str, pattern: re.Pattern[str] = _CODE_OR_COMMENT) -> list[str]:
+    def blank(match: re.Match[str]) -> str:
+        if pattern is _HTML_COMMENT or match["comment"]:
+            return re.sub(r"[^\n]", " ", match[0])
+        return match[0]
+
+    return pattern.sub(blank, text).split("\n")
 
 
 def _shown_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
@@ -735,11 +771,9 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
         rule: Rule
         rule, fix = ("open-fence", _FENCE_FIX) if _FENCE.fullmatch(text) else ("list-fence", _LIST_FENCE_FIX)
         file.problem(rule, error_fence, text.strip(), fix)
-    elif hidden := next((n for n in doubted if n.number in fenced and _REPORT_IF_FENCED.match(n.text)), None):
-        fix = _LOOSE_FENCE_FIX.format(doubt_from)
-        file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
-    elif openings:
-        _ambiguous_fence(file, openings, delta=delta)
+    else:
+        file.openings = openings
+        file.doubt_from = doubt_from
     return file
 
 
@@ -765,12 +799,14 @@ def _trim(title: str) -> str:
 
 def _read_file(path: str, text: str, project: str | None) -> _Main:
     file = _source(path, text, project, delta=False)
-    fence_error = next(iter(file.problems), None)
     heads = _heads(file)
     section = next((index for index, head in enumerate(heads) if head.title.lower() == "requirements"), None)
+    children = _children(heads, section) if section is not None else []
+    bundles = tuple(_bundle(file, heads, index) for index in children)
+    _check_fences(file, delta=False)
+    fence_error = next(iter(file.problems), None)
     if section is None:
         return _Main((), fence_error)
-    bundles = tuple(_bundle(file, heads, index) for index in _children(heads, section))
     # Archive appends before the next H2, but an H1 already ends the section for the reader.
     following = iter(heads[section + 1 :])
     end = next((h for h in following if h.level <= _SECTION_LEVEL), None)
@@ -789,7 +825,7 @@ def _read_file(path: str, text: str, project: str | None) -> _Main:
 
 
 def _bundle(file: _File, heads: Sequence[_Heading], index: int) -> Bundle:
-    local = _File(file.path, file.lines, file.fenced, file.blanked, file.shown, file.project)
+    local = _File(file.path, file.lines, file.fenced, file.blanked, file.shown, file.project, concealed=file.concealed)
     block = _requirement(local, heads, index)
     # Archive includes a trailing H1 in the raw block a replacement removes.
     stop = next((h.number - 1 for h in heads[index + 1 :] if 1 < h.level <= heads[index].level), None)
@@ -810,8 +846,14 @@ def _delta(file: _File) -> list[Edit]:
             )
         elif title in {"renamed requirements", "removed requirements"}:
             end = heads[stop].number - 1 if stop < len(heads) else len(file.lines)
-            lines = [line for line in file.lines[heads[start].number : end] if line.number not in file.fenced]
-            edits.extend(_renames(file, lines) if title == "renamed requirements" else _removals(file, lines))
+            section = file.lines[heads[start].number : end]
+            rename = title == "renamed requirements"
+            entry = _RENAME_LIKE if rename else _REMOVAL_LIKE
+            file.concealed.update(
+                line.number for line in section if line.number in file.fenced and entry.match(line.text)
+            )
+            lines = [line for line in section if line.number not in file.fenced]
+            edits.extend(_renames(file, lines) if rename else _removals(file, lines))
         elif title.startswith("scenario:"):
             file.delta(heads[start].number, heads[start].title, _SCENARIO_FIX)
         elif re.search(r"\brequirements?$", title):
@@ -821,6 +863,7 @@ def _delta(file: _File) -> list[Edit]:
                 for h in heads[start + 1 : stop]
                 if h.level == _REQUIREMENT_LEVEL and (match := _REQUIREMENT.fullmatch(file.blanked[h.number - 1]))
             )
+    _check_fences(file, delta=True)
     if edits:
         file.problems.extend(orphans)
     return edits
@@ -852,7 +895,7 @@ def _removals(file: _File, lines: Sequence[Line]) -> list[Edit]:
     for line in lines:
         if match := _REQUIREMENT.fullmatch(line.text) or _REMOVAL.fullmatch(line.text):
             edits.append(Edit("remove", _trim(match[1]), file.path, line.number))
-        elif re.match(r"\s*(?:[-*+]\s*)?`?###\s", line.text):
+        elif _REMOVAL_LIKE.match(line.text):
             fix = "remove a requirement by its `### Requirement: <name>` heading"
             file.delta(line.number, line.text.strip(), fix)
     return edits
@@ -865,7 +908,7 @@ def _renames(file: _File, lines: Sequence[Line]) -> list[Edit]:
     for line in lines:
         match = _RENAME.fullmatch(line.text)
         if not match:
-            if re.match(r"\s*[-*+]?\s*(?i:from|to)\b", line.text):
+            if _RENAME_LIKE.match(line.text):
                 file.delta(line.number, line.text.strip(), fix)
             continue
         name = _trim(match[2])
@@ -1041,7 +1084,12 @@ def _suggest_ids(found: Specs, free: dict[str, int]) -> Specs:
 
 
 def _key_match(file: _File, line: Line) -> re.Match[str] | None:
-    key = None if line.number in file.fenced else _DECORATED_KEY.match(line.text)
+    key = _DECORATED_KEY.match(line.text)
+    if key and line.number in file.fenced:
+        # Commented decisions are inert. A commented Needs line would hide a test obligation.
+        if key[1].lower() == "needs" or "<!--" not in key[0]:
+            file.concealed.add(line.number)
+        return None
     if key and key.group(1).lower() != "needs":
         return key if _DECORATED_KEY.match(file.blanked[line.number - 1]) else None
     return key

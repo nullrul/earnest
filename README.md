@@ -79,6 +79,11 @@ level of a Python file or directly in a top-level `class Test…`, and in TypeSc
 `fit` call, or `.only`, `.skip` or `.todo` of `test` or `it`. Tags with nothing but comments and blank lines between
 them cover the same tests. Put a test that needs no tag above the first one.
 
+If you remove one of several unit tags, check which tests the remaining tags cover. A tag higher in the same file can
+now cover more tests. If the requirement loses a linked test, lint withholds its old evidence. A fresh check can pass
+with the remaining links, without a warning about the lost tag. The [coverage report](#find-code-that-no-test-runs)
+still counts code that an untagged test runs.
+
 Pytest collects other forms too: a test below `if` or `try` or in a nested class, a method of a `unittest.TestCase` class
 of another name, an inherited or assigned test, or a name from `python_functions` or `python_classes`. Check binds none of
 them to a tag. If pytest collects one below a tag, check stops with exit 1 and names it, also if it passes. Write it in
@@ -161,6 +166,14 @@ Earnest leaves out `mutants/` at the top and in the named folder, where your own
 The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
 let pytest find the copy, for example with `pythonpath = ["src"]` or with `PYTHONPATH`.
 
+Keep test data in ordinary files inside the project, such as `tests/data/expected.json`. A link to an outside file
+cannot supply that file to the copy. A link to an outside input such as `expected.json` stops the check. A link to an
+outside log such as `app.log` is left out of the copy.
+
+Keep the data stable until the check ends. Earnest can miss changes to logs, generated reports and private files even
+when a test reads them. If a test needs a log, it can create one in a temporary folder from a text fixture.
+After editing test data, run `earnest check` again. Lint alone cannot confirm the new test result.
+
 `PYTHONPATH` works for both tools. Relative entries resolve against the top folder, where you run the check. An entry
 that names a part of the project points into the copy instead, and during mutation into the tree that mutmut changes.
 Other entries stay as they are, as do folders that the copy leaves out, such as a virtual environment. Both runs see your
@@ -183,11 +196,14 @@ the `pytest_bdd_*` step and scenario hooks, `pytest_addoption`, `pytest_sessionf
 - Run async tests with an installed plugin such as pytest-asyncio, or with `asyncio.run` in the test.
 
 The check allows the hooks of session start and collection, such as `pytest_configure`, `pytest_collection_modifyitems`
-and `pytest_generate_tests`. They cannot detect a mutation: only a linked test with a failed setup, call or teardown
-does. When a mutation run ends with exit 1 and no such failure, the check stops with exit 2 and names the mutant. That
-happens when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets `session.shouldfail`, when a
-`config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation, or when the tested code calls
-`os._exit(1)`. Check that code in a fixture or a test instead.
+and `pytest_generate_tests`. They cannot detect a mutation by ending the run. Pytest must report a failed setup, call
+or teardown for a linked test. If a run of one requirement's tests exits 1 with no such report, Earnest exits 2 and names
+the mutant. This can happen when a hook calls `pytest.exit(returncode=1)`, raises `pytest.UsageError` or sets
+`session.shouldfail`, when a `config.add_cleanup` callback, `conftest.py` or the collection fails under the mutation,
+or when the tested code calls `os._exit(1)`. Check that code in a fixture or a test instead.
+
+This can also happen if a warning becomes an error after the last test or if the thread method of `pytest-timeout`
+ends the process with exit 1 before pytest reports a failed test phase. Check your warning and timeout settings.
 
 A mutation run is not the full run of your tests: it starts only the tests that reach the changed function, the fastest
 first. It runs all of them on a mutant at once, up to the first failure. A mutant that all of them miss has survived, also
