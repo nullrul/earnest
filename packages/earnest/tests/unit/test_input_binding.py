@@ -121,7 +121,10 @@ def test_links_that_bind_nothing_stop_neither_the_run_nor_its_copy(tmp_path):
     root.mkdir()
     linked(root, "vendor", tmp_path / "outside")
     linked(root, "app.log", tmp_path / "outside/app.log")
+    linked(root, "alias.log", root / "app.log")
     linked(root, "gone", tmp_path / "nowhere")
+    write(root, "expected.txt", "inside\n")
+    linked(root, "local.log", root / "expected.txt")
     write(root, "build/expected.txt", "x\n")
     version = evidence.input_version(root)
     copy = evidence._copy(root, tmp_path / "copy")
@@ -129,6 +132,9 @@ def test_links_that_bind_nothing_stop_neither_the_run_nor_its_copy(tmp_path):
     assert (copy / "build/expected.txt").is_file()
     assert not (copy / "vendor").exists()
     assert not (copy / "gone").is_symlink()
+    assert (copy / "local.log").read_text(encoding="utf-8") == "inside\n"
+    assert not (copy / "local.log").is_symlink()
+    assert {path.name for path in copy.glob("*.log")} == {"local.log"}
 
 
 # [utest->earnest-req-33]

@@ -145,6 +145,14 @@ Earnest leaves out `mutants/` at the top and in the named folder, where your own
 The check measures a temporary copy. An editable install still points to the original, whose lines never count, so
 let pytest find the copy, for example with `pythonpath = ["src"]` or with `PYTHONPATH`.
 
+Keep test data in ordinary files inside the project, such as `tests/data/expected.json`. A link to an outside file
+cannot supply that file to the copy. A link to an outside input such as `expected.json` stops the check. A link to an
+outside log such as `app.log` is left out of the copy.
+
+Keep the data stable until the check ends. Earnest can miss changes to logs, generated reports and private files even
+when a test reads them. If a test needs a log, it can create one in a temporary folder from a text fixture.
+After editing test data, run `earnest check` again. Lint alone cannot confirm the new test result.
+
 `PYTHONPATH` works for both tools. Relative entries resolve against the top folder, where you run the check. An entry
 that names a part of the project points into the copy instead, and during mutation into the tree that mutmut changes.
 Other entries stay as they are, as do folders that the copy leaves out, such as a virtual environment. Both runs see your

@@ -1545,13 +1545,19 @@ def verify_inputs(root: Path, version: str, scope: str = "main") -> None:
 
 def _copy(root: Path, copy: Path, scope: str = "main") -> Path:
     paths = _project_paths(root, scope=scope)
+    base = root.resolve()
     copy.mkdir()
     for path in paths:
         file = root / path
         # a worktree's `.git` file leads Git back to the real repository
-        if file.is_file() and path != ".git" and file.name != ".env":
-            (copy / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(file, copy / path)
+        if not file.is_file() or path == ".git" or file.name == ".env":
+            continue
+        if file.is_symlink():
+            file = file.resolve()
+            if not file.is_relative_to(base):
+                continue
+        (copy / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, copy / path)
     return copy
 
 
