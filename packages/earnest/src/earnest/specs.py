@@ -38,13 +38,15 @@ _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 # OpenSpec does not see a fence open after a list marker or a task's box, and takes its closing line for an opening one.
 _LIST_FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)+(?:\[[ xX]\][ \t]+)?(`{3,}|~{3,})(.*)")
 _HEADING = re.compile(r"(#{1,6})\s+(.+)")
-_CLOSING_HASHES = re.compile(r"[ \t]+#+[ \t]*$")
+_CLOSING_HASHES = re.compile(r"(?<![ \t])[ \t]+#+[ \t]*$")
 _REQUIREMENT = re.compile(r"###\s*Requirement:\s*(\S.*)", re.IGNORECASE)
 _SCENARIO = re.compile(r"Scenario:\s*\S.*", re.IGNORECASE)
 _REQUIREMENT_PREFIX = re.compile(r"^Requirement:\s*", re.IGNORECASE)
 _SCENARIO_PREFIX = re.compile(r"^Scenario:\s*", re.IGNORECASE)
-_RENAME = re.compile(r"\s*(?:[-*+]\s*)?(FROM|TO):\s*`?###\s*Requirement:\s*(.+?)`?\s*")
-_REMOVAL = re.compile(r"\s*[-*+]\s*`?###\s*Requirement:\s*(.+?)`?\s*")
+# Try trailing whitespace only at the start of a run. A long internal gap must not be rescanned at every space.
+_EDIT_TARGET = r"\s*`?###\s*Requirement:\s*(.+?)`?(?:(?<!\s)\s+)?"
+_RENAME = re.compile(r"\s*(?:[-*+]\s*)?(FROM|TO):" + _EDIT_TARGET)
+_REMOVAL = re.compile(r"\s*[-*+]" + _EDIT_TARGET)
 _RENAME_LIKE = re.compile(r"\s*(?:[-*+]\s*)?(?i:from|to)\b")
 _REMOVAL_LIKE = re.compile(r"\s*(?:[-*+]\s*)?`?###\s")
 _LIST_ITEM = re.compile(r"^( *)(?:[-*+]|\d+[.)]) +")
@@ -193,6 +195,9 @@ class _File:
     items: list[Item] = field(default_factory=list)
     misses: list[NearMiss] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    openings: set[int] = field(default_factory=set)
+    doubt_from: int = 0
+    concealed: set[int] = field(default_factory=set)
 
     def problem(self, rule: Rule, number: int, subject: str, fix: str, name: str = "") -> None:
         self.problems.append(Problem(rule, self.path, number, subject, fix, name))
@@ -575,47 +580,38 @@ def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
     }
 
 
-def _fenced_entries(file: _File, first: int, *, delta: bool) -> list[Line]:
-    """Include malformed entries only where the reader would flag them outside a fence."""
-    heads = {h.number: h for h in _heads(file, delta=delta) if h.level <= _SCENARIO_LEVEL}
-    edits = {"removed requirements": _REMOVAL_LIKE, "renamed requirements": _RENAME_LIKE} if delta else {}
-    edit = None
-    in_requirement = False
-    entries = []
-    for line in file.lines:
-        if head := heads.get(line.number):
-            if head.level == _SECTION_LEVEL:
-                edit = edits.get(head.title.lower())
-            in_requirement = head.level == _REQUIREMENT_LEVEL and bool(_REQUIREMENT_PREFIX.match(head.title))
-        if (
-            line.number > first
-            and line.number in file.fenced
-            and (
-                _REPORT_IF_FENCED.match(line.text)
-                or (in_requirement and _DECORATED_KEY.match(line.text))
-                or (edit and edit.match(line.text))
-            )
-        ):
-            entries.append(line)
-    return entries
+def _fence_subject(line: Line) -> str:
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in line.text.strip())
 
 
-def _ambiguous_fence(file: _File, openings: set[int], candidates: Sequence[Line], *, delta: bool) -> None:
-    """Keep OpenSpec's mask, but report a heading or edit it hides outside a Markdown example."""
+def _check_fences(file: _File, *, delta: bool) -> None:
+    """Check the canonical entries and any malformed lines recognized in their actual section."""
+    if not file.openings:
+        return
+    candidates = [
+        line
+        for line in file.lines[min(file.openings) :]
+        if line.number in file.fenced and (line.number in file.concealed or _REPORT_IF_FENCED.match(line.text))
+    ]
+    if not candidates:
+        return
+    if hidden := next((line for line in candidates if line.number >= file.doubt_from), None):
+        fix = _LOOSE_FENCE_FIX.format(file.doubt_from)
+        file.problem("loose-fence", hidden.number, _fence_subject(hidden), fix)
+        return
     start = _frontmatter(file.lines) if delta else 0
     literal = _literal_lines(file.lines[start:])
     hidden = next((line for line in candidates if line.number not in literal), None)
     if hidden is None:
         return
-    marker = max(number for number in openings if number < hidden.number)
+    marker = max(number for number in file.openings if number < hidden.number)
     if literal.get(marker) == "html_block":
         fix = f"move the fence marker on line {marker} outside the HTML block or comment"
     elif file.lines[marker - 1].text.lstrip(" \t")[0].isspace():
         fix = f"use only spaces or tabs before the fence marker on line {marker}"
     else:
         fix = f"start a separate code block on line {marker} with at most three leading spaces"
-    subject = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in hidden.text.strip())
-    file.problem("ambiguous-fence", hidden.number, subject, fix)
+    file.problem("ambiguous-fence", hidden.number, _fence_subject(hidden), fix)
 
 
 def _could_end_list_item(line: str, indent: int) -> bool:
@@ -756,12 +752,9 @@ def _source(path: str, text: str, project: str | None, *, delta: bool = True) ->
         rule: Rule
         rule, fix = ("open-fence", _FENCE_FIX) if _FENCE.fullmatch(text) else ("list-fence", _LIST_FENCE_FIX)
         file.problem(rule, error_fence, text.strip(), fix)
-    elif openings and (candidates := _fenced_entries(file, min(openings), delta=delta)):
-        if hidden := next((n for n in candidates if n.number >= doubt_from), None):
-            fix = _LOOSE_FENCE_FIX.format(doubt_from)
-            file.problem("loose-fence", hidden.number, hidden.text.strip(), fix)
-        else:
-            _ambiguous_fence(file, openings, candidates, delta=delta)
+    else:
+        file.openings = openings
+        file.doubt_from = doubt_from
     return file
 
 
@@ -787,12 +780,14 @@ def _trim(title: str) -> str:
 
 def _read_file(path: str, text: str, project: str | None) -> _Main:
     file = _source(path, text, project, delta=False)
-    fence_error = next(iter(file.problems), None)
     heads = _heads(file)
     section = next((index for index, head in enumerate(heads) if head.title.lower() == "requirements"), None)
+    children = _children(heads, section) if section is not None else []
+    bundles = tuple(_bundle(file, heads, index) for index in children)
+    _check_fences(file, delta=False)
+    fence_error = next(iter(file.problems), None)
     if section is None:
         return _Main((), fence_error)
-    bundles = tuple(_bundle(file, heads, index) for index in _children(heads, section))
     # Archive appends before the next H2, but an H1 already ends the section for the reader.
     following = iter(heads[section + 1 :])
     end = next((h for h in following if h.level <= _SECTION_LEVEL), None)
@@ -811,7 +806,7 @@ def _read_file(path: str, text: str, project: str | None) -> _Main:
 
 
 def _bundle(file: _File, heads: Sequence[_Heading], index: int) -> Bundle:
-    local = _File(file.path, file.lines, file.fenced, file.blanked, file.shown, file.project)
+    local = _File(file.path, file.lines, file.fenced, file.blanked, file.shown, file.project, concealed=file.concealed)
     block = _requirement(local, heads, index)
     # Archive includes a trailing H1 in the raw block a replacement removes.
     stop = next((h.number - 1 for h in heads[index + 1 :] if 1 < h.level <= heads[index].level), None)
@@ -832,8 +827,14 @@ def _delta(file: _File) -> list[Edit]:
             )
         elif title in {"renamed requirements", "removed requirements"}:
             end = heads[stop].number - 1 if stop < len(heads) else len(file.lines)
-            lines = [line for line in file.lines[heads[start].number : end] if line.number not in file.fenced]
-            edits.extend(_renames(file, lines) if title == "renamed requirements" else _removals(file, lines))
+            section = file.lines[heads[start].number : end]
+            rename = title == "renamed requirements"
+            entry = _RENAME_LIKE if rename else _REMOVAL_LIKE
+            file.concealed.update(
+                line.number for line in section if line.number in file.fenced and entry.match(line.text)
+            )
+            lines = [line for line in section if line.number not in file.fenced]
+            edits.extend(_renames(file, lines) if rename else _removals(file, lines))
         elif title.startswith("scenario:"):
             file.delta(heads[start].number, heads[start].title, _SCENARIO_FIX)
         elif re.search(r"\brequirements?$", title):
@@ -843,6 +844,7 @@ def _delta(file: _File) -> list[Edit]:
                 for h in heads[start + 1 : stop]
                 if h.level == _REQUIREMENT_LEVEL and (match := _REQUIREMENT.fullmatch(file.blanked[h.number - 1]))
             )
+    _check_fences(file, delta=True)
     if edits:
         file.problems.extend(orphans)
     return edits
@@ -1063,7 +1065,12 @@ def _suggest_ids(found: Specs, free: dict[str, int]) -> Specs:
 
 
 def _key_match(file: _File, line: Line) -> re.Match[str] | None:
-    key = None if line.number in file.fenced else _DECORATED_KEY.match(line.text)
+    key = _DECORATED_KEY.match(line.text)
+    if key and line.number in file.fenced:
+        # Commented decisions are inert. A commented Needs line would hide a test obligation.
+        if key[1].lower() == "needs" or "<!--" not in key[0]:
+            file.concealed.add(line.number)
+        return None
     if key and key.group(1).lower() != "needs":
         return key if _DECORATED_KEY.match(file.blanked[line.number - 1]) else None
     return key
