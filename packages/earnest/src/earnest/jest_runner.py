@@ -170,20 +170,20 @@ def _node() -> str:
     return found
 
 
-def case_file(name: str) -> str:
+def case_file(name: str, paths: Collection[str] = ()) -> str:
     """Return the file in the case name of either runner.
 
-    A Jest path can hold "::". A pytest parameter can hold any text, also a whole Jest name.
+    A pytest parameter can spell a whole Jest name. Prefer the actual binding files when available.
     """
     path = name.rpartition("::")[0]
-    if PurePosixPath(path).suffix in adapters.TYPESCRIPT and "[" not in path.partition(".py::")[2]:
+    if PurePosixPath(path).suffix in adapters.TYPESCRIPT and (path in paths or "[" not in path.partition(".py::")[2]):
         return path
     return name.partition("::")[0]
 
 
-def is_node(name: str) -> bool:
+def is_node(name: str, paths: Collection[str] = ()) -> bool:
     """Return whether a node name is that of a Jest case, by its file."""
-    return PurePosixPath(case_file(name)).suffix in adapters.TYPESCRIPT
+    return PurePosixPath(case_file(name, paths)).suffix in adapters.TYPESCRIPT
 
 
 def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase], version: str) -> Inputs | None:
@@ -196,7 +196,7 @@ def prepare(root: Path, index: Index, required: Sequence[evidence.RequiredCase],
     declared: dict[str, set[tuple[int, int]]] = {}
     for call in index.declarations:
         declared.setdefault(call.path, set()).add((call.line, call.column))
-    bound = {case_file(node) for node in nodes}
+    bound = {node.rpartition("::")[0] for node in nodes}
     bound.update(call.path for call in index.declarations if call.form == "scenario")
     tests, production = _tests_and_production(root, bound)
     tagged: dict[str, list[tuple[int, int]]] = {}
@@ -265,7 +265,7 @@ def run(
 ) -> Result:
     """Run Jest once in the provided copy and check every field that the bridge reports."""
     program, versions = _node(), identity(inputs.project)
-    tests = inputs.tests if selected is None else sorted({case_file(node) for node in selected})
+    tests = inputs.tests if selected is None else sorted({node.rpartition("::")[0] for node in selected})
     request: dict[str, object] = {
         "binding": binding,
         "root": str(copy.resolve()),

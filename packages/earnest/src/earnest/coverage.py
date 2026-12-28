@@ -128,7 +128,11 @@ def discover(
         replace(index, links=index.links + links, regions=index.regions + tuple(regions), bdd_nodes=bdd_nodes),
         result.phases + phases,
         {**hits, **{case.node: case.hits for case in ran if case.status in ("passed", "failed")}},
-        tuple(sorted({*result.failing, *(evidence.test_name(p.node) for p in phases if p.outcome == "failed")})),
+        tuple(
+            sorted(
+                {*result.failing, *(evidence.test_name(p.node, p.location) for p in phases if p.outcome == "failed")}
+            )
+        ),
         incomplete,
         jest,
         tuple(_unresolved(cases)),

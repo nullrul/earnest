@@ -245,8 +245,8 @@ def _case_plan(case: evidence.RequiredCase) -> CasePlan:
 
 def matches_case_node(case: CasePlan, node: str) -> bool:
     """Check a reported node against a static test or a dynamically bound BDD example."""
-    base = evidence.test_name(node)
-    path = jest_runner.case_file(base)
+    path = jest_runner.case_file(node, (case["path"],))
+    base = evidence.test_name(node, path)
     if not path or not all(base.removeprefix(path).removeprefix("::").split("::")):
         return False
     if case["kind"] == "bdd":
