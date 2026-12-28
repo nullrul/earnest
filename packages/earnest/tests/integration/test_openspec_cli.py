@@ -129,6 +129,21 @@ def test_the_cli_finds_the_requirements_and_scenarios_of_this_repositorys_main_s
     assert reader_view(specs.read(REPO)) == seen
 
 
+@pytest.mark.parametrize("operation", ["apply", "archive"])
+def test_openspec_guides_the_agent_to_check_the_change_before_archiving(tmp_path, operation):
+    finished(tmp_path, missing=False)
+    shutil.copyfile(REPO / "openspec/config.yaml", tmp_path / "openspec/config.yaml")
+    guidance = ask(tmp_path, "instructions", operation, "--change", "revise-orders")["operationGuidance"]
+    text = "\n".join(guidance)
+    assert "[utest->earnest-req-12]" in text
+    assert "uv run --project packages/earnest" in text
+    assert "earnest lint --change <name>" in text
+    assert "earnest check --change <name>" in text
+    assert "EARNEST_JUDGE" in text
+    assert "stub:<path>" in text
+    assert any(all(word in step.lower() for word in ("fix", "finding", "before archiv")) for step in guidance)
+
+
 def test_the_cli_finds_the_requirements_and_scenarios_of_a_spec_with_fences_and_a_plain_heading(files_repo):
     root = files_repo({"openspec/specs/orders/spec.md": FENCED, "openspec/specs/billing/refunds/spec.md": FENCED})
     seen = cli_view(root)
