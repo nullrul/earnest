@@ -406,6 +406,15 @@ Feature: Judge check
     And stderr says that "checkout-req-1" has no answer to its tested question
     And the check exits with code 2
 
+  @earnest-scn-561
+  Scenario: A canned verdict that cites line zero stops the check
+    Given the repo maintainer's "seeded-change" repository, with overrides
+    And the stub model has a tested verdict that cites line zero
+    When the coding agent runs earnest check
+    Then the check writes no SARIF log
+    And stderr names the file of canned answers and says that lines start at one
+    And the check exits with code 2
+
   @earnest-scn-371
   Scenario: A repeated override is reported at its line
     Given the repo maintainer's "seeded-change" repository, with overrides

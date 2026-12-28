@@ -58,27 +58,6 @@ def test_a_missing_file_cannot_run(tmp_path):
         judge.load_model(f"stub:{tmp_path / 'none.json'}")
 
 
-@pytest.mark.parametrize(
-    "data",
-    [
-        "[]",
-        "not json",
-        '{"shop-req-1": []}',
-        '{"shop-req-1": {"ok": {}}}',
-        '{"shop-req-1": {"change": "maybe"}}',
-        '{"shop-req-1": {"change": {}}}',
-        '{"shop-req-1": {"tested": {"result": "maybe", "reasoning": "x", "location": {"file": "a", "line": 1}}}}',
-        '{"shop-req-1": {"tested": {"result": "satisfied", "reasoning": "x", "location": {"file": "a", "line": 0}}}}',
-        '{"shop-req-1": {"tested": {"result": "satisfied", "reasoning": "x"}}}',
-    ],
-)
-def test_a_file_that_is_not_the_object_of_canned_verdicts_cannot_run(tmp_path, data):
-    path = tmp_path / "verdicts.json"
-    path.write_text(data)
-    with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):
-        judge.load_model(f"stub:{path}")
-
-
 def test_a_question_the_file_does_not_answer_cannot_run(tmp_path):
     model = stub(tmp_path, {"shop-req-1": {"implemented": answer()}})
     with pytest.raises(judge.JudgeError, match="shop-req-1` tested"):
@@ -400,6 +379,28 @@ def test_a_key_named_twice_reaches_the_message_escaped(tmp_path):
         judge.load_model(f"stub:{path}")
     assert "\x1b" not in str(caught.value)
     assert "\\x1b[31mX more than once" in str(caught.value)
+
+
+# [utest->earnest-req-139]
+@pytest.mark.parametrize(
+    "data",
+    [
+        "[]",
+        "not json",
+        '{"shop-req-1": []}',
+        '{"shop-req-1": {"ok": {}}}',
+        '{"shop-req-1": {"change": "maybe"}}',
+        '{"shop-req-1": {"change": {}}}',
+        '{"shop-req-1": {"tested": {"result": "maybe", "reasoning": "x", "location": {"file": "a", "line": 1}}}}',
+        '{"shop-req-1": {"tested": {"result": "satisfied", "reasoning": "x", "location": {"file": "a", "line": 0}}}}',
+        '{"shop-req-1": {"tested": {"result": "satisfied", "reasoning": "x"}}}',
+    ],
+)
+def test_a_file_that_is_not_the_object_of_canned_verdicts_cannot_run(tmp_path, data):
+    path = tmp_path / "verdicts.json"
+    path.write_text(data)
+    with pytest.raises(judge.JudgeError, match="not an object of canned verdicts"):
+        judge.load_model(f"stub:{path}")
 
 
 # [utest->earnest-req-2]
