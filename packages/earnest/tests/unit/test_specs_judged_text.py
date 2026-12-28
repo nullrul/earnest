@@ -455,6 +455,24 @@ def test_a_comment_marker_in_a_loose_fence_cannot_hide_an_active_key(tmp_path, o
 
 
 # [utest->earnest-req-126]
+@pytest.mark.parametrize("change", [None, CHANGE], ids=["main", "added"])
+@pytest.mark.parametrize(
+    ("opener", "after"),
+    [("A note <!--", ""), ("A note <!-->", "\n-->"), ("A note <!--->", "\n-->")],
+    ids=["unfinished", "empty", "short"],
+)
+def test_an_inline_comment_marker_cannot_hide_a_visible_override_in_a_loose_fence(tmp_path, change, opener, after):
+    override = "**Override**: shop-req-1 implemented at 0123456789ab, a reason"
+    block = requirement(statement=f"{SHALL}\n\n- a\n  ~~~\n{opener}\n{override}{after}\n  ~~~")
+    path, text = (ORDERS, section("ADDED", block)) if change else (SPEC, HEAD + block)
+    write(tmp_path, path, text)
+    found = specs.read(tmp_path, change)
+    line = text.splitlines().index(override) + 1
+    assert problems(found) == [("loose-fence", path, line, override, LOOSE_FIX.format(line - 1))]
+    assert found.invalid
+
+
+# [utest->earnest-req-126]
 def test_lint_escapes_control_characters_in_a_loose_fence_finding(tmp_path, monkeypatch, capsys):
     statement = f"{SHALL}\n\n- a\n  ```\n- Needs: i\x07test\n  ```"
     write(tmp_path, SPEC, HEAD + requirement(statement=statement))

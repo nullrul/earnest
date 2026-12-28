@@ -54,9 +54,10 @@ _UNCHECKED = re.compile(r"\[ \](?:\s|$)")
 _CODE_INDENT = 4
 _MAPPING_KEY = re.compile(r"""(?:"[^"]+"|'[^']+'|[\w.-]+)\s*:(?:\s|$)""")
 _PARAGRAPH_END = r"\n[ \t]*(?:\n|\Z|<!--|>|#{1,6}[ \t]|(?:[-*+]|[0-9]{1,9}[.)])[ \t])"
-_CODE_OR_COMMENT = re.compile(
-    rf"\\.|(`+)(?!`)(?:(?!{_PARAGRAPH_END}).)+?(?<!`)\1(?!`)|`+|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL
-)
+_ESCAPE_OR_CODE = rf"\\.|(`+)(?!`)(?:(?!{_PARAGRAPH_END}).)+?(?<!`)\1(?!`)|`+"
+_CODE_OR_COMMENT = re.compile(_ESCAPE_OR_CODE + r"|(?P<comment><!--.*?(?:--!?>|\Z))", re.DOTALL)
+# Inside a paragraph, <!--> and <!---> end immediately and an unfinished opener is visible text.
+_INLINE_COMMENT = re.compile(_ESCAPE_OR_CODE + r"|(?P<comment><!--(?:-?>|.*?-->))|<!--.*\Z", re.DOTALL)
 # Markdown: a comment that starts a line is raw HTML up to the end of the line that holds `-->`, or of the file.
 # Versions disagree on whether another one with `--` is a comment, and a `|` in it could end a table cell.
 _SAFE_SOFT_BREAK = r"""\n[ \t]*(?=[^\W\d_]|["'(\[]|-->)"""
@@ -579,7 +580,7 @@ def _literal_lines(lines: Sequence[Line]) -> dict[int, str]:
             literal.update((numbers[i], token.type) for i in range(*token.map) if i in numbers)
         # Read comments in their own block. An opener inside code cannot hide a decision outside it.
         if token.type in {"html_block", "inline"} and "<!--" in token.content:
-            blanked = _blank_comments(token.content, html=token.type == "html_block")
+            blanked = _blank_comments(token.content, _HTML_COMMENT if token.type == "html_block" else _INLINE_COMMENT)
             for i, raw in enumerate(token.content.split("\n")):
                 key = _DECORATED_KEY.match(raw)
                 row = token.map[0] + i
@@ -659,9 +660,13 @@ def _blanked_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
     return _blank_comments(text)
 
 
-def _blank_comments(text: str, *, html: bool = False) -> list[str]:
-    pattern = _HTML_COMMENT if html else _CODE_OR_COMMENT
-    return pattern.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if html or m["comment"] else m[0], text).split("\n")
+def _blank_comments(text: str, pattern: re.Pattern[str] = _CODE_OR_COMMENT) -> list[str]:
+    def blank(match: re.Match[str]) -> str:
+        if pattern is _HTML_COMMENT or match["comment"]:
+            return re.sub(r"[^\n]", " ", match[0])
+        return match[0]
+
+    return pattern.sub(blank, text).split("\n")
 
 
 def _shown_lines(lines: Sequence[Line], masked: frozenset[int]) -> list[str]:
