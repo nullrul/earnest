@@ -55,7 +55,7 @@ _MEASURED = adapters.TYPESCRIPT | {".py"}
 _DEF = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(")
 _CLASS = re.compile(r"class[ \t]+(Test\w*)\b")
 MUTMUT_MAJOR = "3"
-_DETECTION = "linked-test-failure-v8"
+_DETECTION = "linked-test-failure-v9"
 _NO_COVER_PATTERN = DEFAULT_EXCLUDE[0]
 _MUTMUT_CLASS_SEPARATOR = "\u01c1"
 _VERSION = "import importlib.metadata as m; print(m.version('mutmut'))"
@@ -483,9 +483,9 @@ def _bdd_cases(index: Index) -> Iterator[RequiredCase]:
                     yield RequiredCase(item, "bdd", None, None, pair, example)
 
 
-def test_name(node: str) -> str:
+def test_name(node: str, path: str | None = None) -> str:  # noqa: PT028 - groups runner IDs in production
     """Group ordinary parameters without changing literal brackets in the path."""
-    path = jest_runner.case_file(node)
+    path = path or jest_runner.case_file(node)
     case = node.removeprefix(path)
     return path + (case.partition("[")[0] if case.endswith("]") else case)
 
@@ -626,9 +626,10 @@ def validate(
     phases: dict[str, list[Phase]] = {}
     for phase in measured.phases:
         phases.setdefault(phase.node, []).append(phase)
+    jest_files = {case.node: case.file for case in measured.jest.cases} if measured.jest else {}
     observed: dict[str, list[str]] = {}
     for node in sorted(phases.keys() | measured.hits.keys() | {case.node for case in measured.collected}):
-        observed.setdefault(test_name(node), []).append(node)
+        observed.setdefault(test_name(node, jest_files.get(node)), []).append(node)
 
     missing_link = False
     failures = []
@@ -957,7 +958,9 @@ def _jest_outcomes(
 
 
 def _owned_jest_nodes(index: Index, item: Item) -> list[str]:
-    examples = {case.node for case in index.bdd_nodes if case.owner == item.id and jest_runner.is_node(case.node)}
+    examples = {
+        case.node for case in index.bdd_nodes if case.owner == item.id and jest_runner.is_node(case.node, case.paths)
+    }
     return sorted(examples.union(jest_nodes(index, [item.id.key])))
 
 
@@ -1119,7 +1122,9 @@ def _unchecked(
 
 def _campaign_nodes(root: Path, index: Index, owner: Id) -> _Selection:
     tagged = set(tagged_tests(root, index, [owner.key]))
-    examples = {case.node for case in index.bdd_nodes if case.owner == owner and not jest_runner.is_node(case.node)}
+    examples = {
+        case.node for case in index.bdd_nodes if case.owner == owner and not jest_runner.is_node(case.node, case.paths)
+    }
     tagged.difference_update(test_name(node) for node in examples)
     return _Selection(tuple(sorted(tagged | examples)), frozenset(examples))
 
@@ -1434,7 +1439,7 @@ def _tool() -> str:
     return f"mutmut {own}"
 
 
-def _project_paths(root: Path, *, inputs_only: bool = False, scope: str = "main") -> list[str]:
+def _project_paths(root: Path, *, inputs_only: bool = False, scope: str) -> list[str]:
     mutmut_results = adapters.mutmut_folders(root)
 
     def left_out(folder: Path) -> bool:
@@ -1785,9 +1790,9 @@ def _saved_bindings(value: object) -> list[_Binding]:
 
 
 def _binding_source(row: _Binding) -> bool:
-    path = jest_runner.case_file(row.node)
+    path = jest_runner.case_file(row.node, row.paths)
     case = row.node.removeprefix(path).removeprefix("::")
-    suffixes = adapters.TYPESCRIPT if jest_runner.is_node(row.node) else {".py"}
+    suffixes = adapters.TYPESCRIPT if PurePosixPath(path).suffix in adapters.TYPESCRIPT else {".py"}
     return (
         bool(case.strip())
         and path in row.paths
@@ -1866,7 +1871,9 @@ class _KeyInputs:
         return jest_runner.identity(self.original_project or self.root)
 
     def _jest(self, item: Item, rows: Sequence[_Binding]) -> dict[str, object] | None:
-        nodes = {row.node for row in rows if jest_runner.is_node(row.node)}.union(jest_nodes(self.index, [item.id.key]))
+        nodes = {row.node for row in rows if jest_runner.is_node(row.node, row.paths)}.union(
+            jest_nodes(self.index, [item.id.key])
+        )
         if not nodes:
             return None
         return {"rule": jest_runner.DETECTION_RULE_VERSION, "versions": dict(self._packages), "tests": sorted(nodes)}

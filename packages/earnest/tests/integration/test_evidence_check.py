@@ -8,7 +8,7 @@ from earnest import adapters, cli, coverage, evidence, judge, pytest_runner, spe
 from earnest.index import build_index, digest
 from tests.conftest import lay_over, verdicts_file
 from tests.own_package_support import FOLDER, small_package
-from tests.sarif import run_earnest, write
+from tests.sarif import located, run_earnest, sarif_run, write
 from tests.spec_text import HEAD, SPEC, requirement
 
 
@@ -242,6 +242,28 @@ def test_tests_that_need_their_order_pass_mutmuts_own_clean_run_but_prove_no_det
     assert run.returncode == 2, run.stderr
     assert "Failed to run clean test" not in run.stderr
     assert "does not pass on the unchanged code (exit 1) before their first mutant" in run.stderr
+
+
+def test_a_child_in_another_folder_can_catch_a_mutant_without_adding_coverage(tmp_path, monkeypatch):
+    root = small_package(tmp_path / "project")
+    source = f"{FOLDER}/src/pkg/value.py"
+    write(root, source, "def value():\n    return 1\n\ndef other():\n    return 2\n\ndef child_only():\n    return 3\n")
+    write(
+        root,
+        f"{FOLDER}/tests/test_unit.py",
+        "import os, subprocess, sys\nfrom pkg.value import other\n"
+        "# [utest->shop-req-1]\ndef test_unit(tmp_path):\n"
+        "    other()  # Only the child checks its result.\n"
+        "    code = 'from pkg.value import other, child_only; assert other() == 2 and child_only() == 3'\n"
+        "    env = dict(os.environ, PYTHONPATH=os.path.abspath('src'))\n"
+        "    subprocess.run([sys.executable, '-c', code], cwd=tmp_path, env=env, check=True)\n",
+    )
+    monkeypatch.setenv("EARNEST_JUDGE", "stub:stub.json")
+    run = run_earnest(root, "check")
+    assert run.returncode == 0, run.stderr
+    report = sarif_run(run.stdout)
+    assert report["properties"]["traceLevels"] == {"shop-req-1": "evidenced"}
+    assert [located(r) for r in report["results"] if r["ruleId"] == "earnest/uncovered"] == [(source, 8)]
 
 
 def test_a_failure_of_the_unmutated_run_shows_what_the_test_said(tmp_path, monkeypatch):

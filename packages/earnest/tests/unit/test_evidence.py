@@ -780,7 +780,7 @@ def test_each_requirement_the_run_mutated_gets_an_entry_keyed_by_its_regions_its
             "regions": code,
             "tests": tests,
             "tool": "mutmut 3.8.0",
-            "detection": "linked-test-failure-v8",
+            "detection": "linked-test-failure-v9",
             "pool": {"tests": held["shop-req-2"]["key"]["pool"]["tests"], "files": []},
         },
         "result": "passed",
@@ -908,7 +908,7 @@ def test_legacy_pass_matches_the_files_but_cannot_prove_test_detection(files_rep
     held = entries(repo, {req: "judged"}, proven(*KILLED))
     current = {req: held[req]["key"].copy()}
     assert evidence.evidenced({req: "traced"}, held, current) == {req: "evidenced"}
-    for legacy in ("test-failure-v1", *(f"linked-test-failure-v{number}" for number in range(1, 8))):
+    for legacy in ("test-failure-v1", *(f"linked-test-failure-v{number}" for number in range(1, 9))):
         held[req]["key"]["detection"] = legacy
         assert evidence.evidenced({req: "traced"}, held, current) == {req: "traced"}
     held[req]["key"].pop("detection", None)

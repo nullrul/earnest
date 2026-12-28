@@ -19,6 +19,9 @@ _RUN = {"mutant": ""}
 def pytest_addoption() -> None:
     """Read the current mutant before any conftest.py or test can replace os.environ."""
     _RUN["mutant"] = os.environ.get("MUTANT_UNDER_TEST", "")
+    if _RUN["mutant"] == "stats":
+        # mutmut keeps stats mode in this process. A fresh interpreter cannot add to its counts.
+        del os.environ["MUTANT_UNDER_TEST"]
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:

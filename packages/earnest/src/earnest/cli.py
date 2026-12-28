@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -245,8 +246,13 @@ def _case_plan(case: evidence.RequiredCase) -> CasePlan:
 
 def matches_case_node(case: CasePlan, node: str) -> bool:
     """Check a reported node against a static test or a dynamically bound BDD example."""
-    base = evidence.test_name(node)
-    path = jest_runner.case_file(base)
+    # The BDD plan names the feature. A Jest step file instead ends at its example location.
+    candidate, _, place = node.rpartition("::")
+    if case["kind"] == "bdd" and re.fullmatch(rf"[1-9][0-9]*:[1-9][0-9]*\[{case['example']}\]", place):
+        path = jest_runner.case_file(node, (candidate,))
+    else:
+        path = jest_runner.case_file(node, (case["path"],))
+    base = evidence.test_name(node, path)
     if not path or not all(base.removeprefix(path).removeprefix("::").split("::")):
         return False
     if case["kind"] == "bdd":
