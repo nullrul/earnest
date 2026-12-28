@@ -74,9 +74,7 @@ subfolder that has its own `openspec/` folder.
 of a binary file, in its first 8000 bytes. If it is a `.feature` file, they SHALL report an `earnest/unread-tag` warning
 at the line of the first NUL byte.
 
-**Reason**: a feature file is meant as text, so a stray NUL byte or a UTF-16 encoding would hide its scenarios without a
-trace. A test file with a NUL byte stays silent. A file that holds a NUL byte near its start is treated as binary, so it is an exception to reading every
-file of the folder ([`earnest-req-8`](#requirement-the-check-reads-the-project-folder)).
+**Reason**: a feature file is meant as text, so a stray NUL byte or a UTF-16 encoding would hide its scenarios without a trace. A test file with a NUL byte stays silent. A file that holds a NUL byte near its start is treated as binary, so it is an exception to reading every file of the folder ([`earnest-req-8`](#requirement-the-check-reads-the-project-folder)).
 
 #### Scenario: Of the binary copies of tests and features only a feature is a finding
 
@@ -96,10 +94,7 @@ never from a string, template, regular expression or JSX text, at the line Git c
 file they SHALL report an `earnest/unread-tag` warning at its line, unless it is in a string closed on its line, or in a
 template and, with the file read as plain text, in nothing that looks like a `//` or `/*` comment.
 
-**Reason**: no reader of TypeScript without a full parser reads every file right, and a tag that it loses would vanish
-without a trace. The rule therefore does not depend on what made the reader lose it. It is a warning, because a template can hold
-the TypeScript of a test's own fixture. A `//` after a colon, as in a URL, and a `/*` right after a letter, a digit, a
-quote or one of `_.*@}/\`, as in `src/*`, look like no comment.
+**Reason**: no reader of TypeScript without a full parser reads every file right, and a tag that it loses would vanish without a trace. The rule therefore does not depend on what made the reader lose it. It is a warning, because a template can hold the TypeScript of a test's own fixture. A `//` after a colon, as in a URL, and a `/*` right after a letter, a digit, a quote or one of `_.*@}/\`, as in `src/*`, look like no comment.
 
 #### Scenario: A tag in a comment is read and one that no comment seems to hold is reported
 
@@ -121,10 +116,7 @@ quote or one of `_.*@}/\`, as in `src/*`, look like no comment.
 `earnest check` SHALL read a tag in a comment on a line of its own below a missing or extra bracket or JSX tag. If a
 backtick stands above that tag, they SHALL read it or report it as `earnest/unread-tag`.
 
-**Reason**: a coding agent runs lint while it edits. A link that vanishes for the time of an edit would be reported as a
-missing test. A bracket within a template can turn the text after it into code and the code into text, so there a tag can
-only be reported ([`earnest-req-144`](#requirement-tags-in-typescript-are-read-from-comments)). In a Python file a tag
-below the error is reported too ([`earnest-req-184`](#requirement-a-python-tag-lost-below-an-error-is-reported)).
+**Reason**: a coding agent runs lint while it edits. A link that vanishes for the time of an edit would be reported as a missing test. A bracket within a template can turn the text after it into code and the code into text, so there a tag can only be reported ([`earnest-req-144`](#requirement-tags-in-typescript-are-read-from-comments)). In a Python file a tag below the error is reported too ([`earnest-req-184`](#requirement-a-python-tag-lost-below-an-error-is-reported)).
 
 #### Scenario: Half-written files keep the tags below the gap
 
@@ -144,9 +136,7 @@ In a Python file that cannot be split into tokens, `earnest lint` and `earnest c
 `earnest/unread-tag` warning at the line of each test tag after a `#` that they read in no comment, unless a string that
 closes on its line holds it. In any other Python file they SHALL report no such warning.
 
-**Reason**: Python reads nothing after a string that is never closed or a line that is indented wrongly, so the tags
-below it link nothing, and lint would show a missing test without a hint why. Such a string can also end at the quotes of
-a later one, which hides the tags between them. It is a warning, because a string of that file can hold a tag as text.
+**Reason**: Python reads nothing after a string that is never closed or a line that is indented wrongly, so the tags below it link nothing, and lint would show a missing test without a hint why. Such a string can also end at the quotes of a later one, which hides the tags between them. It is a warning, because a string of that file can hold a tag as text.
 
 #### Scenario: A tag below a string that is never closed is a warning
 
@@ -164,22 +154,15 @@ a later one, which hides the tags between them. It is a warning, because a strin
 
 `earnest-req-185`
 
-`earnest lint` and `earnest check` SHALL read `.feature` files in any Gherkin language with the parser of pytest-bdd.
-They SHALL report an `earnest/unread-feature` error at the line the parser names if it rejects a file, and at the
-heading of an outline, or scenario with Examples, that they cannot credit: no table, a table without a row, a `<name>`
-without a column, an unnamed or repeated column, text after a row's last `|`, or two rows with the same rendered title
-and steps.
+`earnest lint` and `earnest check` SHALL use pytest-bdd's Gherkin parser for all `.feature` dialects.
+They SHALL flag `earnest/unread-feature` errors at the parser's line or the outline or scenario-with-Examples heading
+for missing tables, rows or `<name>` columns, unnamed/repeated columns, text past a row's last `|` or equal rendered
+titles and steps.
 
-**Reason**: a second grammar differs from the one that runs the file, and a scenario or tag that is lost that way
-vanishes without a trace. It is an error, because nothing in a rejected file can run under pytest-bdd. If a test binds
-that file, pytest stops, and `earnest check` ends with exit 2 and the error of pytest-bdd instead of a report.
-pytest-bdd can still run an outline that Earnest cannot credit, for example once with `<name>` as plain text. Earnest
-could then not tell which row ran, or would credit a row that lost a cell.
+**Reason**: a second grammar differs from the one that runs the file, and a scenario or tag that is lost that way vanishes without a trace. It is an error, because nothing in a rejected file can run under pytest-bdd. If a test binds that file, pytest stops, and `earnest check` ends with exit 2 and the error of pytest-bdd instead of a report. pytest-bdd can still run an outline that Earnest cannot credit, for example once with `<name>` as plain text. Earnest could then not tell which row ran, or would credit a row that lost a cell. A file with a NUL byte near its start is binary, and [`earnest-req-165`](#requirement-a-binary-file-is-not-scanned) covers it. Earnest reads the four kinds of file below even though pytest-bdd refuses them. An empty file or one with only comments holds no scenario to lose.
 
-Earnest reads four kinds of file that pytest-bdd refuses, and reports none of them for that: a file with a byte order
-mark, a file with a byte that is not UTF-8, a file with `And`, `But` or `*` as the first step of a scenario or
-background, and an empty file or one with only comments, which holds no scenario to lose. A file with a NUL byte near
-its start is binary, and [`earnest-req-165`](#requirement-a-binary-file-is-not-scanned) covers it.
+No finding solely for a BOM, invalid UTF-8, `And`/`But`/`*` as first step in scenarios/backgrounds or
+empty/comment-only files.
 
 #### Scenario: A feature file that the parser rejects is an error at its line
 

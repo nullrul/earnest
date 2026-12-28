@@ -266,7 +266,7 @@ repeat what an accepted proof printed while it was compiled.
 
 `earnest check` SHALL compile each `Model.lean` and read the compiled model only in sandboxes without a network that hide
 the project root and `HOME`, let it write only throwaway folders and end its processes. A later step SHALL get only the
-compiled model, never through a link. The judge, the note and the comparator SHALL get the file as it was before Lean
+compiled model, never through a link. The judge, note and comparator SHALL get the file as it was before Lean
 started. The check SHALL exit 2 if Lean cannot run in the sandbox, or a cover would hide the system or lie in Lean's folder.
 
 #### Scenario: A model file that rewrites itself changes nothing that is shown
@@ -312,9 +312,9 @@ started. The check SHALL exit 2 if Lean cannot run in the sandbox, or a cover wo
 
 `earnest-req-201`
 
-For each accepted proof `earnest check` SHALL report an `earnest/proof` note: Lean proved the rule for every input of the
-model, which says nothing about the project's code. It SHALL say whether the judge confirmed or refused it, gave no usable answer or was not asked, and end with the summary as its author's words on one line. A later error SHALL
-NOT remove it. No message SHALL call the code proved. Text from the summary or Lean SHALL have control characters escaped
+For each accepted proof `earnest check` SHALL report an `earnest/proof` note: Lean proved the rule for every model
+input, which says nothing about the project's code. It SHALL say whether the judge confirmed or refused it, gave no usable answer or was not asked, and end with the summary as its author's words on one line. A later error SHALL
+NOT remove it. No message SHALL call the code proved. Summary or Lean text SHALL have control characters escaped
 and later lines marked.
 
 #### Scenario: A failed test leaves the proof in the report
