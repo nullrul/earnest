@@ -179,10 +179,12 @@ operations:
       - &earnest >-
         For a change with spec deltas, tag each required unit test with its requirement ID in a comment above it,
         for example `# [utest->earnest-req-12]`. From the project root, replace `<name>` with the change folder name
-        and run `earnest lint --change <name>`. Explicitly set `EARNEST_JUDGE` before running
-        `earnest check --change <name>`. Use `stub:<path>` with offline verdicts for automated checks.
-        Use `claude-code:<full-id>` only with explicit permission for a live subscription call.
-        Fix findings, resolve pending links and rerun both commands with all tasks ticked before archiving.
+        and run `earnest lint --change <name>`. Set `EARNEST_JUDGE` before running `earnest check --change <name>`.
+        In the Earnest checkout, prefix both commands with `uv run --project packages/earnest`.
+        Use `stub:<path>` with offline verdicts for automated checks. Use `claude-code:<full-id>` only with
+        permission for a live check, which can send code and tests in multiple subscription requests.
+        Review notes and warnings, fix blocking findings and resolve pending links. Rerun both commands with
+        all tasks ticked before archiving.
       - >-
         Definition of done for a build change. All seven points hold at once:
         (1) the exit criterion: this change's BDD scenarios have all been run and are green, the exit scenario

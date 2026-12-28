@@ -136,8 +136,11 @@ def test_openspec_guides_the_agent_to_check_the_change_before_archiving(tmp_path
     guidance = ask(tmp_path, "instructions", operation, "--change", "revise-orders")["operationGuidance"]
     text = "\n".join(guidance)
     assert "[utest->earnest-req-12]" in text
+    assert "uv run --project packages/earnest" in text
     assert "earnest lint --change <name>" in text
     assert "earnest check --change <name>" in text
+    assert "EARNEST_JUDGE" in text
+    assert "stub:<path>" in text
     assert any(all(word in step.lower() for word in ("fix", "finding", "before archiv")) for step in guidance)
 
 
