@@ -703,6 +703,14 @@ answer that it must ask for. A missing or unusable answer about a mark SHALL NOT
 - **WHEN** the coding agent runs `earnest check`
 - **THEN** it exits 2, names the requirement and the question that have no answer and writes no SARIF log
 
+#### Scenario: A canned verdict that cites line zero stops the check
+
+`earnest-scn-561`
+
+- **GIVEN** the repo maintainer has a file of canned answers with a tested verdict that cites line zero
+- **WHEN** the coding agent runs `earnest check`
+- **THEN** it exits 2, names the file, says that lines start at one and writes no SARIF log
+
 ### Requirement: A second override of one question is an error
 
 `earnest-req-140`

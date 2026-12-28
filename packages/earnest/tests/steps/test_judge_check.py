@@ -364,6 +364,13 @@ def stub_without_answers(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'empty.json'}")
 
 
+@given("the stub model has a tested verdict that cites line zero")
+def stub_with_line_zero(tmp_path, monkeypatch):
+    verdict = answer(file="tests/test_auth.py", line=0)
+    write(tmp_path, "invalid.json", json.dumps({"checkout-req-1": {"tested": verdict}}))
+    monkeypatch.setenv("EARNEST_JUDGE", f"stub:{tmp_path / 'invalid.json'}")
+
+
 @given("the judge is the stub model whose verdicts all cite a file that is not there")
 def stub_citing_nothing(tmp_path, monkeypatch):
     lost = answer(file="gone.py", line=1)
@@ -657,6 +664,12 @@ def says_to_set_the_model(run):
 @then(parsers.parse('stderr says that "{req}" has no answer to its {kind} question'))
 def says_which_answer_is_missing(run, req, kind):
     assert f"holds no answer to `{req}` {kind}" in run.stderr
+
+
+@then("stderr names the file of canned answers and says that lines start at one")
+def says_why_the_verdict_is_invalid(run):
+    assert "invalid.json is not an object of canned verdicts" in run.stderr
+    assert "a line from 1" in run.stderr
 
 
 @then("both verdict questions hold both sentences and both scenarios in order in one untrusted block")

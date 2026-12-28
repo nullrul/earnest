@@ -37,6 +37,7 @@ def loaded(folder, entry, name="verdicts.json"):
     return judge.load_model(f"stub:{canned(folder, entry, name)}")
 
 
+# [utest->earnest-req-139]
 @pytest.mark.parametrize(
     "entry",
     [
